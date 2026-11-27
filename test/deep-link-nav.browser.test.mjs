@@ -508,3 +508,105 @@ test('V7-NAV browser: floating rail handles touch, rapid switching, pointer canc
         await new Promise((resolve) => http.server.close(resolve));
     }
 });
+
+test('P0-1 browser: in-page back closes subtab cleanly so a single browser back reaches today', async () => {
+    const http = await startServer();
+    try {
+        await withBrowser(async (browser) => {
+            const context = await browser.newContext({
+                serviceWorkers: 'block',
+                viewport: { width: 390, height: 844 }
+            });
+            const page = await context.newPage();
+            await page.goto(`${http.base}/index.html#/profile/ai`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+            await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'profile'
+                && window.data?.routineView === 'ai'
+                && (window.navStack?.stack || []).some((e) => e.type === 'subtab' && e.id === 'routine')
+                && !!document.querySelector('#profile .profile-v6-back-btn'), null, { timeout: 45000 });
+
+            await page.locator('#profile .profile-v6-back-btn').click();
+            await page.waitForFunction(() => document.querySelector('#profile')?.getAttribute('data-v7-profile-view') === 'home'
+                && window.location.hash === '#/profile'
+                && !window.navStack?._suppress, null, { timeout: 15000 });
+            const afterInPageBack = await snapshotNav(page);
+            assert.equal(afterInPageBack.routineView, 'home');
+            assert.equal(afterInPageBack.navStack.some((e) => e.type === 'subtab'), false);
+
+            await page.goBack();
+            await page.waitForFunction(() => document.querySelector('.page.active')?.id === 'today', null, { timeout: 15000 });
+            const afterSingleBack = await snapshotNav(page);
+            assert.equal(afterSingleBack.active, 'today');
+            assert.equal(afterSingleBack.navStack.length, 1);
+
+            await page.goto(`${http.base}/index.html#/records/diet`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+            await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'records'
+                && document.querySelector('#records')?.getAttribute('data-v7-records-overview') === 'false'
+                && (window.navStack?.stack || []).some((e) => e.type === 'subtab' && e.id === 'health')
+                && !!document.querySelector('#records .v7-records-overview-link'), null, { timeout: 45000 });
+
+            await page.locator('#records .v7-records-overview-link').click();
+            await page.waitForFunction(() => document.querySelector('#records')?.getAttribute('data-v7-records-overview') === 'true'
+                && window.location.hash === '#/records'
+                && !window.navStack?._suppress, null, { timeout: 15000 });
+
+            await page.goBack();
+            await page.waitForFunction(() => document.querySelector('.page.active')?.id === 'today', null, { timeout: 15000 });
+            assert.equal((await snapshotNav(page)).active, 'today');
+            await context.close();
+        });
+    } finally {
+        await new Promise((resolve) => http.server.close(resolve));
+    }
+});
+
+test('P0-2 & P0-3 browser: same-tab hash transitions update DOM and records back returns to overview', async () => {
+    const http = await startServer();
+    try {
+        await withBrowser(async (browser) => {
+            const context = await browser.newContext({
+                serviceWorkers: 'block',
+                viewport: { width: 390, height: 844 }
+            });
+            const page = await context.newPage();
+            await page.goto(`${http.base}/index.html#/records`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+            await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'records'
+                && document.querySelector('#records')?.getAttribute('data-v7-records-overview') === 'true', null, { timeout: 45000 });
+
+            await page.evaluate(() => { window.location.hash = '#/records/weight'; });
+            await page.waitForFunction(() => document.querySelector('#records')?.getAttribute('data-v7-records-overview') === 'false'
+                && document.querySelector('#records .record-tab.active')?.getAttribute('data-health-view') === 'weight'
+                && document.querySelector('#records .health-swipe-page')?.getAttribute('data-health-page') === 'weight', null, { timeout: 15000 });
+            assert.equal(await page.locator('#records .app-title').textContent(), '体重记录');
+
+            await page.evaluate(() => { window.location.hash = '#/records/diet'; });
+            await page.waitForFunction(() => document.querySelector('#records .record-tab.active')?.getAttribute('data-health-view') === 'diet'
+                && document.querySelector('#records .health-swipe-page')?.getAttribute('data-health-page') === 'diet', null, { timeout: 15000 });
+            assert.equal(await page.evaluate(() => window.location.hash), '#/records/diet');
+            assert.equal(await page.locator('#records .app-title').textContent(), '饮食记录');
+
+            await page.goBack();
+            await page.waitForFunction(() => document.querySelector('#records')?.getAttribute('data-v7-records-overview') === 'true'
+                && window.location.hash === '#/records', null, { timeout: 15000 });
+
+            await page.evaluate(() => { window.location.hash = '#/profile'; });
+            await page.waitForFunction(() => document.querySelector('.page.active')?.id === 'profile'
+                && document.querySelector('#profile')?.getAttribute('data-v7-profile-view') === 'home'
+                && !!document.querySelector('#profile .v7-profile-home'), null, { timeout: 15000 });
+
+            await page.evaluate(() => { window.location.hash = '#/profile/library'; });
+            await page.waitForFunction(() => document.querySelector('#profile')?.getAttribute('data-v7-profile-view') === 'library'
+                && !!document.querySelector('#profileContent [data-library-view]'), null, { timeout: 15000 });
+
+            await page.evaluate(() => { window.location.hash = '#/profile/ai'; });
+            await page.waitForFunction(() => document.querySelector('#profile')?.getAttribute('data-v7-profile-view') === 'ai'
+                && !document.querySelector('#profileSettings')?.classList.contains('hidden'), null, { timeout: 15000 });
+
+            await page.evaluate(() => { window.location.hash = '#/profile'; });
+            await page.waitForFunction(() => document.querySelector('#profile')?.getAttribute('data-v7-profile-view') === 'home'
+                && !!document.querySelector('#profile .v7-profile-home'), null, { timeout: 15000 });
+            await context.close();
+        });
+    } finally {
+        await new Promise((resolve) => http.server.close(resolve));
+    }
+});

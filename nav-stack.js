@@ -4,17 +4,38 @@
 
     function isStandaloneDisplay() {
         try {
-            if (window.matchMedia?.('(display-mode: standalone)')?.matches) return true;
-            if (window.matchMedia?.('(display-mode: minimal-ui)')?.matches) return true;
-            if (window.navigator?.standalone === true) return true;
+            const mm = window.matchMedia;
+            return !!(mm?.('(display-mode: standalone)')?.matches || mm?.('(display-mode: minimal-ui)')?.matches || window.navigator?.standalone === true);
+        } catch { return false; }
+    }
+
+    let suppressTimer = 0;
+
+    function clearSuppress() {
+        navStack._suppress = false;
+        try { clearTimeout(suppressTimer); } catch {}
+    }
+
+    function syncUrl() {
+        window.appRoute?.syncFromState?.();
+    }
+
+    function meta(t) {
+        return { type: t?.type, id: t?.id };
+    }
+
+    function writeNav(method, extra, url, navIndex = navStack.stack.length - 1) {
+        try {
+            const state = { navIndex, rehabNav: true, mode: navStack.mode, ...extra };
+            history[method](state, '', ...(url ? [url] : []));
         } catch {}
-        return false;
     }
 
     const navStack = {
         stack: [ROOT],
         _bound: false,
         _suppress: false,
+        _handlingPop: false,
         mode: 'browser',
 
         init() {
@@ -22,17 +43,10 @@
             this._bound = true;
             this.mode = isStandaloneDisplay() ? 'pwa' : 'browser';
             this.stack = [ROOT];
-            try {
-                history.replaceState({
-                    navRoot: true,
-                    navIndex: 0,
-                    rehabNav: true,
-                    mode: this.mode
-                }, '');
-            } catch {}
+            writeNav('replaceState', { navRoot: true }, undefined, 0);
             window.addEventListener('popstate', (event) => this._onPopState(event));
             if (history.state?.navIndex > 0) {
-                try { history.go(-Number(history.state.navIndex || 0)); } catch {}
+                try { history.go(-history.state.navIndex); } catch {}
             }
         },
 
@@ -40,18 +54,11 @@
             return this.stack[this.stack.length - 1] || ROOT;
         },
 
-        push(entry) {
+        push(entry, url) {
             if (!entry?.type || !entry?.id || typeof entry.close !== 'function') return;
+            clearSuppress();
             this.stack.push(entry);
-            try {
-                history.pushState({
-                    navIndex: this.stack.length - 1,
-                    type: entry.type,
-                    id: entry.id,
-                    rehabNav: true,
-                    mode: this.mode
-                }, '');
-            } catch {}
+            writeNav(window.appRoute && history.state === null ? 'replaceState' : 'pushState', meta(entry), url);
         },
 
         open(type, id, close) {
@@ -64,53 +71,35 @@
 
         replaceTopOrPushTab(id) {
             if (!id || id === 'today') return this.resetToRoot();
+            clearSuppress();
             const entry = {
                 type: 'tab',
                 id,
                 close: () => {
-                    window.ui?._activateTab?.('today', document.querySelector('.nav-item'));
+                    Promise.resolve(window.ui?._activateTab?.('today', document.querySelector('.nav-item')))
+                        .then((ok) => { if (ok !== false) syncUrl(); });
                     return true;
                 }
             };
-            let lastTabIdx = -1;
-            for (let i = this.stack.length - 1; i >= 0; i -= 1) {
-                if (this.stack[i]?.type === 'tab') {
-                    lastTabIdx = i;
-                    break;
+            const tabUrl = window.appRoute && (id === 'ai-coach' ? '#/ai/advice' : '#/' + id);
+            const i = this.find('tab');
+            if (i > 0) {
+                if (this.stack[i].id === id) { this.stack[i] = entry; return; }
+                if (this.stack[i].id !== 'today') {
+                    this.stack = this.stack.slice(0, i).concat([entry]);
+                    writeNav('replaceState', { type: 'tab', id }, tabUrl);
+                    return;
                 }
             }
-            // Already on this tab (possibly with subtabs/modals above): keep frames, refresh handler.
-            if (lastTabIdx > 0 && this.stack[lastTabIdx].id === id) {
-                this.stack[lastTabIdx] = entry;
-                return;
+            if (window.appRoute && this.stack.length === 1 && history.state !== null) {
+                try { history.replaceState(history.state, '', '#/today'); } catch {}
             }
-            // Replace a non-root tab (and drop frames above it) when switching tabs.
-            if (lastTabIdx > 0 && this.stack[lastTabIdx].id !== 'today') {
-                this.stack = this.stack.slice(0, lastTabIdx).concat([entry]);
-                try {
-                    history.replaceState({
-                        navIndex: this.stack.length - 1,
-                        type: 'tab',
-                        id,
-                        rehabNav: true,
-                        mode: this.mode
-                    }, '');
-                } catch {}
-                return;
-            }
-            this.push(entry);
+            this.push(entry, tabUrl);
         },
 
         resetToRoot() {
             this.stack = [ROOT];
-            try {
-                history.replaceState({
-                    navRoot: true,
-                    navIndex: 0,
-                    rehabNav: true,
-                    mode: this.mode
-                }, '');
-            } catch {}
+            writeNav('replaceState', { navRoot: true }, undefined, 0);
         },
 
         find(type, id = '') {
@@ -121,20 +110,15 @@
             const idx = this.find(type, id);
             if (idx < 1) return false;
             this.stack.splice(idx, 1);
-            try {
-                history.replaceState({
-                    navIndex: this.stack.length - 1,
-                    rehabNav: true,
-                    mode: this.mode
-                }, '');
-            } catch {}
+            writeNav('replaceState');
             return true;
         },
 
         rewind(count = 1) {
+            clearSuppress();
             this._suppress = true;
             try { history.go(-count); } catch {}
-            setTimeout(() => { this._suppress = false; }, 120);
+            suppressTimer = setTimeout(() => { this._suppress = false; }, 120);
         },
 
         close(type, id, fn) {
@@ -156,57 +140,34 @@
         },
 
         _onPopState(event) {
-            if (this._suppress) return;
+            if (this._suppress) {
+                clearSuppress();
+                syncUrl();
+                return;
+            }
+            if (event?.state === null && window.appRoute) return;
+            const top = this.top();
             const workoutGuard = window.workoutSystem || window.workout;
             if (workoutGuard?.isPlaying) {
                 workoutGuard.handleBackGuard?.();
-                try {
-                    history.pushState({
-                        navIndex: this.stack.length - 1,
-                        type: this.top()?.type,
-                        id: this.top()?.id,
-                        rehabNav: true,
-                        mode: this.mode
-                    }, '');
-                } catch {}
+                writeNav('pushState', meta(top));
                 return;
             }
-            const top = this.top();
             if (!top || top === ROOT || (top.type === 'tab' && top.id === 'today' && this.stack.length <= 1)) {
                 if (this.mode === 'pwa' || isStandaloneDisplay()) {
-                    try {
-                        history.pushState({
-                            navRoot: true,
-                            navIndex: 0,
-                            rehabNav: true,
-                            mode: 'pwa'
-                        }, '');
-                    } catch {}
+                    writeNav('pushState', { navRoot: true, mode: 'pwa' }, undefined, 0);
                 }
                 return;
             }
             const closed = top.close?.() !== false;
             if (closed) {
+                this._handlingPop = true;
+                setTimeout(() => { this._handlingPop = false; }, 0);
                 this.stack.pop();
-                try {
-                    history.replaceState({
-                        navIndex: Math.max(0, this.stack.length - 1),
-                        type: this.top()?.type,
-                        id: this.top()?.id,
-                        rehabNav: true,
-                        mode: this.mode
-                    }, '');
-                } catch {}
+                writeNav('replaceState', meta(this.top()), undefined, Math.max(0, this.stack.length - 1));
+                syncUrl();
             } else {
-                try {
-                    history.pushState({
-                        navIndex: this.stack.length - 1,
-                        type: top.type,
-                        id: top.id,
-                        rehabNav: true,
-                        mode: this.mode
-                    }, '');
-                } catch {}
+                writeNav('pushState', meta(top));
             }
         }
     };

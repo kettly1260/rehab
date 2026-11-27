@@ -268,10 +268,11 @@ function renderRecordsOverview(root, data, host) {
         periodButton.dataset.v7RecordsPeriodToggle = 'true';
         root.querySelector('.md-top-app-bar')?.append(periodButton);
     }
-    periodButton.textContent = period === 'week' ? '本周⌄' : '本月⌄';
+    const nextPeriod = period === 'week' ? '本周⌄' : '本月⌄';
+    if (periodButton.textContent !== nextPeriod) periodButton.textContent = nextPeriod;
     periodButton.hidden = false;
     const title = root.querySelector('.md-top-app-bar .app-title');
-    if (title) title.textContent = '训练记录';
+    if (title && title.textContent !== '训练记录') title.textContent = '训练记录';
 }
 
 function syncRecordsRouteUi(root, data, host) {
@@ -288,7 +289,8 @@ function syncRecordsRouteUi(root, data, host) {
     }
     if (periodButton) periodButton.hidden = true;
     const labels = { diet: '饮食记录', weight: '体重记录', training: '训练记录', calendar: '记录日历' };
-    if (title) title.textContent = labels[resolveRecordsView(data)] || '记录';
+    const nextTitle = labels[resolveRecordsView(data)] || '记录';
+    if (title && title.textContent !== nextTitle) title.textContent = nextTitle;
     if (!overviewLink) {
         overviewLink = root.ownerDocument.createElement('button');
         overviewLink.type = 'button';
@@ -396,12 +398,16 @@ export const recordsFeature = Object.freeze({
             }
             const overviewLink = event.target?.closest?.('[data-v7-records-overview-link]');
             if (overviewLink && root.contains(overviewLink)) {
-                root.dataset.v7RecordsMode = 'overview';
-                root.dataset.v7RecordsOverview = 'true';
-                if (host?.location && host.location.hash !== '#/records') {
-                    host.location.hash = '#/records';
+                if (root.dataset.v7RecordsOverview !== 'true') {
+                    if (typeof data?.backToRecordsOverview === 'function') {
+                        data.backToRecordsOverview();
+                    } else {
+                        root.dataset.v7RecordsMode = 'overview';
+                        root.dataset.v7RecordsOverview = 'true';
+                        if (host?.location) host.location.hash = '#/records';
+                        enhanceRecords(root, data, host);
+                    }
                 }
-                enhanceRecords(root, data, host);
                 return;
             }
             const viewButton = event.target?.closest?.('[data-v7-records-view], [data-health-view]');
@@ -410,19 +416,23 @@ export const recordsFeature = Object.freeze({
                 if (RECORD_VIEWS.has(next)) {
                     root.dataset.v7RecordsMode = 'subview';
                     root.dataset.v7RecordsOverview = 'false';
-                    if (viewButton.dataset.v7RecordsView) {
-                        data?.scrollToHealthView?.(next);
+                    if (viewButton.dataset.v7RecordsView && typeof data?.scrollToHealthView === 'function') {
+                        data.scrollToHealthView(next);
+                    } else {
+                        if (host?.location && host.location.hash !== `#/records/${next}`) {
+                            host.location.hash = `#/records/${next}`;
+                        }
+                        enhanceRecords(root, data, host);
                     }
-                    if (host?.location && host.location.hash !== `#/records/${next}`) {
-                        host.location.hash = `#/records/${next}`;
-                    }
-                    enhanceRecords(root, data, host);
                 }
                 return;
             }
             scheduleEnhance();
         });
-        if (typeof host?.addEventListener === 'function') scope.listen(host, 'hashchange', scheduleEnhance);
+        if (typeof host?.addEventListener === 'function') {
+            scope.listen(host, 'hashchange', scheduleEnhance);
+            scope.listen(host, 'rehab:subroute', () => enhanceRecords(root, data, host));
+        }
 
         const Observer = host.MutationObserver;
         if (Observer) {

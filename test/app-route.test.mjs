@@ -70,7 +70,8 @@ test('appRoute serializes app state without leaking default subroutes', () => {
 
     assert.equal(serialize({ page: 'ai-coach', adviceRange: 'all' }), '/ai/advice?range=all');
     assert.equal(serialize({ page: 'ai-coach', adviceRange: 'today' }), '/ai/advice');
-    assert.equal(serialize({ page: 'records', healthView: 'diet' }), '/records');
+    assert.equal(serialize({ page: 'records', healthView: 'overview' }), '/records');
+    assert.equal(serialize({ page: 'records', healthView: 'diet' }), '/records/diet');
     assert.equal(serialize({ page: 'records', healthView: 'training' }), '/records/training');
     assert.equal(serialize({ page: 'profile', routineView: 'home' }), '/profile');
     assert.equal(serialize({ page: 'profile', routineView: 'sync' }), '/profile/sync');
@@ -245,4 +246,50 @@ test('appRoute.apply updates navStack for deep-linked tabs and subroutes', async
     calls.length = 0;
     await window.appRoute.apply(window.appRoute.parseHash('#/today'));
     assert.deepEqual(calls, [['resetToRoot']]);
+});
+
+test('appRoute.apply triggers subroute DOM re-render and ignores suppressed hashchange', async () => {
+    const context = loadRouteHarness();
+    const { window } = context;
+    const rendered = [];
+    const hashListeners = [];
+    window.addEventListener = (type, fn) => {
+        if (type === 'hashchange') hashListeners.push(fn);
+    };
+    window.data.renderProfilePage = () => rendered.push(['profile', window.data.routineView]);
+    window.data.syncRecordsRouteDom = () => rendered.push(['records', window.data.healthView]);
+    window.data.syncRoutineSubpageNav = () => {};
+    window.data.syncHealthSubtabNav = () => {};
+    window.ui = {
+        beginNavigation() { return 1; },
+        isCurrentNavigation() { return true; },
+        async _activateTab(page) {
+            window.data._activePageId = page;
+            return true;
+        }
+    };
+
+    await window.appRoute.apply(window.appRoute.parseHash('#/records/weight'));
+    await window.appRoute.apply(window.appRoute.parseHash('#/records/diet'));
+    await window.appRoute.apply(window.appRoute.parseHash('#/profile/ai'));
+    await window.appRoute.apply(window.appRoute.parseHash('#/profile'));
+    assert.deepEqual(rendered, [
+        ['records', 'weight'],
+        ['records', 'diet'],
+        ['profile', 'ai'],
+        ['profile', 'home']
+    ]);
+
+    rendered.length = 0;
+    window.appRoute.init();
+    window.location.hash = '#/records/calendar';
+    window.navStack = { _suppress: false, _handlingPop: true };
+    hashListeners.forEach((fn) => fn());
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(rendered, []);
+
+    window.navStack._handlingPop = false;
+    hashListeners.forEach((fn) => fn());
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(rendered, [['records', 'calendar']]);
 });

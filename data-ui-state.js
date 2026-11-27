@@ -295,6 +295,7 @@
             this.syncRoutineSubpageNav?.(next);
             this.renderRoutines();
             window.appRoute?.syncFromState?.();
+            if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('rehab:subroute'));
         },
 
         syncRoutineSubpageNav(view) {
@@ -307,10 +308,20 @@
             window.navStack?.open?.('subtab', 'routine', () => {
                     this._closingRoutineSubpage = true;
                     this.routineView = 'home';
+                    window.appRoute?.syncFromState?.();
                     this.renderRoutines?.();
+                    if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('rehab:subroute'));
                     this._closingRoutineSubpage = false;
                     return true;
                 });
+        },
+
+        backToProfileHome() {
+            if (window.navStack?.find?.('subtab', 'routine') > 0) {
+                window.navStack.close('subtab', 'routine');
+                return;
+            }
+            this.setRoutineView('home');
         },
 
         routineViewOrder() {
@@ -731,7 +742,8 @@
                     return `<div class="md-card" style="padding:16px"><strong>${view} 面板加载失败</strong><p style="margin-top:8px;color:var(--md-sys-on-surface-variant);font-size:12px">请下拉刷新页面，或在控制台查看 [render] 错误日志</p></div>`;
                 }
             };
-            const activeView = this.healthView || this.healthViewOrder()[0];
+            const order = this.healthViewOrder();
+            const activeView = order.includes(this.healthView) ? this.healthView : order[0];
             return `<div id="healthSwipeDeck" class="health-swipe-deck v7-records-view-host" data-v7-single-view="true">
             <section class="health-swipe-page is-active" data-health-page="${activeView}" data-health-active="true">${renderOne(activeView)}</section>
         </div>`;
@@ -748,12 +760,16 @@
         },
 
         scrollToHealthView(view) {
+            if (!view || view === 'overview') {
+                this.backToRecordsOverview();
+                return;
+            }
             const order = this.healthViewOrder();
             const index = order.indexOf(view);
             if (index < 0) return;
             this.captureAdviceDraft?.();
             this.healthView = view;
-            const recordsRoot = document.getElementById('records');
+            const recordsRoot = typeof document !== 'undefined' ? document.getElementById('records') : null;
             if (recordsRoot?.dataset) {
                 recordsRoot.dataset.v7RecordsMode = 'subview';
                 recordsRoot.dataset.v7RecordsOverview = 'false';
@@ -763,30 +779,68 @@
             this.syncHealthSubtabNav(view);
             this.updateHealthTabActive();
             this.syncHealthSwipeActive(view);
-            const deck = document.getElementById('healthSwipeDeck');
+            const deck = typeof document !== 'undefined' ? document.getElementById('healthSwipeDeck') : null;
             if (!deck || deck.dataset.v7SingleView === 'true') {
                 this.renderRecordsPage();
                 window.appRoute?.syncFromState?.();
+                if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('rehab:subroute'));
                 return;
             }
             deck.scrollLeft = index * deck.clientWidth;
             if (view === 'diet') requestAnimationFrame(() => this.autoResizeDietInput?.());
             window.appRoute?.syncFromState?.();
+            if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('rehab:subroute'));
         },
 
         syncHealthSubtabNav(view) {
             if (this._closingHealthSubtab) return;
-            if (view === 'diet') {
+            if (!view || view === 'overview') {
                 window.navStack?.popType?.('subtab');
                 return;
             }
             window.navStack?.open?.('subtab', 'health', () => {
                     this._closingHealthSubtab = true;
-                    this.healthView = 'diet';
-                    this.renderHistory();
+                    this.healthView = 'overview';
+                    const r = typeof document !== 'undefined' ? document.getElementById('records') : null;
+                    if (r?.dataset) {
+                        r.dataset.v7RecordsMode = 'overview';
+                        r.dataset.v7RecordsOverview = 'true';
+                    }
+                    window.appRoute?.syncFromState?.();
+                    this.renderHistory?.();
+                    if (r?.dataset) {
+                        r.dataset.v7RecordsMode = 'overview';
+                        r.dataset.v7RecordsOverview = 'true';
+                    }
+                    if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('rehab:subroute'));
                     this._closingHealthSubtab = false;
                     return true;
                 });
+        },
+
+        syncRecordsRouteDom() {
+            const order = this.healthViewOrder();
+            const view = order.includes(this.healthView) ? this.healthView : 'overview';
+            const isOverview = view === 'overview';
+            const root = typeof document !== 'undefined' ? document.getElementById('records') : null;
+            if (root?.dataset) {
+                root.dataset.v7RecordsMode = isOverview ? 'overview' : 'subview';
+                root.dataset.v7RecordsOverview = String(isOverview);
+                root.dataset.v7RecordsView = isOverview ? order[0] : view;
+            }
+            if (!isOverview) this.ensureHealthViewCss?.(view);
+            this.renderRecordsPage?.();
+            if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('rehab:subroute'));
+        },
+
+        backToRecordsOverview() {
+            if (window.navStack?.find?.('subtab', 'health') > 0) {
+                window.navStack.close('subtab', 'health');
+                return;
+            }
+            this.healthView = 'overview';
+            this.syncRecordsRouteDom();
+            window.appRoute?.syncFromState?.();
         },
 
         syncHealthDeckPosition(smooth = false) {

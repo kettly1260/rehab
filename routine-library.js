@@ -677,7 +677,7 @@
             content.classList.toggle('hidden', !showContent);
             if (showContent) {
                 const pageTitle = view === 'weightloss' ? '目标指导' : '方案 / 动作库';
-                const backBtn = `<div class="profile-v6-back-row"><button class="profile-v6-back-btn" onclick="data.setRoutineView('home');data.renderProfilePage?.()" type="button" aria-label="返回"><span class="material-symbols-rounded">arrow_back</span></button><strong class="profile-v6-back-title">${pageTitle}</strong></div>`;
+                const backBtn = `<div class="profile-v6-back-row"><button class="profile-v6-back-btn" onclick="data.backToProfileHome?.()" type="button" aria-label="返回"><span class="material-symbols-rounded">arrow_back</span></button><strong class="profile-v6-back-title">${pageTitle}</strong></div>`;
                 if (view === 'library') {
                     content.innerHTML =
                         backBtn +
@@ -697,7 +697,7 @@
             if (showSettings) {
                 const settingTitle =
                     view === 'ai' ? 'AI 设置' : view === 'sync' ? '云端同步' : '实验功能';
-                const backBtn = `<div class="profile-v6-back-row"><button class="profile-v6-back-btn" onclick="data.setRoutineView('home');data.renderProfilePage?.()" type="button" aria-label="返回"><span class="material-symbols-rounded">arrow_back</span></button><strong class="profile-v6-back-title">${settingTitle}</strong></div>`;
+                const backBtn = `<div class="profile-v6-back-row"><button class="profile-v6-back-btn" onclick="data.backToProfileHome?.()" type="button" aria-label="返回"><span class="material-symbols-rounded">arrow_back</span></button><strong class="profile-v6-back-title">${settingTitle}</strong></div>`;
                 settings.insertAdjacentHTML('afterbegin', backBtn);
                 this.syncExperimentSettingsUi?.();
             }
@@ -706,6 +706,9 @@
                 content.classList.remove('profile-view-forward', 'profile-view-back');
                 settings?.classList.remove('profile-view-forward', 'profile-view-back');
             }, 360);
+            if (typeof CustomEvent === 'function' && typeof window !== 'undefined') {
+                window.dispatchEvent?.(new CustomEvent('rehab:subroute'));
+            }
         },
 
         bindLibraryActions(root) {

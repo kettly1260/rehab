@@ -258,6 +258,7 @@ export const profileFeature = Object.freeze({
         scope.listen(root, 'click', scheduleEnhance);
         scope.listen(root, 'input', scheduleEnhance);
         scope.listen(host, 'profile:updated', scheduleEnhance);
+        scope.listen(host, 'rehab:subroute', () => enhanceProfile(root, data));
         const Observer = host.MutationObserver;
         if (Observer) {
             const observer = new Observer(scheduleEnhance);

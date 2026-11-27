@@ -1,33 +1,23 @@
 // @ts-nocheck
 (function () {
     const TOP_LEVEL = ['today', 'workout', 'records', 'ai-coach', 'profile'];
-    const HEALTH_VIEWS = ['diet', 'weight', 'training', 'calendar'];
+    const HEALTH_VIEWS = ['overview', 'diet', 'weight', 'training', 'calendar'];
     const PROFILE_VIEWS = ['home', 'library', 'weightloss', 'ai', 'sync', 'experiments'];
     const ADVICE_RANGES = ['today', 'week', 'month', 'all'];
 
-    function stripHash(hash) {
-        return String(hash || '').replace(/^#/, '').replace(/^!/, '').replace(/^\/?/, '');
-    }
-
-    function decodePart(value) {
-        try { return decodeURIComponent(String(value || '').trim()); }
-        catch { return String(value || '').trim(); }
-    }
-
     function normalizePage(value) {
-        const page = String(value || '').trim();
-        if (page === 'ai' || page === 'advice') return 'ai-coach';
-        if (page === 'me') return 'profile';
-        if (page === 'training') return 'workout';
+        const raw = String(value || '').trim();
+        const page = ({ ai: 'ai-coach', advice: 'ai-coach', me: 'profile', training: 'workout' })[raw] || raw;
         return TOP_LEVEL.includes(page) ? page : 'today';
     }
 
     function parseHash(hash) {
-        const raw = stripHash(hash);
+        const raw = String(hash || '').replace(/^#/, '').replace(/^!/, '').replace(/^\/?/, '');
         const [pathPart, queryPart = ''] = raw.split('?');
-        const parts = pathPart.split('/').map(decodePart).filter(Boolean);
-        const first = parts[0] || 'today';
-        const page = normalizePage(first);
+        const parts = pathPart.split('/').map((v) => {
+            try { return decodeURIComponent(v.trim()); } catch { return v.trim(); }
+        }).filter(Boolean);
+        const page = normalizePage(parts[0] || 'today');
         const query = new URLSearchParams(queryPart);
         const route = { page };
 
@@ -37,39 +27,23 @@
             if (ADVICE_RANGES.includes(range)) route.adviceRange = range;
             return route;
         }
-
-        if (page === 'records') {
-            const view = parts[1] || query.get('view') || '';
-            if (HEALTH_VIEWS.includes(view)) route.healthView = view;
-            return route;
-        }
-
-        if (page === 'profile') {
-            const view = parts[1] || query.get('view') || '';
-            if (PROFILE_VIEWS.includes(view)) route.routineView = view;
-            return route;
-        }
-
+        const view = parts[1] || query.get('view') || '';
+        if (page === 'records' && HEALTH_VIEWS.includes(view)) route.healthView = view;
+        if (page === 'profile' && PROFILE_VIEWS.includes(view)) route.routineView = view;
         return route;
     }
 
     function serializeRoute(route = {}) {
         const page = normalizePage(route.page);
         if (page === 'ai-coach') {
-            const params = new URLSearchParams();
-            if (ADVICE_RANGES.includes(route.adviceRange) && route.adviceRange !== 'today') params.set('range', route.adviceRange);
-            const suffix = params.toString();
-            return '/ai/advice' + (suffix ? '?' + suffix : '');
+            return '/ai/advice' + (ADVICE_RANGES.includes(route.adviceRange) && route.adviceRange !== 'today' ? '?range=' + route.adviceRange : '');
         }
-        if (page === 'records') {
-            const view = HEALTH_VIEWS.includes(route.healthView) && route.healthView !== 'diet' ? '/' + route.healthView : '';
-            return '/records' + view;
-        }
-        if (page === 'profile') {
-            const view = PROFILE_VIEWS.includes(route.routineView) && route.routineView !== 'home' ? '/' + route.routineView : '';
-            return '/profile' + view;
-        }
-        return '/' + page;
+        const sub = page === 'records'
+            ? (HEALTH_VIEWS.includes(route.healthView) && route.healthView !== 'overview' ? route.healthView : '')
+            : page === 'profile'
+                ? (PROFILE_VIEWS.includes(route.routineView) && route.routineView !== 'home' ? route.routineView : '')
+                : '';
+        return '/' + page + (sub ? '/' + sub : '');
     }
 
     function currentRouteFromState() {
@@ -112,40 +86,44 @@
         },
 
         async apply(route, options = {}) {
-            if (!window.ui || !window.data) return;
+            const d = window.data;
+            if (!window.ui || !d) return;
             const intentToken = options.intentToken ?? this.beginNavigation();
             const navigationToken = window.ui.beginNavigation?.();
             const next = route || parseHash(window.location.hash);
             const page = normalizePage(next.page);
-            const navIndex = { today: 0, workout: 1, records: 2, 'ai-coach': 3, profile: 4 }[page] || 0;
-            const nav = document.querySelectorAll('.nav-item')[navIndex];
+            const nav = document.querySelectorAll('.nav-item')[Math.max(0, TOP_LEVEL.indexOf(page))];
             this._applying = true;
             this._applyingToken = intentToken;
+            const isStale = () => intentToken !== this._intentToken || (navigationToken != null && !window.ui.isCurrentNavigation?.(navigationToken));
             try {
-                // FIND-08: write subroute only after navigation generation is claimed by this apply.
-                // Values are staged locally; commit only when token still current after activate.
-                const stagedHealth = page === 'records' ? (next.healthView || 'diet') : null;
+                // FIND-08
+                const prevAdvice = d.adviceRange;
+                const stagedHealth = page === 'records' ? (next.healthView || 'overview') : null;
                 const stagedRoutine = page === 'profile' ? (next.routineView || 'home') : null;
                 const stagedAdvice = page === 'ai-coach' ? (next.adviceRange || 'today') : null;
-                // FIND-09: route-bound (data-rl-modal) dialogs close on tab change.
-                if (!options.preserveModal) {
-                    window.data?._closeActiveModalInternal?.();
-                }
+                // FIND-09
+                if (!options.preserveModal) d._closeActiveModalInternal?.();
                 const activated = await window.ui._activateTab(page, nav, { preserveSubroute: true, navigationToken });
-                if (intentToken !== this._intentToken || (navigationToken != null && !window.ui.isCurrentNavigation?.(navigationToken))) return false;
-                if (activated === false) return false;
+                if (isStale() || activated === false) return false;
                 if (stagedHealth != null) window.data.healthView = stagedHealth;
-                if (stagedRoutine != null) window.data.routineView = stagedRoutine;
-                if (stagedAdvice != null) window.data.adviceRange = stagedAdvice;
-                // Deep-link / hash paths must maintain the same stack contract as ui.tab.
+                if (stagedRoutine != null) d.routineView = stagedRoutine;
+                if (stagedAdvice != null) d.adviceRange = stagedAdvice;
                 if (page === 'today') window.navStack?.resetToRoot?.();
                 else window.navStack?.replaceTopOrPushTab?.(page);
-                if (page === 'profile') window.data.syncRoutineSubpageNav?.(window.data.routineView || 'home');
-                else if (page === 'records') window.data.syncHealthSubtabNav?.(window.data.healthView || 'diet');
+                if (page === 'profile') {
+                    d.syncRoutineSubpageNav?.(d.routineView || 'home');
+                    d.renderProfilePage?.();
+                } else if (page === 'records') {
+                    d.syncHealthSubtabNav?.(d.healthView || 'overview');
+                    d.syncRecordsRouteDom?.();
+                } else if (page === 'ai-coach' && prevAdvice !== d.adviceRange) {
+                    d.renderAiCoachPage?.();
+                }
             } finally {
                 if (this._applyingToken === intentToken) this._applying = false;
             }
-            if (intentToken !== this._intentToken || (navigationToken != null && !window.ui.isCurrentNavigation?.(navigationToken))) return false;
+            if (isStale()) return false;
             this.syncFromState();
             return true;
         },
@@ -156,7 +134,10 @@
 
         init() {
             if (!window.location.hash) replaceHash('/today');
-            window.addEventListener('hashchange', () => this.applyCurrent());
+            window.addEventListener('hashchange', () => {
+                if (window.navStack?._suppress || window.navStack?._handlingPop) return;
+                this.applyCurrent();
+            });
         }
     };
 

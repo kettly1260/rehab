@@ -27,7 +27,7 @@ export function parseV7Hash(hash = '') {
     const query = new URLSearchParams(queryPart);
     const route = { page };
 
-    if (page === 'records') route.healthView = parts[1] || query.get('view') || 'diet';
+    if (page === 'records') route.healthView = parts[1] || query.get('view') || 'overview';
     if (page === 'profile') route.routineView = parts[1] || query.get('view') || 'home';
     if (page === 'ai-coach') route.adviceRange = query.get('range') || parts[2] || 'today';
     return route;
