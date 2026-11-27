@@ -1506,7 +1506,8 @@ const advicePanel = {
 
     chooseAdviceModel(profileId, provider, model) {
         const profile = (ai.cfg.profiles || []).find(p => p.id === profileId) || null;
-        if (!profile || !ai.apiKeyFor(profile.id)) {
+        const hasCreds = ai.hasProfileCredentials ? ai.hasProfileCredentials(profile) : !!ai.apiKeyFor?.(profile?.id);
+        if (!profile || !hasCreds) {
             toast.show('该提供商未配置 API Key', 'error');
             return;
         }
@@ -1579,7 +1580,7 @@ const advicePanel = {
                 model: effective.model,
                 label: effective.model,
                 tag: '默认模型',
-                disabled: !effective.apiKey
+                disabled: !effective.apiKey && (ai.requiresApiKey ? ai.requiresApiKey(effective.provider) : true)
             });
         }
         const restore = `<button class="md-btn md-btn-tonal" onclick="ai.resetTaskRoute?.('${this.escapeHtml(taskId)}').then(()=>{data.closeAdviceModelPicker?.();data.rerenderAdvicePanel?.();})" type="button">恢复默认</button>`;

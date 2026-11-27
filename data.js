@@ -19,7 +19,7 @@ const data = {
         aiTemplateActiveId: '',
         aiTrash: [],
         aiRetryMode: 'versioned',
-        prefs: { haptics: true, experiments: { miScaleBle: false } },
+        prefs: { haptics: true, experiments: { miScaleBle: false, acpAgent: false } },
         weeklyPlan: {},
         aiCipher: null,
         libraryView: 'actions',

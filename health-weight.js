@@ -51,10 +51,7 @@
         },
 
         syncExperimentSettingsUi() {
-            var toggle = document.getElementById('miScaleExperimentToggle');
-            if (!toggle) return;
-            toggle.checked = this.isMiScaleExperimentEnabled();
-            toggle.closest?.('.md-switch')?.setAttribute('aria-checked', String(toggle.checked));
+            window.dataUiState?.syncExperimentSettingsUi?.call(this);
         },
 
         addWeight() {

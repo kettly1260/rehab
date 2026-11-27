@@ -32,14 +32,15 @@ Object.assign(ai, {
         const apiKey = (document.getElementById('aiApiKey')?.value || '').trim() || this.apiKeyFor(profileId);
         const provider = this.normalizeProvider(document.getElementById('aiProvider')?.value || this.cfg.provider || 'openai');
         if (!baseUrl) return alert('请先填写 Base URL');
-        if (!apiKey) return alert('请先填写 API Key');
+        if (!apiKey && (this.requiresApiKey ? this.requiresApiKey(provider) : true)) return alert('请先填写 API Key');
         const statusEl = document.getElementById('aiFetchStatus');
         if (statusEl) statusEl.textContent = '获取模型列表中...';
         try {
             await this.loadVisionWhitelist();
             await this.loadModelCatalogPure();
             let models = [];
-            if (provider === 'gemini') models = await this.fetchGeminiModels(baseUrl, apiKey);
+            if (provider === 'acp') models = await this.fetchAcpModels(baseUrl, apiKey);
+            else if (provider === 'gemini') models = await this.fetchGeminiModels(baseUrl, apiKey);
             else if (provider === 'claude') models = await this.fetchClaudeModels(baseUrl, apiKey);
             else models = await this.fetchOpenAIModels(baseUrl, apiKey);
             this.replaceModelSnapshot(profileId, models, {
@@ -53,6 +54,10 @@ Object.assign(ai, {
         } catch (e) {
             if (statusEl) statusEl.textContent = '获取失败: ' + (window.toast ? toast.sanitize(e) : e.message);
         }
+    },
+
+    async fetchAcpModels(baseUrl, apiKey = '', cwd = '.') {
+        return (await this._acp()).discoverModels({ baseUrl, apiKey, cwd });
     },
 
     async fetchOpenAIModels(baseUrl, apiKey) {

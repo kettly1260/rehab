@@ -147,7 +147,8 @@ Object.assign(ai, {
                     if (options.stream) return this.callStream(messages, maxTokens, requestOpts.onToken, requestOpts);
                     return this.call(messages, maxTokens, requestOpts);
                 };
-                const result = window.searchToolLoop?.executeTask
+                const useSearchLoop = effective.provider !== 'acp' && !!window.searchToolLoop?.executeTask;
+                const result = useSearchLoop
                     ? await window.searchToolLoop.executeTask({
                         effective, messages, maxTokens, requestOpts, hasImage,
                         disableNetworkSearch: options.disableNetworkSearch === true,
@@ -554,32 +555,49 @@ Object.assign(ai, {
         return window.foodEvidence?.verifyWithAi?.(options) || null;
     },
 
-    async call(messages, maxTokens = 2000, opts = {}) {
-        const effective = this._effectiveConfigForRequest(opts);
+    _requireKey(effective) {
         if (!effective.enabled) throw new Error('请先在设置中配置 AI 接口');
         const key = effective.apiKey;
-        if (!key) throw new Error('请先在当前 AI 配置中填写 API Key');
         const provider = effective.provider || 'openai';
-        const timeout = this._makeTimeoutSignal(opts.signal, this._resolveTimeoutMs(opts, maxTokens));
-        try {
-            timeout.signal.throwIfAborted?.();
-            if (provider === 'claude')           return await this._callClaude(messages, maxTokens, key, false, null, effective, timeout.signal, opts);
-            if (provider === 'openai-responses') return await this._callOpenAIResponses(messages, maxTokens, key, false, null, effective, timeout.signal, opts);
-            if (provider === 'gemini')           return await this._callGemini(messages, maxTokens, key, false, null, effective, timeout.signal, opts);
-            return await this._callOpenAIChat(messages, maxTokens, key, false, null, effective, timeout.signal, opts);
-        } catch (e) {
-            if (e?.name === 'AbortError') {
-                const wasTimeout = timeout.wasTimeout();
-                throw this._makeAiError(this._timeoutErrorMessage(wasTimeout, timeout.timeoutMs), {
-                    code: wasTimeout ? 'AI_TIMEOUT' : 'AI_CANCELLED',
-                    cause: e
-                });
-            }
-            if (e instanceof TypeError) throw this._makeAiError(e.message || 'NETWORK_ERROR', { code: 'NETWORK_ERROR', cause: e });
-            throw e;
-        } finally {
-            timeout.cleanup();
+        if (!key && this.requiresApiKey?.(provider) !== false) throw new Error('请先在当前 AI 配置中填写 API Key');
+        return { key, provider };
+    },
+
+    _wrapCallError(e, timeout, opts = {}) {
+        if (e?.name === 'AbortError' || timeout.signal?.aborted || opts.signal?.aborted) {
+            const wasTimeout = timeout.wasTimeout();
+            return this._makeAiError(this._timeoutErrorMessage(wasTimeout, timeout.timeoutMs), {
+                code: wasTimeout ? 'AI_TIMEOUT' : 'AI_CANCELLED',
+                cause: e
+            });
         }
+        if (e instanceof TypeError) return this._makeAiError(e.message || 'NETWORK_ERROR', { code: 'NETWORK_ERROR', cause: e });
+        return e;
+    },
+
+    _callCore(messages, maxTokens = 2000, stream = false, onToken = null, opts = {}) {
+        const effective = this._effectiveConfigForRequest(opts);
+        const { key, provider } = this._requireKey(effective);
+        const timeout = this._makeTimeoutSignal(opts.signal, this._resolveTimeoutMs(opts, maxTokens));
+        const streamCb = stream ? (...args) => { timeout.refresh?.(); return onToken?.(...args); } : null;
+        return (async () => {
+            try {
+                timeout.signal.throwIfAborted?.();
+                if (provider === 'acp')              return await (await this._acp()).callFromAi({ messages, effective, key, stream, onToken: streamCb, opts, signal: timeout.signal });
+                if (provider === 'claude')           return await this._callClaude(messages, maxTokens, key, stream, streamCb, effective, timeout.signal, opts);
+                if (provider === 'openai-responses') return await this._callOpenAIResponses(messages, maxTokens, key, stream, streamCb, effective, timeout.signal, opts);
+                if (provider === 'gemini')           return await this._callGemini(messages, maxTokens, key, stream, streamCb, effective, timeout.signal, opts);
+                return await this._callOpenAIChat(messages, maxTokens, key, stream, streamCb, effective, timeout.signal, opts);
+            } catch (e) {
+                throw this._wrapCallError(e, timeout, opts);
+            } finally {
+                timeout.cleanup();
+            }
+        })();
+    },
+
+    call(messages, maxTokens = 2000, opts = {}) {
+        return this._callCore(messages, maxTokens, false, null, opts);
     },
 
     async _blobToDataUrl(blob) {
@@ -878,26 +896,19 @@ Object.assign(ai, {
 
     async callVisionTextImage(promptText, imageFile, maxTokens = 2000, systemText = '', opts = {}) {
         const effective = this._effectiveConfigForRequest(opts);
-        if (!effective.enabled) throw new Error('请先在设置中配置 AI 接口');
-        const key = effective.apiKey;
-        if (!key) throw new Error('请先在当前 AI 配置中填写 API Key');
-        const provider = effective.provider || 'openai';
+        const { key, provider } = this._requireKey(effective);
         const timeout = this._makeTimeoutSignal(opts.signal, this._resolveTimeoutMs(opts, maxTokens));
         try {
             const img = await this.prepareVisionImage(imageFile, { maxDimension: 1024, outMime: 'image/jpeg', quality: 0.85, onProgress: opts.onProgress });
             timeout.signal.throwIfAborted?.();
             opts.onProgress?.({ stage: 'request' });
+            if (provider === 'acp') return await (await this._acp()).callFromAi({ effective, key, stream: Boolean(opts.stream), onToken: opts.onToken, opts: { ...opts, promptText, systemText, acpImage: img }, signal: timeout.signal });
             if (provider === 'claude') return await this._callClaudeVision(promptText, img, maxTokens, key, effective, systemText, timeout.signal, opts);
             if (provider === 'openai-responses') return await this._callOpenAIResponsesVision(promptText, img, maxTokens, key, effective, systemText, timeout.signal, opts);
             if (provider === 'gemini') return await this._callGeminiVision(promptText, img, maxTokens, key, effective, systemText, timeout.signal, opts);
             return await this._callOpenAIChatVision(promptText, img, maxTokens, key, effective, systemText, timeout.signal, opts);
         } catch (e) {
-            if (e?.name === 'AbortError') {
-                const wasTimeout = timeout.wasTimeout();
-                throw this._makeAiError(this._timeoutErrorMessage(wasTimeout, timeout.timeoutMs), { code: wasTimeout ? 'AI_TIMEOUT' : 'AI_CANCELLED', cause: e });
-            }
-            if (e instanceof TypeError) throw this._makeAiError(e.message || 'NETWORK_ERROR', { code: 'NETWORK_ERROR', cause: e });
-            throw e;
+            throw this._wrapCallError(e, timeout, opts);
         } finally {
             timeout.cleanup();
         }
@@ -920,36 +931,8 @@ Object.assign(ai, {
         return await this.callVisionTextImage(promptText, images[0].file, maxTokens, systemText, opts);
     },
 
-    async callStream(messages, maxTokens = 2000, onToken = () => {}, opts = {}) {
-        const effective = this._effectiveConfigForRequest(opts);
-        if (!effective.enabled) throw new Error('请先在设置中配置 AI 接口');
-        const key = effective.apiKey;
-        if (!key) throw new Error('请先在当前 AI 配置中填写 API Key');
-        const provider = effective.provider || 'openai';
-        const timeout = this._makeTimeoutSignal(opts.signal, this._resolveTimeoutMs(opts, maxTokens));
-        const onStreamToken = (...args) => {
-            timeout.refresh?.();
-            return onToken(...args);
-        };
-        try {
-            timeout.signal.throwIfAborted?.();
-            if (provider === 'claude')           return await this._callClaude(messages, maxTokens, key, true, onStreamToken, effective, timeout.signal, opts);
-            if (provider === 'openai-responses') return await this._callOpenAIResponses(messages, maxTokens, key, true, onStreamToken, effective, timeout.signal, opts);
-            if (provider === 'gemini')           return await this._callGemini(messages, maxTokens, key, true, onStreamToken, effective, timeout.signal, opts);
-            return await this._callOpenAIChat(messages, maxTokens, key, true, onStreamToken, effective, timeout.signal, opts);
-        } catch (e) {
-            if (e?.name === 'AbortError' || timeout.signal?.aborted || opts.signal?.aborted) {
-                const wasTimeout = timeout.wasTimeout();
-                throw this._makeAiError(this._timeoutErrorMessage(wasTimeout, timeout.timeoutMs), {
-                    code: wasTimeout ? 'AI_TIMEOUT' : 'AI_CANCELLED',
-                    cause: e
-                });
-            }
-            if (e instanceof TypeError) throw this._makeAiError(e.message || 'NETWORK_ERROR', { code: 'NETWORK_ERROR', cause: e });
-            throw e;
-        } finally {
-            timeout.cleanup();
-        }
+    callStream(messages, maxTokens = 2000, onToken = () => {}, opts = {}) {
+        return this._callCore(messages, maxTokens, true, onToken, opts);
     },
 
     async _callOpenAIChatVision(promptText, img, maxTokens, key, effective, systemText = '', signal = null, requestOpts = {}) {

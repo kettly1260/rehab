@@ -37,12 +37,20 @@
         ) || null;
     }
 
+    function pluginEnabled(provider = '') {
+        return ai.isProviderPluginEnabled ? ai.isProviderPluginEnabled(provider) : true;
+    }
+
+    function profileUsable(profile) {
+        return !!profile && pluginEnabled(profile.provider) && (ai.hasProfileCredentials ? ai.hasProfileCredentials(profile) : !!ai.apiKeyFor?.(profile.id));
+    }
+
     function defaultPrimary() {
         const profile = profileForId(ai.cfg.activeProfileId)
-            || ai.cfg.profiles?.find(item => item.enabled !== false && item.archived !== true)
+            || ai.cfg.profiles?.find(item => item.enabled !== false && item.archived !== true && pluginEnabled(item.provider))
             || null;
         const modelId = String(profile?.model || ai.cfg.model || '').trim();
-        return profile?.id && modelId ? { profileId: profile.id, modelId } : null;
+        return profile?.id && modelId && pluginEnabled(profile.provider) ? { profileId: profile.id, modelId } : null;
     }
 
     Object.assign(ai, {
@@ -129,7 +137,7 @@
             const rows = [];
             const seen = new Set();
             const add = (profile, modelId, model = null) => {
-                if (!profile?.id || profile.enabled === false || profile.archived === true || !modelId || !this.apiKeyFor?.(profile.id)) return;
+                if (!profile?.id || profile.enabled === false || profile.archived === true || !modelId || !profileUsable(profile)) return;
                 const capabilities = model?.capabilities || {};
                 const key = `${profile.id}::${modelId}`;
                 if (seen.has(key)) return;
@@ -182,11 +190,12 @@
                 model: modelId,
                 modelId,
                 baseUrl: profile?.baseUrl || this.cfg.baseUrl || '',
+                acpCwd: profile?.acpCwd || '',
                 extraVisionKeywords: profile?.extraVisionKeywords || this.cfg.extraVisionKeywords || '',
                 reasoningDepth: route.reasoningDepth || 'auto',
                 capabilities: model?.capabilities || {},
                 network,
-                enabled: !!(profile && profile.enabled !== false && profile.archived !== true && profile.baseUrl && modelId && model),
+                enabled: !!(profile && profile.enabled !== false && profile.archived !== true && profile.baseUrl && modelId && model && profileUsable(profile)),
                 apiKey: profile?.id ? this.apiKeyFor(profile.id) : ''
             };
         },

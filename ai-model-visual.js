@@ -9,7 +9,7 @@
     const COMPACT_WRAPPER_RE = /^(?:claude|anthropic|openai|gpt|chatgpt|google|gemini|deepseek)(?:[-_\s]+)/i;
     function detect(value='') {
         const s=String(value||'').toLowerCase();
-        const rules=[[/grok|x-ai|\bxai\b/,'grok','Grok','G'],[/gemini|google/,'gemini','Gemini','Gem'],[/deepseek/,'deepseek','DeepSeek','DS'],[/claude|anthropic/,'claude','Claude','C'],[/qwen|通义|tongyi/,'qwen','Qwen','Q'],[/doubao|豆包|volc|火山/,'doubao','豆包','豆'],[/kimi|moonshot|moon/,'kimi','Kimi','K'],[/minimax/,'minimax','MiniMax','MM'],[/mimo/,'mimo','Mimo','Mi'],[/glm|chatglm|zhipu|智谱/,'glm','GLM','GLM'],[/gpt|openai|chatgpt|\bo[134]\b|o1|o3|o4/,'openai','OpenAI','GPT']];
+        const rules=[[/antigravity|\bacp\b/,'gemini','Antigravity','AG'],[/grok|x-ai|\bxai\b/,'grok','Grok','G'],[/gemini|google/,'gemini','Gemini','Gem'],[/deepseek/,'deepseek','DeepSeek','DS'],[/claude|anthropic/,'claude','Claude','C'],[/qwen|通义|tongyi/,'qwen','Qwen','Q'],[/doubao|豆包|volc|火山/,'doubao','豆包','豆'],[/kimi|moonshot|moon/,'kimi','Kimi','K'],[/minimax/,'minimax','MiniMax','MM'],[/mimo/,'mimo','Mimo','Mi'],[/glm|chatglm|zhipu|智谱/,'glm','GLM','GLM'],[/gpt|openai|chatgpt|\bo[134]\b|o1|o3|o4/,'openai','OpenAI','GPT']];
         const found=rules.find(([re])=>re.test(s)); return found ? {key:found[1],label:found[2],mark:found[3]} : {key:'generic',label:'AI 模型',mark:'AI'};
     }
     function normalizeKey(value=''){ return String(value||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,''); }

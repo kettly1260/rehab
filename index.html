@@ -53,7 +53,7 @@
         (function installNonBlockingStartup() {
             'use strict';
 
-            const releaseVersion = '461';
+            const releaseVersion = '463';
             let applicationLaunchStarted = false;
 
             function acknowledgeReleasePage() {
@@ -420,8 +420,8 @@
         })();
         /* APP_STARTUP_NON_BLOCKING_BOOT_END */
     </script>
-    <link rel="preload" data-rehab-font-preload="primary" data-href="assets/material-symbols-rounded.woff2?v=461" as="font" type="font/woff2" crossorigin>
-    <link data-rehab-stylesheet="primary" data-href="build/generated.css?v=461">
+    <link rel="preload" data-rehab-font-preload="primary" data-href="assets/material-symbols-rounded.woff2?v=463" as="font" type="font/woff2" crossorigin>
+    <link data-rehab-stylesheet="primary" data-href="build/generated.css?v=463">
 </head>
 <body>
     <script>
@@ -761,6 +761,14 @@
                         <span><span class="material-symbols-rounded" style="font-size:18px;vertical-align:middle;margin-right:6px">monitor_weight</span>小米体重秤网页读取<br><small>实验性：依赖 Android Chrome、HTTPS、Web Bluetooth 扫描能力，可能无法发现设备。</small></span>
                         <span class="switch-track"><input type="checkbox" id="miScaleExperimentToggle" onchange="data.toggleMiScaleExperiment?.(this.checked)" data-pref-sync="mi-scale-experiment"><span class="switch-thumb"></span></span>
                     </label>
+                    <div class="md-divider"></div>
+                    <label class="md-switch" role="switch" aria-label="开启远程 Antigravity ACP 插件">
+                        <span><span class="material-symbols-rounded" style="font-size:18px;vertical-align:middle;margin-right:6px">account_tree</span>远程 Antigravity ACP 插件<br><small>可选插件：通过 WebSocket 原生 ACP 协议直连远端 agy acp，在教练聊天窗切换远程 Agent 模型并附带上下文。</small></span>
+                        <span class="switch-track"><input type="checkbox" id="acpExperimentToggle" onchange="data.toggleAcpPlugin?.(this.checked)" data-pref-sync="acp-agent-experiment"><span class="switch-thumb"></span></span>
+                    </label>
+                    <div id="acpExperimentQuickAction" class="md-row hidden" style="margin-top:10px">
+                        <button class="md-btn md-btn-tonal" type="button" onclick="data.setRoutineView('ai');data.renderProfilePage?.();window.aiProviderManager?.open()"><span class="material-symbols-rounded">link</span> 前往 AI 供应商配置远程 ACP</button>
+                    </div>
                 </div>
                 <div class="md-card sync-card" data-settings="sync">
                     <div class="md-field">
@@ -919,7 +927,7 @@
         (function earlyUpgradeOverlay() {
             try {
                 const url = new URL(window.location.href);
-                if (url.searchParams.get('__rehab_upgrade') !== '461') return;
+                if (url.searchParams.get('__rehab_upgrade') !== '463') return;
                 const el = document.createElement('div');
                 el.id = 'rehabUpgradeOverlay';
                 el.setAttribute('role', 'alertdialog');
@@ -939,27 +947,27 @@
         })();
     </script>
 
-    <script data-rehab-entry data-kind="classic" data-src="m3e-ripple.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="toast.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="error-bus.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="i18n.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="theme.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="render-safe.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="nav-stack.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="app-route.js?v=461"></script>
-    <script data-rehab-entry data-kind="module" data-src="data-utils-pure.js?v=461"></script>
-    <script data-rehab-entry data-kind="module" data-src="action-taxonomy-pure.js?v=461"></script>
-    <script data-rehab-entry data-kind="module" data-src="action-identity.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-utils.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="storage/idb.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="storage/migrate.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-records.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-schema.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-store.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-ui-core.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data.js?v=461"></script>
-    <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=461"></script>
+    <script data-rehab-entry data-kind="classic" data-src="m3e-ripple.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="toast.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="error-bus.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="i18n.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="theme.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="render-safe.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="nav-stack.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="app-route.js?v=463"></script>
+    <script data-rehab-entry data-kind="module" data-src="data-utils-pure.js?v=463"></script>
+    <script data-rehab-entry data-kind="module" data-src="action-taxonomy-pure.js?v=463"></script>
+    <script data-rehab-entry data-kind="module" data-src="action-identity.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-utils.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="storage/idb.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="storage/migrate.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-records.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-schema.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-store.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-ui-core.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data.js?v=463"></script>
+    <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=463"></script>
     <div id="weightModal" class="md-modal md-modal-sheet hidden" aria-hidden="true">
         <div class="md-modal-backdrop" onclick="data.closeWeightModal()"></div>
         <div class="md-modal-card md-modal-sheet-card">
@@ -1315,8 +1323,8 @@
         const _loadingPromises = new Map();
         const _loadedCss = new Set();
         const _loadingCssPromises = new Map();
-        const MODULE_SCRIPTS = new Set(['data-utils-pure','action-taxonomy-pure','action-identity','sync-pure','workout-cardio-pure','voice-engine','report-metrics-pure','ai-vision-pure','ai-model-catalog-pure','ai-routing-pure','ai-json-pure','search-policy-pure','food-evidence-pure','backup-ring-pure','backup-import-pure','mi-scale-pure']);
-        const MJS_SCRIPTS = new Set(['ai-vision-pure','ai-model-catalog-pure','ai-routing-pure','ai-json-pure','search-policy-pure','food-evidence-pure']);
+        const MODULE_SCRIPTS = new Set(['data-utils-pure','action-taxonomy-pure','action-identity','sync-pure','workout-cardio-pure','voice-engine','report-metrics-pure','ai-vision-pure','ai-model-catalog-pure','ai-routing-pure','ai-json-pure','search-policy-pure','food-evidence-pure','backup-ring-pure','backup-import-pure','mi-scale-pure','acp-protocol-pure']);
+        const MJS_SCRIPTS = new Set(['ai-vision-pure','ai-model-catalog-pure','ai-routing-pure','ai-json-pure','search-policy-pure','food-evidence-pure','acp-protocol-pure']);
         const SCRIPT_PREREQUISITES = {
             'history-view': ['health-summary-pure'],
             'today-view-core': ['health-summary-pure'],
@@ -1362,6 +1370,7 @@
             'workout-system': ['workout-voice'],
             'workout-readiness': ['workout-voice'],
             'mi-scale-web-bluetooth': ['mi-scale-pure'],
+            'acp-client': ['acp-protocol-pure'],
             'backup': ['backup-ring-pure','backup-import-pure'],
             'sync': ['sync-pure','backup','sync-ui','sync-adapters'],
             'routine-library': ['routine-plan'],
@@ -1487,7 +1496,7 @@
             return true;
         }
         window.claimServiceWorkerReload = claimServiceWorkerReload;
-        const SERVICE_WORKER_CONTROLLER_RELOAD_KEY = 'rehab-sw-controller-reload-v461';
+        const SERVICE_WORKER_CONTROLLER_RELOAD_KEY = 'rehab-sw-controller-reload-v463';
         void SERVICE_WORKER_CONTROLLER_RELOAD_KEY;
         function scheduleServiceWorkerRegistration() {
             if (scheduleServiceWorkerRegistration._scheduled) return;
@@ -1514,7 +1523,7 @@
                     return;
                 }
                 const script = document.createElement('script');
-                script.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl('app-update.js?v=461') : 'app-update.js?v=461');
+                script.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl('app-update.js?v=463') : 'app-update.js?v=463');
                 script.async = true;
                 script.dataset.rehabAppUpdate = '1';
                 script.onload = () => resolve(window.appUpdate);
@@ -1526,11 +1535,11 @@
                 try {
                     // Do not re-register / normalize while an intentional SW navigate is in flight.
                     try {
-                        if (new URL(window.location.href).searchParams.get('__rehab_upgrade') === '461') {
+                        if (new URL(window.location.href).searchParams.get('__rehab_upgrade') === '463') {
                             return;
                         }
                     } catch {}
-                    const registration = await navigator.serviceWorker.register('./sw.js?v=461', { updateViaCache: 'none' });
+                    const registration = await navigator.serviceWorker.register('./sw.js?v=463', { updateViaCache: 'none' });
                     if (!registration) return;
                     await registration.update?.();
                     // Never auto-activate a waiting worker here. Quiet registration only discovers
@@ -1547,7 +1556,7 @@
                                 return null;
                             }
                         })();
-                        const alreadyCurrent = controllerUrl && controllerUrl.searchParams.get('v') === '461';
+                        const alreadyCurrent = controllerUrl && controllerUrl.searchParams.get('v') === '463';
                         // Bare controllers are normal for legacy installs until the user applies.
                         // Only suppress the banner when the controller scriptURL is already versioned.
                         if (!alreadyCurrent) {
@@ -1619,7 +1628,7 @@
             const p = new Promise((res, rej) => {
                 const link = document.createElement('link');
                 link.rel = 'stylesheet';
-                link.href = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(`css-src/${name}.css?v=461`) : `css-src/${name}.css?v=461`);
+                link.href = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(`css-src/${name}.css?v=463`) : `css-src/${name}.css?v=463`);
                 link.dataset.appCss = name;
                 link.onload = () => {
                     link.dataset.loaded = 'true';
@@ -1702,7 +1711,7 @@
                 };
                 if (MODULE_SCRIPTS.has(name)) s.type = 'module';
                 const ext = MJS_SCRIPTS.has(name) ? '.mjs' : '.js';
-                let href = `${name}${ext}?v=461`;
+                let href = `${name}${ext}?v=463`;
                 if (forceReload) href += `&_rl=${Date.now()}`;
                 s.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(href) : href);
                 s.onload = () => settle();
@@ -1920,8 +1929,8 @@
             ui.syncSwitchAria(document.getElementById('isAlt'));
             try {
                 const resolvedEntry = typeof window.resolveAssetUrl === 'function'
-                    ? window.resolveAssetUrl('src/app/bootstrap.js?v=461')
-                    : 'src/app/bootstrap.js?v=461';
+                    ? window.resolveAssetUrl('src/app/bootstrap.js?v=463')
+                    : 'src/app/bootstrap.js?v=463';
                 const entry = new URL(resolvedEntry, document.baseURI).href;
                 const v7 = await import(entry);
                 await v7.bootstrapV7?.({ host: window, documentRef: document });

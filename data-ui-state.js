@@ -857,6 +857,45 @@
             document.querySelectorAll('[data-health-view]').forEach(btn => {
                 btn.classList.toggle('active', btn.dataset.healthView === this.healthView);
             });
+        },
+
+        isAcpPluginEnabled() {
+            return !!this.db?.prefs?.experiments?.acpAgent;
+        },
+
+        toggleAcpPlugin(enabled) {
+            this.db.prefs = this.db.prefs || {};
+            this.db.prefs.experiments = this.db.prefs.experiments || {};
+            this.db.prefs.experiments.acpAgent = !!enabled;
+            this.syncExperimentSettingsUi?.();
+            this.save?.({ render: false });
+            try { window.dispatchEvent?.(new CustomEvent('ai:acp-plugin-change', { detail: { enabled: !!enabled } })); } catch {}
+            window.aiProviderManager?.renderSummary?.();
+            window.aiTaskSettings?.render?.();
+            if (window.toast) toast.show(enabled ? '已开启远程 ACP 插件，可在 AI 设置 > 供应商 中添加连接' : '已关闭远程 ACP 插件');
+        },
+
+        async ensureAcpRuntime() {
+            if (!this.isAcpPluginEnabled?.()) throw new Error('请先在“实验功能”中开启远程 ACP 插件');
+            if (window.acpClient) return window.acpClient;
+            await window.loadAppScript?.('acp-client');
+            if (!window.acpClient) throw new Error('远程 ACP 模块未加载完成');
+            return window.acpClient;
+        },
+
+        syncExperimentSettingsUi() {
+            const miToggle = document.getElementById('miScaleExperimentToggle');
+            if (miToggle) {
+                miToggle.checked = !!this.db?.prefs?.experiments?.miScaleBle;
+                miToggle.closest?.('.md-switch')?.setAttribute('aria-checked', String(miToggle.checked));
+            }
+            const acpToggle = document.getElementById('acpExperimentToggle');
+            if (acpToggle) {
+                acpToggle.checked = this.isAcpPluginEnabled();
+                acpToggle.closest?.('.md-switch')?.setAttribute('aria-checked', String(acpToggle.checked));
+            }
+            const quickAction = document.getElementById('acpExperimentQuickAction');
+            if (quickAction) quickAction.classList.toggle('hidden', !this.isAcpPluginEnabled());
         }
     };
     Object.defineProperty(window.dataUiState, '__runtimeStateKeys', {

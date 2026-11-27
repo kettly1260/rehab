@@ -232,8 +232,9 @@ const ai = {
             provider,
             model,
             baseUrl: fallback.baseUrl || this.cfg.baseUrl || '',
+            acpCwd: fallback.acpCwd || '',
             extraVisionKeywords: fallback.extraVisionKeywords || this.cfg.extraVisionKeywords || '',
-            enabled: !!((fallback.baseUrl || this.cfg.baseUrl) && model),
+            enabled: !!((fallback.baseUrl || this.cfg.baseUrl) && model && (this.isProviderPluginEnabled ? this.isProviderPluginEnabled(provider) : true)),
             apiKey: profileId ? this.apiKeyFor(profileId) : ''
         };
     },

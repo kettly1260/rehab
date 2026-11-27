@@ -119,7 +119,7 @@ Object.assign(ai, {
             this.cfg.baseUrl = profile.baseUrl || '';
             this.cfg.model = profile.model || '';
             this.cfg.extraVisionKeywords = profile.extraVisionKeywords || '';
-            this.cfg.enabled = !!(profile.baseUrl && profile.model);
+            this.cfg.enabled = !!(profile.baseUrl && profile.model && (this.isProviderPluginEnabled ? this.isProviderPluginEnabled(this.cfg.provider) : true));
         } else {
             this.cfg.provider = 'openai';
             this.cfg.baseUrl = '';

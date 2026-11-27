@@ -6,7 +6,23 @@ Object.assign(ai, {
 
     providerLabel(provider = '') {
         const key = this.normalizeProvider(provider);
-        return ({ openai: 'OpenAI', 'openai-responses': 'Responses', claude: 'Claude', gemini: 'Gemini' })[key] || key;
+        return ({ openai: 'OpenAI', 'openai-responses': 'Responses', claude: 'Claude', gemini: 'Gemini', acp: 'Antigravity ACP' })[key] || key;
+    },
+
+    requiresApiKey(provider = '') { return this.normalizeProvider(provider) !== 'acp'; },
+    isProviderPluginEnabled(provider = '') {
+        return this.normalizeProvider(provider) !== 'acp'
+            || (typeof this.cfg?.acpPluginEnabled === 'boolean'
+                ? this.cfg.acpPluginEnabled
+                : (typeof window === 'undefined' || !window.data || !!window.data.db?.prefs?.experiments?.acpAgent));
+    },
+    hasProfileCredentials(profile = null) {
+        return !!profile && (!this.requiresApiKey(profile.provider) || !!this.apiKeyFor?.(profile.id));
+    },
+
+    async _acp() {
+        if (!this.isProviderPluginEnabled('acp')) throw new Error('请先开启远程 ACP 插件');
+        return window.acpClient || (await (window.data?.ensureAcpRuntime?.() || window.loadAppScript?.('acp-client').then(() => window.acpClient)));
     },
 
     isModelEnabled(model = {}) {

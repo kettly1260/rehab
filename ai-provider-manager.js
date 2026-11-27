@@ -305,7 +305,9 @@
             const typeCaption = document.createElement('span');
             typeCaption.textContent = '接口类型';
             const provider = document.createElement('select');
-            [['openai', 'OpenAI 兼容'], ['openai-responses', 'OpenAI Responses'], ['claude', 'Claude'], ['gemini', 'Gemini']].forEach(([value, label]) => {
+            [['openai', 'OpenAI 兼容'], ['openai-responses', 'OpenAI Responses'], ['claude', 'Claude'], ['gemini', 'Gemini'],
+                ...(root.ai?.isProviderPluginEnabled?.('acp') || profile?.provider === 'acp' ? [['acp', 'Antigravity ACP (远程)']] : [])
+            ].forEach(([value, label]) => {
                 const option = document.createElement('option'); option.value = value; option.textContent = label; provider.append(option);
             });
             provider.value = profile?.provider || 'openai';
@@ -315,8 +317,11 @@
             apiKey.input.autocomplete = 'off';
             const actions = document.createElement('div');
             actions.className = 'ai-provider-detail-actions';
+            const syncAcpUi = () => (provider.value === 'acp' || content.querySelector('[data-acp-cwd]'))
+                && root.ai?._acp?.()?.then?.(c => c?.enhanceProviderForm?.({ profile, provider, baseUrl, apiKey, actions, field: this.field.bind(this) }));
+            provider.addEventListener('change', syncAcpUi);
             const save = button('保存并验证', 'save', 'md-btn md-btn-filled');
-            save.addEventListener('click', () => this.saveDetails({ profile, name: name.input.value, provider: provider.value, baseUrl: baseUrl.input.value, apiKey: apiKey.input.value }, save));
+            save.addEventListener('click', () => this.saveDetails({ profile, name: name.input.value, provider: provider.value, baseUrl: baseUrl.input.value, apiKey: apiKey.input.value, ...(provider.value === 'acp' ? root.acpClient?.readFormExtra?.(content, profile) : {}) }, save));
             actions.append(save);
             if (profile) {
                 const archive = button(profile.archived ? '恢复' : '归档', profile.archived ? 'restart_alt' : 'inventory_2', 'md-btn md-btn-tonal');
@@ -329,23 +334,25 @@
             status.id = 'aiProviderDetailStatus';
             status.className = 'ai-provider-bulk-status';
             content.append(name.label, typeWrap, baseUrl.label, apiKey.label, actions, status);
+            syncAcpUi();
         },
 
         async saveDetails(values, trigger) {
             const name = text(values.name).trim() || '未命名供应商';
             const baseUrl = text(values.baseUrl).trim().replace(/\/+$/, '');
             const apiKey = text(values.apiKey).trim();
-            if (!baseUrl || !apiKey) return alert('请填写 Base URL 和 API Key');
+            if (!baseUrl || (!apiKey && root.ai?.requiresApiKey?.(values.provider) !== false)) return alert('请填写地址和凭据');
             trigger.disabled = true;
             const id = values.profile?.id || `provider_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
             const meta = {
                 ...(values.profile || {}), id, name, provider: values.provider, baseUrl,
+                ...(values.provider === 'acp' ? { acpCwd: text(values.acpCwd).trim() } : {}),
                 model: values.profile?.model || '', enabled: values.profile?.enabled !== false,
                 archived: false, sortOrder: values.profile?.sortOrder ?? profileList().length
             };
             const index = root.ai.cfg.profiles.findIndex(item => item.id === id);
             if (index >= 0) root.ai.cfg.profiles[index] = meta; else root.ai.cfg.profiles.push(meta);
-            root.ai.keyMap[id] = apiKey;
+            if (apiKey) root.ai.keyMap[id] = apiKey; else delete root.ai.keyMap[id];
             root.ai.cfg.activeProfileId = id;
             await root.ai.persistKeyMap();
             await root.ai.persist();
@@ -357,7 +364,8 @@
                     alert('供应商已保存，连接验证成功');
                     this.render();
                 } else {
-                    await this.discover(id);
+                    const models = await this.discover(id);
+                    if (values.provider === 'acp') await root.acpClient?.afterDiscover?.(this, id, models);
                     alert('供应商已保存，已获取候选模型');
                     this.detailTab = 'models';
                     this.render();
@@ -368,14 +376,17 @@
             } finally { trigger.disabled = false; this.renderSummary(); }
         },
 
+        async _fetchProfileModels(profile, key) {
+            if (profile.provider === 'acp') return root.ai.fetchAcpModels(profile.baseUrl, key, profile.acpCwd);
+            if (profile.provider === 'gemini') return root.ai.fetchGeminiModels(profile.baseUrl, key);
+            if (profile.provider === 'claude') return root.ai.fetchClaudeModels(profile.baseUrl, key);
+            return root.ai.fetchOpenAIModels(profile.baseUrl, key);
+        },
+
         async discover(profileId) {
             const profile = root.ai.findProfile(profileId);
             if (!profile) throw new Error('供应商不存在');
-            const key = root.ai.apiKeyFor(profileId);
-            let models;
-            if (profile.provider === 'gemini') models = await root.ai.fetchGeminiModels(profile.baseUrl, key);
-            else if (profile.provider === 'claude') models = await root.ai.fetchClaudeModels(profile.baseUrl, key);
-            else models = await root.ai.fetchOpenAIModels(profile.baseUrl, key);
+            const models = await this._fetchProfileModels(profile, root.ai.apiKeyFor(profileId));
             if (!Array.isArray(models) || !models.length) throw new Error('接口返回空模型列表，已保留上次结果');
             const fetchedAt = new Date().toISOString();
             const helper = await root.ai.loadModelCatalogPure();
@@ -390,10 +401,7 @@
         async validateProvider(profileId) {
             const profile = root.ai.findProfile(profileId);
             if (!profile) throw new Error('供应商不存在');
-            const key = root.ai.apiKeyFor(profileId);
-            if (profile.provider === 'gemini') return root.ai.fetchGeminiModels(profile.baseUrl, key);
-            if (profile.provider === 'claude') return root.ai.fetchClaudeModels(profile.baseUrl, key);
-            return root.ai.fetchOpenAIModels(profile.baseUrl, key);
+            return this._fetchProfileModels(profile, root.ai.apiKeyFor(profileId));
         },
 
         renderModelsDirect() {

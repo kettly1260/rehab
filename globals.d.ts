@@ -22,6 +22,8 @@ declare const errorBus: any;
 declare const miScalePure: any;
 declare const miScaleBluetooth: any;
 declare const aiJsonPure: any;
+declare const acpProtocolPure: any;
+declare const acpClient: any;
 
 interface Window {
   data: any;
@@ -47,6 +49,8 @@ interface Window {
   errorBus: any;
   miScalePure: any;
   miScaleBluetooth: any;
+  acpProtocolPure?: any;
+  acpClient?: any;
   renderSafe: any;
   dataRecords: any;
   dataSchema: any;
