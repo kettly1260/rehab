@@ -23,7 +23,17 @@ export function createQuickRecordController(options = {}) {
     function updateFabVisibility(activePage) {
         if (!ensureElements()) return;
         const page = activePage || documentRef.documentElement.dataset.v7ActivePage || documentRef.documentElement.dataset.activePage || 'today';
-        const shouldShow = page === 'today' || page === 'records';
+        const recordsEl = documentRef.getElementById('records');
+        const rawHash = String(host.location?.hash || '');
+        const isRecordsDiet = page === 'records' && (
+            (recordsEl?.dataset?.v7RecordsOverview === 'false' && recordsEl?.dataset?.v7RecordsView === 'diet')
+            || /^#!?\/?records\/diet(?:[/?]|$)/.test(rawHash)
+        );
+        if (documentRef.documentElement?.dataset) {
+            if (isRecordsDiet) documentRef.documentElement.dataset.v7RecordsDiet = 'true';
+            else delete documentRef.documentElement.dataset.v7RecordsDiet;
+        }
+        const shouldShow = page === 'today' || (page === 'records' && !isRecordsDiet);
         fabEl.classList.toggle('is-visible', shouldShow);
         fabEl.setAttribute('aria-hidden', shouldShow ? 'false' : 'true');
         if (!shouldShow && isOpen) {
@@ -125,6 +135,10 @@ export function createQuickRecordController(options = {}) {
         updateFabVisibility(id);
     });
 
+    const onRouteSync = () => updateFabVisibility();
+    host.addEventListener?.('rehab:subroute', onRouteSync);
+    host.addEventListener?.('hashchange', onRouteSync);
+
     let observer = null;
     if (host.MutationObserver) {
         observer = new host.MutationObserver((mutations) => {
@@ -148,8 +162,13 @@ export function createQuickRecordController(options = {}) {
         isOpen: () => isOpen,
         dispose() {
             documentRef.removeEventListener('keydown', onKeyDown);
+            host.removeEventListener?.('rehab:subroute', onRouteSync);
+            host.removeEventListener?.('hashchange', onRouteSync);
             if (offMount) offMount();
             if (observer) observer.disconnect();
+            if (documentRef.documentElement?.dataset) {
+                delete documentRef.documentElement.dataset.v7RecordsDiet;
+            }
             if (host.quickRecord === controller) {
                 delete host.quickRecord;
             }

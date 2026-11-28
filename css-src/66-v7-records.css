@@ -241,12 +241,13 @@
 .rehab-v7-shell #records .v7-records-period-switch {
     position: absolute;
     right: 0;
-    top: 1.35rem;
+    top: 1.15rem;
     display: inline-grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
     gap: 0.125rem;
     min-height: 2.25rem;
-    padding: 0.1875rem;
+    padding: 0 0.1875rem;
     border: 1px solid var(--v7-border);
     border-radius: var(--v7-radius-pill);
     background: var(--v7-surface-muted);
@@ -258,12 +259,16 @@
 }
 
 .rehab-v7-shell #records .v7-records-period-switch button {
-    min-width: 2.35rem;
-    min-height: 1.85rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    margin-block: -0.25rem;
     padding: 0 0.65rem;
     border: 0;
+    border-block: 0.25rem solid transparent;
     border-radius: var(--v7-radius-pill);
     background: transparent;
+    background-clip: padding-box;
+    box-sizing: border-box;
     color: var(--v7-text-muted);
     font: inherit;
     font-size: var(--v7-type-xs);
@@ -400,7 +405,15 @@
 
 .rehab-v7-shell #records .v7-records-card-head button,
 .rehab-v7-shell #records .v7-records-section-head button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    margin: -0.625rem -0.5rem;
+    padding: 0 0.5rem;
     color: var(--v7-primary);
+    cursor: pointer;
 }
 
 .rehab-v7-shell #records .v7-records-trend-svg {
@@ -578,25 +591,36 @@
     min-height: 5rem;
 }
 
-.rehab-v7-shell #records .v7-records-subnav {
+.rehab-v7-shell #records .v7-records-subnav,
+.rehab-v7-shell #records .v7-records-segmented {
     position: sticky;
     top: 0.25rem;
     z-index: 8;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: center;
     gap: 0.25rem;
     margin: 0 0 0.875rem;
     padding: 0.25rem;
+    box-sizing: border-box;
     border: 1px solid var(--v7-border);
     border-radius: var(--v7-radius-pill);
     background: var(--v7-surface-muted);
     box-shadow: var(--v7-shadow-1);
 }
 
-.rehab-v7-shell #records .v7-records-subnav button {
+.rehab-v7-shell #records .v7-records-subnav button,
+.rehab-v7-shell #records .v7-records-segment {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
     min-width: 0;
-    min-height: 2.25rem;
-    padding: 0.25rem 0.35rem;
+    height: 2.75rem;
+    min-height: 2.75rem;
+    margin: 0;
+    padding: 0 0.25rem;
+    box-sizing: border-box;
     border: 0;
     border-radius: var(--v7-radius-pill);
     background: transparent;
@@ -604,10 +628,12 @@
     font: inherit;
     font-size: var(--v7-type-xs);
     font-weight: var(--v7-weight-medium);
+    line-height: 1;
     cursor: pointer;
 }
 
-.rehab-v7-shell #records .v7-records-subnav button.is-active {
+.rehab-v7-shell #records .v7-records-subnav button.is-active,
+.rehab-v7-shell #records .v7-records-segment.is-active {
     background: var(--v7-surface);
     color: var(--v7-primary-strong);
     font-weight: var(--v7-weight-semibold);
@@ -618,9 +644,8 @@
     display: none;
 }
 
-/* Deep-linked real V6 record views: compact their chrome without changing data/functions. */
-.rehab-v7-shell #records[data-v7-records-overview="false"] .record-tabs,
-.rehab-v7-shell #records[data-v7-records-overview="false"] .v7-records-segmented {
+/* Deep-linked legacy V6 record tabs only (keep .v7-records-subnav identical across all tabs). */
+.rehab-v7-shell #records[data-v7-records-overview="false"] .record-tabs {
     position: relative;
     top: auto;
     min-height: 2.75rem;
@@ -629,8 +654,7 @@
     box-shadow: none;
 }
 
-.rehab-v7-shell #records[data-v7-records-overview="false"] .record-tab,
-.rehab-v7-shell #records[data-v7-records-overview="false"] .v7-records-segment {
+.rehab-v7-shell #records[data-v7-records-overview="false"] .record-tab {
     min-height: 2.25rem;
     padding: 0.25rem;
 }

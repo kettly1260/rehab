@@ -234,7 +234,7 @@ function renderWorkoutIdleShell(root, host, viewState) {
     }
 
     const title = root.querySelector('.workout-only-bar .app-title');
-    if (title && title.textContent !== '今日训练') title.textContent = '今日训练';
+    if (title && title.textContent !== '训练') title.textContent = '训练';
     let subtitle = root.querySelector('.workout-page-subtitle');
     if (!subtitle) {
         subtitle = documentRef.createElement('span');

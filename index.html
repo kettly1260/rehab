@@ -53,7 +53,7 @@
         (function installNonBlockingStartup() {
             'use strict';
 
-            const releaseVersion = '472';
+            const releaseVersion = '474';
             let applicationLaunchStarted = false;
 
             function acknowledgeReleasePage() {
@@ -420,8 +420,8 @@
         })();
         /* APP_STARTUP_NON_BLOCKING_BOOT_END */
     </script>
-    <link rel="preload" data-rehab-font-preload="primary" data-href="assets/material-symbols-rounded.woff2?v=472" as="font" type="font/woff2" crossorigin>
-    <link data-rehab-stylesheet="primary" data-href="build/generated.css?v=472">
+    <link rel="preload" data-rehab-font-preload="primary" data-href="assets/material-symbols-rounded.woff2?v=474" as="font" type="font/woff2" crossorigin>
+    <link data-rehab-stylesheet="primary" data-href="build/generated.css?v=474">
 </head>
 <body>
     <script>
@@ -467,7 +467,7 @@
         <section id="workout" class="page" aria-labelledby="workoutPageTitle">
             <h1 id="workoutPageTitle" class="visually-hidden">训练</h1>
             <header class="md-top-app-bar workout-only-bar">
-                <div class="bar-leading"><span class="material-symbols-rounded app-icon">fitness_center</span><span class="app-title">&#35757;&#32451;&#21161;&#25163;</span></div>
+                <div class="bar-leading"><span class="material-symbols-rounded app-icon">fitness_center</span><span class="app-title">&#35757;&#32451;</span></div>
             </header>
             <div class="md-card timer-panel">
                 <span class="state-layer"></span>
@@ -651,17 +651,10 @@
 
         <!-- AI coach page -->
         <section id="ai-coach" class="page ai-coach-page" aria-labelledby="aiCoachPageTitle">
-            <h1 id="aiCoachPageTitle" class="visually-hidden">AI 教练</h1>
+            <h1 id="aiCoachPageTitle" class="visually-hidden">教练</h1>
             <header class="md-top-app-bar">
-                <div class="bar-leading"><span class="material-symbols-rounded app-icon">psychology</span><span class="app-title">AI &#25945;&#32451;</span></div>
-                <div class="bar-trailing">
-                    <button class="md-chip" onclick="data.showAiUsageDialog?.()" type="button" aria-label="AI &#29992;&#37327;">
-                        <span class="material-symbols-rounded" style="font-size:14px">monitoring</span> &#29992;&#37327;
-                    </button>
-                    <button class="md-chip" onclick="data.regenerateAdvice?.()" type="button">
-                        <span class="material-symbols-rounded" style="font-size:14px">refresh</span> &#37325;&#26032;&#29983;&#25104;
-                    </button>
-                </div>
+                <div class="bar-leading"><span class="material-symbols-rounded app-icon">psychology</span><span class="app-title">&#25945;&#32451;</span></div>
+                <div class="bar-trailing"></div>
             </header>
             <div id="aiCoachContent"></div>
         </section>
@@ -697,6 +690,11 @@
                     <button class="ai-provider-summary" type="button" onclick="window.workoutVoice?.openSettings()">
                         <span class="material-symbols-rounded" aria-hidden="true">record_voice_over</span>
                         <span><strong>语音播报</strong><small>本地语音 / 语速 / 在线音源与缓存</small></span>
+                        <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
+                    </button>
+                    <button class="ai-provider-summary" type="button" id="profileAiUsageBtn" onclick="data.showAiUsageDialog?.()">
+                        <span class="material-symbols-rounded" aria-hidden="true">monitoring</span>
+                        <span><strong>AI 用量统计</strong><small>查看近期调用次数与 Token 消耗</small></span>
                         <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
                     </button>
                     <div id="aiModelCacheStatus" class="ai-task-settings-status" role="status" aria-live="polite"></div>
@@ -942,7 +940,7 @@
         (function earlyUpgradeOverlay() {
             try {
                 const url = new URL(window.location.href);
-                if (url.searchParams.get('__rehab_upgrade') !== '472') return;
+                if (url.searchParams.get('__rehab_upgrade') !== '474') return;
                 const el = document.createElement('div');
                 el.id = 'rehabUpgradeOverlay';
                 el.setAttribute('role', 'alertdialog');
@@ -962,27 +960,27 @@
         })();
     </script>
 
-    <script data-rehab-entry data-kind="classic" data-src="m3e-ripple.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="toast.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="error-bus.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="i18n.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="theme.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="render-safe.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="nav-stack.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="app-route.js?v=472"></script>
-    <script data-rehab-entry data-kind="module" data-src="data-utils-pure.js?v=472"></script>
-    <script data-rehab-entry data-kind="module" data-src="action-taxonomy-pure.js?v=472"></script>
-    <script data-rehab-entry data-kind="module" data-src="action-identity.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-utils.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="storage/idb.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="storage/migrate.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-records.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-schema.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-store.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-ui-core.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data.js?v=472"></script>
-    <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=472"></script>
+    <script data-rehab-entry data-kind="classic" data-src="m3e-ripple.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="toast.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="error-bus.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="i18n.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="theme.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="render-safe.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="nav-stack.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="app-route.js?v=474"></script>
+    <script data-rehab-entry data-kind="module" data-src="data-utils-pure.js?v=474"></script>
+    <script data-rehab-entry data-kind="module" data-src="action-taxonomy-pure.js?v=474"></script>
+    <script data-rehab-entry data-kind="module" data-src="action-identity.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-utils.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="storage/idb.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="storage/migrate.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-records.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-schema.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-store.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-ui-core.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data.js?v=474"></script>
+    <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=474"></script>
     <div id="weightModal" class="md-modal md-modal-sheet hidden" aria-hidden="true">
         <div class="md-modal-backdrop" onclick="data.closeWeightModal()"></div>
         <div class="md-modal-card md-modal-sheet-card">
@@ -991,12 +989,12 @@
                 <button class="icon-btn" onclick="data.closeWeightModal()" aria-label="&#20851;&#38381;"><span class="material-symbols-rounded">close</span></button>
             </div>
             <div class="md-grid modal-grid">
-                <div class="md-field"><input type="date" id="modalWeightDate" placeholder=" "><label>日期</label></div>
+                <div class="md-field span-full"><input type="date" id="modalWeightDate" placeholder=" "><label>日期</label></div>
                 <div class="weight-input-row span-full">
                     <div class="md-field"><input type="number" id="modalWeightValue" step="0.1" placeholder=" "><label>体重 kg</label></div>
                     <button class="md-icon-btn mi-scale-scan-btn" id="miScaleScanBtn" onclick="data.scanMiScale()" type="button" aria-label="读取小米体重秤" title="读取小米体重秤"><span class="material-symbols-rounded">monitor_weight</span></button>
                 </div>
-                <div class="md-field"><input type="number" id="modalHeight" step="1" placeholder=" "><label>身高 cm</label></div>
+                <div class="md-field span-full"><input type="number" id="modalHeight" step="1" placeholder=" "><label>身高 cm</label></div>
                 <div class="md-field span-full"><input type="text" id="modalWeightNote" placeholder=" "><label>备注</label></div>
             </div>
             <div class="md-row modal-actions">
@@ -1511,7 +1509,7 @@
             return true;
         }
         window.claimServiceWorkerReload = claimServiceWorkerReload;
-        const SERVICE_WORKER_CONTROLLER_RELOAD_KEY = 'rehab-sw-controller-reload-v472';
+        const SERVICE_WORKER_CONTROLLER_RELOAD_KEY = 'rehab-sw-controller-reload-v474';
         void SERVICE_WORKER_CONTROLLER_RELOAD_KEY;
         function scheduleServiceWorkerRegistration() {
             if (scheduleServiceWorkerRegistration._scheduled) return;
@@ -1538,7 +1536,7 @@
                     return;
                 }
                 const script = document.createElement('script');
-                script.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl('app-update.js?v=472') : 'app-update.js?v=472');
+                script.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl('app-update.js?v=474') : 'app-update.js?v=474');
                 script.async = true;
                 script.dataset.rehabAppUpdate = '1';
                 script.onload = () => resolve(window.appUpdate);
@@ -1550,11 +1548,11 @@
                 try {
                     // Do not re-register / normalize while an intentional SW navigate is in flight.
                     try {
-                        if (new URL(window.location.href).searchParams.get('__rehab_upgrade') === '472') {
+                        if (new URL(window.location.href).searchParams.get('__rehab_upgrade') === '474') {
                             return;
                         }
                     } catch {}
-                    const registration = await navigator.serviceWorker.register('./sw.js?v=472', { updateViaCache: 'none' });
+                    const registration = await navigator.serviceWorker.register('./sw.js?v=474', { updateViaCache: 'none' });
                     if (!registration) return;
                     await registration.update?.();
                     // Never auto-activate a waiting worker here. Quiet registration only discovers
@@ -1571,7 +1569,7 @@
                                 return null;
                             }
                         })();
-                        const alreadyCurrent = controllerUrl && controllerUrl.searchParams.get('v') === '472';
+                        const alreadyCurrent = controllerUrl && controllerUrl.searchParams.get('v') === '474';
                         // Bare controllers are normal for legacy installs until the user applies.
                         // Only suppress the banner when the controller scriptURL is already versioned.
                         if (!alreadyCurrent) {
@@ -1643,7 +1641,7 @@
             const p = new Promise((res, rej) => {
                 const link = document.createElement('link');
                 link.rel = 'stylesheet';
-                link.href = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(`css-src/${name}.css?v=472`) : `css-src/${name}.css?v=472`);
+                link.href = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(`css-src/${name}.css?v=474`) : `css-src/${name}.css?v=474`);
                 link.dataset.appCss = name;
                 link.onload = () => {
                     link.dataset.loaded = 'true';
@@ -1726,7 +1724,7 @@
                 };
                 if (MODULE_SCRIPTS.has(name)) s.type = 'module';
                 const ext = MJS_SCRIPTS.has(name) ? '.mjs' : '.js';
-                let href = `${name}${ext}?v=472`;
+                let href = `${name}${ext}?v=474`;
                 if (forceReload) href += `&_rl=${Date.now()}`;
                 s.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(href) : href);
                 s.onload = () => settle();
@@ -1952,8 +1950,8 @@
             ui.syncSwitchAria(document.getElementById('isAlt'));
             try {
                 const resolvedEntry = typeof window.resolveAssetUrl === 'function'
-                    ? window.resolveAssetUrl('src/app/bootstrap.js?v=472')
-                    : 'src/app/bootstrap.js?v=472';
+                    ? window.resolveAssetUrl('src/app/bootstrap.js?v=474')
+                    : 'src/app/bootstrap.js?v=474';
                 const entry = new URL(resolvedEntry, document.baseURI).href;
                 const v7 = await import(entry);
                 await v7.bootstrapV7?.({ host: window, documentRef: document });

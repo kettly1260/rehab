@@ -155,6 +155,17 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         });
         assert.ok(fabRecords === 'flex' || fabRecords === 'inline-flex', 'FAB must be visible on Records page');
 
+        // Check FAB hidden on Records -> Diet subview, restored on Weight subview
+        await page.evaluate(() => (/** @type {any} */ (window)).data?.scrollToHealthView?.('diet'));
+        await page.waitForFunction(() => document.documentElement.dataset.v7RecordsDiet === 'true');
+        assert.equal(await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.getElementById('quickRecordFab'))).display), 'none', 'FAB must be hidden on Records diet subview');
+        await page.evaluate(() => (/** @type {any} */ (window)).data?.scrollToHealthView?.('weight'));
+        await page.waitForFunction(() => document.documentElement.dataset.v7RecordsDiet !== 'true');
+        const fabWeight = await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.getElementById('quickRecordFab'))).display);
+        assert.ok(fabWeight === 'flex' || fabWeight === 'inline-flex', 'FAB must be visible on Records weight subview');
+        await page.evaluate(() => (/** @type {any} */ (window)).data?.backToRecordsOverview?.());
+        await page.waitForTimeout(200);
+
         // Check FAB hidden on Workout, AI-coach, Profile pages
         for (const tab of ['workout', 'ai-coach', 'profile']) {
             await page.evaluate((t) => (/** @type {any} */ (window)).ui.tab(t, document.querySelector(`[data-v7-page="${t}"]`)), tab);

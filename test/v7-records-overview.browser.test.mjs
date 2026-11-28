@@ -141,6 +141,12 @@ test('V7 Records default route renders overview anatomy and preserves real subvi
         assert.ok(green.dots >= 5);
         assert.ok(green.overflow <= 1);
         assert.equal(await page.locator('#records .v7-records-calendar-card .v7-records-card-head b').textContent(), '近两周');
+        const recordTargetHeights = await page.evaluate(() => ({
+            calendarBtn: document.querySelector('#records .v7-records-calendar-card .v7-records-card-head button')?.getBoundingClientRect()?.height || 0,
+            allBtn: document.querySelector('#records .v7-records-section-head button')?.getBoundingClientRect()?.height || 0
+        }));
+        assert.ok(recordTargetHeights.calendarBtn >= 44, `records calendar link height=${recordTargetHeights.calendarBtn}`);
+        assert.ok(recordTargetHeights.allBtn >= 44, `records view-all link height=${recordTargetHeights.allBtn}`);
         assert.equal(await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.getElementById('recordsOverview'))).display), 'block');
         await page.locator('#records [data-v7-records-period-value="month"]').click();
         assert.equal(await page.locator('#records [data-v7-records-period-value="month"]').getAttribute('aria-pressed'), 'true');
@@ -150,11 +156,35 @@ test('V7 Records default route renders overview anatomy and preserves real subvi
         const purple = await visualSnapshot(page);
         assert.notEqual(purple.trendStroke, green.trendStroke);
 
-        // Verify switching to each subview (especially 'diet' which serializes to #/records/diet)
-        // stays on that subview when clicking inside it, hides overview summary tiles, and returns to overview via 总览.
+        // Verify switching between overview and subviews keeps uniform subnav dimensions,
+        // hides overview summary tiles on subviews, and returns cleanly via 总览.
+        const subnavMetrics = async () => page.evaluate(() => {
+            const nav = document.querySelector('#records .v7-records-subnav');
+            const active = nav?.querySelector('button.is-active');
+            const navRect = nav?.getBoundingClientRect();
+            const btnRect = active?.getBoundingClientRect();
+            const cs = nav ? getComputedStyle(nav) : null;
+            return {
+                navHeight: navRect?.height || 0,
+                btnHeight: btnRect?.height || 0,
+                paddingTop: cs?.paddingTop || '',
+                paddingBottom: cs?.paddingBottom || '',
+                borderTopWidth: cs?.borderTopWidth || ''
+            };
+        });
+        const overviewSubnav = await subnavMetrics();
+        assert.ok(overviewSubnav.btnHeight >= 44, `overview tab button height=${overviewSubnav.btnHeight}`);
+
         await page.locator('#records .v7-records-subnav [data-v7-records-view="diet"]').click();
         await page.waitForFunction(() => document.getElementById('records')?.dataset.v7RecordsOverview === 'false' && document.getElementById('records')?.dataset.v7RecordsView === 'diet');
         assert.equal(await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.getElementById('recordsOverview'))).display), 'none');
+        const dietSubnav = await subnavMetrics();
+        assert.ok(Math.abs(dietSubnav.navHeight - overviewSubnav.navHeight) < 0.5, `subnav height changed: overview=${overviewSubnav.navHeight} diet=${dietSubnav.navHeight}`);
+        assert.ok(Math.abs(dietSubnav.btnHeight - overviewSubnav.btnHeight) < 0.5, `subnav button height changed: overview=${overviewSubnav.btnHeight} diet=${dietSubnav.btnHeight}`);
+        assert.equal(dietSubnav.paddingTop, overviewSubnav.paddingTop);
+        assert.equal(dietSubnav.paddingBottom, overviewSubnav.paddingBottom);
+        assert.equal(dietSubnav.borderTopWidth, overviewSubnav.borderTopWidth);
+
         await page.locator('#records #recordsContent').click({ position: { x: 20, y: 120 } });
         await page.waitForTimeout(150);
         assert.equal(await page.evaluate(() => document.getElementById('records')?.dataset.v7RecordsOverview), 'false');
@@ -163,6 +193,8 @@ test('V7 Records default route renders overview anatomy and preserves real subvi
         await page.locator('#records .v7-records-subnav [data-v7-records-view="weight"]').click();
         await page.waitForFunction(() => document.getElementById('records')?.dataset.v7RecordsView === 'weight');
         assert.equal(await page.evaluate(() => document.getElementById('records')?.dataset.v7RecordsOverview), 'false');
+        const weightSubnav = await subnavMetrics();
+        assert.ok(Math.abs(weightSubnav.navHeight - overviewSubnav.navHeight) < 0.5, `subnav height changed on weight: overview=${overviewSubnav.navHeight} weight=${weightSubnav.navHeight}`);
 
         await page.locator('#records .v7-records-subnav [data-v7-records-overview-link]').click();
         await page.waitForFunction(() => document.getElementById('records')?.dataset.v7RecordsOverview === 'true');

@@ -119,6 +119,18 @@ test('V7 Today matches repaired reference hierarchy in empty and populated real-
         assert.ok(empty.overlap <= 1, `empty CTA/nav overlap=${empty.overlap}`);
         assert.ok(empty.overflow <= 1, `empty horizontal overflow=${empty.overflow}`);
         assert.match(empty.ctaText, /创建计划/);
+        const todayTargets = await page.evaluate(() => {
+            const tab = document.querySelector('#today .today-overview-tab')?.getBoundingClientRect();
+            const recentBtn = document.querySelector('#today .today-weekly-plan-btn');
+            return {
+                tabHeight: tab?.height || 0,
+                recentLabel: recentBtn?.textContent?.trim() || '',
+                recentHeight: recentBtn?.getBoundingClientRect()?.height || 0
+            };
+        });
+        assert.equal(todayTargets.recentLabel, '近期计划');
+        assert.ok(todayTargets.tabHeight >= 44, `today overview tab height=${todayTargets.tabHeight}`);
+        assert.ok(todayTargets.recentHeight >= 44, `today recent plan btn height=${todayTargets.recentHeight}`);
         await page.screenshot({ path: path.join(evidenceRoot, 'today-empty-390x844.png'), fullPage: false });
 
         await page.evaluate(() => {
@@ -176,6 +188,30 @@ test('V7 Today matches repaired reference hierarchy in empty and populated real-
         const custom = await snapshot(page);
         assert.notEqual(custom.ctaColor, greenCta);
         await page.screenshot({ path: path.join(evidenceRoot, 'today-custom-390x844.png'), fullPage: false });
+
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.evaluate(() => data.openWeightModal());
+        await page.waitForSelector('#weightModal:not(.hidden)');
+        const weightDateLayout = await page.evaluate(() => {
+            const input = /** @type {HTMLInputElement|null} */ (document.getElementById('modalWeightDate'));
+            const field = input?.closest('.md-field');
+            const label = field?.querySelector('label');
+            const inputRect = input?.getBoundingClientRect();
+            const fieldRect = field?.getBoundingClientRect();
+            const labelRect = label?.getBoundingClientRect();
+            return {
+                width: inputRect?.width || 0,
+                fieldWidth: fieldRect?.width || 0,
+                scrollWidth: input?.scrollWidth || 0,
+                clientWidth: input?.clientWidth || 0,
+                labelTop: labelRect?.top ?? -1,
+                fieldTop: fieldRect?.top ?? -1
+            };
+        });
+        assert.ok(weightDateLayout.width >= 260, `modalWeightDate squeezed on 360px phone: width=${weightDateLayout.width}`);
+        assert.ok(weightDateLayout.scrollWidth <= weightDateLayout.clientWidth + 1, `modalWeightDate clipped: scroll=${weightDateLayout.scrollWidth} client=${weightDateLayout.clientWidth}`);
+        assert.ok(weightDateLayout.labelTop >= weightDateLayout.fieldTop, `modalWeightDate label outside field`);
+        await page.evaluate(() => data.closeWeightModal());
 
         assert.deepEqual(errors, []);
         await context.close();

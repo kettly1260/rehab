@@ -203,7 +203,7 @@
         renderTodayV6PlanCard() {
             const todayPlans = this.getTodayDailyPlans();
             const selected = selectedPlan(this, todayPlans);
-            const headActions = (primaryAction) => `<span class="today-plan-head-actions"><button class="today-weekly-plan-btn" aria-label="近期计划" type="button" onclick="data.openPlanWeeklySheet()">3-7天</button>${primaryAction}</span>`;
+            const headActions = (primaryAction) => `<span class="today-plan-head-actions"><button class="today-weekly-plan-btn" aria-label="近期计划" type="button" onclick="data.openPlanWeeklySheet()">近期计划</button>${primaryAction}</span>`;
             if (!selected) {
                 return `<div class="sect-head"><span class="t">今日计划</span>${headActions('')}</div><div class="glass-card plan-card today-plan-empty" aria-label="当前训练计划"><div><div class="pn">今天还没有训练计划</div><div class="plan-meta">创建计划，或让 AI 根据当前目标安排今天的训练。</div></div><div class="plan-actions"><button class="today-primary-launch md-btn md-btn-filled" type="button" onclick="data.openNewPlanSheet()"><span class="material-symbols-rounded">add</span>创建计划</button><button class="md-btn md-btn-text" type="button" onclick="data.openPlanTodayAiSheet()"><span class="material-symbols-rounded">psychology</span>AI 安排</button></div></div>`;
             }

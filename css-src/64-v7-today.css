@@ -111,7 +111,7 @@
 .rehab-v7-shell #today .today-readiness-card {
     height: auto;
     min-height: 9.625rem;
-    padding: 0.75rem 1.0625rem 0.625rem;
+    padding: 0.625rem 1.0625rem 0.5rem;
     box-sizing: border-box;
 }
 
@@ -131,13 +131,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 0.25rem;
+    min-height: 2rem;
+    margin-bottom: 0.125rem;
 }
 
 .rehab-v7-shell #today .today-overview-tabs {
     display: inline-flex;
     align-items: center;
     gap: 0.125rem;
+    margin-block: -0.375rem;
     padding: 0.125rem;
     border-radius: var(--v7-radius-pill);
     background: color-mix(in srgb, var(--v7-primary-soft) 52%, var(--v7-bg));
@@ -146,12 +148,19 @@
 
 .rehab-v7-shell #today .today-overview-tab {
     appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: 0;
+    border-block: 0.375rem solid transparent;
     border-radius: var(--v7-radius-pill);
     background: transparent;
+    background-clip: padding-box;
+    box-sizing: border-box;
     color: var(--v7-text-muted);
-    padding: 0.1875rem 0.75rem;
-    min-height: 1.5rem;
+    padding: 0 0.85rem;
+    min-width: 4.5rem;
+    min-height: 2.75rem;
     font: inherit;
     font-size: var(--v7-type-xs);
     font-weight: var(--v7-weight-medium);
@@ -213,8 +222,8 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--v7-space-3);
-    margin-top: 0.5rem;
-    padding-top: 0.5rem;
+    margin-top: 0.375rem;
+    padding-top: 0.375rem;
     border-top: 1px solid var(--v7-row-divider);
 }
 
@@ -258,13 +267,19 @@
 }
 
 .rehab-v7-shell #today .sect-head .a {
-    min-height: 2rem;
-    padding: 0 0.25rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    margin-block: -0.625rem;
+    padding: 0 0.5rem;
     border: 0;
     background: transparent;
     color: var(--v7-primary);
     font: inherit;
     font-size: var(--v7-type-sm);
+    cursor: pointer;
 }
 
 .rehab-v7-shell #today .today-plan-head-actions {
@@ -275,8 +290,13 @@
 }
 
 .rehab-v7-shell #today .today-weekly-plan-btn {
-    min-height: 2rem;
-    padding: 0 0.375rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    margin-block: -0.625rem;
+    padding: 0 0.625rem;
     border: 0;
     border-radius: var(--v7-radius-pill);
     background: transparent;
@@ -284,6 +304,7 @@
     font: inherit;
     font-size: var(--v7-type-xs);
     font-weight: var(--v7-weight-medium);
+    cursor: pointer;
 }
 
 .rehab-v7-shell #today .today-weekly-plan-btn:focus-visible {

@@ -206,6 +206,67 @@ html.rehab-v7-shell body .advice-attachment-preview-backdrop {
     scroll-padding-bottom: calc(var(--v7-keyboard-inset, 0px) + var(--v7-space-4));
 }
 
+.rehab-v7-shell .md-modal-card .md-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.rehab-v7-shell .md-modal-card .md-field {
+    min-width: 0;
+    padding: 0;
+    border: 1px solid var(--v7-border-strong);
+    border-radius: var(--v7-radius-md);
+    background: var(--v7-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.rehab-v7-shell .md-modal-card .md-field input,
+.rehab-v7-shell .md-modal-card .md-field select {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 3.35rem;
+    box-sizing: border-box;
+    padding: 1.35rem 0.75rem 0.45rem;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: var(--v7-text);
+    font-size: 1rem;
+    line-height: 1.35;
+}
+
+.rehab-v7-shell .md-modal-card .md-field input[type="date"] {
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+}
+
+.rehab-v7-shell .md-modal-card .md-field input[type="date"]::-webkit-date-and-time-value {
+    text-align: left;
+}
+
+.rehab-v7-shell .md-modal-card .md-field input:focus,
+.rehab-v7-shell .md-modal-card .md-field select:focus {
+    padding: 1.35rem 0.75rem 0.45rem;
+    border: 0;
+    box-shadow: 0 0 0 2px var(--v7-focus);
+}
+
+.rehab-v7-shell .md-modal-card .md-field input[type="date"] + label,
+.rehab-v7-shell .md-modal-card .md-field input:focus + label,
+.rehab-v7-shell .md-modal-card .md-field input:not(:placeholder-shown) + label,
+.rehab-v7-shell .md-modal-card .md-field select:focus + label,
+.rehab-v7-shell .md-modal-card .md-field select:valid + label {
+    top: 0.375rem;
+    left: 0.75rem;
+    margin: 0;
+    transform: none;
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    color: var(--v7-primary-strong);
+}
+
 @media (max-width: 480px) {
     .rehab-v7-shell .md-modal:not(.md-modal-sheet) {
         place-items: end center;
@@ -216,6 +277,10 @@ html.rehab-v7-shell body .advice-attachment-preview-backdrop {
         max-height: min(var(--v7-secondary-max-height), 88dvh);
         border-radius: var(--v7-radius-xl) var(--v7-radius-xl) 0 0;
         padding-bottom: calc(var(--v7-space-4) + env(safe-area-inset-bottom));
+    }
+
+    .rehab-v7-shell .md-modal-card .md-field:has(> input[type="date"]) {
+        grid-column: 1 / -1;
     }
 
     .rehab-v7-shell .ai-provider-manager-body {

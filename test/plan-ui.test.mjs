@@ -112,7 +112,7 @@ test('today plan card keeps the recent-plan entry without the old Today kicker',
 
   assert.equal(html.includes('<span class="cardio-kicker">今日</span>'), false);
   assert.match(html, /aria-label="近期计划"/);
-  assert.match(html, /3-7天/);
+  assert.match(html, /近期计划/);
   // FIND-07: hard buttons must call data.openPlanWeeklySheet (no silent planWeekly?.open).
   assert.match(html, /data\.openPlanWeeklySheet\(\)/);
   assert.doesNotMatch(html, /planWeekly\?\.open/);

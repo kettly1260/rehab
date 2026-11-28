@@ -1,7 +1,7 @@
 # css overlap report
 # real-conflict threshold: 220
 
-## REAL CONFLICTS (same selector + same property, different value): 219
+## REAL CONFLICTS (same selector + same property, different value): 220
 *
   files: 02-base.css, 36-responsive.css, 50-v6-ui.css, 40-a11y.css
     animation-duration: 1ms !important | 0.001ms !important (36-responsive.css / 50-v6-ui.css / 40-a11y.css)
@@ -1051,6 +1051,21 @@ to
     min-height: 4.75rem | 6.5rem (66-v7-records.css / 66-v7-records.css)
     padding: var(--v7-space-4) 0 var(--v7-space-3) | 1.25rem 0 0.75rem (66-v7-records.css / 66-v7-records.css)
 
+.rehab-v7-shell #records .v7-records-segmented
+  files: 66-v7-records.css
+    top: 0 | 0.25rem (66-v7-records.css / 66-v7-records.css)
+    grid-template-columns: repeat(4, minmax(0, 1fr)) | repeat(5, minmax(0, 1fr)) (66-v7-records.css / 66-v7-records.css)
+    gap: var(--v7-space-1) | 0.25rem (66-v7-records.css / 66-v7-records.css)
+    margin: 0 0 var(--v7-space-4) | 0 0 0.875rem (66-v7-records.css / 66-v7-records.css)
+    padding: var(--v7-space-1) | 0.25rem (66-v7-records.css / 66-v7-records.css)
+    border-radius: var(--v7-radius-lg) | var(--v7-radius-pill) (66-v7-records.css / 66-v7-records.css)
+
+.rehab-v7-shell #records .v7-records-segment
+  files: 66-v7-records.css
+    min-height: var(--v7-touch-min) | 2.75rem (66-v7-records.css / 66-v7-records.css)
+    padding: var(--v7-space-2) var(--v7-space-1) | 0 0.25rem (66-v7-records.css / 66-v7-records.css)
+    border-radius: var(--v7-radius-md) | var(--v7-radius-pill) (66-v7-records.css / 66-v7-records.css)
+
 .rehab-v7-shell #records .v7-records-card-head button
   files: 66-v7-records.css
     color: var(--v7-text-muted) | var(--v7-primary) (66-v7-records.css / 66-v7-records.css)
@@ -1063,25 +1078,21 @@ to
   files: 67-v7-coach.css
     padding-inline: clamp(14px, 4vw, 24px) | var(--v7-space-3) | var(--v7-space-4) (67-v7-coach.css / 67-v7-coach.css / 67-v7-coach.css)
 
-.rehab-v7-shell #ai-coach .advice-v6-chat-list
-  files: 67-v7-coach.css
-    max-height: 18rem | 16.5rem (67-v7-coach.css / 67-v7-coach.css)
-
 .rehab-v7-shell #ai-coach .md-top-app-bar.v7-coach-header
   files: 67-v7-coach.css
-    min-height: 6.85rem | 6.5rem (67-v7-coach.css / 67-v7-coach.css)
+    min-height: 5.5rem | 6.5rem (67-v7-coach.css / 67-v7-coach.css)
 
 .rehab-v7-shell #ai-coach .v7-coach-page-subtitle
   files: 67-v7-coach.css
-    max-width: 17rem | 15.5rem (67-v7-coach.css / 67-v7-coach.css)
+    max-width: 10.5rem | 8.5rem | 6.75rem (67-v7-coach.css / 67-v7-coach.css / 67-v7-coach.css)
 
 .rehab-v7-shell #ai-coach .v7-coach-model-capsule
   files: 67-v7-coach.css
-    max-width: 12.5rem | 13.5rem | 11.5rem (67-v7-coach.css / 67-v7-coach.css / 67-v7-coach.css)
+    max-width: 14.5rem | 13.75rem | 12.25rem (67-v7-coach.css / 67-v7-coach.css / 67-v7-coach.css)
 
 .rehab-v7-shell #ai-coach .v7-coach-model-name
   files: 67-v7-coach.css
-    max-width: 6.5rem | 4.5rem (67-v7-coach.css / 67-v7-coach.css / 67-v7-coach.css)
+    max-width: 6.5rem | 5.25rem | 4rem (67-v7-coach.css / 67-v7-coach.css / 67-v7-coach.css)
 
 .rehab-v7-shell #profile.v7-feature-profile
   files: 68-v7-profile.css
@@ -1105,7 +1116,7 @@ to
   files: 68-v7-profile.css
     border-bottom: 1px solid var(--v7-row-divider) | 0 (68-v7-profile.css / 68-v7-profile.css)
 
-## DUPLICATES (same selector + same property + same value): 30
+## DUPLICATES (same selector + same property + same value): 31
 .timer-stats
   files: 09-workout-timer.css, 52-v6-workout.css
     display: flex (09-workout-timer.css / 52-v6-workout.css)
@@ -1250,6 +1261,10 @@ to
   files: 54-v6-ai.css
     width: 44px (54-v6-ai.css / 54-v6-ai.css)
     height: 44px (54-v6-ai.css / 54-v6-ai.css)
+
+.rehab-v7-shell #ai-coach .advice-v6-chat-list
+  files: 67-v7-coach.css
+    overflow-x: hidden (67-v7-coach.css / 67-v7-coach.css)
 
 ## COMPLEMENTS (same selector, disjoint properties): 193
 :root

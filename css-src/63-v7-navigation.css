@@ -254,7 +254,8 @@
 }
 
 .rehab-v7-shell[data-v7-keyboard="visible"] .v7-fab-quick-record,
-html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
+html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record,
+:root.rehab-v7-shell[data-v7-records-diet="true"] .v7-fab-quick-record {
     display: none !important;
     pointer-events: none !important;
 }
