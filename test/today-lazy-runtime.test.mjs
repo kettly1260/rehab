@@ -239,7 +239,7 @@ test('today diet cards render 650 kcal without loading food-log or health-diet m
     const diet = host.__elements.todayDietStatus.innerHTML;
 
     assert.match(overview, /今日恢复/);
-    assert.match(overview, /恢复状态待评估/);
+    assert.match(overview, /数据不足/);
     assert.match(diet, /今日状态/);
     assert.match(diet, />650</);
     assert.match(diet, /摄入 \/ 1800 kcal/);

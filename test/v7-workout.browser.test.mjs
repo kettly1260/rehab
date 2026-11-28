@@ -92,6 +92,8 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
                 liquidControls: document.querySelectorAll('#workout .v7-workout-primary-cta[data-v7-liquid]').length,
                 pipVisible: !document.getElementById('pipBtn')?.classList.contains('hidden'),
                 recoveryEntry: !!document.querySelector('#actionPhase option[value="cooldown"]'),
+                emptyStatus: document.querySelector('#workout .v7-workout-readiness-main b')?.textContent?.trim() || '',
+                emptyCta: document.querySelector('#playBtn .fab-label')?.textContent?.trim() || '',
                 overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth
             };
         });
@@ -102,6 +104,8 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
         assert.equal(visual.liquidControls, 1);
         assert.equal(visual.pipVisible, true);
         assert.equal(visual.recoveryEntry, true);
+        assert.equal(visual.emptyStatus, '数据不足');
+        assert.equal(visual.emptyCta, '添加训练动作');
         assert.ok(visual.overflow <= 1);
 
         await page.evaluate(() => {
@@ -141,6 +145,7 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
                 nav: navRect,
                 timerDisplay: timer ? getComputedStyle(timer).display : '',
                 modeLabels: [...document.querySelectorAll('#workout .v7-workout-mode-tabs button')].map((button) => button.textContent?.trim()),
+                filterLabels: [...document.querySelectorAll('#workout .v7-workout-filter-chips button')].map((button) => button.textContent?.trim()),
                 planRows: document.querySelectorAll('#workout .v7-workout-plan-row').length,
                 overlap: playRect && navRect ? Math.max(0, playRect.bottom - navRect.top) : 0,
                 overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth
@@ -148,33 +153,37 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
         });
         assert.equal(idleVisual.state, 'idle');
         assert.equal(idleVisual.timerDisplay, 'none');
-        assert.deepEqual(idleVisual.modeLabels, ['力量', '有氧', '康复', '拉伸']);
+        assert.equal(idleVisual.strip, null);
+        assert.deepEqual(idleVisual.modeLabels, ['计时训练', '有氧', '补录']);
+        assert.deepEqual(idleVisual.filterLabels, ['全部', '康复', '拉伸']);
         assert.equal(idleVisual.planRows, 3);
         assert.ok(idleVisual.readiness?.height >= 128 && idleVisual.readiness?.height <= 142, `idle readiness height=${idleVisual.readiness?.height}`);
         assert.ok(idleVisual.plan?.height >= 246 && idleVisual.plan?.height <= 258, `idle plan height=${idleVisual.plan?.height}`);
-        assert.ok(idleVisual.strip?.height >= 68 && idleVisual.strip?.height <= 76, `idle summary height=${idleVisual.strip?.height}`);
         assert.ok(idleVisual.overlap <= 1, `idle play/nav overlap=${idleVisual.overlap}`);
         assert.ok(idleVisual.overflow <= 1);
         await page.screenshot({ path: path.join(evidenceRoot, 'workout-idle-390x844.png'), fullPage: false });
 
-        await page.locator('#workout .v7-workout-mode-tabs button[data-v7-workout-mode="recovery"]').click();
-        await page.waitForFunction(() => document.querySelector('#workout .v7-workout-mode-tabs button[data-v7-workout-mode="recovery"]')?.getAttribute('aria-selected') === 'true');
-        await page.locator('#workout .v7-workout-mode-tabs button[data-v7-workout-mode="strength"]').click();
-        await page.waitForFunction(() => document.querySelector('#workout .v7-workout-mode-tabs button[data-v7-workout-mode="strength"]')?.getAttribute('aria-selected') === 'true');
+        await page.locator('#workout .v7-workout-filter-chips button[data-v7-workout-filter="recovery"]').click();
+        await page.waitForFunction(() => document.querySelector('#workout .v7-workout-filter-chips button[data-v7-workout-filter="recovery"]')?.getAttribute('aria-pressed') === 'true');
+        await page.locator('#workout .v7-workout-filter-chips button[data-v7-workout-filter="all"]').click();
+        await page.waitForFunction(() => document.querySelector('#workout .v7-workout-filter-chips button[data-v7-workout-filter="all"]')?.getAttribute('aria-pressed') === 'true');
 
         await page.evaluate(() => document.querySelector('#workout [data-v7-workout-editor-toggle]')?.click());
         await page.waitForFunction(() => document.querySelector('#workout')?.dataset.v7WorkoutEditor === 'open');
         const advanced = await page.evaluate(() => {
+            const sheet = document.querySelector('#workout .v7-workout-editor-sheet');
             const card = document.querySelector('#workout #strengthCard');
             const controls = document.querySelector('#workout .workout-controls');
             card?.scrollIntoView?.({ block: 'start' });
             return {
+                sheetVisible: sheet ? getComputedStyle(sheet).display !== 'none' : false,
                 visible: card?.getClientRects().length > 0,
                 backdrop: card ? getComputedStyle(card).backdropFilter : '',
                 controlsPosition: controls ? getComputedStyle(controls).position : '',
                 overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth
             };
         });
+        assert.equal(advanced.sheetVisible, true);
         assert.equal(advanced.visible, true);
         assert.equal(advanced.backdrop, 'none');
         assert.equal(advanced.controlsPosition, 'static');

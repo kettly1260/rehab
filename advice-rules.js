@@ -98,7 +98,7 @@ const adviceRules = {
             cells.push(`<div class="ai-ana-cell"><div class="ai-ana-l">部位均衡</div><div class="ai-ana-v">分布</div><div class="ai-ana-h">${esc(a.pushPullRatio)}</div></div>`);
         }
 
-        const recoveryBar = a.recoveryIndex != null
+        const recoveryBar = Number.isFinite(a.recoveryIndex)
             ? `<div class="ai-recovery-row"><span class="ai-recovery-l">恢复指数</span><div class="ai-recovery-bar"><div class="ai-recovery-fill" style="width:${Math.min(100, Math.max(0, a.recoveryIndex))}%"></div></div><span class="ai-recovery-v">${esc(String(a.recoveryIndex))}%</span></div>`
             : '';
 
@@ -212,6 +212,10 @@ const adviceRules = {
 
     _trainingGap({ dailyPlans, history, exerciseLogs, today }) {
         if (!today) return null;
+        const hasAnyTraining = (history || []).some(h => h && !h.deleted)
+            || (exerciseLogs || []).some(e => e && !e.deleted)
+            || (dailyPlans || []).some(p => p && !p.deleted && (p.items || []).some(item => item && !item.deleted && (item.status === 'done' || (item.doneSets && item.doneSets > 0))));
+        if (!hasAnyTraining) return null;
         const recentDates = [];
         for (let i = 1; i <= 7; i++) {
             const d = new Date(today);

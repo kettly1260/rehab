@@ -278,31 +278,28 @@
     letter-spacing: -0.025em;
 }
 
-.rehab-v7-shell #profile .theme-trigger {
-    width: 2.35rem;
-    height: 2.35rem;
-    min-width: 2.35rem;
-    min-height: 2.35rem;
-    margin-top: 0;
+.rehab-v7-shell #profile .md-top-app-bar .theme-trigger {
+    display: none;
+}
+
+.rehab-v7-shell #profile .v7-profile-top-back {
+    width: 2.25rem;
+    height: 2.25rem;
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+    margin-right: 0.5rem;
+    padding: 0;
     border: 0;
     border-radius: 50%;
     background: var(--v7-surface-muted);
     color: var(--v7-text);
-    box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
 }
 
-.rehab-v7-shell #profile .theme-trigger > * { display: none; }
-
-.rehab-v7-shell #profile .theme-trigger::before {
-    content: '⋯';
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    font-size: 1.25rem;
-    line-height: 1;
+.rehab-v7-shell #profile #profileSettings [data-settings="experiments"] > .ai-card-header {
+    display: none;
 }
 
 .rehab-v7-shell #profileOverview {

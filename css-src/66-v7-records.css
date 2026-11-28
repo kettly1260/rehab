@@ -238,33 +238,53 @@
     line-height: var(--v7-leading-tight);
 }
 
-.rehab-v7-shell #records .v7-records-period-button,
-.rehab-v7-shell #records .v7-records-overview-link {
+.rehab-v7-shell #records .v7-records-period-switch {
     position: absolute;
     right: 0;
     top: 1.35rem;
-    min-width: 8rem;
+    display: inline-grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.125rem;
     min-height: 2.25rem;
-    padding: 0 1rem;
-    border: 0;
+    padding: 0.1875rem;
+    border: 1px solid var(--v7-border);
     border-radius: var(--v7-radius-pill);
-    background: color-mix(in srgb, var(--v7-surface-muted) 78%, var(--v7-surface));
-    color: var(--v7-text);
-    font: inherit;
-    font-size: var(--v7-type-md);
-    font-weight: var(--v7-weight-medium);
+    background: var(--v7-surface-muted);
+    box-sizing: border-box;
 }
 
-.rehab-v7-shell #records .v7-records-overview-link {
-    min-width: 4.5rem;
-    color: var(--v7-primary-strong);
-}
-
-.rehab-v7-shell #records[data-v7-records-overview="true"] #recordsOverview,
-.rehab-v7-shell #records[data-v7-records-overview="true"] #recordsContent {
+.rehab-v7-shell #records .v7-records-period-switch[hidden] {
     display: none;
 }
 
+.rehab-v7-shell #records .v7-records-period-switch button {
+    min-width: 2.35rem;
+    min-height: 1.85rem;
+    padding: 0 0.65rem;
+    border: 0;
+    border-radius: var(--v7-radius-pill);
+    background: transparent;
+    color: var(--v7-text-muted);
+    font: inherit;
+    font-size: var(--v7-type-xs);
+    font-weight: var(--v7-weight-medium);
+    cursor: pointer;
+}
+
+.rehab-v7-shell #records .v7-records-period-switch button.is-active {
+    background: var(--v7-surface);
+    color: var(--v7-primary-strong);
+    font-weight: var(--v7-weight-semibold);
+    box-shadow: var(--v7-shadow-1);
+}
+
+.rehab-v7-shell #records[data-v7-records-overview="true"] #recordsOverview {
+    display: block;
+    margin-top: 1rem;
+}
+
+.rehab-v7-shell #records[data-v7-records-overview="true"] #recordsContent,
+.rehab-v7-shell #records[data-v7-records-overview="false"] #recordsOverview,
 .rehab-v7-shell #records[data-v7-records-overview="false"] .v7-records-overview-shell {
     display: none;
 }
@@ -559,14 +579,18 @@
 }
 
 .rehab-v7-shell #records .v7-records-subnav {
+    position: sticky;
+    top: 0.25rem;
+    z-index: 8;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 0.25rem;
-    margin: 0;
+    margin: 0 0 0.875rem;
     padding: 0.25rem;
     border: 1px solid var(--v7-border);
     border-radius: var(--v7-radius-pill);
     background: var(--v7-surface-muted);
+    box-shadow: var(--v7-shadow-1);
 }
 
 .rehab-v7-shell #records .v7-records-subnav button {
@@ -588,6 +612,10 @@
     color: var(--v7-primary-strong);
     font-weight: var(--v7-weight-semibold);
     box-shadow: var(--v7-shadow-1);
+}
+
+.rehab-v7-shell #records #recordsContent .record-tabs {
+    display: none;
 }
 
 /* Deep-linked real V6 record views: compact their chrome without changing data/functions. */

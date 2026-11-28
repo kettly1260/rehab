@@ -132,7 +132,7 @@ test('V7 Records default route renders overview anatomy and preserves real subvi
         });
         await page.waitForFunction(() => document.querySelectorAll('.v7-records-recent-row').length === 2, null, { timeout: 10000 });
         const green = await visualSnapshot(page);
-        assert.equal(green.title, '训练记录');
+        assert.equal(green.title, '记录');
         assert.equal(green.overview, 'true');
         assert.ok(green.summary?.height >= 108 && green.summary?.height <= 116, `summary height=${green.summary?.height}`);
         assert.ok(green.trend?.height >= 190 && green.trend?.height <= 198, `trend height=${green.trend?.height}`);
@@ -140,28 +140,33 @@ test('V7 Records default route renders overview anatomy and preserves real subvi
         assert.equal(green.rows, 2);
         assert.ok(green.dots >= 5);
         assert.ok(green.overflow <= 1);
+        assert.equal(await page.locator('#records .v7-records-calendar-card .v7-records-card-head b').textContent(), '近两周');
+        assert.equal(await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.getElementById('recordsOverview'))).display), 'block');
+        await page.locator('#records [data-v7-records-period-value="month"]').click();
+        assert.equal(await page.locator('#records [data-v7-records-period-value="month"]').getAttribute('aria-pressed'), 'true');
         await page.screenshot({ path: path.join(evidenceRoot, 'records-overview-390x844.png'), fullPage: false });
 
         await page.evaluate(() => theme.setPreset('purple'));
         const purple = await visualSnapshot(page);
         assert.notEqual(purple.trendStroke, green.trendStroke);
 
-        // Verify switching to each subview (especially 'diet' which serializes to #/records)
-        // stays on that subview when clicking inside it, and returns to overview only via 总览.
+        // Verify switching to each subview (especially 'diet' which serializes to #/records/diet)
+        // stays on that subview when clicking inside it, hides overview summary tiles, and returns to overview via 总览.
         await page.locator('#records .v7-records-subnav [data-v7-records-view="diet"]').click();
         await page.waitForFunction(() => document.getElementById('records')?.dataset.v7RecordsOverview === 'false' && document.getElementById('records')?.dataset.v7RecordsView === 'diet');
+        assert.equal(await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.getElementById('recordsOverview'))).display), 'none');
         await page.locator('#records #recordsContent').click({ position: { x: 20, y: 120 } });
         await page.waitForTimeout(150);
         assert.equal(await page.evaluate(() => document.getElementById('records')?.dataset.v7RecordsOverview), 'false');
         assert.equal(await page.evaluate(() => document.getElementById('records')?.dataset.v7RecordsView), 'diet');
 
-        await page.locator('#records .record-tab[data-health-view="weight"]').click();
+        await page.locator('#records .v7-records-subnav [data-v7-records-view="weight"]').click();
         await page.waitForFunction(() => document.getElementById('records')?.dataset.v7RecordsView === 'weight');
         assert.equal(await page.evaluate(() => document.getElementById('records')?.dataset.v7RecordsOverview), 'false');
 
-        await page.locator('#records .v7-records-overview-link').click();
+        await page.locator('#records .v7-records-subnav [data-v7-records-overview-link]').click();
         await page.waitForFunction(() => document.getElementById('records')?.dataset.v7RecordsOverview === 'true');
-        assert.equal(await page.evaluate(() => document.querySelector('#records .app-title')?.textContent?.trim()), '训练记录');
+        assert.equal(await page.evaluate(() => document.querySelector('#records .app-title')?.textContent?.trim()), '记录');
 
         assert.deepEqual(errors, []);
         await context.close();

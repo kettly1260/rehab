@@ -236,6 +236,49 @@ function recentRows(data, history, now, limit = 2) {
     }).join('');
 }
 
+function ensureRecordsSubnav(root, activeTab) {
+    const doc = root.ownerDocument;
+    let subnav = root.querySelector(':scope > .v7-records-subnav') || root.querySelector('.v7-records-subnav');
+    if (!subnav || subnav.closest('.v7-records-overview-shell')) {
+        subnav?.remove();
+        subnav = doc.createElement('nav');
+        subnav.className = 'v7-records-subnav v7-records-segmented';
+        subnav.setAttribute('role', 'tablist');
+        subnav.setAttribute('aria-label', '记录视图');
+        subnav.innerHTML = `<button type="button" role="tab" class="v7-records-segment v7-records-overview-link" data-v7-records-overview-link="true" data-v7-records-tab="overview">总览</button><button type="button" role="tab" class="v7-records-segment" data-v7-records-view="diet" data-health-view="diet" data-v7-records-tab="diet">饮食</button><button type="button" role="tab" class="v7-records-segment" data-v7-records-view="weight" data-health-view="weight" data-v7-records-tab="weight">体重</button><button type="button" role="tab" class="v7-records-segment" data-v7-records-view="training" data-health-view="training" data-v7-records-tab="training">训练</button><button type="button" role="tab" class="v7-records-segment" data-v7-records-view="calendar" data-health-view="calendar" data-v7-records-tab="calendar">日历</button>`;
+        const bar = root.querySelector('.md-top-app-bar');
+        if (bar) bar.after(subnav);
+        else root.prepend(subnav);
+    }
+    subnav.querySelectorAll('[data-v7-records-tab]').forEach((button) => {
+        const isActive = button.dataset.v7RecordsTab === activeTab;
+        if (button.classList.contains('is-active') !== isActive) button.classList.toggle('is-active', isActive);
+        if (button.getAttribute('aria-selected') !== String(isActive)) button.setAttribute('aria-selected', String(isActive));
+        if (isActive && button.getAttribute('aria-current') !== 'page') button.setAttribute('aria-current', 'page');
+        else if (!isActive && button.hasAttribute('aria-current')) button.removeAttribute('aria-current');
+    });
+    return subnav;
+}
+
+function ensurePeriodSwitch(root, period, visible) {
+    const doc = root.ownerDocument;
+    let switcher = root.querySelector('.v7-records-period-switch');
+    if (!switcher) {
+        switcher = doc.createElement('div');
+        switcher.className = 'v7-records-period-switch';
+        switcher.setAttribute('role', 'group');
+        switcher.setAttribute('aria-label', '统计周期');
+        switcher.innerHTML = `<button type="button" data-v7-records-period-value="week">周</button><button type="button" data-v7-records-period-value="month">月</button>`;
+        root.querySelector('.md-top-app-bar')?.append(switcher);
+    }
+    if (switcher.hidden !== !visible) switcher.hidden = !visible;
+    switcher.querySelectorAll('[data-v7-records-period-value]').forEach((button) => {
+        const active = button.dataset.v7RecordsPeriodValue === period;
+        if (button.classList.contains('is-active') !== active) button.classList.toggle('is-active', active);
+        if (button.getAttribute('aria-pressed') !== String(active)) button.setAttribute('aria-pressed', String(active));
+    });
+}
+
 function renderRecordsOverview(root, data, host) {
     let shell = root.querySelector('.v7-records-overview-shell');
     if (!shell) {
@@ -257,48 +300,30 @@ function renderRecordsOverview(root, data, host) {
     const signature = JSON.stringify([period, todayKey, history.map((item) => [item.id, item.date, item.duration, item.updatedAt, item.deleted])]);
     if (shell.dataset.v7Signature !== signature) {
         shell.dataset.v7Signature = signature;
-        shell.innerHTML = `<nav class="v7-records-subnav" aria-label="记录子视图"><button type="button" class="is-active" data-v7-records-overview-link="true" aria-current="page">总览</button><button type="button" data-v7-records-view="diet">饮食</button><button type="button" data-v7-records-view="weight">体重</button><button type="button" data-v7-records-view="training">健康</button><button type="button" data-v7-records-view="calendar">日历</button></nav><section class="v7-records-summary"><span><small>训练次数</small><b>${stats.count}</b><em>次</em><i class="${stats.countDelta < 0 ? 'is-negative' : ''}">${period === 'week' ? '比上周' : '比上月'} ${countDelta}</i></span><span><small>训练时长</small><b>${hours.toFixed(1)}</b><em>小时</em><i class="${stats.secondsDelta < 0 ? 'is-negative' : ''}">${durationDelta}</i></span><span><small>连续天数</small><b>${streak.current}</b><em>天</em><i>最长 ${streak.longest} 天</i></span></section><section class="v7-records-trend-card"><div class="v7-records-card-head"><b>训练负荷趋势</b><span>近 7 天</span></div>${trendSvg(points)}<div class="v7-records-trend-labels">${points.map((point) => `<span class="${dayKey(point.date) === dayKey(now) ? 'is-current' : ''}">${weekdayLabel(point.date)}</span>`).join('')}</div></section><section class="v7-records-calendar-card"><div class="v7-records-card-head"><b>本月活动</b><button type="button" data-v7-records-view="calendar">查看日历</button></div>${twoWeekCalendar(history, now)}</section><section class="v7-records-recent-section"><div class="v7-records-section-head"><b>最近记录</b><button type="button" data-v7-records-view="training">查看全部</button></div><div class="v7-records-recent-card">${recentRows(data, history, now, 2)}</div></section>`;
+        shell.innerHTML = `<section class="v7-records-summary"><span><small>训练次数</small><b>${stats.count}</b><em>次</em><i class="${stats.countDelta < 0 ? 'is-negative' : ''}">${period === 'week' ? '比上周' : '比上月'} ${countDelta}</i></span><span><small>训练时长</small><b>${hours.toFixed(1)}</b><em>小时</em><i class="${stats.secondsDelta < 0 ? 'is-negative' : ''}">${durationDelta}</i></span><span><small>连续天数</small><b>${streak.current}</b><em>天</em><i>最长 ${streak.longest} 天</i></span></section><section class="v7-records-trend-card"><div class="v7-records-card-head"><b>训练负荷趋势</b><span>近 7 天</span></div>${trendSvg(points)}<div class="v7-records-trend-labels">${points.map((point) => `<span class="${dayKey(point.date) === dayKey(now) ? 'is-current' : ''}">${weekdayLabel(point.date)}</span>`).join('')}</div></section><section class="v7-records-calendar-card"><div class="v7-records-card-head"><b>近两周</b><button type="button" data-v7-records-view="calendar">查看日历</button></div>${twoWeekCalendar(history, now)}</section><section class="v7-records-recent-section"><div class="v7-records-section-head"><b>最近记录</b><button type="button" data-v7-records-view="training">查看全部</button></div><div class="v7-records-recent-card">${recentRows(data, history, now, 2)}</div></section>`;
     }
 
-    let periodButton = root.querySelector('.v7-records-period-button');
-    if (!periodButton) {
-        periodButton = root.ownerDocument.createElement('button');
-        periodButton.type = 'button';
-        periodButton.className = 'v7-records-period-button';
-        periodButton.dataset.v7RecordsPeriodToggle = 'true';
-        root.querySelector('.md-top-app-bar')?.append(periodButton);
-    }
-    const nextPeriod = period === 'week' ? '本周⌄' : '本月⌄';
-    if (periodButton.textContent !== nextPeriod) periodButton.textContent = nextPeriod;
-    periodButton.hidden = false;
+    ensurePeriodSwitch(root, period, true);
     const title = root.querySelector('.md-top-app-bar .app-title');
-    if (title && title.textContent !== '训练记录') title.textContent = '训练记录';
+    if (title && title.textContent !== '记录') title.textContent = '记录';
 }
 
 function syncRecordsRouteUi(root, data, host) {
     if (!root?.querySelector || !root?.ownerDocument?.createElement) return;
     const overview = isRecordsOverviewRoute(host, root);
-    root.dataset.v7RecordsOverview = String(overview);
+    if (root.dataset.v7RecordsOverview !== String(overview)) root.dataset.v7RecordsOverview = String(overview);
+    const view = resolveRecordsView(data);
+    ensureRecordsSubnav(root, overview ? 'overview' : view);
     const title = root.querySelector('.md-top-app-bar .app-title');
-    const periodButton = root.querySelector('.v7-records-period-button');
-    let overviewLink = root.querySelector('.v7-records-overview-link');
     if (overview) {
-        overviewLink?.remove();
         renderRecordsOverview(root, data, host);
         return;
     }
-    if (periodButton) periodButton.hidden = true;
+    const period = root.dataset.v7RecordsPeriod === 'month' ? 'month' : 'week';
+    ensurePeriodSwitch(root, period, false);
     const labels = { diet: '饮食记录', weight: '体重记录', training: '训练记录', calendar: '记录日历' };
-    const nextTitle = labels[resolveRecordsView(data)] || '记录';
+    const nextTitle = labels[view] || '记录';
     if (title && title.textContent !== nextTitle) title.textContent = nextTitle;
-    if (!overviewLink) {
-        overviewLink = root.ownerDocument.createElement('button');
-        overviewLink.type = 'button';
-        overviewLink.className = 'v7-records-overview-link';
-        overviewLink.textContent = '总览';
-        overviewLink.dataset.v7RecordsOverviewLink = 'true';
-        root.querySelector('.md-top-app-bar')?.append(overviewLink);
-    }
 }
 
 export function resolveRecordsView(data) {
@@ -335,9 +360,9 @@ function clearEnhancements(root) {
     delete root.dataset.v7RecordsMode;
     delete root.dataset.v7RecordsPeriod;
     if (root.querySelector) {
+        root.querySelector('.v7-records-subnav')?.remove();
         root.querySelector('.v7-records-overview-shell')?.remove();
-        root.querySelector('.v7-records-period-button')?.remove();
-        root.querySelector('.v7-records-overview-link')?.remove();
+        root.querySelector('.v7-records-period-switch')?.remove();
     }
     root.querySelectorAll('.v7-records-segmented').forEach((element) => element.classList.remove('v7-records-segmented'));
     root.querySelectorAll('.v7-records-segment').forEach((element) => element.classList.remove('v7-records-segment'));
@@ -359,7 +384,7 @@ function cancelRecordsChartRuntime(data, root, host) {
     });
 }
 
-export { periodStats, resolveDayKey, parseDay, streakStats };
+export { activeHistory, countSessions, periodStats, resolveDayKey, parseDay, streakStats };
 export const recordsFeature = Object.freeze({
     id: 'records',
     mount({ context, scope }) {
@@ -390,10 +415,13 @@ export const recordsFeature = Object.freeze({
         };
         enhanceRecords(root, data, host);
         scope.listen(root, 'click', (event) => {
-            const periodToggle = event.target?.closest?.('[data-v7-records-period-toggle]');
-            if (periodToggle && root.contains(periodToggle)) {
-                root.dataset.v7RecordsPeriod = root.dataset.v7RecordsPeriod === 'month' ? 'week' : 'month';
-                renderRecordsOverview(root, data, host);
+            const periodButton = event.target?.closest?.('[data-v7-records-period-value]');
+            if (periodButton && root.contains(periodButton)) {
+                const nextPeriod = periodButton.dataset.v7RecordsPeriodValue === 'month' ? 'month' : 'week';
+                if (root.dataset.v7RecordsPeriod !== nextPeriod) {
+                    root.dataset.v7RecordsPeriod = nextPeriod;
+                    renderRecordsOverview(root, data, host);
+                }
                 return;
             }
             const overviewLink = event.target?.closest?.('[data-v7-records-overview-link]');

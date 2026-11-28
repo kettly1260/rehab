@@ -174,10 +174,10 @@
             const boundedRecovery = hasRecovery ? Math.max(0, Math.min(100, Math.round(recoveryIndex))) : null;
             const status = hasRecovery
                 ? (boundedRecovery >= 80 ? '恢复状态良好' : boundedRecovery >= 60 ? '恢复状态一般' : '建议优先恢复')
-                : '恢复状态待评估';
+                : '数据不足';
             const hint = hasRecovery
                 ? (boundedRecovery >= 80 ? '可按计划训练，避免额外加量' : boundedRecovery >= 60 ? '建议保持中等强度并关注反馈' : '今天优先轻量训练或休息')
-                : '记录训练反馈后可获得更完整的恢复参考';
+                : '完成首次训练或记录后生成恢复评估';
 
             const s = ths(this, summary);
             const m = s.macros || {};

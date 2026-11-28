@@ -1,4 +1,14 @@
+import { activeHistory, countSessions, parseDay, periodStats } from '../records/index.js';
+
 const PROFILE_VIEWS = new Set(['home', 'library', 'weightloss', 'ai', 'sync', 'experiments']);
+const PROFILE_VIEW_TITLES = Object.freeze({
+    home: '我的',
+    library: '方案 / 动作库',
+    weightloss: '目标 & 体型',
+    ai: 'AI 设置与语音',
+    sync: '设备与同步',
+    experiments: '实验功能'
+});
 const PROFILE_SURFACE_SELECTORS = [
     '#profileContent > *',
     '#profileSettings > .sync-card',
@@ -22,26 +32,18 @@ function escapeHtml(value) {
 }
 
 function profileHomeModel(data) {
-    const history = typeof data?.activeRecords === 'function'
-        ? data.activeRecords(data?.db?.history || [])
-        : (Array.isArray(data?.db?.history) ? data.db.history.filter((item) => item && !item.deleted) : []);
+    const host = /** @type {any} */ (globalThis);
+    const history = activeHistory(data);
     const weights = typeof data?.sortedWeights === 'function'
         ? data.sortedWeights()
         : (Array.isArray(data?.db?.health?.weights) ? data.db.health.weights.filter((item) => item && !item.deleted) : []);
     const latestWeight = weights.length ? Number(weights[weights.length - 1]?.weight) : NaN;
     const height = Number(data?.db?.profile?.height);
     const weekGoal = Number(data?.db?.health?.weeklyGoalSessions) || 5;
-    const now = new Date();
-    const weekStart = new Date(now);
-    weekStart.setHours(0, 0, 0, 0);
-    weekStart.setDate(weekStart.getDate() - 6);
-    const parseHistoryDate = typeof data?.parseHistoryDate === 'function'
-        ? (value) => data.parseHistoryDate(value)
-        : (value) => new Date(String(value || '').replace(' ', 'T'));
-    const weekDone = history.filter((record) => {
-        const parsed = parseHistoryDate(record?.date);
-        return parsed instanceof Date && !Number.isNaN(parsed.getTime()) && parsed >= weekStart;
-    }).length;
+    const todayKey = data?.logicalDateKey?.() || new Date().toISOString().slice(0, 10);
+    const now = parseDay(todayKey) || new Date();
+    const weekDone = periodStats(history, now, 'week').count;
+    const totalSessions = countSessions(history);
     const plans = typeof data?.activeRecords === 'function'
         ? data.activeRecords(data?.db?.dailyPlans || [])
         : (Array.isArray(data?.db?.dailyPlans) ? data.db.dailyPlans.filter((item) => item && !item.deleted) : []);
@@ -62,11 +64,16 @@ function profileHomeModel(data) {
     const goal = planGoal || dietGoal;
     let recoveryScore = NaN;
     try {
-        recoveryScore = typeof data?.recoveryIndex === 'function' ? Number(data.recoveryIndex(data.db)) : NaN;
+        const raw = typeof data?.recoveryIndex === 'function'
+            ? data.recoveryIndex(data.db)
+            : typeof host?.planAnalytics?.recoveryIndex === 'function'
+                ? host.planAnalytics.recoveryIndex(data?.db)
+                : NaN;
+        recoveryScore = raw != null ? Number(raw) : NaN;
     } catch {}
     const recoveryStatus = Number.isFinite(recoveryScore)
         ? recoveryScore >= 80 ? '良好' : recoveryScore >= 60 ? '稳定' : '需调整'
-        : '待评估';
+        : '数据不足';
     let latestPainScore = NaN;
     let latestPainAt = -Infinity;
     plans.forEach((plan) => {
@@ -88,7 +95,7 @@ function profileHomeModel(data) {
         weightText: Number.isFinite(latestWeight) ? latestWeight.toFixed(1) : '—',
         weekDone,
         weekGoal,
-        totalSessions: history.length,
+        totalSessions,
         goalLabel: goal.label,
         goalDescription: goal.description,
         recoveryStatus,
@@ -138,9 +145,9 @@ function renderProfileHome(root, data, view) {
                 <button class="v7-profile-edit" type="button" onclick="data.openProfileModal?.()">编辑</button>
             </div>
             <div class="v7-profile-identity-stats">
-                <span><small>体重</small><b>${model.weightText}${model.weightText === '—' ? '' : ' kg'}</b></span>
                 <span><small>本周训练</small><b>${model.weekDone} 次</b></span>
-                <span><small>恢复状态</small><b>${escapeHtml(model.recoveryStatus)}</b></span>
+                <span><small>周目标</small><b>${model.weekDone}/${model.weekGoal} 次</b></span>
+                <span><small>累计训练</small><b>${model.totalSessions} 次</b></span>
             </div>
         </section>
 
@@ -149,37 +156,54 @@ function renderProfileHome(root, data, view) {
             <div class="v7-profile-health-metrics">
                 <span><small>身高</small><b>${model.heightText}${model.heightText === '—' ? '' : '<em> cm</em>'}</b></span>
                 <span><small>体重</small><b>${model.weightText}${model.weightText === '—' ? '' : '<em> kg</em>'}</b></span>
-                <span><small>目标</small><b>${escapeHtml(model.goalLabel)}</b></span>
+                <span><small>恢复评估</small><b>${escapeHtml(model.recoveryStatus)}</b></span>
             </div>
-            <div class="v7-profile-health-footer"><span>基础信息、伤病史、偏好与检查结果</span><button type="button" onclick="data.openProfileModal?.()">查看 ›</button></div>
+            <div class="v7-profile-health-footer"><span>疼痛反馈：${escapeHtml(model.painText)} · 伤病史与检查结果</span><button type="button" onclick="data.openProfileModal?.()">查看 ›</button></div>
         </section>
 
         <div class="v7-profile-section-title">设置与服务</div>
         <section class="v7-profile-card v7-profile-service-list">
             <button class="v7-profile-service-row" type="button" onclick="data.setRoutineView('library')"><span><b>训练计划</b><small>方案 / 动作库</small></span><em>›</em></button>
-            <button class="v7-profile-service-row" type="button" onclick="data.setRoutineView('ai')"><span><b>AI 设置与语音</b><small>模型 / API Key / 语音设置</small></span><em>›</em></button>
+            <button class="v7-profile-service-row" type="button" onclick="data.setRoutineView('weightloss')"><span><b>目标 &amp; 体型</b><small>${escapeHtml(model.goalLabel)} · 体重与热量目标</small></span><em>›</em></button>
+            <button class="v7-profile-service-row" type="button" onclick="data.setRoutineView('ai')"><span><b>AI 设置与语音</b><small>默认模型 / 供应商 / 语音播报</small></span><em>›</em></button>
             <button class="v7-profile-service-row" type="button" onclick="data.setRoutineView('sync')"><span><b>设备与同步</b><small>S3 / WebDAV / 备份与导出</small></span><em>›</em></button>
             <button class="v7-profile-service-row" type="button" onclick="theme.openSheet()"><span><b>外观与偏好</b><small>主题 / 明暗 / 动效模式</small></span><em>›</em></button>
             <details class="v7-profile-more-settings">
-                <summary><span><b>更多设置</b><small>目标、语音、实验、调试与版本</small></span><em>›</em></summary>
+                <summary><span><b>更多设置</b><small>实验功能与全局诊断工具</small></span><em>›</em></summary>
                 <div class="v7-profile-more-actions">
-                    <button type="button" onclick="data.openProfileModal?.()">健康档案</button>
-                    <button type="button" onclick="data.setRoutineView('weightloss')">目标 &amp; 体型</button>
-                    <button type="button" onclick="workoutVoice.openSettings()">语音</button>
                     <button type="button" onclick="data.setRoutineView('experiments')">实验功能</button>
                     <button type="button" onclick="data.toggleDebugTools?.()">调试工具</button>
-                    <button type="button" onclick="data.checkAppUpdate?.()">检测更新</button>
                 </div>
             </details>
         </section>
 
-        <section class="v7-profile-card v7-profile-status-card">
-            <small>恢复状态</small>
-            <div><span><b>${escapeHtml(model.recoveryStatus)}</b><small>恢复评估</small></span><span><b>${escapeHtml(model.painText)}</b><small>疼痛反馈</small></span><button type="button" onclick="ui.tab('records')">查看趋势</button></div>
-        </section>
-
         ${renderProfileVersionFooter(data)}
     </div>`;
+}
+
+function syncProfileTopBar(root, view) {
+    if (!root?.querySelector || !root?.ownerDocument?.createElement) return;
+    root.querySelectorAll('#profileContent > .profile-v6-back-row, #profileSettings > .profile-v6-back-row')
+        .forEach((row) => row.remove());
+    const barLeading = root.querySelector('.md-top-app-bar .bar-leading');
+    const title = barLeading?.querySelector('.app-title');
+    const nextTitle = PROFILE_VIEW_TITLES[view] || '我的';
+    if (title && title.textContent !== nextTitle) title.textContent = nextTitle;
+    if (!barLeading) return;
+    const existingBack = barLeading.querySelector('.v7-profile-top-back');
+    if (view === 'home') {
+        existingBack?.remove();
+        return;
+    }
+    if (!existingBack) {
+        const backBtn = root.ownerDocument.createElement('button');
+        backBtn.type = 'button';
+        backBtn.className = 'profile-v6-back-btn v7-profile-top-back';
+        backBtn.setAttribute('aria-label', '返回');
+        backBtn.setAttribute('onclick', 'data.backToProfileHome?.()');
+        backBtn.innerHTML = '<span class="material-symbols-rounded">arrow_back</span>';
+        barLeading.prepend(backBtn);
+    }
 }
 
 export function resolveProfileView(data = {}) {
@@ -192,6 +216,7 @@ function enhanceProfile(root, data) {
     root.classList.add('v7-feature-profile');
     root.dataset.v7Feature = 'profile';
     root.dataset.v7ProfileView = view;
+    syncProfileTopBar(root, view);
     renderProfileHome(root, data, view);
     root.querySelectorAll(PROFILE_SURFACE_SELECTORS).forEach((element) => {
         element.classList.add('v7-profile-surface');
@@ -210,6 +235,9 @@ function enhanceProfile(root, data) {
 function clearProfileEnhancements(root) {
     root.classList.remove('v7-page-mounted', 'v7-feature-profile');
     delete root.dataset.v7ProfileView;
+    root.querySelector?.('.v7-profile-top-back')?.remove();
+    const title = root.querySelector?.('.md-top-app-bar .app-title');
+    if (title && title.textContent !== '我的') title.textContent = '我的';
     root.querySelectorAll('.v7-profile-surface').forEach((element) => element.classList.remove('v7-profile-surface'));
     root.querySelectorAll('.v7-profile-setting-list').forEach((element) => element.classList.remove('v7-profile-setting-list'));
     root.querySelectorAll('.v7-profile-setting-row').forEach((element) => element.classList.remove('v7-profile-setting-row'));

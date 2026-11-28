@@ -209,7 +209,7 @@
     font-style: normal;
     font-weight: 400;
     font-display: block;
-    src: url("../assets/material-symbols-rounded.woff2?v=470") format("woff2");
+    src: url("../assets/material-symbols-rounded.woff2?v=472") format("woff2");
 }
 
 .material-symbols-rounded {
@@ -3827,6 +3827,21 @@ button.is-action-busy,
 .ai-task-model-invalid, .ai-task-invalid-reason { color: var(--md-sys-error); }
 .ai-task-model-invalid { padding: 10px 12px; border: 1px solid var(--md-sys-error); border-radius: 6px; background: var(--md-sys-error-container); }
 .ai-provider-toolbar .ai-icon-btn.is-active { background: var(--md-sys-secondary-container); color: var(--md-sys-on-secondary-container); }
+.ai-default-model-bar {
+    display: grid; gap: 8px;
+    padding: 10px 12px; margin-bottom: 10px; border-radius: 10px;
+    background: var(--md-sys-surface-container-low);
+}
+.ai-default-model-bar > span { display: grid; gap: 2px; min-width: 0; }
+.ai-default-model-bar small { color: var(--md-sys-on-surface-variant); font-size: 12px; }
+.ai-task-overrides-fold { border-top: 1px solid var(--md-sys-outline-variant); padding-top: 6px; }
+.ai-task-overrides-summary {
+    display: flex; align-items: center; justify-content: space-between; min-height: 44px;
+    font-size: 13px; font-weight: 600; color: var(--md-sys-on-surface-variant);
+    cursor: pointer; list-style: none;
+}
+.ai-task-overrides-summary::-webkit-details-marker { display: none; }
+.ai-task-overrides-fold[open] .ai-task-overrides-summary .material-symbols-rounded { transform: rotate(180deg); }
 
 }
 @layer components {
@@ -14836,7 +14851,7 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
 
 .rehab-v7-shell #workout .v7-workout-mode-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.1875rem;
     height: 2.75rem;
     margin-top: 0.625rem;
@@ -14856,12 +14871,18 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
     font: inherit;
     font-size: var(--v7-type-md);
     font-weight: var(--v7-weight-medium);
+    cursor: pointer;
 }
 
 .rehab-v7-shell #workout .v7-workout-mode-tabs button[aria-selected="true"] {
     background: var(--v7-surface);
     color: var(--v7-primary-strong);
     box-shadow: 0 1px 3px rgba(26, 42, 33, 0.06);
+}
+
+.rehab-v7-shell #workout[data-v7-workout-state="strength-logging"] .v7-workout-readiness-card,
+.rehab-v7-shell #workout[data-v7-workout-state="strength-logging"] .v7-workout-plan-preview {
+    display: none;
 }
 
 .rehab-v7-shell #workout .v7-workout-plan-preview {
@@ -14873,7 +14894,7 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
     align-items: center;
     justify-content: space-between;
     gap: var(--v7-space-3);
-    min-height: 1.75rem;
+    min-height: 2.25rem;
     padding: 0 0.25rem;
 }
 
@@ -14882,20 +14903,52 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
     font-weight: var(--v7-weight-semibold);
 }
 
-.rehab-v7-shell #workout .v7-workout-plan-head > span {
-    color: var(--v7-primary);
-    font-size: var(--v7-type-sm);
+.rehab-v7-shell #workout .v7-workout-plan-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--v7-text-muted);
+    font-size: var(--v7-type-xs);
 }
 
-.rehab-v7-shell #workout .v7-workout-plan-head button {
-    padding: 0;
+.rehab-v7-shell #workout .v7-workout-edit-btn {
+    min-height: 2rem;
+    padding: 0.25rem 0.75rem;
     border: 0;
-    background: transparent;
-    color: inherit;
+    border-radius: var(--v7-radius-pill);
+    background: var(--v7-primary-soft);
+    color: var(--v7-primary-strong);
     font: inherit;
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, currentColor 30%, transparent);
-    text-underline-offset: 0.15em;
+    font-size: var(--v7-type-xs);
+    font-weight: var(--v7-weight-semibold);
+    cursor: pointer;
+}
+
+.rehab-v7-shell #workout .v7-workout-filter-chips {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin-top: 0.5rem;
+}
+
+.rehab-v7-shell #workout .v7-workout-filter-chips button {
+    min-height: 2rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--v7-border);
+    border-radius: var(--v7-radius-pill);
+    background: var(--v7-surface-muted);
+    color: var(--v7-text-muted);
+    font: inherit;
+    font-size: var(--v7-type-xs);
+    font-weight: var(--v7-weight-medium);
+    cursor: pointer;
+}
+
+.rehab-v7-shell #workout .v7-workout-filter-chips button.is-active {
+    border-color: transparent;
+    background: var(--v7-primary-soft);
+    color: var(--v7-primary-strong);
+    font-weight: var(--v7-weight-semibold);
 }
 
 .rehab-v7-shell #workout .v7-workout-plan-card {
@@ -15111,6 +15164,13 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
     display: none;
 }
 
+.rehab-v7-shell #workout[data-v7-workout-state="idle"][data-v7-workout-editor="open"] > .workout-controls {
+    position: static;
+    left: auto;
+    bottom: auto;
+    transform: none;
+}
+
 .rehab-v7-shell #workout[data-v7-workout-state="strength-logging"] .workout-controls {
     display: none;
 }
@@ -15122,37 +15182,142 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
     margin-top: var(--v7-space-6);
 }
 
-.rehab-v7-shell #workout[data-v7-workout-state="idle"] > #strengthCard,
 .rehab-v7-shell #workout[data-v7-workout-state="idle"] > .cardio-card,
-.rehab-v7-shell #workout[data-v7-workout-state="idle"] > #workoutPlanCard,
-.rehab-v7-shell #workout[data-v7-workout-state="idle"] > #currentActionList,
-.rehab-v7-shell #workout[data-v7-workout-state="idle"] > .routine-tool {
+.rehab-v7-shell #workout[data-v7-workout-state="idle"] > #workoutPlanCard {
     display: none;
 }
 
-.rehab-v7-shell #workout[data-v7-workout-state="idle"][data-v7-workout-editor="open"] > #strengthCard:not(.hidden),
-.rehab-v7-shell #workout[data-v7-workout-state="idle"][data-v7-workout-editor="open"] > .cardio-card:not(.hidden),
-.rehab-v7-shell #workout[data-v7-workout-state="idle"][data-v7-workout-editor="open"] > #workoutPlanCard,
-.rehab-v7-shell #workout[data-v7-workout-state="idle"][data-v7-workout-editor="open"] > #currentActionList:not(.hidden),
-.rehab-v7-shell #workout[data-v7-workout-state="idle"][data-v7-workout-editor="open"] > .routine-tool:not(.hidden) {
+.rehab-v7-shell #workout[data-v7-workout-state="idle"][data-v7-workout-mode="cardio"] > .cardio-card:not(.hidden) {
     display: block;
+    order: 3;
+    margin-top: 0.75rem;
 }
 
-.rehab-v7-shell #workout[data-v7-workout-state="idle"][data-v7-workout-editor="open"] > .routine-tool:not(.hidden) {
+.rehab-v7-shell #workout.v7-feature-workout > #workoutPlanCard,
+.rehab-v7-shell #workout #strengthCard .rate-row,
+.rehab-v7-shell #workout #strengthCard .compact-divider,
+.rehab-v7-shell #workout .v7-workout-editor-sheet #currentActionList .empty-state {
+    display: none;
+}
+
+.rehab-v7-shell #workout .v7-workout-editor-backdrop,
+.rehab-v7-shell #workout .v7-workout-editor-sheet {
+    display: none;
+}
+
+.rehab-v7-shell #workout[data-v7-workout-editor="open"] .v7-workout-editor-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 58;
+    background: rgba(15, 23, 42, 0.36);
+}
+
+.rehab-v7-shell #workout[data-v7-workout-editor="open"] .v7-workout-editor-sheet {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    width: min(100%, var(--v7-content-max));
+    max-height: 82dvh;
+    z-index: 60;
+    border: 1px solid var(--v7-border);
+    border-bottom: 0;
+    border-radius: var(--v7-radius-xl) var(--v7-radius-xl) 0 0;
+    background: var(--v7-surface);
+    color: var(--v7-text);
+    box-shadow: var(--v7-shadow-2);
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.rehab-v7-shell #workout .v7-workout-editor-head {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.875rem 1rem;
+    border-bottom: 1px solid var(--v7-row-divider);
 }
 
-.rehab-v7-shell #workout[data-v7-workout-state="idle"][data-v7-workout-editor="open"] > .workout-controls {
-    position: static;
-    left: auto;
-    bottom: auto;
-    order: 10;
-    transform: none;
-    margin: var(--v7-space-4) auto 0;
+.rehab-v7-shell #workout .v7-workout-editor-head > b {
+    font-size: var(--v7-type-lg);
+    font-weight: var(--v7-weight-semibold);
 }
 
-.rehab-v7-shell #workout.v7-feature-workout.active > #workoutPlanCard {
-    order: 7;
+.rehab-v7-shell #workout .v7-workout-editor-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rehab-v7-shell #workout .v7-workout-save-routine-btn,
+.rehab-v7-shell #workout .v7-workout-editor-close {
+    min-height: 2.25rem;
+    padding: 0 0.875rem;
+    border: 0;
+    border-radius: var(--v7-radius-pill);
+    background: var(--v7-surface-muted);
+    color: var(--v7-text);
+    font: inherit;
+    font-size: var(--v7-type-xs);
+    font-weight: var(--v7-weight-semibold);
+    cursor: pointer;
+}
+
+.rehab-v7-shell #workout .v7-workout-editor-close {
+    background: var(--v7-primary);
+    color: var(--v7-on-primary);
+}
+
+.rehab-v7-shell #workout .v7-workout-editor-sheet-body {
+    overflow-y: auto;
+    padding: 0.875rem 1rem calc(1.5rem + env(safe-area-inset-bottom));
+    display: grid;
+    gap: 0.75rem;
+}
+
+.rehab-v7-shell #workout .v7-workout-editor-imports {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.rehab-v7-shell #workout .v7-workout-import-btn {
+    min-height: var(--v7-touch-min);
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--v7-border);
+    border-radius: var(--v7-radius-md);
+    background: var(--v7-surface-muted);
+    color: var(--v7-text);
+    font: inherit;
+    font-size: var(--v7-type-sm);
+    font-weight: var(--v7-weight-semibold);
+    cursor: pointer;
+}
+
+.rehab-v7-shell #workout .v7-workout-editor-sheet .routine-tool {
+    display: none;
+}
+
+.rehab-v7-shell #workout[data-v7-workout-routine-save="open"] .v7-workout-editor-sheet .routine-tool {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.rehab-v7-shell #workout #strengthCard .strength-presets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.rehab-v7-shell #workout #strengthCard .strength-presets .md-chip {
+    min-width: 0;
+    width: 100%;
+    justify-content: center;
 }
 
 .rehab-v7-shell #workout.v7-feature-workout.active > #currentActionList {
@@ -15443,33 +15608,53 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
     line-height: var(--v7-leading-tight);
 }
 
-.rehab-v7-shell #records .v7-records-period-button,
-.rehab-v7-shell #records .v7-records-overview-link {
+.rehab-v7-shell #records .v7-records-period-switch {
     position: absolute;
     right: 0;
     top: 1.35rem;
-    min-width: 8rem;
+    display: inline-grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.125rem;
     min-height: 2.25rem;
-    padding: 0 1rem;
-    border: 0;
+    padding: 0.1875rem;
+    border: 1px solid var(--v7-border);
     border-radius: var(--v7-radius-pill);
-    background: color-mix(in srgb, var(--v7-surface-muted) 78%, var(--v7-surface));
-    color: var(--v7-text);
-    font: inherit;
-    font-size: var(--v7-type-md);
-    font-weight: var(--v7-weight-medium);
+    background: var(--v7-surface-muted);
+    box-sizing: border-box;
 }
 
-.rehab-v7-shell #records .v7-records-overview-link {
-    min-width: 4.5rem;
-    color: var(--v7-primary-strong);
-}
-
-.rehab-v7-shell #records[data-v7-records-overview="true"] #recordsOverview,
-.rehab-v7-shell #records[data-v7-records-overview="true"] #recordsContent {
+.rehab-v7-shell #records .v7-records-period-switch[hidden] {
     display: none;
 }
 
+.rehab-v7-shell #records .v7-records-period-switch button {
+    min-width: 2.35rem;
+    min-height: 1.85rem;
+    padding: 0 0.65rem;
+    border: 0;
+    border-radius: var(--v7-radius-pill);
+    background: transparent;
+    color: var(--v7-text-muted);
+    font: inherit;
+    font-size: var(--v7-type-xs);
+    font-weight: var(--v7-weight-medium);
+    cursor: pointer;
+}
+
+.rehab-v7-shell #records .v7-records-period-switch button.is-active {
+    background: var(--v7-surface);
+    color: var(--v7-primary-strong);
+    font-weight: var(--v7-weight-semibold);
+    box-shadow: var(--v7-shadow-1);
+}
+
+.rehab-v7-shell #records[data-v7-records-overview="true"] #recordsOverview {
+    display: block;
+    margin-top: 1rem;
+}
+
+.rehab-v7-shell #records[data-v7-records-overview="true"] #recordsContent,
+.rehab-v7-shell #records[data-v7-records-overview="false"] #recordsOverview,
 .rehab-v7-shell #records[data-v7-records-overview="false"] .v7-records-overview-shell {
     display: none;
 }
@@ -15764,14 +15949,18 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
 }
 
 .rehab-v7-shell #records .v7-records-subnav {
+    position: sticky;
+    top: 0.25rem;
+    z-index: 8;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 0.25rem;
-    margin: 0;
+    margin: 0 0 0.875rem;
     padding: 0.25rem;
     border: 1px solid var(--v7-border);
     border-radius: var(--v7-radius-pill);
     background: var(--v7-surface-muted);
+    box-shadow: var(--v7-shadow-1);
 }
 
 .rehab-v7-shell #records .v7-records-subnav button {
@@ -15793,6 +15982,10 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
     color: var(--v7-primary-strong);
     font-weight: var(--v7-weight-semibold);
     box-shadow: var(--v7-shadow-1);
+}
+
+.rehab-v7-shell #records #recordsContent .record-tabs {
+    display: none;
 }
 
 /* Deep-linked real V6 record views: compact their chrome without changing data/functions. */
@@ -16960,31 +17153,28 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record {
     letter-spacing: -0.025em;
 }
 
-.rehab-v7-shell #profile .theme-trigger {
-    width: 2.35rem;
-    height: 2.35rem;
-    min-width: 2.35rem;
-    min-height: 2.35rem;
-    margin-top: 0;
+.rehab-v7-shell #profile .md-top-app-bar .theme-trigger {
+    display: none;
+}
+
+.rehab-v7-shell #profile .v7-profile-top-back {
+    width: 2.25rem;
+    height: 2.25rem;
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+    margin-right: 0.5rem;
+    padding: 0;
     border: 0;
     border-radius: 50%;
     background: var(--v7-surface-muted);
     color: var(--v7-text);
-    box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
 }
 
-.rehab-v7-shell #profile .theme-trigger > * { display: none; }
-
-.rehab-v7-shell #profile .theme-trigger::before {
-    content: '⋯';
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    font-size: 1.25rem;
-    line-height: 1;
+.rehab-v7-shell #profile #profileSettings [data-settings="experiments"] > .ai-card-header {
+    display: none;
 }
 
 .rehab-v7-shell #profileOverview {

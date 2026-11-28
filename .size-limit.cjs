@@ -60,8 +60,9 @@ module.exports = [
       'src/ui/navigation/bottom-nav.js',
       'src/ui/navigation/quick-record.js'
     ],
-    // Includes quick-record.js (FAB + bottom sheet controller), coach model identity & reasoning capsule, and records subview routing.
-    limit: '29 KB'
+    // Includes quick-record.js (FAB + bottom sheet controller), coach model identity & reasoning capsule,
+    // records persistent 5-tab/period controls, workout bottom-sheet editor, and profile top-bar integration.
+    limit: '31.5 KB'
   },
   {
     name: 'deferred-storage',

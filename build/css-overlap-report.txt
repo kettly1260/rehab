@@ -1,7 +1,7 @@
 # css overlap report
 # real-conflict threshold: 220
 
-## REAL CONFLICTS (same selector + same property, different value): 220
+## REAL CONFLICTS (same selector + same property, different value): 219
 *
   files: 02-base.css, 36-responsive.css, 50-v6-ui.css, 40-a11y.css
     animation-duration: 1ms !important | 0.001ms !important (36-responsive.css / 50-v6-ui.css / 40-a11y.css)
@@ -1041,19 +1041,15 @@ to
                 box-shadow var(--v7-motion-fast) var(--v7-ease-standard),
                 opacity var(--v7-motion-fast) var(--v7-ease-standard) | none (63-v7-navigation.css / 63-v7-navigation.css)
 
-.rehab-v7-shell #workout[data-v7-workout-state="idle"][data-v7-workout-editor="open"] > .routine-tool:not(.hidden)
+.rehab-v7-shell #workout .v7-workout-editor-close
   files: 65-v7-workout.css
-    display: block | flex (65-v7-workout.css / 65-v7-workout.css)
+    background: var(--v7-surface-muted) | var(--v7-primary) (65-v7-workout.css / 65-v7-workout.css)
+    color: var(--v7-text) | var(--v7-on-primary) (65-v7-workout.css / 65-v7-workout.css)
 
 .rehab-v7-shell #records .md-top-app-bar
   files: 66-v7-records.css
     min-height: 4.75rem | 6.5rem (66-v7-records.css / 66-v7-records.css)
     padding: var(--v7-space-4) 0 var(--v7-space-3) | 1.25rem 0 0.75rem (66-v7-records.css / 66-v7-records.css)
-
-.rehab-v7-shell #records .v7-records-overview-link
-  files: 66-v7-records.css
-    min-width: 8rem | 4.5rem (66-v7-records.css / 66-v7-records.css)
-    color: var(--v7-text) | var(--v7-primary-strong) (66-v7-records.css / 66-v7-records.css)
 
 .rehab-v7-shell #records .v7-records-card-head button
   files: 66-v7-records.css

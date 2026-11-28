@@ -76,6 +76,77 @@ function recoveryScore(host) {
     }
 }
 
+function ensureWorkoutEditorSheet(root, host) {
+    const documentRef = root.ownerDocument;
+    if (!documentRef?.createElement) return null;
+    let backdrop = root.querySelector(':scope > .v7-workout-editor-backdrop');
+    let sheet = root.querySelector(':scope > .v7-workout-editor-sheet');
+    if (!backdrop) {
+        backdrop = documentRef.createElement('div');
+        backdrop.className = 'v7-workout-editor-backdrop';
+        backdrop.dataset.v7WorkoutEditorClose = 'true';
+        root.append(backdrop);
+    }
+    if (!sheet) {
+        sheet = documentRef.createElement('section');
+        sheet.className = 'v7-workout-editor-sheet';
+        sheet.setAttribute('role', 'dialog');
+        sheet.setAttribute('aria-modal', 'true');
+        sheet.setAttribute('aria-label', '编辑训练计划');
+        sheet.innerHTML = `<header class="v7-workout-editor-head"><b>编辑训练计划</b><div class="v7-workout-editor-head-actions"><button type="button" class="v7-workout-save-routine-btn" data-v7-workout-save-routine-toggle>存为方案</button><button type="button" class="v7-workout-editor-close" data-v7-workout-editor-close="true" aria-label="关闭编辑器">完成</button></div></header><div class="v7-workout-editor-sheet-body"><div class="v7-workout-editor-imports"><button type="button" class="v7-workout-import-btn" data-v7-workout-import="routines">导入方案</button><button type="button" class="v7-workout-import-btn" data-v7-workout-import="actions">从动作库选</button></div></div>`;
+        root.append(sheet);
+    }
+    const body = sheet.querySelector('.v7-workout-editor-sheet-body');
+    if (body && !root._v7EditorAnchors) {
+        const anchors = [];
+        ['#strengthCard', '.routine-tool', '#currentActionList'].forEach((selector) => {
+            const node = root.querySelector(selector);
+            if (!node || !node.parentNode) return;
+            const marker = documentRef.createComment(`v7-editor-slot:${selector}`);
+            node.before(marker);
+            anchors.push({ node, marker });
+            body.append(node);
+        });
+        root._v7EditorAnchors = anchors;
+    }
+    return sheet;
+}
+
+function restoreWorkoutEditorNodes(root) {
+    if (Array.isArray(root?._v7EditorAnchors)) {
+        root._v7EditorAnchors.forEach(({ node, marker }) => {
+            if (marker?.parentNode) marker.replaceWith(node);
+        });
+        delete root._v7EditorAnchors;
+    }
+    root?.querySelector?.(':scope > .v7-workout-editor-backdrop')?.remove();
+    root?.querySelector?.(':scope > .v7-workout-editor-sheet')?.remove();
+}
+
+function openWorkoutEditor(root, host) {
+    root.dataset.v7WorkoutEditor = 'open';
+    host?.navStack?.open?.('modal', 'workout-editor', () => {
+        root.dataset.v7WorkoutEditor = 'closed';
+        delete root.dataset.v7WorkoutRoutineSave;
+    });
+}
+
+function closeWorkoutEditor(root, host, { direct = false } = {}) {
+    if (direct) {
+        root.dataset.v7WorkoutEditor = 'closed';
+        delete root.dataset.v7WorkoutRoutineSave;
+        host?.navStack?.popType?.('modal', 'workout-editor');
+        return;
+    }
+    const top = host?.navStack?.top?.();
+    if (top?.type === 'modal' && top?.id === 'workout-editor' && typeof host.navStack?.requestClose === 'function') {
+        host.navStack.requestClose('modal', 'workout-editor');
+    } else {
+        root.dataset.v7WorkoutEditor = 'closed';
+        delete root.dataset.v7WorkoutRoutineSave;
+    }
+}
+
 function renderWorkoutIdleShell(root, host, viewState) {
     const documentRef = root.ownerDocument;
     let shell = root.querySelector('.v7-workout-idle-shell');
@@ -87,23 +158,24 @@ function renderWorkoutIdleShell(root, host, viewState) {
     }
 
     const allActions = activeWorkoutActions(host);
-    const requested = root.dataset.v7WorkoutIntent || (viewState.mode === 'cardio' ? 'cardio' : 'strength');
-    const intent = ['strength', 'cardio', 'recovery', 'stretch'].includes(requested) ? requested : 'strength';
-    const shownActions = intent === 'recovery' || intent === 'stretch'
-        ? allActions.filter((action) => actionKind(action) === intent)
+    const activeMode = viewState.mode;
+    const filter = ['all', 'recovery', 'stretch'].includes(root.dataset.v7WorkoutFilter) ? root.dataset.v7WorkoutFilter : 'all';
+    const shownActions = activeMode === 'strength' && (filter === 'recovery' || filter === 'stretch')
+        ? allActions.filter((action) => actionKind(action) === filter)
         : allActions;
     const metrics = estimateActionPlan(shownActions);
     const pain = latestTodayPain(host);
     const score = recoveryScore(host);
     const scoreLabel = score == null ? '—' : String(score);
     const scoreStatus = score == null
-        ? '准备状态待评估'
+        ? '数据不足'
         : score >= 80 ? '可以开始训练' : score >= 60 ? '建议保持中等强度' : '建议优先恢复';
     const scoreHint = score == null
-        ? '保留计划强度，训练中根据疼痛与疲劳反馈调整'
+        ? '完成首次训练或记录后生成恢复评估'
         : score >= 80 ? '优先完成计划内容，不建议额外加量' : '根据今天的反馈及时降低训练量';
-    const modeLabels = { strength: '力量', cardio: '有氧', recovery: '康复', stretch: '拉伸' };
-    const preview = intent === 'cardio'
+    const modeTabs = [['strength', '计时训练'], ['cardio', '有氧'], ['strengthLog', '补录']];
+    const filterTabs = [['all', '全部'], ['recovery', '康复'], ['stretch', '拉伸']];
+    const preview = activeMode === 'cardio'
         ? (() => {
             const plan = host?.cardio?.currentPlan?.() || {};
             const target = Number(plan.targetMinutes || plan.minutes || documentRef.getElementById('cardioTarget')?.value || 0);
@@ -122,10 +194,16 @@ function renderWorkoutIdleShell(root, host, viewState) {
     const isResume = viewState.status === 'resume' || (host?.data?.activeRun && viewState.status !== 'idle');
     const hasTodayPlan = Boolean(todayPlan);
     const isLegacyQueue = !hasTodayPlan && allActions.length > 0;
-    const planCount = intent === 'cardio' ? 1 : shownActions.length;
-    const planBody = preview || `<div class="v7-workout-plan-empty">${intent === 'strength' ? (isLegacyQueue ? '历史队列暂无动作' : '当前计划还没有动作') : `当前计划没有${modeLabels[intent]}动作`}</div>`;
+    const planCount = activeMode === 'cardio' ? 1 : shownActions.length;
+    const emptyMsg = filter === 'recovery'
+        ? '当前计划没有康复动作'
+        : filter === 'stretch'
+            ? '当前计划没有拉伸动作'
+            : (isLegacyQueue ? '历史队列暂无动作' : '当前计划还没有动作');
+    const planBody = preview || `<div class="v7-workout-plan-empty">${emptyMsg}</div>`;
     const signature = JSON.stringify([
-        intent,
+        activeMode,
+        filter,
         score,
         pain,
         planCount,
@@ -138,7 +216,6 @@ function renderWorkoutIdleShell(root, host, viewState) {
     ]);
 
     if (shell.dataset.v7Signature !== signature) {
-        shell.dataset.v7WorkoutIntent = intent;
         shell.dataset.v7Signature = signature;
         const planHeadTitle = hasTodayPlan
             ? `今日计划 · ${escapeHtml(todayPlan.date || '')}`
@@ -150,7 +227,10 @@ function renderWorkoutIdleShell(root, host, viewState) {
             : isLegacyQueue
                 ? '<em class="v7-legacy-badge" style="font-size:11px;color:var(--md-sys-error, #ba1a1a);font-style:normal">旧队列（今日未排计划）</em>'
                 : (planCount ? `${planCount} 个动作` : '未安排');
-        shell.innerHTML = `<section class="v7-workout-readiness-card"><span class="v7-workout-kicker">准备度</span><div class="v7-workout-readiness-main"><strong>${scoreLabel}</strong><div><b>${scoreStatus}</b><small>${scoreHint}</small></div></div><div class="v7-workout-readiness-meta"><span><small>计划动作</small><b>${allActions.length || '—'}</b></span><span><small>疼痛反馈</small><b>${pain == null ? '未记录' : `${pain}/10`}</b></span><span><small>预计时长</small><b>${metrics.minutes ? `${metrics.minutes} 分钟` : '待计算'}</b></span></div></section><div class="v7-workout-mode-tabs" role="tablist" aria-label="训练类型">${['strength', 'cardio', 'recovery', 'stretch'].map((mode) => `<button type="button" role="tab" data-v7-workout-mode="${mode}" aria-selected="${intent === mode}">${modeLabels[mode]}</button>`).join('')}</div><section class="v7-workout-plan-preview"><div class="v7-workout-plan-head"><b>${planHeadTitle}</b><span>${planHeadMeta} · <button type="button" data-v7-workout-editor-toggle>编辑计划</button> · <button type="button" data-v7-workout-mode="strengthLog">力量记录</button></span></div><div class="v7-workout-plan-card"><div class="v7-workout-plan-list">${planBody}</div>${planCount ? `<div class="v7-workout-plan-progress"><i style="--v7-workout-progress:0%"></i><span>计划进度 0 / ${planCount}</span></div>` : ''}</div></section><section class="v7-workout-session-strip"><span><small>预计</small><b>${metrics.minutes ? metrics.minutes : '—'}</b><em>${metrics.minutes ? '分钟' : ''}</em></span><span><small>总组数</small><b>${metrics.totalSets || '—'}</b></span><span><small>训练类型</small><b>${modeLabels[intent]}</b></span></section>`;
+        const filterHtml = activeMode === 'strength'
+            ? `<div class="v7-workout-filter-chips" role="group" aria-label="动作筛选">${filterTabs.map(([key, label]) => `<button type="button" class="${filter === key ? 'is-active' : ''}" data-v7-workout-filter="${key}" aria-pressed="${filter === key}">${label}</button>`).join('')}</div>`
+            : '';
+        shell.innerHTML = `<section class="v7-workout-readiness-card"><span class="v7-workout-kicker">准备度</span><div class="v7-workout-readiness-main"><strong>${scoreLabel}</strong><div><b>${scoreStatus}</b><small>${scoreHint}</small></div></div><div class="v7-workout-readiness-meta"><span><small>计划动作</small><b>${allActions.length ? `${allActions.length} 个 · ${metrics.totalSets} 组` : '未添加'}</b></span><span><small>疼痛反馈</small><b>${pain == null ? '未记录' : `${pain}/10`}</b></span><span><small>预计时长</small><b>${metrics.minutes ? `${metrics.minutes} 分钟` : '—'}</b></span></div></section><div class="v7-workout-mode-tabs" role="tablist" aria-label="训练模式">${modeTabs.map(([mode, label]) => `<button type="button" role="tab" data-v7-workout-mode="${mode}" aria-selected="${activeMode === mode}">${label}</button>`).join('')}</div><section class="v7-workout-plan-preview"><div class="v7-workout-plan-head"><b>${planHeadTitle}</b><div class="v7-workout-plan-head-actions"><span>${planHeadMeta}</span>${activeMode === 'strength' ? '<button type="button" class="v7-workout-edit-btn" data-v7-workout-editor-toggle>编辑计划</button>' : ''}</div></div>${filterHtml}<div class="v7-workout-plan-card"><div class="v7-workout-plan-list">${planBody}</div>${planCount ? `<div class="v7-workout-plan-progress"><i style="--v7-workout-progress:0%"></i><span>计划进度 0 / ${planCount}</span></div>` : ''}</div></section>`;
     }
 
     const title = root.querySelector('.workout-only-bar .app-title');
@@ -232,7 +312,7 @@ export function resolveWorkoutViewState({ workout = {}, cardio = {}, detail = {}
     return Object.freeze({ status, mode, focus, phase });
 }
 
-function syncPrimaryControl(root, viewState) {
+function syncPrimaryControl(root, viewState, host) {
     const primary = root.querySelector('#playBtn');
     root.querySelectorAll('.v7-workout-primary-cta').forEach((element) => {
         if (element === primary) return;
@@ -242,12 +322,15 @@ function syncPrimaryControl(root, viewState) {
     if (!primary) return;
     primary.classList.add('v7-workout-primary-cta', 'v7-liquid-control');
     primary.setAttribute('data-v7-liquid', 'primary');
+    const isEmptyStrength = viewState.status === 'idle' && viewState.mode === 'strength' && activeWorkoutActions(host).length === 0;
+    if (isEmptyStrength) primary.dataset.v7EmptyPlan = 'true';
+    else delete primary.dataset.v7EmptyPlan;
     const label = primary.querySelector('.fab-label');
     const text = viewState.status === 'paused'
         ? '继续训练'
         : viewState.status === 'running' || viewState.status === 'resting'
             ? '暂停训练'
-            : '开始训练';
+            : isEmptyStrength ? '添加训练动作' : '开始训练';
     if (label && label.textContent !== text) label.textContent = text;
     if (primary.getAttribute('aria-label') !== text) primary.setAttribute('aria-label', text);
 }
@@ -262,6 +345,7 @@ function enhanceWorkout(root, services, host, detail = {}) {
     root.dataset.v7WorkoutFocus = viewState.focus;
     if (viewState.phase) root.dataset.v7WorkoutPhase = viewState.phase;
     else delete root.dataset.v7WorkoutPhase;
+    ensureWorkoutEditorSheet(root, host);
     renderWorkoutIdleShell(root, host, viewState);
     renderWorkoutRunningContext(root, host, viewState, detail);
 
@@ -278,7 +362,7 @@ function enhanceWorkout(root, services, host, detail = {}) {
     root.querySelectorAll('.mode-tabs').forEach((element) => element.classList.add('v7-workout-segmented'));
     root.querySelectorAll('.mode-tab').forEach((element) => element.classList.add('v7-workout-segment'));
     root.querySelectorAll('.fab-play-aura').forEach((element) => element.setAttribute('aria-hidden', 'true'));
-    syncPrimaryControl(root, viewState);
+    syncPrimaryControl(root, viewState, host);
     return viewState;
 }
 
@@ -288,8 +372,10 @@ function clearEnhancements(root) {
     delete root.dataset.v7WorkoutMode;
     delete root.dataset.v7WorkoutFocus;
     delete root.dataset.v7WorkoutPhase;
-    delete root.dataset.v7WorkoutIntent;
+    delete root.dataset.v7WorkoutFilter;
     delete root.dataset.v7WorkoutEditor;
+    delete root.dataset.v7WorkoutRoutineSave;
+    restoreWorkoutEditorNodes(root);
     root.querySelector('.v7-workout-idle-shell')?.remove();
     root.querySelector('.v7-workout-running-context')?.remove();
     root.querySelector('.workout-page-subtitle')?.remove();
@@ -299,6 +385,7 @@ function clearEnhancements(root) {
     root.querySelectorAll('.v7-workout-primary-cta').forEach((element) => {
         element.classList.remove('v7-workout-primary-cta', 'v7-liquid-control');
         element.removeAttribute('data-v7-liquid');
+        element.removeAttribute('data-v7-empty-plan');
     });
 }
 
@@ -318,25 +405,57 @@ export const workoutFeature = Object.freeze({
         enhanceWorkout(root, services, host);
 
         scope.listen(root, 'click', (event) => {
+            const playBtn = event.target?.closest?.('#playBtn');
+            if (playBtn && playBtn.dataset?.v7EmptyPlan === 'true') {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                openWorkoutEditor(root, host);
+                root.querySelector('#name')?.focus?.();
+            }
+        }, true);
+
+        scope.listen(root, 'click', (event) => {
+            const closeTrigger = event.target?.closest?.('[data-v7-workout-editor-close]');
+            if (closeTrigger && root.contains(closeTrigger)) {
+                closeWorkoutEditor(root, host);
+                return;
+            }
+            const saveToggle = event.target?.closest?.('[data-v7-workout-save-routine-toggle]');
+            if (saveToggle && root.contains(saveToggle)) {
+                root.dataset.v7WorkoutRoutineSave = root.dataset.v7WorkoutRoutineSave === 'open' ? 'closed' : 'open';
+                return;
+            }
+            const importBtn = event.target?.closest?.('[data-v7-workout-import]');
+            if (importBtn && root.contains(importBtn)) {
+                const target = importBtn.dataset.v7WorkoutImport;
+                closeWorkoutEditor(root, host, { direct: true });
+                if (target === 'routines') host?.data?.openRoutineLibraryFromWorkout?.();
+                else if (target === 'actions') host?.data?.openActionLibraryFromWorkout?.();
+                return;
+            }
             const editorToggle = event.target?.closest?.('[data-v7-workout-editor-toggle]');
             if (editorToggle && root.contains(editorToggle)) {
-                root.dataset.v7WorkoutEditor = root.dataset.v7WorkoutEditor === 'open' ? 'closed' : 'open';
+                if (root.dataset.v7WorkoutEditor === 'open') closeWorkoutEditor(root, host);
+                else openWorkoutEditor(root, host);
+                return;
+            }
+            const filterButton = event.target?.closest?.('[data-v7-workout-filter]');
+            if (filterButton && root.contains(filterButton)) {
+                const nextFilter = filterButton.dataset.v7WorkoutFilter;
+                if (['all', 'recovery', 'stretch'].includes(nextFilter)) {
+                    root.dataset.v7WorkoutFilter = nextFilter;
+                    if (host?.data) {
+                        host.data._activeWorkoutIntentFilter = (nextFilter === 'recovery' || nextFilter === 'stretch') ? nextFilter : null;
+                    }
+                    enhanceWorkout(root, services, host);
+                }
                 return;
             }
             const button = event.target?.closest?.('[data-v7-workout-mode]');
             if (!button || !root.contains(button)) return;
             const mode = button.dataset.v7WorkoutMode;
-            if (mode === 'strengthLog') {
-                root.dataset.v7WorkoutIntent = 'strength';
-                (services?.workout || host?.workout)?.setMode?.('strengthLog');
-                return;
-            }
-            if (!['strength', 'cardio', 'recovery', 'stretch'].includes(mode)) return;
-            root.dataset.v7WorkoutIntent = mode;
-            if (host?.data) {
-                host.data._activeWorkoutIntentFilter = (mode === 'recovery' || mode === 'stretch') ? mode : null;
-            }
-            (services?.workout || host?.workout)?.setMode?.(mode === 'cardio' ? 'cardio' : 'strength');
+            if (!['strength', 'cardio', 'strengthLog'].includes(mode)) return;
+            (services?.workout || host?.workout)?.setMode?.(mode);
             enhanceWorkout(root, services, host);
         });
 

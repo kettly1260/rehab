@@ -223,7 +223,16 @@ const planAnalytics = {
         return parts.length ? { summary: parts.join(' · '), unknown: [...new Set(unknown)].slice(0, 6) } : null;
     },
 
+    hasRecoveryData(db) {
+        const hasHistory = (db?.history || []).some(h => h && !h.deleted);
+        const hasExercise = (db?.health?.exerciseLogs || []).some(e => e && !e.deleted);
+        const hasFood = (db?.health?.foodLogs || []).some(f => f && !f.deleted);
+        const hasPlanProgress = (db?.dailyPlans || []).some(p => p && !p.deleted && (p.items || []).some(i => i && !i.deleted && (i.status === 'done' || i.feedback != null)));
+        return hasHistory || hasExercise || hasFood || hasPlanProgress;
+    },
+
     recoveryIndex(db) {
+        if (!this.hasRecoveryData(db)) return NaN;
         const streak = this.consecutiveTrainingDays(db);
         const streakPenalty = Math.min(30, streak * 5);
         const deficit = this.weekCalorieDeficit(db);
@@ -237,7 +246,8 @@ const planAnalytics = {
         const streak = this.consecutiveTrainingDays(db);
         const deficit = this.weekCalorieDeficit(db);
         const pr = this.latestPR(db);
-        const recovery = this.recoveryIndex(db);
+        const rawRecovery = this.recoveryIndex(db);
+        const recovery = Number.isFinite(rawRecovery) ? rawRecovery : null;
         const trainingBalance = this.pushPullRatio(db);
 
         const primaryGroup = (db?.health?.primaryMuscleGroup) || '背';

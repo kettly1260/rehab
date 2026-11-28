@@ -177,7 +177,7 @@ test('V7 secondary surfaces preserve nested back, focus, backdrop, scroll lock a
             ['v7AttachmentPreview', 'v7Loading', 'v7Empty', 'v7Error', 'v7Offline', 'v7Permission'].forEach((id) => document.getElementById(id)?.remove());
         });
         await page.waitForFunction(() => Number.parseFloat(getComputedStyle(document.getElementById('appToast')).opacity) === 0);
-        await page.locator('#profile .theme-trigger').click();
+        await page.locator('#profile .v7-profile-service-row', { hasText: '外观与偏好' }).click();
         await page.waitForSelector('#themeSheet:not(.hidden)');
         await page.screenshot({ path: path.join(evidenceRoot, 'theme-sheet-390x844.png'), fullPage: false });
         await page.locator('#themeSheet [data-modal-close]').click();

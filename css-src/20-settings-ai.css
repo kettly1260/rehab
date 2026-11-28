@@ -977,3 +977,18 @@
 .ai-task-model-invalid, .ai-task-invalid-reason { color: var(--md-sys-error); }
 .ai-task-model-invalid { padding: 10px 12px; border: 1px solid var(--md-sys-error); border-radius: 6px; background: var(--md-sys-error-container); }
 .ai-provider-toolbar .ai-icon-btn.is-active { background: var(--md-sys-secondary-container); color: var(--md-sys-on-secondary-container); }
+.ai-default-model-bar {
+    display: grid; gap: 8px;
+    padding: 10px 12px; margin-bottom: 10px; border-radius: 10px;
+    background: var(--md-sys-surface-container-low);
+}
+.ai-default-model-bar > span { display: grid; gap: 2px; min-width: 0; }
+.ai-default-model-bar small { color: var(--md-sys-on-surface-variant); font-size: 12px; }
+.ai-task-overrides-fold { border-top: 1px solid var(--md-sys-outline-variant); padding-top: 6px; }
+.ai-task-overrides-summary {
+    display: flex; align-items: center; justify-content: space-between; min-height: 44px;
+    font-size: 13px; font-weight: 600; color: var(--md-sys-on-surface-variant);
+    cursor: pointer; list-style: none;
+}
+.ai-task-overrides-summary::-webkit-details-marker { display: none; }
+.ai-task-overrides-fold[open] .ai-task-overrides-summary .material-symbols-rounded { transform: rotate(180deg); }

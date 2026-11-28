@@ -63,16 +63,12 @@ test('V7 Profile exposes the full settings inventory and preserves nested back n
 
         await page.evaluate(() => {
             const today = window.data.logicalDateKey();
-            const dateOffset = (days) => {
-                const date = window.data.dateFromKey(today);
-                date.setDate(date.getDate() + days);
-                return window.data.dateKey(date);
-            };
             window.data.db.profile = { ...(window.data.db.profile || {}), name: 'R', height: 175 };
             window.data.db.health.weights = [{ id: 'v7-profile-weight', date: today, weight: 69.9, updatedAt: 10 }];
-            window.data.db.history = [0, -2, -4].map((offset, index) => ({
+            window.data.db.history = [0, 1, 2].map((index) => ({
                 id: `v7-profile-history-${index}`,
-                date: `${dateOffset(offset)} 18:00`,
+                sessionId: `v7-session-${index}`,
+                date: `${today} 1${index}:00`,
                 duration: 1800,
                 type: 'strength',
                 actions: [],
@@ -95,33 +91,42 @@ test('V7 Profile exposes the full settings inventory and preserves nested back n
         });
         await page.waitForFunction(() => document.querySelector('#profile .v7-profile-home')?.textContent?.includes('69.9'));
 
-        const home = await page.evaluate(() => ({
-            text: document.querySelector('#profileOverview')?.textContent || '',
-            view: document.querySelector('#profile')?.dataset.v7ProfileView,
-            backdrop: getComputedStyle(document.querySelector('#profile .v7-profile-card')).backdropFilter,
-            serviceLabels: [...document.querySelectorAll('#profile .v7-profile-service-row b')].map((node) => node.textContent.trim()),
-            identityMetrics: [...document.querySelectorAll('#profile .v7-profile-identity-stats b')].map((node) => node.textContent.trim()),
-            healthMetrics: [...document.querySelectorAll('#profile .v7-profile-health-metrics b')].map((node) => node.textContent.trim()),
-            overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
-            bottomClearance: (() => {
-                const status = document.querySelector('#profile .v7-profile-status-card');
-                const nav = document.querySelector('.v7-bottom-nav');
-                return status && nav ? nav.getBoundingClientRect().top - status.getBoundingClientRect().bottom : -1;
-            })()
-        }));
+        const home = await page.evaluate(() => {
+            const root = document.getElementById('profile');
+            if (root) root.scrollTop = root.scrollHeight;
+            const footer = document.querySelector('#profile #profileVersionFooter');
+            const nav = document.querySelector('.v7-bottom-nav');
+            const themeTrigger = document.querySelector('#profile .md-top-app-bar .theme-trigger');
+            const out = {
+                text: document.querySelector('#profileOverview')?.textContent || '',
+                view: root?.dataset.v7ProfileView,
+                backdrop: getComputedStyle(document.querySelector('#profile .v7-profile-card')).backdropFilter,
+                themeHidden: themeTrigger ? getComputedStyle(themeTrigger).display === 'none' : true,
+                statusCardGone: !document.querySelector('#profile .v7-profile-status-card'),
+                serviceLabels: [...document.querySelectorAll('#profile .v7-profile-service-row b')].map((node) => node.textContent.trim()),
+                identityMetrics: [...document.querySelectorAll('#profile .v7-profile-identity-stats b')].map((node) => node.textContent.trim()),
+                healthMetrics: [...document.querySelectorAll('#profile .v7-profile-health-metrics b')].map((node) => node.textContent.trim()),
+                overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
+                bottomClearance: footer && nav ? nav.getBoundingClientRect().top - footer.getBoundingClientRect().bottom : -1
+            };
+            if (root) root.scrollTop = 0;
+            return out;
+        });
         assert.equal(home.view, 'home');
-        for (const label of ['训练档案', '恢复训练', '健康档案', '训练计划', 'AI 设置与语音', '设备与同步', '外观与偏好', '实验功能', '目标', '语音', '调试工具', '检测更新']) {
+        for (const label of ['训练档案', '恢复训练', '健康档案', '训练计划', '目标 & 体型', 'AI 设置与语音', '设备与同步', '外观与偏好', '实验功能', '调试工具', '检测更新']) {
             assert.match(home.text, new RegExp(label));
         }
         assert.equal(home.backdrop, 'none');
-        assert.deepEqual(home.serviceLabels, ['训练计划', 'AI 设置与语音', '设备与同步', '外观与偏好']);
-        assert.match(home.identityMetrics[0], /69\.9/);
-        assert.equal(home.identityMetrics[1], '3 次');
+        assert.equal(home.themeHidden, true);
+        assert.equal(home.statusCardGone, true);
+        assert.deepEqual(home.serviceLabels, ['训练计划', '目标 & 体型', 'AI 设置与语音', '设备与同步', '外观与偏好']);
+        assert.deepEqual(home.identityMetrics, ['3 次', '3/5 次', '3 次']);
         assert.match(home.healthMetrics[0], /175/);
         assert.match(home.healthMetrics[1], /69\.9/);
-        assert.equal(home.healthMetrics[2], '恢复训练');
+        assert.ok(['良好', '数据不足'].includes(home.healthMetrics[2]));
+        assert.match(home.text, /2\/10/);
         assert.ok(home.overflow <= 1);
-        assert.ok(home.bottomClearance >= 4, `Profile status/nav overlap=${-home.bottomClearance}`);
+        assert.ok(home.bottomClearance >= 4, `Profile footer/nav overlap=${-home.bottomClearance}`);
 
         await page.evaluate(() => window.data.openProfileModal());
         await page.waitForSelector('#profileModal');
@@ -162,6 +167,9 @@ test('V7 Profile exposes the full settings inventory and preserves nested back n
         await page.evaluate(() => window.data.setRoutineView('ai'));
         await page.waitForFunction(() => document.querySelector('#profile')?.dataset.v7ProfileView === 'ai');
         await page.waitForSelector('#profileSettings [data-settings="ai"]:not(.hidden)');
+        assert.equal(await page.locator('#profile .md-top-app-bar .app-title').textContent(), 'AI 设置与语音');
+        assert.match(await page.locator('#profileSettings [data-settings="ai"]').textContent(), /语音播报/);
+        assert.equal(await page.locator('#profileSettings .ai-task-overrides-fold').evaluate((el) => el.hasAttribute('open')), false);
         await page.evaluate(() => window.searchSettings.open());
         await page.waitForSelector('#searchProviderManager:not(.hidden)');
         await page.evaluate(() => window.searchSettings.close());
