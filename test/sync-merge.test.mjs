@@ -171,6 +171,7 @@ test('backupCounts summarizes core restore preview entities', () => {
         routines: 1,
         history: 2,
         dailyPlans: 1,
+        workoutDrafts: 0,
         food: 1,
         exercise: 1,
         weight: 1,
@@ -179,4 +180,5 @@ test('backupCounts summarizes core restore preview entities', () => {
         advice: 1,
         aiInsightCache: 0
     });
+    assert.equal(backupCounts({ workoutDrafts: [{ id: 'draft-free' }] }).workoutDrafts, 1);
 });

@@ -6,6 +6,11 @@ const cardio = {
     seconds: 0,
     timer: null,
     targetAnnounced: false,
+    runId: '',
+    _lastRunId: '',
+    _pendingFinalizeRunId: '',
+    _isStarting: false,
+    _isSavingEdit: false,
 
     typeCatalog() {
         return window.cardioPure.normalizeCardioCatalog(data.cardioTypeOptionsFromLibrary?.() || {});
@@ -54,8 +59,8 @@ const cardio = {
             document.getElementById('subText').innerText = `${plan.name} · ${plan.weight}kg · ${plan.met} MET`;
             document.getElementById('curSet').innerText = plan.met;
             document.getElementById('curRep').innerText = plan.target;
+            this.updateUI();
         }
-        this.updateUI();
     },
 
     calories(seconds = this.seconds) {
@@ -64,7 +69,44 @@ const cardio = {
 
     async toggle() {
         if (!this.isRunning) {
+            if (this._isStarting) return;
             window.workoutVoice?.unlockAudio?.();
+            const runId = `cardio-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+            const lockApi = typeof window !== 'undefined' ? window.workoutTabLock : null;
+            if (lockApi?.acquire) {
+                this._isStarting = true;
+                let lockRes = null;
+                try {
+                    lockRes = await lockApi.acquire(runId, { force: false });
+                    if (!lockRes?.ok) {
+                        if (lockRes?.reason === 'atomic-lock-unsupported') {
+                            window.toast?.show?.(lockRes.error || '当前浏览器不支持安全的多标签训练互斥控制，已禁止启动训练', 'error');
+                            return;
+                        }
+                        const takeOver = typeof confirm === 'function'
+                            ? confirm('检测到另一个标签页正在执行训练，是否接管并在此标签页开始？原标签页将自动暂停并让出控制权。')
+                            : false;
+                        if (!takeOver) {
+                            window.toast?.show?.('已有其他标签页正在执行训练', 'info');
+                            return;
+                        }
+                        lockRes = await lockApi.acquire(runId, { force: true });
+                        if (!lockRes?.ok) {
+                            window.toast?.show?.(
+                                lockRes?.error || '未能获取训练控制权，请重试',
+                                lockRes?.reason === 'atomic-lock-unsupported' ? 'error' : 'info'
+                            );
+                            return;
+                        }
+                    }
+                    if (!lockApi.hasOwnership?.()) return;
+                } finally {
+                    this._isStarting = false;
+                }
+            }
+            this.runId = runId;
+            this._lastRunId = runId;
+            this._pendingFinalizeRunId = '';
             this.isRunning = true;
             this.isPaused = false;
             this.seconds = 0;
@@ -77,7 +119,7 @@ const cardio = {
             this._runToken = currentRunToken;
             this.updatePlan();
             await workout.acquireWakeLock();
-            if (!this.isRunning || !workout.isPlaying || workout._runToken !== currentRunToken) return;
+            if (!this.isRunning || !workout.isPlaying || workout._runToken !== currentRunToken || (lockApi && !lockApi.hasOwnership?.())) return;
             workout.setupMediaSession();
             workout.keepAudioAlive();
             workout.initBackGuard();
@@ -96,6 +138,11 @@ const cardio = {
     },
 
     tick() {
+        const lockApi = typeof window !== 'undefined' ? window.workoutTabLock : null;
+        if (lockApi && !lockApi.hasOwnership?.()) {
+            this.haltForYield();
+            return;
+        }
         if (!this.isRunning || this.isPaused || !workout.isPlaying || workout._runToken !== this._runToken) return;
         this.seconds++;
         workout.totalSec = this.seconds;
@@ -109,13 +156,24 @@ const cardio = {
     updateUI() {
         document.getElementById('mainTime').innerText = window.cardioPure.formatDurationParts(this.seconds).label;
         document.getElementById('sessionTime').innerText = `${Math.round(this.calories())} kcal`;
-        workout._lastActiveAt = Date.now();
         workout.renderPip();
-        if (window.workoutState) workoutState.markActive();
+        if (this.isRunning && workout.isPlaying) {
+            workout._lastActiveAt = Date.now();
+            if (window.workoutState) workoutState.markActive();
+        }
     },
 
     async stop() {
         if (!this.isRunning) return;
+        const lockApi = typeof window !== 'undefined' ? window.workoutTabLock : null;
+        if (lockApi?.isYielded?.()) {
+            this.haltForYield();
+            return;
+        }
+        if (lockApi && lockApi.verify && !lockApi.verify({ allowSelfReclaim: false })) {
+            lockApi.triggerYield?.('lost-before-stop');
+            return;
+        }
         if (!confirm('结束有氧训练？')) return;
         if (!window.cardioPure.shouldSaveCardioSession(this.seconds)) {
             this.reset();
@@ -125,6 +183,7 @@ const cardio = {
         const plan = this.currentPlan();
         const duration = this.seconds;
         const calories = this.calories(duration);
+        this._pendingFinalizeRunId = this.runId || this._lastRunId || '';
         this.reset();
         this.showEditModal(plan, duration, calories);
     },
@@ -170,35 +229,67 @@ const cardio = {
     },
 
     async saveCardioEdit() {
-        const type = document.getElementById('cardioEditType').value;
-        const min = parseInt(document.getElementById('cardioEditMin').value) || 0;
-        const sec = parseInt(document.getElementById('cardioEditSec').value) || 0;
-        const weight = parseFloat(document.getElementById('cardioEditWeight').value) || 70;
-        const target = parseInt(document.getElementById('cardioEditTarget').value) || 0;
-        const calories = parseInt(document.getElementById('cardioEditCal').value) || 0;
-        const plan = window.cardioPure.normalizeCardioPlan({ type, weight, target }, this.typeCatalog());
-        const duration = min * 60 + sec;
-        if (!window.cardioPure.shouldSaveCardioSession(duration)) {
-            alert('有氧时间低于20秒，无法保存');
-            return;
+        if (this._isSavingEdit) return;
+        this._isSavingEdit = true;
+        try {
+            const type = document.getElementById('cardioEditType').value;
+            const min = parseInt(document.getElementById('cardioEditMin').value) || 0;
+            const sec = parseInt(document.getElementById('cardioEditSec').value) || 0;
+            const weight = parseFloat(document.getElementById('cardioEditWeight').value) || 70;
+            const target = parseInt(document.getElementById('cardioEditTarget').value) || 0;
+            const calories = parseInt(document.getElementById('cardioEditCal').value) || 0;
+            const plan = window.cardioPure.normalizeCardioPlan({ type, weight, target }, this.typeCatalog());
+            const duration = min * 60 + sec;
+            if (!window.cardioPure.shouldSaveCardioSession(duration)) {
+                alert('有氧时间低于20秒，无法保存');
+                return;
+            }
+            const finalizeId = this._pendingFinalizeRunId || this._lastRunId || '';
+            const lockApi = typeof window !== 'undefined' ? window.workoutTabLock : null;
+            if (finalizeId) {
+                if ((data.db.history || []).some((h) => h && !h.deleted && h.finalizeId === finalizeId)) {
+                    this._pendingFinalizeRunId = '';
+                    this.closeEditModal();
+                    return;
+                }
+                if (lockApi?.claimFinalized) {
+                    const claim = await lockApi.claimFinalized(finalizeId);
+                    if (!claim?.ok) {
+                        this._pendingFinalizeRunId = '';
+                        this.closeEditModal();
+                        window.toast?.show?.(claim?.reason === 'already-finalized' ? '该有氧训练已在其他标签页保存' : '当前环境无法安全完成结算', 'info');
+                        return;
+                    }
+                } else if (lockApi?.isFinalized?.(finalizeId)) {
+                    this._pendingFinalizeRunId = '';
+                    this.closeEditModal();
+                    return;
+                }
+            }
+            const cardioRecord = window.cardioPure.buildCardioHistoryRecord({
+                id: data.generateRecordId('history'),
+                now: Date.now(),
+                dayKey: data.logicalDateKey(),
+                plan,
+                duration,
+                calories
+            });
+            if (finalizeId) cardioRecord.finalizeId = finalizeId;
+            if (data.history) {
+                data.history.append(cardioRecord);
+            } else {
+                data.db.history.unshift(cardioRecord);
+            }
+            if (finalizeId) {
+                this._pendingFinalizeRunId = '';
+            }
+            this.closeEditModal();
+            this.speak('有氧训练完成');
+            await data.saveAndBackup();
+            data.render();
+        } finally {
+            this._isSavingEdit = false;
         }
-        const cardioRecord = window.cardioPure.buildCardioHistoryRecord({
-            id: data.generateRecordId('history'),
-            now: Date.now(),
-            dayKey: data.logicalDateKey(),
-            plan,
-            duration,
-            calories
-        });
-        if (data.history) {
-            data.history.append(cardioRecord);
-        } else {
-            data.db.history.unshift(cardioRecord);
-        }
-        this.closeEditModal();
-        this.speak('有氧训练完成');
-        await data.saveAndBackup();
-        data.render();
     },
 
     reset() {
@@ -206,6 +297,8 @@ const cardio = {
         this.timer = null;
         this.isRunning = false;
         this.isPaused = false;
+        this._isStarting = false;
+        this.runId = '';
         this.seconds = 0;
         this.targetAnnounced = false;
         workout.isPlaying = false;
@@ -222,7 +315,8 @@ const cardio = {
         document.getElementById('playIcon').innerText = 'play_arrow';
         document.getElementById('stopBtn').classList.add('hidden');
         workout.resetMainPanel();
-        if (window.workoutState) workoutState.clear();
+        if (window.workoutState && !window.workoutState.isForeignSessionProtected?.()) workoutState.clear();
+        window.workoutTabLock?.release?.({ reason: 'cardio-reset' });
     },
 
     speak(text) {
@@ -238,6 +332,19 @@ const cardio = {
         u.volume = 1;
         u.pitch = 1.05;
         window.speechSynthesis.speak(u);
+    },
+
+    haltForYield() {
+        clearInterval(this.timer);
+        this.timer = null;
+        if (this.runId) this._lastRunId = this.runId;
+        this.runId = '';
+        this._isStarting = false;
+        this.isRunning = false;
+        this.isPaused = false;
+        if (typeof document !== 'undefined') {
+            document.body?.classList?.remove?.('is-cardio', 'is-cardio-paused');
+        }
     }
 };
 

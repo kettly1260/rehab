@@ -1,4 +1,8 @@
 /* --- View Transitions --- */
+::view-transition {
+    pointer-events: none;
+}
+
 ::view-transition-old(root) {
     animation: view-fade-out 80ms var(--md-sys-motion-standard-accelerate, cubic-bezier(.3,0,1,1)) both;
 }

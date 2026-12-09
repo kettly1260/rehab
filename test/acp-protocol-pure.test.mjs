@@ -9,12 +9,63 @@ import {
     createJsonRpcResponse,
     decodeAcpTokenSubprotocol,
     encodeAcpTokenSubprotocol,
+    extractAcpRemoteState,
     extractAcpSessionUpdate,
     extractDiscoveredAcpModels,
+    mapAcpThoughtToReasoningDepth,
     normalizeAcpEndpointUrl,
     parseJsonRpcMessage,
-    resolveAcpModelSwitchCalls
+    parseSseChunk,
+    resolveAcpModelSwitchCalls,
+    resolveAcpTransport
 } from '../acp-protocol-pure.mjs';
+
+test('resolveAcpTransport pairs http(s) and ws(s) URLs cleanly and rejects insecure transport on https page', () => {
+    assert.deepEqual(resolveAcpTransport('https://remote.example.com/acp/'), {
+        primary: 'http',
+        fallback: 'ws',
+        httpUrl: 'https://remote.example.com/acp',
+        wsUrl: 'wss://remote.example.com/acp',
+        canonicalUrl: 'https://remote.example.com/acp'
+    });
+    assert.deepEqual(resolveAcpTransport('wss://remote.example.com/acp/', 'https:'), {
+        primary: 'ws',
+        fallback: 'http',
+        httpUrl: 'https://remote.example.com/acp',
+        wsUrl: 'wss://remote.example.com/acp',
+        canonicalUrl: 'wss://remote.example.com/acp'
+    });
+    assert.deepEqual(resolveAcpTransport('http://127.0.0.1:8787/acp', 'http:'), {
+        primary: 'http',
+        fallback: 'ws',
+        httpUrl: 'http://127.0.0.1:8787/acp',
+        wsUrl: 'ws://127.0.0.1:8787/acp',
+        canonicalUrl: 'http://127.0.0.1:8787/acp'
+    });
+    assert.throws(() => resolveAcpTransport('', 'https:'), /远程 ACP 地址/);
+    assert.throws(() => resolveAcpTransport('http://127.0.0.1:8787/acp', 'https:'), /HTTPS/);
+    assert.throws(() => resolveAcpTransport('ws://127.0.0.1:8787/acp', 'https:'), /HTTPS/);
+    assert.throws(() => resolveAcpTransport('ftp://example.com', 'https:'), /仅支持/);
+});
+
+test('parseSseChunk handles ready events, keepalive comments, CRLF splits, and multi-line data', () => {
+    const chunk1 = ': keepalive\r\n\r\nevent: ready\r\ndata: {"clientId":"c1"}\r\n\r\ndata: {"jsonrpc":"2.0"';
+    const first = parseSseChunk(chunk1);
+    assert.deepEqual(first.events, [
+        { event: 'ready', data: '{"clientId":"c1"}', id: '' }
+    ]);
+    assert.equal(first.rest, 'data: {"jsonrpc":"2.0"');
+
+    const chunk2 = `${first.rest},"id":1}\r`;
+    const second = parseSseChunk(chunk2);
+    assert.deepEqual(second.events, []);
+    const third = parseSseChunk(`${second.rest}\n\r\ndata: line1\r\ndata: line2\r\n\r\n`);
+    assert.deepEqual(third.events, [
+        { event: 'message', data: '{"jsonrpc":"2.0","id":1}', id: '' },
+        { event: 'message', data: 'line1\nline2', id: '' }
+    ]);
+    assert.equal(third.rest, '');
+});
 
 test('normalizeAcpEndpointUrl normalizes http/https and rejects ws under https page', () => {
     assert.equal(normalizeAcpEndpointUrl('http://127.0.0.1:8787/acp/'), 'ws://127.0.0.1:8787/acp');
@@ -143,4 +194,57 @@ test('extractAcpSessionUpdate handles message chunks, thought chunks, and tool c
     assert.deepEqual(extractAcpSessionUpdate({
         update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc_1', title: 'Read file', status: 'completed' }
     }), { kind: 'tool', toolCallId: 'tc_1', title: 'Read file', status: 'completed' });
+    assert.deepEqual(extractAcpSessionUpdate({
+        update: { sessionUpdate: 'config_option_update', configOptions: [{ id: 'model', currentValue: 'gemini-3-flash' }] }
+    }), { kind: 'config', configOptions: [{ id: 'model', currentValue: 'gemini-3-flash' }] });
+});
+
+test('extractAcpRemoteState and mapAcpThoughtToReasoningDepth extract current model, thought level, and aliases', () => {
+    assert.equal(mapAcpThoughtToReasoningDepth('none'), 'off');
+    assert.equal(mapAcpThoughtToReasoningDepth('minimal'), 'low');
+    assert.equal(mapAcpThoughtToReasoningDepth('balanced'), 'medium');
+    assert.equal(mapAcpThoughtToReasoningDepth('xhigh'), 'high');
+    assert.equal(mapAcpThoughtToReasoningDepth('auto'), 'auto');
+    assert.equal(mapAcpThoughtToReasoningDepth('custom-unknown'), '');
+
+    const state = extractAcpRemoteState(
+        { agentInfo: { title: 'Antigravity' }, agentCapabilities: { promptCapabilities: { image: true } } },
+        {
+            configOptions: [
+                {
+                    id: 'model',
+                    category: 'model',
+                    currentValue: 'claude-4-sonnet',
+                    options: [
+                        { value: 'gemini-3-pro', name: 'Gemini 3 Pro' },
+                        { value: 'claude-4-sonnet', name: 'Claude 4 Sonnet' }
+                    ]
+                },
+                {
+                    id: 'thought_level',
+                    category: 'thought_level',
+                    currentValue: 'xhigh',
+                    options: [
+                        { value: 'none', name: 'Off' },
+                        { value: 'minimal', name: 'Minimal' },
+                        { value: 'balanced', name: 'Balanced' },
+                        { value: 'xhigh', name: 'Extra High' }
+                    ]
+                }
+            ]
+        }
+    );
+    assert.equal(state.currentModelId, 'claude-4-sonnet');
+    assert.equal(state.currentModelName, 'Claude 4 Sonnet');
+    assert.equal(state.currentThoughtLevel, 'xhigh');
+    assert.equal(state.currentThoughtLabel, 'Extra High');
+    assert.equal(state.mappedReasoningDepth, 'high');
+    assert.equal(state.thoughtConfigId, 'thought_level');
+    assert.equal(state.thoughtLevels.length, 4);
+
+    // Alias fallback in resolveAcpModelSwitchCalls when local depth is off/low/high
+    assert.deepEqual(
+        resolveAcpModelSwitchCalls({ configOptions: [{ id: 'thought_level', category: 'thought_level', currentValue: 'balanced', options: [{ value: 'none' }, { value: 'minimal' }, { value: 'xhigh' }] }] }, '', 'low'),
+        [{ method: 'session/set_config_option', params: { configId: 'thought_level', value: 'minimal' } }]
+    );
 });

@@ -6,6 +6,7 @@ function backupCounts(dbObj = {}) {
         routines: dbObj.routines?.length || 0,
         history: dbObj.history?.length || 0,
         dailyPlans: dbObj.dailyPlans?.length || 0,
+        workoutDrafts: dbObj.workoutDrafts?.length || 0,
         food: health.foodLogs?.length || 0,
         exercise: health.exerciseLogs?.length || 0,
         weight: health.weights?.length || 0,
@@ -50,17 +51,24 @@ function buildBackupImportPlan(options = {}) {
         }
         : null;
 
+    const newerSessionRisk = Array.isArray(localDb.history) && localDb.history.some((h) => {
+        if (!h || h.deleted) return false;
+        const ts = Number(h.updatedAt || 0);
+        const exportedTs = Number(meta.exportedAt ? Date.parse(meta.exportedAt) : 0);
+        return exportedTs > 0 && ts > exportedTs;
+    });
     return {
         fileName: String(options.fileName || ''),
         checksumStatus: options.checksumStatus || 'missing',
         schemaRisk,
         countRisks,
+        newerSessionRisk,
         remoteCounts,
         localCounts,
         needsInitialConfirm: true,
         needsFinalConfirm: true,
         needsSchemaConfirm: !!schemaRisk,
-        needsCountConfirm: countRisks.length > 0
+        needsCountConfirm: countRisks.length > 0 || newerSessionRisk
     };
 }
 

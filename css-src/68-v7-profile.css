@@ -600,3 +600,21 @@
     background: var(--v7-primary-soft);
     color: var(--v7-primary-strong);
 }
+
+.tu-library-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--v7-space-2);
+    margin-bottom: var(--v7-space-3);
+}
+
+.tu-archived-badge {
+    display: inline-block;
+    padding: 2px var(--v7-space-2);
+    border-radius: var(--v7-radius-pill);
+    background: var(--v7-warning-soft);
+    color: var(--v7-warning);
+    font-size: var(--v7-type-xs);
+}

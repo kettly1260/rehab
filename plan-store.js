@@ -181,17 +181,28 @@
             let rawSpec = item?.spec;
             let hasExplicitSpec = false;
             if (typeof rawSpec === 'string' && rawSpec.trim()) {
-                const sMatch = rawSpec.match(/(\d+)\s*组/);
-                const rMatch = rawSpec.match(/(\d+)\s*次/);
-                const wMatch = rawSpec.match(/(\d+)\s*秒/);
-                if (sMatch || rMatch || wMatch) {
-                    const alt = /侧|交替|单/.test(rawSpec);
-                    const sets = sMatch ? parseInt(sMatch[1], 10) : 3;
-                    const reps = rMatch ? parseInt(rMatch[1], 10) : 0;
-                    const work = wMatch ? parseInt(wMatch[1], 10) : (reps > 0 ? 0 : 30);
-                    const mode = alt ? (work > 0 ? 'alt-hold' : 'alt-reps') : (work > 0 ? 'hold' : 'reps');
-                    rawSpec = { sets, reps: reps || (work > 0 ? 1 : 12), work, repRest: 20, actionRest: 60, isAlt: alt, mode };
-                    hasExplicitSpec = true;
+                const parsedDose = window.planPolicy?.parsePrescriptionDose?.({ spec: rawSpec });
+                if (parsedDose) {
+                    rawSpec = parsedDose.complete ? parsedDose.spec : null;
+                    hasExplicitSpec = parsedDose.complete;
+                } else {
+                    const clean = rawSpec
+                        .replace(/(?:项目间|动作间|项间|次间|侧间|单次间|换边|组间|每组)?\s*休息\s*[:：]?\s*\d+\s*(?:秒|s)?|(?:项休|次休|组休)\s*[:：]?\s*\d+\s*(?:秒|s)?|\d+\s*(?:秒|s)\s*(?:组间\s*休息|组休|休息)/gi, ' ');
+                    const sMatch = clean.match(/(?<![第前近])(\d+)\s*组/);
+                    const rMatch = clean.match(/(?<![第前近])(\d+)\s*次/);
+                    const wMatch = clean.match(/(?<![第前近])(\d+)\s*秒/);
+                    const sVal = sMatch ? parseInt(sMatch[1], 10) : 0;
+                    const rVal = rMatch ? parseInt(rMatch[1], 10) : 0;
+                    const wVal = wMatch ? parseInt(wMatch[1], 10) : 0;
+                    if (sVal >= 1 && (rVal > 0 || wVal > 0)) {
+                        const alt = /侧|交替|单/.test(rawSpec);
+                        const isHold = wVal > 0 && rVal <= 0;
+                        const mode = alt ? (isHold ? 'alt-hold' : 'alt-reps') : (isHold ? 'hold' : 'reps');
+                        rawSpec = { sets: sVal, reps: rVal > 0 ? rVal : 1, work: wVal, repRest: 20, actionRest: 60, isAlt: alt, mode };
+                        hasExplicitSpec = true;
+                    } else {
+                        rawSpec = null;
+                    }
                 }
             } else if (rawSpec && typeof rawSpec === 'object') {
                 const s = Number(rawSpec.sets || 0);
@@ -206,10 +217,15 @@
             const meta = window.planPolicy?.actionMetaForName?.(`${item.name || ''} ${item.aiReasoning || ''}`) || {};
             let reps = spec ? Math.max(0, Number(spec.reps || 0)) : 0;
             const work = spec ? Math.max(0, Number(spec.work || 0)) : 0;
+            const modeStr = String(spec?.mode || '').trim();
+            const isAltSpec = !!(spec?.isAlt || modeStr === 'alt-reps' || modeStr === 'alt-hold');
             if (reps <= 0 && work > 0) reps = 1;
             const invalidSpec = !item.deleted && (hasMissingSpec || (reps <= 0 && work <= 0));
             const requiresUserConfirm = invalidSpec || Boolean(item.requiresUserConfirm);
             const userConfirmed = invalidSpec ? false : (requiresUserConfirm ? item.userConfirmed === true : item.userConfirmed !== false);
+            const weightNum = spec && spec.weight != null && spec.weight !== '' ? Number(spec.weight) : NaN;
+            const weightUnit = /^(?:kg|lb|band)$/.test(spec?.weightUnit) ? spec.weightUnit : 'kg';
+            const rpeNum = spec && spec.targetRpe != null && spec.targetRpe !== '' ? Number(spec.targetRpe) : NaN;
             const next = {
                 id: item.id || this.generateRecordId('daily-task'),
                 name: String(item.name || '未命名任务'),
@@ -221,9 +237,11 @@
                     work,
                     repRest: Math.max(0, Number(spec.repRest || 0)),
                     actionRest: Math.max(0, Number(spec.actionRest || 0)),
-                    isAlt: !!spec.isAlt,
-                    ...(spec.mode ? { mode: String(spec.mode) } : {}),
-                    ...(spec.weight != null ? { weight: Number(spec.weight || 0) } : {})
+                    ...(spec.groupRest != null && spec.groupRest !== '' && Number.isFinite(Number(spec.groupRest)) ? { groupRest: Math.max(0, Math.round(Number(spec.groupRest))) } : {}),
+                    isAlt: isAltSpec,
+                    ...(modeStr ? { mode: modeStr } : {}),
+                    ...(Number.isFinite(weightNum) && weightNum > 0 ? { weight: Math.round(weightNum * 100) / 100, weightUnit } : {}),
+                    ...(Number.isFinite(rpeNum) && rpeNum >= 1 && rpeNum <= 10 ? { targetRpe: Math.round(rpeNum * 10) / 10 } : {})
                 } : null,
                 chainId: item.chainId ? String(item.chainId) : (meta.chainId || ''),
                 actionKey: String(item.actionKey || meta.actionKey || ''),
@@ -289,21 +307,22 @@
             return next;
         },
 
-        getDailyPlan(date = todayKey()) {
+        getDailyPlan(date = this.logicalDateKey?.() || todayKey()) {
             this.ensurePlanBootstrap();
             return this.activeRecords(this.db.dailyPlans).find((plan) => plan.date === date) || null;
         },
 
-        getDailyPlans(date = todayKey()) {
+        getDailyPlans(date = this.logicalDateKey?.() || todayKey()) {
             this.ensurePlanBootstrap();
             return this.activeRecords(this.db.dailyPlans).filter((plan) => plan.date === date);
         },
 
         getTodayDailyPlan() {
-            return this.getTodayDailyPlans?.()[0] || null;
+            const plans = this.getTodayDailyPlans?.() || [];
+            return plans.find((plan) => plan && plan.id === this.selectedPlanId) || plans[0] || null;
         },
 
-        getTodayDailyPlans(date = todayKey()) {
+        getTodayDailyPlans(date = this.logicalDateKey?.() || todayKey()) {
             return this.getDailyPlans(date);
         },
 
@@ -311,7 +330,7 @@
             let plan = this.getTodayDailyPlan();
             if (!plan) {
                 plan = this.createDailyPlan({
-                    date: todayKey(),
+                    date: this.logicalDateKey?.() || todayKey(),
                     source: 'manual',
                     type: 'rehab',
                     title: '康复计划',

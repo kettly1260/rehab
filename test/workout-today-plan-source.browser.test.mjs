@@ -1,0 +1,432 @@
+// @ts-nocheck
+import assert from 'node:assert/strict';
+import { createReadStream, existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { launchAuditBrowser } from './helpers/browser-launch.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = path.resolve(root, '../../..');
+
+const AI_SEED = {
+    KEY: 'rehab_pro_ai_cfg',
+    MODELS_KEY: 'rehab_pro_ai_models',
+    KEYS_KEY: 'rehab_pro_ai_keys',
+    IDB_NAME: 'rehab_ai_store',
+    IDB_STORE: 'kv',
+    cfg: {
+        activeProfileId: 'p-main',
+        enabled: true,
+        provider: 'openai',
+        model: 'gpt-text',
+        baseUrl: 'https://example.test/v1',
+        profiles: [
+            {
+                id: 'p-main',
+                name: 'Main OpenAI',
+                provider: 'openai',
+                model: 'gpt-text',
+                baseUrl: 'https://example.test/v1',
+                enabled: true,
+                archived: false
+            }
+        ],
+        taskRoutes: {
+            'plan.today': {
+                primary: { profileId: 'p-main', modelId: 'gpt-plan' },
+                reasoningDepth: 'medium',
+                fallbackMode: 'manual',
+                fallbacks: []
+            }
+        }
+    },
+    models: [
+        {
+            id: 'gpt-text',
+            profileId: 'p-main',
+            displayName: 'Text Model',
+            capabilities: { text: true, json: true, streaming: true }
+        },
+        {
+            id: 'gpt-plan',
+            profileId: 'p-main',
+            displayName: 'Plan Model',
+            capabilities: { text: true, json: true, streaming: true }
+        }
+    ],
+    keys: {
+        'p-main': 'test-key-not-real'
+    }
+};
+
+async function freePort() {
+    return new Promise((resolve, reject) => {
+        const server = net.createServer();
+        server.on('error', reject);
+        server.listen(0, '127.0.0.1', () => {
+            const address = server.address();
+            const port = typeof address === 'object' && address ? address.port : 0;
+            server.close(() => resolve(port));
+        });
+    });
+}
+
+function mimeFor(file) {
+    if (file.endsWith('.html')) return 'text/html; charset=utf-8';
+    if (file.endsWith('.js') || file.endsWith('.mjs')) return 'text/javascript; charset=utf-8';
+    if (file.endsWith('.css')) return 'text/css; charset=utf-8';
+    if (file.endsWith('.json') || file.endsWith('.webmanifest')) return 'application/json; charset=utf-8';
+    if (file.endsWith('.svg')) return 'image/svg+xml';
+    if (file.endsWith('.png')) return 'image/png';
+    if (file.endsWith('.woff2')) return 'font/woff2';
+    return 'application/octet-stream';
+}
+
+async function startServer() {
+    const server = createServer(async (req, res) => {
+        try {
+            const rawUrl = new URL(req.url || '/', 'http://127.0.0.1');
+            const pathname = decodeURIComponent(rawUrl.pathname === '/' ? '/index.html' : rawUrl.pathname);
+            const resolved = path.resolve(root, `.${pathname}`);
+            if (!resolved.startsWith(root)) throw new Error('forbidden');
+            const info = await stat(resolved);
+            if (!info.isFile()) throw new Error('not found');
+            res.writeHead(200, { 'content-type': mimeFor(resolved), 'cache-control': 'no-store' });
+            createReadStream(resolved).pipe(res);
+        } catch {
+            res.writeHead(404);
+            res.end('Not found');
+        }
+    });
+    const port = await freePort();
+    await new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(undefined)));
+    return { server, base: `http://127.0.0.1:${port}` };
+}
+
+function loadPlaywright() {
+    const candidates = [
+        path.join(root, 'node_modules', 'playwright', 'package.json'),
+        path.join(repoRoot, 'node_modules', 'playwright', 'package.json')
+    ];
+    for (const pkg of candidates) {
+        if (!existsSync(pkg)) continue;
+        return createRequire(pkg)('playwright');
+    }
+    return createRequire(path.join(root, 'package.json'))('playwright');
+}
+
+async function seedAiStorage(page) {
+    await page.addInitScript((seed) => {
+        const openDb = () => new Promise((resolve, reject) => {
+            const req = indexedDB.open(seed.IDB_NAME, 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains(seed.IDB_STORE)) {
+                    db.createObjectStore(seed.IDB_STORE);
+                }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+        const put = (db, key, value) => new Promise((resolve, reject) => {
+            const tx = db.transaction(seed.IDB_STORE, 'readwrite');
+            tx.objectStore(seed.IDB_STORE).put(value, key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+        window.__rehabSeedAi = async () => {
+            localStorage.setItem(seed.KEY, JSON.stringify(seed.cfg));
+            localStorage.setItem(seed.MODELS_KEY, JSON.stringify(seed.models));
+            localStorage.setItem(seed.KEYS_KEY, JSON.stringify(seed.keys));
+            const db = await openDb();
+            await put(db, seed.KEY, JSON.stringify(seed.cfg));
+            await put(db, seed.MODELS_KEY, JSON.stringify(seed.models));
+            await put(db, seed.KEYS_KEY, JSON.stringify(seed.keys));
+            db.close();
+        };
+    }, AI_SEED);
+}
+
+async function stubWorkoutHardware(page) {
+    await page.evaluate(() => {
+        window.alert = () => {};
+        window.confirm = () => true;
+        if (window.workout) {
+            Object.assign(window.workout, {
+                speak: async () => {},
+                playCue: () => {},
+                acquireWakeLock: async () => {},
+                releaseWakeLock: () => {},
+                setupMediaSession: () => {},
+                keepAudioAlive: () => {},
+                initBackGuard: () => {},
+                closePip: () => {}
+            });
+        }
+    });
+}
+
+test('Workout page executes selected Today Plan consistently with Today card, preserves free queue, and supports multi-plan switching', async () => {
+    const http = await startServer();
+    const pw = loadPlaywright();
+    const { browser } = await launchAuditBrowser(pw.chromium);
+    try {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+        const page = await context.newPage();
+        const errors = [];
+        page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+
+        await seedAiStorage(page);
+        await page.goto(`${http.base}/index.html`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && typeof window.data?.openPlanTodayAiSheet === 'function', null, { timeout: 45000 });
+        await page.evaluate(() => window.__rehabSeedAi());
+
+        // 1. Cold start -> Today direct AI flow -> generate 2x6 -> edit to 2x7 -> confirm save
+        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.waitForSelector('#planAiSubmitBtn', { state: 'visible', timeout: 15000 });
+        await page.evaluate(() => {
+            window.__aiRunCalls = 0;
+            window.ai.runStream = async () => {
+                window.__aiRunCalls += 1;
+                const today = window.data.logicalDateKey();
+                return {
+                    text: JSON.stringify({
+                        plans: [{
+                            date: today,
+                            type: 'rehab',
+                            title: '康复计划',
+                            notes: 'E2E 计划',
+                            items: [{
+                                name: '单腿臀桥',
+                                category: 'main',
+                                spec: { sets: 2, reps: 6, work: 0, repRest: 0, actionRest: 45, isAlt: false, mode: 'reps' },
+                                aiReasoning: '测试动作'
+                            }]
+                        }]
+                    }),
+                    meta: { provider: 'openai', modelId: 'gpt-plan' }
+                };
+            };
+        });
+        await page.locator('#planAiSubmitBtn').click();
+        await page.waitForSelector('[data-plan-ai-confirm-save]', { state: 'visible', timeout: 15000 });
+
+        const repsInput = page.locator('[data-preview-reps]').first();
+        await repsInput.fill('7');
+        const confirmAll = page.locator('[data-plan-ai-confirm-all]');
+        if (await confirmAll.count()) {
+            await confirmAll.check();
+        }
+        await page.locator('[data-plan-ai-confirm-save]').click();
+        await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+
+        const savedTaskMeta = await page.evaluate(() => {
+            const plan = window.data.getTodayDailyPlans()[0];
+            return {
+                planId: plan.id,
+                taskId: plan.items[0].id,
+                reps: plan.items[0].spec.reps,
+                actionsCount: (window.data.db.actions || []).filter((a) => !a.deleted && !a.libOnly).length
+            };
+        });
+        assert.equal(savedTaskMeta.reps, 7);
+        assert.equal(savedTaskMeta.actionsCount, 0);
+
+        // 2. Enter Workout via bottom nav with empty free queue -> shows Today Plan & launches 7-rep task without opening editor
+        await page.locator('.nav-item[data-v7-page="workout"]').click();
+        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'workout', null, { timeout: 30000 });
+        await page.waitForFunction(() => document.querySelector('#playBtn .fab-label')?.textContent?.trim() === '开始今日训练', null, { timeout: 10000 });
+
+        const workoutIdle = await page.evaluate(() => ({
+            source: document.getElementById('workout')?.dataset.v7WorkoutSource,
+            head: document.querySelector('#workout .v7-workout-plan-head > b')?.textContent?.trim(),
+            rowName: document.querySelector('#workout .v7-workout-plan-row b')?.textContent?.trim(),
+            rowSpec: document.querySelector('#workout .v7-workout-plan-row small')?.textContent?.trim(),
+            cta: document.querySelector('#playBtn .fab-label')?.textContent?.trim(),
+            overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth
+        }));
+        assert.equal(workoutIdle.source, 'plan');
+        assert.match(workoutIdle.head || '', /^今日计划/);
+        assert.equal(workoutIdle.rowName, '单腿臀桥');
+        assert.match(workoutIdle.rowSpec || '', /2 组 × 7 次/);
+        assert.equal(workoutIdle.cta, '开始今日训练');
+        assert.ok(workoutIdle.overflow <= 1, `workout horizontal overflow=${workoutIdle.overflow}`);
+
+        await stubWorkoutHardware(page);
+        await page.locator('#playBtn').click();
+        await page.waitForFunction(() => Boolean(window.workout?.isPlaying && window.data?.activeRun), null, { timeout: 15000 });
+
+        const launchFromWorkout = await page.evaluate(() => ({
+            editor: document.getElementById('workout')?.dataset.v7WorkoutEditor,
+            planId: window.data.activeRun?.planId,
+            taskId: window.data.activeRun?.taskId,
+            runningReps: window.workoutEngine?.currentActions?.()?.[0]?.reps
+        }));
+        assert.notEqual(launchFromWorkout.editor, 'open');
+        assert.equal(launchFromWorkout.planId, savedTaskMeta.planId);
+        assert.equal(launchFromWorkout.taskId, savedTaskMeta.taskId);
+        assert.equal(launchFromWorkout.runningReps, 7);
+
+        // Pause / resume and finish, verify db.actions stays empty
+        await page.evaluate(() => {
+            window.workout.setTrainingPaused(true);
+        });
+        assert.equal(await page.evaluate(() => document.getElementById('workout')?.dataset.v7WorkoutState), 'paused');
+        await page.evaluate(() => {
+            window.workout.setTrainingPaused(false);
+            window.workout.totalSec = 25;
+            window.workout.finish();
+        });
+        await page.waitForSelector('#planFeedbackSheet:not(.hidden)', { timeout: 10000 });
+        await page.locator('#planFeedbackSheet button:has-text("跳过")').click();
+        await page.waitForFunction(() => document.getElementById('planFeedbackSheet')?.classList.contains('hidden'), null, { timeout: 10000 });
+
+        const afterFinish = await page.evaluate(() => ({
+            actionsCount: (window.data.db.actions || []).filter((a) => !a.deleted && !a.libOnly).length,
+            cta: document.querySelector('#playBtn .fab-label')?.textContent?.trim(),
+            progress: document.querySelector('#workout .v7-workout-plan-progress span')?.textContent?.trim()
+        }));
+        assert.equal(afterFinish.actionsCount, 0);
+        assert.equal(afterFinish.cta, '查看今日训练');
+        assert.equal(afterFinish.progress, '计划进度 1 / 1');
+
+        // 3. Compare Today card launch vs Workout launch with non-empty stale free queue ('杠铃深蹲')
+        await page.evaluate(() => {
+            const plan = window.data.getTodayDailyPlans()[0];
+            plan.items[0].status = 'todo';
+            plan.items[0].doneSets = 0;
+            window.data.db.actions = [{
+                id: 'free-squat-1',
+                name: '杠铃深蹲',
+                phase: 'main',
+                nature: 'training',
+                sets: 4,
+                reps: 12,
+                work: 5,
+                repRest: 0,
+                actionRest: 90,
+                groupRest: 0,
+                isAlt: false,
+                libOnly: false,
+                deleted: false,
+                updatedAt: Date.now()
+            }];
+            window.data.save({ render: true });
+            window.data.render('workout');
+        });
+        await page.waitForFunction(() => document.querySelector('#playBtn .fab-label')?.textContent?.trim() === '开始今日训练', null, { timeout: 10000 });
+
+        await page.locator('.nav-item[data-v7-page="today"]').click();
+        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today', null, { timeout: 30000 });
+        await page.locator('#todayPlanStatus .today-primary-launch').click();
+        await page.waitForFunction(() => Boolean(window.workout?.isPlaying && window.data?.activeRun), null, { timeout: 15000 });
+
+        const launchFromToday = await page.evaluate(() => ({
+            planId: window.data.activeRun?.planId,
+            taskId: window.data.activeRun?.taskId,
+            runningReps: window.workoutEngine?.currentActions?.()?.[0]?.reps
+        }));
+        assert.equal(launchFromToday.planId, savedTaskMeta.planId);
+        assert.equal(launchFromToday.taskId, savedTaskMeta.taskId);
+        assert.equal(launchFromToday.runningReps, 7);
+
+        // Finish and verify free queue ('杠铃深蹲') restores intact, then switch to 自由训练 and start it
+        await page.evaluate(() => {
+            window.workout.totalSec = 25;
+            window.workout.finish();
+        });
+        await page.waitForSelector('#planFeedbackSheet:not(.hidden)', { timeout: 10000 });
+        await page.locator('#planFeedbackSheet button:has-text("跳过")').click();
+        await page.waitForFunction(() => document.getElementById('planFeedbackSheet')?.classList.contains('hidden'), null, { timeout: 10000 });
+
+        await page.locator('#workout [data-v7-workout-source="free"]').click();
+        await page.waitForFunction(() => document.getElementById('workout')?.dataset.v7WorkoutSource === 'free', null, { timeout: 10000 });
+        const freeView = await page.evaluate(() => ({
+            head: document.querySelector('#workout .v7-workout-plan-head > b')?.textContent?.trim(),
+            rowName: document.querySelector('#workout .v7-workout-plan-row b')?.textContent?.trim(),
+            cta: document.querySelector('#playBtn .fab-label')?.textContent?.trim()
+        }));
+        assert.equal(freeView.head, '自由训练队列');
+        assert.equal(freeView.rowName, '杠铃深蹲');
+        assert.equal(freeView.cta, '开始自由训练');
+
+        await page.locator('#playBtn').click();
+        await page.waitForFunction(() => Boolean(window.workout?.isPlaying), null, { timeout: 10000 });
+        const freeRun = await page.evaluate(() => ({
+            activeRun: window.data.activeRun,
+            runningName: window.workoutEngine?.currentActions?.()?.[0]?.name
+        }));
+        assert.equal(freeRun.activeRun, null);
+        assert.equal(freeRun.runningName, '杠铃深蹲');
+        await page.evaluate(() => {
+            window.workout.totalSec = 25;
+            window.workout.finish();
+        });
+
+        // 4. Multi-plan switching between Today and Workout + Cardio mode preserved
+        await page.evaluate(() => {
+            const today = window.data.logicalDateKey();
+            window.data.createDailyPlan({
+                id: 'plan-bulk-e2e',
+                date: today,
+                type: 'bulk',
+                title: '增肌日程',
+                source: 'manual',
+                items: [{
+                    id: 'task-bulk-1',
+                    name: '哑铃卧推',
+                    category: 'main',
+                    status: 'todo',
+                    spec: { sets: 3, reps: 10, work: 0, repRest: 0, actionRest: 60, isAlt: false, mode: 'reps' }
+                }]
+            }, { save: true, render: true });
+        });
+
+        await page.locator('.nav-item[data-v7-page="today"]').click();
+        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today', null, { timeout: 30000 });
+        await page.locator('#todayPlanStatus .today-plan-switcher button:has-text("增肌日程")').click();
+
+        await page.locator('.nav-item[data-v7-page="workout"]').click();
+        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'workout', null, { timeout: 30000 });
+        await page.waitForFunction(() => document.querySelector('#workout .v7-workout-plan-row b')?.textContent?.trim() === '哑铃卧推', null, { timeout: 10000 });
+        await page.locator('#playBtn').click();
+        await page.waitForFunction(() => Boolean(window.workout?.isPlaying && window.data?.activeRun), null, { timeout: 15000 });
+        const secondPlanRun = await page.evaluate(() => ({
+            planId: window.data.activeRun?.planId,
+            taskId: window.data.activeRun?.taskId
+        }));
+        assert.equal(secondPlanRun.planId, 'plan-bulk-e2e');
+        assert.equal(secondPlanRun.taskId, 'task-bulk-1');
+
+        await page.evaluate(() => {
+            window.workout.totalSec = 25;
+            window.workout.finish();
+        });
+        await page.waitForSelector('#planFeedbackSheet:not(.hidden)', { timeout: 10000 });
+        await page.locator('#planFeedbackSheet button:has-text("跳过")').click();
+        await page.waitForFunction(() => document.getElementById('planFeedbackSheet')?.classList.contains('hidden'), null, { timeout: 10000 });
+
+        await page.locator(`#workout [data-v7-workout-select-plan="${savedTaskMeta.planId}"]`).click();
+        await page.locator('.nav-item[data-v7-page="today"]').click();
+        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today', null, { timeout: 30000 });
+        const todayActiveTab = await page.locator('#todayPlanStatus .today-plan-switcher button.is-active').textContent();
+        assert.equal(todayActiveTab?.trim(), '康复计划');
+
+        await page.locator('.nav-item[data-v7-page="workout"]').click();
+        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'workout', null, { timeout: 30000 });
+        await page.locator('#workout [data-v7-workout-mode="cardio"]').click();
+        await page.waitForFunction(() => document.getElementById('workout')?.dataset.v7WorkoutMode === 'cardio', null, { timeout: 10000 });
+        assert.equal(await page.evaluate(() => document.querySelector('#playBtn .fab-label')?.textContent?.trim()), '开始训练');
+
+        assert.deepEqual(errors, []);
+        await context.close();
+    } finally {
+        await browser.close();
+        await new Promise((resolve) => http.server.close(resolve));
+    }
+});

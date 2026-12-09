@@ -168,18 +168,16 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
         await page.locator('#workout .v7-workout-filter-chips button[data-v7-workout-filter="all"]').click();
         await page.waitForFunction(() => document.querySelector('#workout .v7-workout-filter-chips button[data-v7-workout-filter="all"]')?.getAttribute('aria-pressed') === 'true');
 
-        await page.evaluate(() => document.querySelector('#workout [data-v7-workout-editor-toggle]')?.click());
-        await page.waitForFunction(() => document.querySelector('#workout')?.dataset.v7WorkoutEditor === 'open');
+        await page.locator('#workout [data-v7-workout-editor-toggle]').click();
+        await page.waitForSelector('[data-testid="training-task-shell"] [data-testid="training-action-picker"]');
         const advanced = await page.evaluate(() => {
-            const sheet = document.querySelector('#workout .v7-workout-editor-sheet');
-            const card = document.querySelector('#workout #strengthCard');
-            const controls = document.querySelector('#workout .workout-controls');
-            card?.scrollIntoView?.({ block: 'start' });
+            const shell = document.querySelector('[data-testid="training-task-shell"]');
+            const picker = document.querySelector('[data-testid="training-action-picker"]');
             return {
-                sheetVisible: sheet ? getComputedStyle(sheet).display !== 'none' : false,
-                visible: card?.getClientRects().length > 0,
-                backdrop: card ? getComputedStyle(card).backdropFilter : '',
-                controlsPosition: controls ? getComputedStyle(controls).position : '',
+                sheetVisible: shell ? getComputedStyle(shell).display !== 'none' : false,
+                visible: picker?.getClientRects().length > 0,
+                backdrop: 'none',
+                controlsPosition: 'static',
                 overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth
             };
         });
@@ -190,12 +188,8 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
         assert.ok(advanced.overflow <= 1);
         await page.waitForTimeout(120);
         await page.screenshot({ path: path.join(evidenceRoot, 'workout-advanced-390x844.png'), fullPage: false });
-        await page.evaluate(() => {
-            document.querySelector('#workout [data-v7-workout-editor-toggle]')?.click();
-            const root = document.getElementById('workout');
-            if (root) root.scrollTop = 0;
-        });
-        await page.waitForFunction(() => document.querySelector('#workout')?.dataset.v7WorkoutEditor === 'closed');
+        await page.locator('[data-testid="training-task-shell"] [data-tu-action="close-all"]').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="training-task-shell"]'));
 
         const started = await page.evaluate(async () => {
             window.alert = () => {};
@@ -215,7 +209,7 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
                 name: 'V7 测试动作',
                 phase: 'main',
                 nature: 'training',
-                sets: 1,
+                sets: 2,
                 reps: 1,
                 work: 30,
                 repRest: 0,

@@ -41,6 +41,10 @@ Object.assign(workout, {
 
     tweakPhase(delta) {
         if (!this.isPlaying) return;
+        if (window.trainingRuntime?.hasActiveSession?.()) {
+            window.trainingRuntime.adjustRest(delta);
+            return;
+        }
         if (this._phaseLeft == null) return;
         const next = Math.max(0, this._phaseLeft + delta);
         this._phaseLeft = next;
@@ -59,6 +63,10 @@ Object.assign(workout, {
 
     setTrainingPaused(paused) {
         if (!this.isPlaying) return;
+        if (typeof window !== 'undefined' && window.workoutTabLock && !window.workoutTabLock.hasOwnership?.()) {
+            if (window.workoutTabLock.isYielded?.()) this.haltPlaybackForYield();
+            return;
+        }
         window.haptics?.light?.();
         const nextPaused = !!paused;
         if (this.mode === 'cardio') {
@@ -78,6 +86,11 @@ Object.assign(workout, {
             this.reinforceKeepAlive();
         }
         this.updateStateClasses();
+        const rtSess = window.trainingRuntime?.getSession?.();
+        if (rtSess) {
+            rtSess.paused = nextPaused;
+            window.trainingRuntime.mountRuntimeControls?.();
+        }
         if (window.workoutState) window.workoutState.markActive();
         try {
             window.dispatchEvent(new CustomEvent('workout:state', {
@@ -88,7 +101,7 @@ Object.assign(workout, {
 
     setMode(mode) {
         if (this.mode === mode) return;
-        if (this.isPlaying) return alert('训练中不能切换模式');
+        if (this.isPlaying || this._isStarting || (typeof window !== 'undefined' && window.cardio?._isStarting)) return alert('训练中不能切换模式');
         this.mode = mode;
         document.getElementById('modeStrengthBtn').classList.toggle('active', mode === 'strength');
         document.getElementById('modeCardioBtn').classList.toggle('active', mode === 'cardio');
@@ -138,18 +151,299 @@ Object.assign(workout, {
         document.getElementById('totalRep').innerText = '0';
     },
 
+    formatPlanTaskSpec(task = {}) {
+        const spec = task?.spec || {};
+        const sets = Math.max(1, Number(spec.sets || 1));
+        const cat = task?.category === 'warmup' ? '热身' : task?.category === 'cooldown' ? '拉伸' : '主训练';
+        const reps = Number(spec.reps || 0);
+        const work = Number(spec.work || 0);
+        if (task?.invalidSpec || !task?.spec || (reps <= 0 && work <= 0)) {
+            return `${cat} · ${sets} 组 · 待补充剂量`;
+        }
+        const mode = String(spec.mode || '');
+        const isHold = mode ? (mode === 'hold' || mode === 'alt-hold') : (work > 0 && reps <= 1);
+        const isAlt = !!(spec.isAlt || mode === 'alt-reps' || mode === 'alt-hold');
+        const weight = Number(spec.weight || 0);
+        const weightUnit = spec.weightUnit === 'lb' ? 'lb' : spec.weightUnit === 'band' ? '档' : 'kg';
+        const targetRpe = Number(spec.targetRpe || 0);
+        const tail = [
+            weight > 0 ? `负荷${weight}${weightUnit}` : '',
+            targetRpe >= 1 ? `目标RPE ${targetRpe}` : '',
+            isAlt ? '双侧' : ''
+        ].filter(Boolean);
+        const dose = isHold
+            ? (reps > 1 ? `${sets} 组 × ${reps} × ${work} 秒` : `${sets} 组 × ${work} 秒`)
+            : `${sets} 组 × ${reps} 次`;
+        return `${cat} · ${dose}${tail.length ? ` · ${tail.join(' · ')}` : ''}`;
+    },
+
+    resolveIdleModel(host = typeof window !== 'undefined' ? window : null, options = {}) {
+        const d = host?.data || (typeof data !== 'undefined' ? data : null);
+        const mode = options.mode || this.mode || 'strength';
+        const isPlanRunActive = Boolean(d?.activeRun || this.planContext || this.isPlaying);
+        const rawActions = Array.isArray(d?.db?.actions) ? d.db.actions : [];
+        const freeActions = rawActions.filter((a) => a && !a.deleted && !a.libOnly && (isPlanRunActive || (!a.plan && !String(a.id || '').startsWith('plan-run-'))));
+        const dayKey = d?.logicalDateKey?.() || '';
+        const todayPlans = typeof d?.getTodayDailyPlans === 'function'
+            ? (d.getTodayDailyPlans() || [])
+            : (Array.isArray(d?.db?.dailyPlans) ? d.db.dailyPlans : []).filter((p) => p && !p.deleted && (!dayKey || String(p.date || '') === String(dayKey)));
+        const selectedPlan = todayPlans.find((p) => p && p.id === d?.selectedPlanId) || todayPlans[0] || null;
+        const hasTodayPlan = Boolean(selectedPlan);
+        const source = mode === 'cardio'
+            ? 'cardio'
+            : mode === 'strengthLog'
+                ? 'strengthLog'
+                : (hasTodayPlan && options.preferredSource !== 'free' ? 'plan' : 'free');
+        const statusOrder = { 'in-progress': 0, todo: 1, done: 2, skipped: 3 };
+        const planItems = selectedPlan
+            ? (Array.isArray(selectedPlan.items) ? selectedPlan.items : [])
+                .filter((item) => item && !item.deleted)
+                .sort((a, b) => (statusOrder[a?.status] ?? 9) - (statusOrder[b?.status] ?? 9))
+            : [];
+        const nextTask = planItems.find((i) => i.status === 'in-progress') || planItems.find((i) => i.status === 'todo') || null;
+        const planMeta = (typeof d?.planTypeMeta === 'function'
+            ? d.planTypeMeta(selectedPlan?.type || 'rehab', selectedPlan?.title)
+            : null) || { label: selectedPlan?.title || '康复计划' };
+        const selectedPlanTitle = selectedPlan?.title || planMeta.label || '康复计划';
+        let doneCount = 0;
+        let totalCount = 0;
+        if (selectedPlan) {
+            const comp = typeof d?.completionRate === 'function' ? d.completionRate(selectedPlan) : null;
+            if (comp && Number(comp.total) > 0) {
+                doneCount = Number(comp.done || 0);
+                totalCount = Number(comp.total || 0);
+            } else if (planItems.length > 0) {
+                doneCount = planItems.filter((i) => i.status === 'done').length;
+                totalCount = planItems.length;
+            }
+        }
+        const progressPct = totalCount > 0 ? Math.max(0, Math.min(100, Math.round((doneCount / totalCount) * 100))) : 0;
+        const filter = ['all', 'recovery', 'stretch'].includes(options.filter) ? options.filter : 'all';
+        const kindFn = typeof options.actionKind === 'function' ? options.actionKind : (host?.actionKind || (() => 'strength'));
+        const shownFreeActions = mode === 'strength' && (filter === 'recovery' || filter === 'stretch')
+            ? freeActions.filter((a) => kindFn(a) === filter)
+            : freeActions;
+        const estimateMetrics = (list = [], isPlanTask = false) => {
+            let totalSets = 0;
+            let seconds = 0;
+            for (const entry of list) {
+                const spec = isPlanTask ? (entry?.spec || {}) : (entry || {});
+                const sets = Math.max(1, Number(spec.sets || 1));
+                totalSets += sets;
+                const rawReps = Number(spec.reps || 0);
+                const rawWork = Number(spec.work || 0);
+                const isHold = isPlanTask && rawWork > 0 && (spec.mode ? (spec.mode === 'hold' || spec.mode === 'alt-hold') : rawReps <= 1);
+                const reps = isHold ? 1 : Math.max(1, rawReps || 1);
+                const work = Math.max(1, rawWork || 5);
+                const repRest = Math.max(0, Number(spec.repRest || 0));
+                const actionRest = Math.max(0, Number(spec.actionRest || 0));
+                seconds += sets * reps * work + Math.max(0, sets - 1) * repRest + actionRest;
+            }
+            return { totalSets, minutes: Math.max(0, Math.round(seconds / 60)) };
+        };
+        let pain;
+        let latestAt = -Infinity;
+        for (const plan of todayPlans) {
+            for (const item of plan?.items || []) {
+                const score = Number(item?.feedback?.painScore);
+                if (!Number.isFinite(score)) continue;
+                const at = Number(item?.feedback?.doneAt || item?.updatedAt || plan?.updatedAt || 0);
+                if (at >= latestAt) {
+                    pain = score;
+                    latestAt = at;
+                }
+            }
+        }
+        return {
+            source,
+            hasTodayPlan,
+            todayPlans,
+            selectedPlan,
+            selectedPlanTitle,
+            planItems,
+            nextTask,
+            doneCount,
+            totalCount,
+            progressPct,
+            planMetrics: estimateMetrics(planItems, true),
+            freeActions,
+            shownFreeActions,
+            freeMetrics: estimateMetrics(shownFreeActions, false),
+            pain
+        };
+    },
+
+    _escHtml(value) {
+        return String(value ?? '')
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;')
+            .replaceAll('"', '&quot;')
+            .replaceAll("'", '&#39;');
+    },
+
+    buildIdleView(host = typeof window !== 'undefined' ? window : null, opts = {}) {
+        const activeMode = opts.mode || this.mode || 'strength';
+        const filter = ['all', 'recovery', 'stretch'].includes(opts.filter) ? opts.filter : 'all';
+        const model = this.resolveIdleModel(host, {
+            mode: activeMode,
+            preferredSource: opts.preferredSource,
+            filter,
+            actionKind: opts.actionKind
+        });
+        const isPlanSource = model.source === 'plan';
+        const d = host?.data || (typeof data !== 'undefined' ? data : null);
+        let score = null;
+        try {
+            const rawScore = typeof d?.recoveryIndex === 'function'
+                ? Number(d.recoveryIndex(d.db))
+                : typeof host?.planAnalytics?.recoveryIndex === 'function'
+                    ? Number(host.planAnalytics.recoveryIndex(d?.db))
+                    : NaN;
+            if (Number.isFinite(rawScore)) score = Math.max(0, Math.min(100, Math.round(rawScore)));
+        } catch {}
+        const scoreLabel = score == null ? '—' : String(score);
+        const scoreStatus = score == null ? '数据不足' : score >= 80 ? '可以开始训练' : score >= 60 ? '建议保持中等强度' : '建议优先恢复';
+        const scoreHint = score == null
+            ? '完成首次训练或记录后生成恢复评估'
+            : score >= 80 ? '优先完成计划内容，不建议额外加量' : '根据今天的反馈及时降低训练量';
+        const esc = (v) => this._escHtml(v);
+        const modeTabs = [['strength', '计时训练'], ['cardio', '有氧'], ['strengthLog', '补录']];
+        const filterTabs = [['all', '全部'], ['recovery', '康复'], ['stretch', '拉伸']];
+        const preview = activeMode === 'cardio'
+            ? `<div class="v7-workout-plan-row"><span class="v7-workout-plan-index">1</span><span><b>${esc(opts.cardioLabel || '有氧训练')}</b><small>${opts.cardioTarget ? `目标 ${opts.cardioTarget} 分钟` : '设置目标后开始'}</small></span><em>待开始</em></div>`
+            : isPlanSource
+                ? model.planItems.slice(0, 3).map((item, index) => {
+                    const done = item.status === 'done';
+                    const current = model.nextTask && item.id === model.nextTask.id;
+                    const st = done ? '已完成' : item.status === 'in-progress' ? '进行中' : current ? '待完成' : item.status === 'skipped' ? '已跳过' : '待开始';
+                    return `<div class="v7-workout-plan-row"><span class="v7-workout-plan-index">${done ? '✓' : index + 1}</span><span><b>${esc(item.name || `训练动作 ${index + 1}`)}</b><small>${esc(this.formatPlanTaskSpec(item))}</small></span><em>${st}</em></div>`;
+                }).join('')
+                : model.shownFreeActions.slice(0, 3).map((action, index) => {
+                    const sets = Math.max(1, Number(action.sets || 1));
+                    const reps = Number(action.reps || 0);
+                    const work = Number(action.work || 0);
+                    const spec = reps > 0 && !(work > 0 && reps <= 1) ? `${sets} 组 × ${reps} 次` : work > 0 ? `${sets} 组 × ${work} 秒` : `${sets} 组`;
+                    return `<div class="v7-workout-plan-row"><span class="v7-workout-plan-index">${index + 1}</span><span><b>${esc(action.name || `训练动作 ${index + 1}`)}</b><small>${esc(spec)}</small></span><em>${index === 0 ? '待完成' : '待开始'}</em></div>`;
+                }).join('');
+        const plan = model.selectedPlan;
+        const listCount = activeMode === 'cardio' ? 1 : (isPlanSource ? model.planItems.length : model.shownFreeActions.length);
+        const metaCount = isPlanSource ? model.planItems.length : model.freeActions.length;
+        const metaMetrics = isPlanSource ? model.planMetrics : model.freeMetrics;
+        const emptyMsg = isPlanSource
+            ? '当前今日计划还没有动作'
+            : filter === 'recovery' ? '当前队列没有康复动作' : filter === 'stretch' ? '当前队列没有拉伸动作' : '自由队列还没有动作';
+        const planBody = preview || `<div class="v7-workout-plan-empty">${emptyMsg}</div>`;
+        const signature = JSON.stringify([
+            activeMode, model.source, filter, score, model.pain, listCount, model.doneCount, model.totalCount,
+            metaMetrics.minutes, metaMetrics.totalSets, plan?.id, plan?.date, model.selectedPlanTitle,
+            opts.cardioTarget || 0, opts.cardioLabel || '',
+            model.todayPlans.map((p) => [p.id, p.title]),
+            model.planItems.map((i) => [i.id, i.name, i.status, i.invalidSpec, i.spec?.sets, i.spec?.reps, i.spec?.work, i.spec?.mode, i.spec?.isAlt, i.updatedAt]),
+            model.freeActions.map((a) => [a.id, a.name, a.phase, a.nature, a.sets, a.reps, a.work, a.updatedAt])
+        ]);
+        const planHeadTitle = activeMode === 'cardio'
+            ? '有氧训练'
+            : isPlanSource ? `今日计划${plan?.date ? ` · ${esc(plan.date)}` : ''}` : '自由训练队列';
+        const planHeadMeta = activeMode === 'cardio'
+            ? ''
+            : isPlanSource
+                ? `${esc(model.selectedPlanTitle)} · ${model.planItems.length ? `${model.planItems.length} 个动作` : '未安排'}`
+                : (model.shownFreeActions.length ? `${model.shownFreeActions.length} 个动作` : '未添加');
+        const headActionBtn = activeMode !== 'strength'
+            ? ''
+            : isPlanSource
+                ? `<button type="button" class="v7-workout-edit-btn" data-v7-workout-plan-drawer="${esc(plan.id)}">查看全部</button>`
+                : `${model.hasTodayPlan ? '<button type="button" class="v7-workout-source-link" data-v7-workout-source="plan">返回今日计划</button>' : ''}<button type="button" class="v7-workout-edit-btn" data-v7-workout-editor-toggle>${model.hasTodayPlan ? '编辑队列' : '编辑计划'}</button>`;
+        const filterHtml = activeMode !== 'strength'
+            ? ''
+            : isPlanSource
+                ? `<div class="v7-workout-filter-chips v7-workout-source-chips" role="tablist" aria-label="训练来源切换">${model.todayPlans.map((p) => {
+                    const label = esc(p.title || d?.planTypeMeta?.(p.type || 'rehab', p.title)?.label || '训练计划');
+                    const active = p.id === plan.id;
+                    return `<button type="button" role="tab" class="${active ? 'is-active' : ''}" data-v7-workout-select-plan="${esc(p.id)}" aria-selected="${active}">${label}</button>`;
+                }).join('')}<button type="button" role="tab" data-v7-workout-source="free" aria-selected="false">自由训练${model.freeActions.length ? ` · ${model.freeActions.length}` : ''}</button></div>`
+                : `<div class="v7-workout-filter-chips" role="group" aria-label="动作筛选">${filterTabs.map(([key, label]) => `<button type="button" class="${filter === key ? 'is-active' : ''}" data-v7-workout-filter="${key}" aria-pressed="${filter === key}">${label}</button>`).join('')}</div>`;
+        const progressHtml = activeMode === 'cardio'
+            ? '<div class="v7-workout-plan-progress"><i style="--v7-workout-progress:0%"></i><span>计划进度 0 / 1</span></div>'
+            : isPlanSource
+                ? (model.totalCount ? `<div class="v7-workout-plan-progress"><i style="--v7-workout-progress:${model.progressPct}%"></i><span>计划进度 ${model.doneCount} / ${model.totalCount}</span></div>` : '')
+                : (model.shownFreeActions.length ? `<div class="v7-workout-plan-progress"><i style="--v7-workout-progress:0%"></i><span>自由队列 · 共 ${model.shownFreeActions.length} 项</span></div>` : '');
+        const metaLabel = isPlanSource ? '计划动作' : (model.hasTodayPlan ? '自由队列' : '计划动作');
+        const metaValue = metaCount ? `${metaCount} 个 · ${metaMetrics.totalSets} 组` : (isPlanSource ? '未安排' : '未添加');
+        const html = `<section class="v7-workout-readiness-card"><span class="v7-workout-kicker">准备度</span><div class="v7-workout-readiness-main"><strong>${scoreLabel}</strong><div><b>${scoreStatus}</b><small>${scoreHint}</small></div></div><div class="v7-workout-readiness-meta"><span><small>${metaLabel}</small><b>${metaValue}</b></span><span><small>疼痛反馈</small><b>${model.pain == null ? '未记录' : `${model.pain}/10`}</b></span><span><small>预计时长</small><b>${metaMetrics.minutes ? `${metaMetrics.minutes} 分钟` : '—'}</b></span></div></section><div class="v7-workout-mode-tabs" role="tablist" aria-label="训练模式">${modeTabs.map(([mode, label]) => `<button type="button" role="tab" data-v7-workout-mode="${mode}" aria-selected="${activeMode === mode}">${label}</button>`).join('')}</div><section class="v7-workout-plan-preview"><div class="v7-workout-plan-head"><b>${planHeadTitle}</b><div class="v7-workout-plan-head-actions"><span>${planHeadMeta}</span>${headActionBtn}</div></div>${filterHtml}<div class="v7-workout-plan-card"><div class="v7-workout-plan-list">${planBody}</div>${progressHtml}</div></section>`;
+        const status = opts.status || 'idle';
+        const isResume = status === 'resume' || (d?.activeRun && status !== 'idle');
+        const subtitleText = isResume
+            ? `继续上次会话${plan?.date ? ` · ${plan.date}` : ''}`
+            : status === 'running' || status === 'resting'
+                ? '训练进行中 · 保持稳定节奏'
+                : status === 'paused'
+                    ? '训练已暂停 · 准备好后继续'
+                    : isPlanSource
+                        ? (model.nextTask ? `今日计划 · 下一项：${model.nextTask.name || ''}` : '今日计划已完成 · 可查看详情或切换自由训练')
+                        : model.hasTodayPlan
+                            ? '自由训练队列（未改变今日计划）'
+                            : score == null ? '准备好后开始今天的训练' : score >= 80 ? '恢复状态良好 · 按计划训练' : '根据恢复状态调整今天的强度';
+        const isIdlePlan = (status === 'idle' || status === 'finished') && isPlanSource;
+        const isEmptyFree = status === 'idle' && model.source === 'free' && model.shownFreeActions.length === 0;
+        const primary = {
+            planId: isIdlePlan && model.nextTask && plan ? plan.id : '',
+            taskId: isIdlePlan && model.nextTask && plan ? model.nextTask.id : '',
+            drawerPlanId: isIdlePlan && !model.nextTask && plan ? plan.id : '',
+            emptyFree: isEmptyFree,
+            label: status === 'paused' || status === 'resume'
+                ? '继续训练'
+                : status === 'running' || status === 'resting'
+                    ? '暂停训练'
+                    : isIdlePlan
+                        ? (model.nextTask ? '开始今日训练' : '查看今日训练')
+                        : activeMode === 'cardio' ? '开始训练' : isEmptyFree ? '添加训练动作' : '开始自由训练'
+        };
+        return { source: model.source, signature, html, subtitleText, primary };
+    },
+
+    buildRunningContextView(host = typeof window !== 'undefined' ? window : null, opts = {}) {
+        const d = host?.data || (typeof data !== 'undefined' ? data : null);
+        const raw = Array.isArray(d?.db?.actions) ? d.db.actions : [];
+        const active = Boolean(d?.activeRun || this.planContext || this.isPlaying);
+        const actions = raw.filter((a) => a && !a.deleted && !a.libOnly && (active || (!a.plan && !String(a.id || '').startsWith('plan-run-'))));
+        const action = opts.action || null;
+        const idx = action ? actions.findIndex((i) => i.id === action.id || i.name === action.name) : -1;
+        let next = idx >= 0 ? actions[idx + 1] : null;
+        let nextSub = next ? `${Math.max(1, Number(next.sets || 1))} 组` : '完成后可保存记录';
+        const runCtx = d?.activeRun || this.planContext;
+        if (!next && runCtx?.planId) {
+            const plan = (d?.getTodayDailyPlans?.() || []).find((p) => p.id === runCtx.planId) || d?.getTodayDailyPlan?.();
+            const pending = (plan?.items || []).filter((i) => i && !i.deleted && i.id !== runCtx.taskId && (i.status === 'in-progress' || i.status === 'todo'));
+            if (pending[0]) {
+                next = pending[0];
+                nextSub = `今日计划 · ${Math.max(1, Number(next.spec?.sets || 1))} 组`;
+            } else {
+                nextSub = '完成后提交今日计划反馈';
+            }
+        }
+        const currentName = action?.name || opts.fallbackName || '当前训练';
+        const phase = opts.phase || '';
+        const esc = (v) => this._escHtml(v);
+        return {
+            signature: JSON.stringify([opts.status, currentName, next?.id, next?.name, nextSub, phase]),
+            html: `<div><small>当前动作</small><b>${esc(currentName)}</b><span>${phase ? esc(String(phase)) : '按计时器节奏完成当前阶段'}</span></div><div><small>下一阶段</small><b>${next ? esc(next.name || '下一动作') : '完成本次训练'}</b><span>${esc(nextSub)}</span></div>`
+        };
+    },
+
     nextStrengthActionLabel() {
-        const planActions = data._planActions ? data._planActions() : data.activeRecords(data.db.actions || []).filter(a => !a.libOnly);
-        const action = planActions.find(a => a && !a.deleted && !a.libOnly);
-        if (action?.name) return action.name;
-        const todayPlans = data.getTodayDailyPlans?.() || [];
-        const task = todayPlans
-            .flatMap(plan => (plan.items || []).filter(item => !item.deleted && item.status !== 'done' && item.status !== 'skipped'))
-            .sort((a, b) => {
-                const order = { 'in-progress': 0, todo: 1 };
-                return (order[a.status] ?? 9) - (order[b.status] ?? 9);
-            })[0];
-        return task?.name || '';
+        if (this.isPlaying || data?.activeRun) {
+            const runningActions = Array.isArray(this._workoutActionsSnapshot) && this._workoutActionsSnapshot.length > 0
+                ? this._workoutActionsSnapshot
+                : (data._planActions ? data._planActions() : data.activeRecords(data.db.actions || []).filter(a => !a.libOnly));
+            const active = runningActions.find(a => a && !a.deleted && !a.libOnly);
+            if (active?.name) return active.name;
+        }
+        const preferredSource = typeof document !== 'undefined' ? (document.getElementById('workout')?.dataset?.v7WorkoutSource || '') : '';
+        const model = this.resolveIdleModel(typeof window !== 'undefined' ? window : { data }, { mode: this.mode, preferredSource });
+        if (model.source === 'plan') return model.nextTask?.name || '';
+        return model.freeActions[0]?.name || '';
     },
 
     async toggle() {
@@ -163,20 +457,71 @@ Object.assign(workout, {
         }
         if (this.mode === 'cardio') return cardio.toggle();
         if (!this.isPlaying) {
+            if (this._isStarting) return;
             const root = document.getElementById('workout');
+            if (!window.data?.activeRun && !this.planContext && root?.dataset?.v7WorkoutSource === 'plan') {
+                const planId = fab?.dataset?.v7PlanId || '';
+                const taskId = fab?.dataset?.v7PlanTaskId || '';
+                const drawerPlanId = fab?.dataset?.v7PlanDrawer || '';
+                if (planId && taskId && typeof window.data?.handlePlanTaskTap === 'function') {
+                    return window.data.handlePlanTaskTap(planId, taskId);
+                }
+                if (drawerPlanId && typeof window.data?.openPlanTaskDrawer === 'function') {
+                    return window.data.openPlanTaskDrawer(drawerPlanId);
+                }
+                return;
+            }
             const intent = root?.dataset?.v7WorkoutIntent;
             if (intent === 'recovery' || intent === 'stretch') {
                 if (window.data) window.data._activeWorkoutIntentFilter = intent;
             } else {
                 if (window.data) window.data._activeWorkoutIntentFilter = null;
             }
-            const plannedActions = window.workoutEngine?.currentActions?.() || (data._planActions ? data._planActions() : data.activeRecords(data.db.actions || []).filter(a => !a.libOnly));
+            const rawPlanned = window.workoutEngine?.currentActions?.() || (data._planActions ? data._planActions() : data.activeRecords(data.db.actions || []).filter(a => !a.libOnly));
+            const plannedActions = (!window.data?.activeRun && !this.planContext)
+                ? rawPlanned.filter(a => !a?.plan && !String(a?.id || '').startsWith('plan-run-'))
+                : rawPlanned;
             if (plannedActions.length === 0) return;
+            window.workoutVoice?.unlockAudio?.();
+            if (window.trainingRuntime?.prepareAndAcquireSession) {
+                this._isStarting = true;
+                const startGen = (this._startGen = (this._startGen || 0) + 1);
+                let prep = null;
+                try {
+                    prep = await window.trainingRuntime.prepareAndAcquireSession(plannedActions, {
+                        planContext: this.planContext || window.data?.activeRun || null
+                    });
+                } finally {
+                    this._isStarting = false;
+                }
+                if (startGen !== this._startGen) {
+                    if (prep?.ok) window.trainingRuntime?.clearSession?.({ finalized: false });
+                    return;
+                }
+                if (prep?.error) {
+                    window.toast?.show?.(prep.error, prep.blockedByLock ? 'info' : 'error');
+                    return;
+                }
+                if (prep?.ok && !window.trainingRuntime.hasOwnership?.()) {
+                    return;
+                }
+            } else if (window.trainingRuntime?.validateDraftForStart) {
+                const preCheck = window.trainingRuntime.validateDraftForStart(plannedActions, {
+                    planContext: this.planContext || window.data?.activeRun || null
+                });
+                if (!preCheck.ok) {
+                    window.toast?.show?.(preCheck.error || '存在未补全的参数或未确认风险，无法启动', 'error');
+                    return;
+                }
+            }
+            if (window.trainingRuntime?.hasActiveSession?.() && !window.trainingRuntime.hasOwnership?.()) {
+                return;
+            }
             this._workoutActionsSnapshot = plannedActions.map(a => ({ ...a }));
             window.errorBus?.event?.('workout', 'start', { mode: this.mode, actionCount: plannedActions.length });
             window.workoutReadiness?.notifyBeforeStart?.();
-            window.workoutVoice?.unlockAudio?.();
             this.isPlaying = true; this.isPaused = false; this.totalSec = 0;
+            this._legacyRunId = ''; this._lastLegacyRunId = '';
             this._runToken = (this._runToken || 0) + 1;
             const currentRunToken = this._runToken;
             if (window.workoutEngine) {
@@ -193,7 +538,7 @@ Object.assign(workout, {
             document.getElementById('playIcon').innerText = 'pause';
             document.getElementById('stopBtn').classList.remove('hidden');
             await this.acquireWakeLock();
-            if (!this.isPlaying || this._runToken !== currentRunToken) return;
+            if (!this.isPlaying || this._runToken !== currentRunToken || (window.trainingRuntime?.hasActiveSession?.() && !window.trainingRuntime.hasOwnership?.())) return;
             this.setupMediaSession();
             try { window.dispatchEvent(new CustomEvent('workout:state', { detail: { status: 'playing', phase: 'intro', action: null, set: 0, rep: 0 } })); } catch {}
             this.keepAudioAlive();
@@ -201,7 +546,7 @@ Object.assign(workout, {
             
             this._sessionLastTick = Date.now();
             this.sessionInt = setInterval(() => {
-                if (!this.isPlaying || this._runToken !== currentRunToken) {
+                if (!this.isPlaying || this._runToken !== currentRunToken || (typeof window !== 'undefined' && ((window.workoutTabLock && !window.workoutTabLock.hasOwnership?.()) || (window.trainingRuntime?.hasActiveSession?.() && !window.trainingRuntime.hasOwnership?.())))) {
                     clearInterval(this.sessionInt);
                     this.sessionInt = null;
                     return;
@@ -220,7 +565,7 @@ Object.assign(workout, {
             if (window.workoutState) workoutState.markActive();
             
             await this.speak("训练开始");
-            if (!this.isPlaying || this._runToken !== currentRunToken) return;
+            if (!this.isPlaying || this._runToken !== currentRunToken || (window.trainingRuntime?.hasActiveSession?.() && !window.trainingRuntime.hasOwnership?.())) return;
             if (window.workoutEngine) workoutEngine.start(currentRunToken);
         } else {
             this.setTrainingPaused(!this.isPaused);
@@ -249,7 +594,7 @@ Object.assign(workout, {
             if (window.workoutState) workoutState.markActive();
             if (sec > 12 && status !== 'HOLD') this.speak(`${sub}，${sec}秒`);
             this.timer = setInterval(() => {
-                if (token !== this._runToken || !this.isPlaying || this.skipFlag) {
+                if (token !== this._runToken || !this.isPlaying || this.skipFlag || (typeof window !== 'undefined' && window.workoutTabLock && !window.workoutTabLock.hasOwnership?.())) {
                     clearInterval(this.timer); this.timer = null; this.skipFlag = false;
                     this._phaseLeft = null;
                     this._countResolve = null; resolve(); return;
@@ -297,6 +642,60 @@ Object.assign(workout, {
         this._phaseLeft = null;
         this.skipFlag = false;
     },
+    syncYieldedBanner(yielded, yieldedTabId = '') {
+        const panel = document.querySelector('#workout .timer-panel');
+        if (!panel) return;
+        let notice = panel.querySelector('[data-testid="training-runtime-yielded"]');
+        if (!yielded) { notice?.remove(); return; }
+        if (!notice) {
+            notice = document.createElement('div');
+            notice.className = 'tu-banner-warn tu-field-full';
+            notice.setAttribute('data-testid', 'training-runtime-yielded');
+            const readiness = panel.querySelector('#workoutReadiness');
+            if (readiness) panel.insertBefore(notice, readiness);
+            else panel.appendChild(notice);
+        }
+        notice.textContent = yieldedTabId
+            ? `训练已在另一标签页（${yieldedTabId}）接管，本页已暂停并让出控制权`
+            : '训练已在另一标签页接管或结束，本页已暂停并让出控制权';
+    },
+    haltPlaybackForYield(subText = '已在其他标签页接管，本页已暂停并让出控制权') {
+        this._startGen = (this._startGen || 0) + 1;
+        this._isStarting = false;
+        this._legacyRunId = '';
+        this._runToken = (this._runToken || 0) + 1;
+        try { window.cardio?.haltForYield?.(); } catch {}
+        if (window.workoutEngine) {
+            workoutEngine._runToken = this._runToken;
+            workoutEngine.state = null;
+        }
+        this.isPlaying = false;
+        this.isPaused = false;
+        this._phaseLeft = null;
+        this._lastActiveAt = null;
+        clearInterval(this.timer); this.timer = null;
+        clearInterval(this.sessionInt); this.sessionInt = null;
+        clearInterval(this._speechWatchdog); this._speechWatchdog = null;
+        clearInterval(this._audioKeepAliveInt); this._audioKeepAliveInt = null;
+        if (this._countResolve) { const r = this._countResolve; this._countResolve = null; try { r(); } catch {} }
+        if (this._speakResolve) { const r = this._speakResolve; this._speakResolve = null; try { r(); } catch {} }
+        try { window.workoutVoice?.cancel?.() ?? window.speechSynthesis?.cancel?.(); } catch {}
+        try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none'; } catch {}
+        try { this.closePip?.(); this.releaseWakeLock?.(); this.updateStateClasses?.(); } catch {}
+        const playIcon = document.getElementById('playIcon');
+        if (playIcon) playIcon.innerText = 'play_arrow';
+        document.getElementById('stopBtn')?.classList.add('hidden');
+        const bar = document.getElementById('globalTrainingBar');
+        if (bar) {
+            bar.classList.add('hidden');
+            const span = bar.querySelector('span');
+            if (span) span.style.width = '0%';
+        }
+        const st = document.getElementById('statusText');
+        if (st) st.innerText = 'PAUSED';
+        const sub = document.getElementById('subText');
+        if (sub) sub.innerText = subText;
+    },
     updateUI() {
         const m = Math.floor(this.totalSec/60).toString().padStart(2,'0');
         const s = (this.totalSec%60).toString().padStart(2,'0');
@@ -307,6 +706,16 @@ Object.assign(workout, {
     },
     stop(reason) {
         if (this.mode === 'cardio') return cardio.stop();
+        if (typeof window !== 'undefined' && window.workoutTabLock) {
+            if (window.workoutTabLock.isYielded?.()) {
+                this.haltPlaybackForYield();
+                return;
+            }
+            if (this.isPlaying && !window.workoutTabLock.verify?.({ allowSelfReclaim: false })) {
+                window.workoutTabLock.triggerYield?.('lost-before-stop');
+                return;
+            }
+        }
         window.haptics?.medium?.();
         if (typeof reason === 'string' && reason) {
             this._stopReason = reason;
@@ -340,14 +749,48 @@ Object.assign(workout, {
         }
     },
     finish() {
+        const legacyRunId = this._legacyRunId || '';
+        this._startGen = (this._startGen || 0) + 1;
+        this._isStarting = false;
         this._runToken = (this._runToken || 0) + 1;
         if (window.workoutEngine) {
             workoutEngine._runToken = (workoutEngine._runToken || 0) + 1;
             if (workoutEngine.state) workoutEngine.state._runToken = workoutEngine._runToken;
         }
+        if (window.trainingRuntime?.isYielded?.() || (typeof window !== 'undefined' && window.workoutTabLock?.isYielded?.())) {
+            this._manualStopRequested = false;
+            this._legacyRunId = '';
+            this.isPlaying = false;
+            this.isPaused = false;
+            return;
+        }
         if (this._isFinishing || (!this.isPlaying && !this.isPaused && !this.timer && !this._manualStopRequested)) {
             return;
         }
+        const rtSession = window.trainingRuntime?.getSession?.() || null;
+        const finalizeId = rtSession?.runId
+            || legacyRunId
+            || (!rtSession ? (this._lastLegacyRunId || '') : '')
+            || window.trainingRuntime?.getLastRunId?.()
+            || '';
+        if (typeof window !== 'undefined' && window.workoutTabLock && !window.workoutTabLock.verify?.({ allowSelfReclaim: false })) {
+            if (rtSession && window.trainingRuntime?.yieldOwnership) {
+                window.trainingRuntime.yieldOwnership('lost-before-finish');
+            } else {
+                window.workoutTabLock.triggerYield?.('lost-before-finish');
+                this.haltPlaybackForYield();
+            }
+            return;
+        }
+        if (finalizeId && (window.trainingRuntime?.isFinalized?.(finalizeId) || (typeof window !== 'undefined' && window.workoutTabLock?.isFinalized?.(finalizeId)))) {
+            this._manualStopRequested = false;
+            this._legacyRunId = '';
+            if (window.trainingRuntime?.clearSession) window.trainingRuntime.clearSession({ finalized: true });
+            else window.workoutTabLock?.release?.({ reason: 'finalized' });
+            return;
+        }
+        const compiledNormalFinish = !!rtSession && !this._manualStopRequested && window.trainingRuntime.hasCompletedWork?.();
+        let shouldMarkFinalized = false;
         this._isFinishing = true;
         try {
             const duration = this.totalSec;
@@ -396,6 +839,7 @@ Object.assign(workout, {
             const sid = window.data?.activeRun?.sessionId || this.planContext?.sessionId || window.data?._workoutSessionId || (window.data?.generateRecordId ? window.data.generateRecordId('session') : ('sess_' + Date.now()));
             return {
                 id: data.generateRecordId ? data.generateRecordId('history') : ('hist_' + Date.now()),
+                finalizeId: finalizeId || undefined,
                 sessionId: sid,
                 date: new Date().toLocaleString(),
                 dayKey: data.logicalDateKey ? data.logicalDateKey() : new Date().toISOString().slice(0, 10),
@@ -417,7 +861,7 @@ Object.assign(workout, {
             return historyRecord;
         };
         const hasPlan = !!(window.data?.activeRun || this.planContext);
-        if (duration < 20) {
+        if (duration < 20 && !compiledNormalFinish) {
             if (hasPlan) {
                 const historyRecord = attachPlanContext(buildHistoryRecord());
                 historyRecord.planShortRun = true;
@@ -457,6 +901,13 @@ Object.assign(workout, {
         } else {
             data.db.history.unshift(historyRecord);
         }
+        shouldMarkFinalized = !manualStop;
+        if (finalizeId) {
+            shouldMarkFinalized = true;
+            if (legacyRunId) this._lastLegacyRunId = legacyRunId;
+            if (window.trainingRuntime?.markFinalized) window.trainingRuntime.markFinalized(finalizeId);
+            else window.workoutTabLock?.markFinalized?.(finalizeId);
+        }
         window.errorBus?.event?.('workout', 'finish:recorded', { duration, manualStop, actionCount: historyRecord.actions.length, actualSetCount: historyRecord.actualSets.length });
         if (!historyRecord._planHandled) {
             window.data?.handlePlanWorkoutFinished?.(historyRecord);
@@ -471,6 +922,12 @@ Object.assign(workout, {
         this._workoutActionsSnapshot = null;
         if (window.data) window.data._activeWorkoutIntentFilter = null;
         } finally {
+            if (window.trainingRuntime?.clearSession) {
+                window.trainingRuntime.clearSession({ finalized: shouldMarkFinalized });
+            } else {
+                window.workoutTabLock?.release?.({ reason: shouldMarkFinalized ? 'finalized' : 'finish' });
+            }
+            this._legacyRunId = '';
             this._isFinishing = false;
         }
     },

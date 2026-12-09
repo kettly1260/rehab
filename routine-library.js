@@ -123,6 +123,9 @@
             const routines = this.activeRecords(this.db.routines);
             const r = routines[idx];
             if (!r) return;
+            if (typeof document !== 'undefined' && document.body && window.trainingUi?.importRoutineById && r.id) {
+                return window.trainingUi.importRoutineById(r.id);
+            }
             const hasActions = this._planActions().length > 0;
             if (!hasActions) {
                 this._replacePlanActions(r.actions);
@@ -217,7 +220,14 @@
                 toast.show(`"${copy.name || '未命名动作'}" 已存入动作库`, 'success');
         },
 
-        showWorkoutLibrary() {
+        async showWorkoutLibrary() {
+            if (typeof window.loadAppScript === 'function' && !window.trainingUi) {
+                await window.loadAppScript('training-ui');
+            }
+            if (window.trainingUi?.openActionPicker) {
+                window.trainingUi.openActionPicker({ context: { kind: 'free' } });
+                return;
+            }
             const el = document.getElementById('workoutLibraryContent');
             const sheet = document.getElementById('workoutLibrarySheet');
             if (!el || !sheet) return;
@@ -364,77 +374,62 @@
             this.showWorkoutLibrary();
         },
 
-        addPrescriptionActionToPlan(actionId) {
+        async addPrescriptionActionToPlan(actionId) {
             const prescription = this.findPrescriptionActionById?.(actionId);
             if (!prescription) return;
-            const linked = prescription.linkedActionId
-                ? this.findActionById(prescription.linkedActionId)
-                : null;
-            const meta =
-                window.planPolicy?.actionMetaForName?.(prescription.displayName || '') || {};
-            const spec = linked
-                ? {
-                      sets: linked.sets || 1,
-                      reps: linked.reps || 1,
-                      work: linked.work || 5,
-                      repRest: linked.repRest || 0,
-                      actionRest: linked.actionRest || 30,
-                      isAlt: !!linked.isAlt,
-                      mode: linked.mode || (linked.isAlt ? 'alt-reps' : 'reps'),
-                  }
-                : prescription.defaultSpec || {
-                      sets: 2,
-                      reps: 10,
-                      work: 3,
-                      repRest: 0,
-                      actionRest: 30,
-                      isAlt: false,
-                      mode: 'reps',
-                  };
-            const action = {
-                id: this.generateRecordId('action'),
-                name: prescription.displayName || linked?.name || '处方动作',
-                sets: Math.max(1, Number(spec.sets || 1)),
-                reps: Math.max(0, Number(spec.reps || 0)),
-                work: Math.max(1, Number(spec.work || 3)),
-                repRest: Math.max(0, Number(spec.repRest || 0)),
-                actionRest: Math.max(0, Number(spec.actionRest || 30)),
-                groupRest: linked?.groupRest || 15,
-                phase: linked?.phase || 'main',
-                category: linked?.category || prescription.category || '',
-                bodyPart: linked?.bodyPart || prescription.bodyPart || '',
-                isAlt: !!spec.isAlt,
-                libOnly: false,
-                deleted: false,
-                updatedAt: Date.now(),
-                sourceActionId: linked?.id || '',
-                prescriptionActionId: prescription.id,
-                actionKey: meta.actionKey || '',
-                canonicalName: prescription.displayName || meta.canonicalName || '',
-                progressionGroup: prescription.progressionGroup || meta.progressionGroup || '',
-                progressionLevel: Number(
-                    prescription.progressionLevel || meta.progressionLevel || 0,
-                ),
-                chainId: meta.chainId || '',
-            };
-            this.db.actions.push(action);
-            this.save();
-            this.closeWorkoutLibrary();
-            ui.tab('workout', document.querySelector('.nav-item'));
+            if (typeof window.loadAppScript === 'function' && !window.trainingUi) {
+                await window.loadAppScript('training-ui');
+            }
+            if (window.trainingCatalogPure && window.trainingUi?.openImportPreview) {
+                const cat = window.trainingCatalogPure.buildExerciseCatalog(this.db || {});
+                const choice = cat.choices.find((c) => c.kind === 'prescription' && c.prescriptionActionId === prescription.id)
+                    || {
+                        choiceId: `prescription:catalog:${prescription.id}:1`,
+                        kind: 'prescription',
+                        sourceLabel: '康复处方',
+                        sourceId: 'catalog',
+                        sourceItemId: prescription.id,
+                        sourceRevision: String(prescription.updatedAt || '1'),
+                        exerciseId: prescription.linkedActionId || prescription.id,
+                        prescriptionActionId: prescription.id,
+                        name: prescription.displayName || '处方动作',
+                        category: prescription.category || '',
+                        bodyPart: prescription.bodyPart || '',
+                        dosage: prescription.dosage || '',
+                        rawDescription: prescription.notes || '',
+                        sourceSnapshot: prescription
+                    };
+                this.closeWorkoutLibrary?.();
+                window.trainingUi.openImportPreview({
+                    title: `导入处方：${choice.name}`,
+                    choices: [choice],
+                    context: { kind: 'free' },
+                    onCommitted: () => ui.tab?.('workout', document.querySelector('.nav-item'))
+                });
+                return;
+            }
         },
 
-        addActionFromLibrary(actionId) {
+        async addActionFromLibrary(actionId) {
             const action = this.findActionById(actionId);
             if (!action || action.deleted) return;
-            const copy = JSON.parse(JSON.stringify(action));
-            copy.id = this.generateRecordId('action');
-            copy.libOnly = false;
-            copy.deleted = false;
-            copy.updatedAt = Date.now();
-            this.db.actions.push(copy);
-            this.save();
-            this.closeWorkoutLibrary();
-            ui.tab('workout', document.querySelector('.nav-item'));
+            if (typeof window.loadAppScript === 'function' && !window.trainingUi) {
+                await window.loadAppScript('training-ui');
+            }
+            if (window.trainingCatalogPure && window.trainingUi?.openImportPreview) {
+                const cat = window.trainingCatalogPure.buildExerciseCatalog(this.db || {});
+                const choice = cat.choices.find((c) => c.sourceKind === 'personal' && c.exerciseId === action.id);
+                if (choice) {
+                    this.closeWorkoutLibrary?.();
+                    window.trainingUi.openImportPreview({
+                        title: `导入动作：${choice.name}`,
+                        choices: [choice],
+                        context: { kind: 'free' },
+                        onCommitted: () => ui.tab?.('workout', document.querySelector('.nav-item'))
+                    });
+                    return;
+                }
+            }
         },
 
         saveActionFromRoutine(routineId, actionIndex) {
@@ -1597,97 +1592,87 @@
             });
         },
 
-        editActionFromLibrary(actionId) {
+        async createActionInLibrary() {
+            if (typeof window.loadAppScript === 'function' && !window.trainingUi) {
+                await window.loadAppScript('training-ui');
+            }
+            window.trainingUi?.openLibraryExerciseEditor?.({ action: null });
+        },
+
+        archiveActionFromLibrary(actionId) {
             const action = this.findActionById(actionId);
             if (!action || action.deleted) return;
+            const refs =
+                this.countActionReferences?.(
+                    actionId,
+                    this.activeRecords(this.db.routines || []),
+                ) || 0;
+            const msg =
+                refs > 0
+                    ? `${refs} 个方案引用此动作。归档后历史记录与方案快照均保留，但不会在新建选择中复活。确认归档？`
+                    : `确定归档动作「${action.name || '未命名'}」？历史记录与方案快照保留，可随时恢复。`;
+            this._confirmModal({
+                title: '归档动作',
+                icon: 'inventory_2',
+                message: msg,
+                okText: '归档动作',
+                cancelText: '取消',
+                danger: false,
+                onOk: () => {
+                    action.archived = true;
+                    action.archivedAt = Date.now();
+                    this.touchRecord(action);
+                    this.save();
+                    this.renderRoutines();
+                }
+            });
+        },
+
+        unarchiveActionFromLibrary(actionId) {
+            const action = this.findActionById(actionId);
+            if (!action || action.deleted) return;
+            delete action.archived;
+            delete action.archivedAt;
+            this.touchRecord(action);
+            this.save();
+            this.renderRoutines();
+        },
+
+        async editActionFromLibrary(actionId) {
+            const action = this.findActionById(actionId);
+            if (!action || action.deleted) return;
+            if (typeof window.loadAppScript === 'function' && !window.trainingUi) {
+                try { await window.loadAppScript('training-ui'); } catch {}
+            }
+            if (window.trainingUi?.openLibraryExerciseEditor) {
+                return window.trainingUi.openLibraryExerciseEditor({ action });
+            }
             const esc = (v) => (this.escapeHtml ? this.escapeHtml(v || '') : String(v || ''));
-            const isTraining = this.normalizeActionCategory(action.category) === 'training';
-            const trainingFieldClass = isTraining ? '' : ' hidden';
             return this._openModal({
                 title: '编辑动作',
                 icon: 'tune',
-                bodyHtml: `
-                    <div class="md-grid modal-grid" style="gap:10px">
-                        <div class="md-field${trainingFieldClass}" data-rl-strength-field><input id="rlAeSets" type="number" min="1" placeholder=" " value="${esc(String(action.sets || 1))}"><label>组数</label></div>
-                        <div class="md-field${trainingFieldClass}" data-rl-strength-field><input id="rlAeReps" type="number" min="1" placeholder=" " value="${esc(String(action.reps || 1))}"><label>次数</label></div>
-                        <div class="md-field${trainingFieldClass}" data-rl-strength-field><input id="rlAeWork" type="number" min="1" placeholder=" " value="${esc(String(action.work || 5))}"><label>单次秒数</label></div>
-                        <div class="md-field${trainingFieldClass}" data-rl-strength-field><input id="rlAeRepRest" type="number" min="0" placeholder=" " value="${esc(String(action.repRest ?? 2))}"><label>次休秒数</label></div>
-                        <div class="md-field${trainingFieldClass}" data-rl-strength-field><input id="rlAeActionRest" type="number" min="0" placeholder=" " value="${esc(String(action.actionRest ?? 10))}"><label>组休秒数</label></div>
-                        <div class="md-field${trainingFieldClass}" data-rl-strength-field><input id="rlAeGroupRest" type="number" min="0" placeholder=" " value="${esc(String(action.groupRest ?? 15))}"><label>项休秒数</label></div>
-                        <div class="md-field${trainingFieldClass}" data-rl-strength-field>
-                            <select id="rlAePhase" required>
-                                <option value="warmup" ${(action.phase || 'main') === 'warmup' ? 'selected' : ''}>暖身</option>
-                                <option value="main" ${(action.phase || 'main') === 'main' ? 'selected' : ''}>正式</option>
-                                <option value="cooldown" ${(action.phase || 'main') === 'cooldown' ? 'selected' : ''}>放松</option>
-                            </select>
-                            <label>阶段</label>
-                        </div>
-                        <div class="md-field"><select id="rlAeCategory">${this.renderActionCategoryOptions(action.category)}</select><label>动作分类</label></div>
-                        <div class="md-field"><input id="rlAeBodyPart" type="text" placeholder=" " value="${esc(action.bodyPart || '')}"><label>训练部位</label></div>
-                        <div class="md-field" id="rlAeMetField"><input id="rlAeMet" type="number" min="0" step="0.1" placeholder=" " value="${esc(String(action.met || ''))}"><label>MET（有氧热量）</label></div>
-                        <div style="grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:4px 2px">
-                            <label class="${isTraining ? '' : 'hidden'}" data-rl-strength-field style="display:flex;align-items:center;gap:10px;cursor:pointer">
-                                <input id="rlAeIsAlt" type="checkbox" ${action.isAlt ? 'checked' : ''}>
-                                <span style="color:var(--md-sys-on-surface)">双侧交替</span>
-                            </label>
-                            <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
-                                <input id="rlAeExerciseLogEnabled" type="checkbox" ${action.exerciseLogEnabled ? 'checked' : ''}>
-                                <span style="color:var(--md-sys-on-surface)">可在记运动调用</span>
-                            </label>
-                        </div>
-                    </div>
-                `,
-                actionsHtml: `
-                    <button class="md-btn" type="button" data-modal-close>取消</button>
-                    <button class="md-btn md-btn-filled" type="button" data-rl-save>保存</button>
-                `,
+                bodyHtml: `<div class="md-grid modal-grid" style="gap:10px">
+                    <div class="md-field"><input id="rlAeSets" type="number" min="1" value="${esc(String(action.sets || 1))}"><label>组数</label></div>
+                    <div class="md-field"><input id="rlAeReps" type="number" min="1" value="${esc(String(action.reps || 1))}"><label>次数</label></div>
+                    <div class="md-field"><input id="rlAeWork" type="number" min="1" value="${esc(String(action.work || 5))}"><label>时长(s)</label></div>
+                    <div class="md-field"><select id="rlAeCategory">${this.renderActionCategoryOptions(action.category)}</select><label>分类</label></div>
+                    <div class="md-field"><input id="rlAeBodyPart" type="text" value="${esc(action.bodyPart || '')}"><label>部位</label></div>
+                </div>`,
+                actionsHtml: `<button class="md-btn" type="button" data-modal-close>取消</button><button class="md-btn md-btn-filled" type="button" data-rl-save>保存</button>`,
                 onMount: (root, close) => {
-                    const q = (sel) => root.querySelector(sel);
-                    const syncCategoryFields = () => {
-                        const category = this.normalizeActionCategory(q('#rlAeCategory')?.value || '');
-                        const enabled = !!q('#rlAeExerciseLogEnabled')?.checked;
-                        root.querySelectorAll('[data-rl-strength-field]').forEach((field) => {
-                            field.classList.toggle('hidden', category !== 'training');
-                        });
-                        q('#rlAeMetField')?.classList.toggle('hidden', category !== 'cardio' && !enabled);
-                    };
-                    (isTraining ? q('#rlAeSets') : q('#rlAeCategory'))?.focus?.();
-                    q('#rlAeCategory')?.addEventListener('change', syncCategoryFields);
-                    q('#rlAeExerciseLogEnabled')?.addEventListener('change', syncCategoryFields);
-                    syncCategoryFields();
-                    q('[data-rl-save]')?.addEventListener('click', (e) => {
+                    root.querySelector('[data-rl-save]')?.addEventListener('click', (e) => {
                         e.preventDefault();
-                        action.sets = Math.max(1, parseInt(q('#rlAeSets')?.value, 10) || 1);
-                        action.reps = Math.max(1, parseInt(q('#rlAeReps')?.value, 10) || 1);
-                        action.work = Math.max(1, parseInt(q('#rlAeWork')?.value, 10) || 1);
-                        action.repRest = Math.max(0, parseInt(q('#rlAeRepRest')?.value, 10) || 0);
-                        action.actionRest = Math.max(
-                            0,
-                            parseInt(q('#rlAeActionRest')?.value, 10) || 0,
-                        );
-                        action.groupRest = Math.max(
-                            0,
-                            parseInt(q('#rlAeGroupRest')?.value, 10) || 0,
-                        );
-                        action.phase = ['warmup', 'main', 'cooldown'].includes(
-                            q('#rlAePhase')?.value,
-                        )
-                            ? q('#rlAePhase').value
-                            : 'main';
-                        action.category = this.normalizeActionCategory(
-                            q('#rlAeCategory')?.value || action.category || '',
-                        );
-                        window.actionTaxonomy?.applyUserBodyParts?.(action, q('#rlAeBodyPart')?.value);
-                        action.isAlt = !!q('#rlAeIsAlt')?.checked;
-                        action.exerciseLogEnabled = !!q('#rlAeExerciseLogEnabled')?.checked;
-                        action.met = Math.max(0, Number(q('#rlAeMet')?.value || 0));
+                        action.sets = Math.max(1, parseInt(root.querySelector('#rlAeSets')?.value, 10) || 1);
+                        action.reps = Math.max(1, parseInt(root.querySelector('#rlAeReps')?.value, 10) || 1);
+                        action.work = Math.max(1, parseInt(root.querySelector('#rlAeWork')?.value, 10) || 1);
+                        action.category = this.normalizeActionCategory(root.querySelector('#rlAeCategory')?.value || '');
+                        window.actionTaxonomy?.applyUserBodyParts?.(action, root.querySelector('#rlAeBodyPart')?.value);
                         this.touchRecord(action);
                         this.save();
-                        window.cardio?.refreshTypeSelectors?.();
                         close();
                         this.renderRoutines();
                     });
-                },
+                }
             });
         },
 
@@ -1788,17 +1773,22 @@
             const filtered = activeTag
                 ? actions.filter((a) => (a.tags || []).includes(activeTag))
                 : actions;
+            const toolbar = `<div class="tu-library-toolbar">
+                <strong>个人动作库 (${actions.filter(a => !a.archived).length})</strong>
+                <button class="md-btn md-btn-filled tu-touch-btn" onclick="data.createActionInLibrary()" type="button"><span class="material-symbols-rounded">add</span>新建动作</button>
+            </div>`;
             if (!actions.length) {
-                return `<div class="empty-state"><span class="material-symbols-rounded">fitness_center</span><p>暂无动作</p><small>在训练页添加动作后可在这里管理</small></div>`;
+                return `${toolbar}<div class="empty-state"><span class="material-symbols-rounded">fitness_center</span><p>暂无动作</p><small>点击上方「新建动作」创建，或在训练时加入</small></div>`;
             }
-            return `${this.renderLibraryTagChips(tags, activeTag)}
+            return `${toolbar}${this.renderLibraryTagChips(tags, activeTag)}
                 <div class="library-list action-library-list">
                 ${filtered
                     .map(
-                        (a) => `<div class="library-card action-card">
+                        (a) => `<div class="library-card action-card ${a.archived ? 'is-archived' : ''}">
                     <div class="library-card-head">
                         <div style="flex:1;min-width:0">
                             <strong>${this.escapeHtml(a.name || '未命名动作')}</strong>
+                            ${a.archived ? '<span class="tu-archived-badge">已归档</span>' : ''}
                             <small>${this.actionLibraryMetadata(a).join(' · ')}</small>
                             ${Array.isArray(a.tags) && a.tags.length ? `<div class="library-inline-tags">${a.tags.map((t) => `<span>${this.escapeHtml(t)}</span>`).join('')}</div>` : ''}
                         </div>
@@ -1808,7 +1798,9 @@
                         <button class="md-btn md-btn-tonal" onclick="data.editActionFromLibrary('${a.id}')" type="button"><span class="material-symbols-rounded">tune</span>编辑</button>
                         <button class="md-btn md-btn-tonal" onclick="data.editActionTags('${a.id}')" type="button"><span class="material-symbols-rounded">bookmark_add</span>标签</button>
                         <button class="md-btn md-btn-tonal" onclick="data.duplicateActionFromLibrary('${a.id}')" type="button"><span class="material-symbols-rounded">content_copy</span>复制</button>
-                        <button class="md-btn md-btn-tonal" onclick="data.deleteActionFromLibrary('${a.id}')" type="button"><span class="material-symbols-rounded">delete</span>删除</button>
+                        ${a.archived
+                            ? `<button class="md-btn md-btn-tonal" onclick="data.unarchiveActionFromLibrary('${a.id}')" type="button"><span class="material-symbols-rounded">restart_alt</span>撤销归档</button>`
+                            : `<button class="md-btn md-btn-tonal" onclick="data.archiveActionFromLibrary('${a.id}')" type="button"><span class="material-symbols-rounded">inventory_2</span>归档动作</button>`}
                     </div>
                 </div>`,
                     )

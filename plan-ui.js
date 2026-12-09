@@ -33,6 +33,14 @@
         const source = task.policy?.source;
         const blocked = task.policy?.blocked || source === 'blocked';
         const prescription = source === 'prescription' || task.prescriptionActionId;
+        const missingOnly = Boolean((task.invalidSpec || task.policy?.missingDose) && !blocked && !task.policy?.riskConfirmRequired && source === 'prescription');
+        if (missingOnly) {
+            return {
+                badge: '医嘱 · 待补充剂量',
+                title: '补充医嘱剂量',
+                detail: '来自医嘱，请先补充次数或时长。'
+            };
+        }
         const base = blocked ? '冲突候选' : prescription ? '医嘱' : '非医嘱';
         return {
             badge: `${base} · ${task.userConfirmed ? '已确认' : '待确认'}`,
@@ -44,14 +52,36 @@
     function taskSpecText(task = {}) {
         const spec = task.spec || {};
         const category = taskCategoryMeta(task);
-        const noData = (Number(spec.reps || 0) <= 0 && Number(spec.work || 0) <= 0);
-        const main = noData ? '参数不完整' : (Number(spec.reps || 0) > 0 ? `每组${Number(spec.reps || 0)}次` : `每次${Number(spec.work || 0)}秒`);
+        const sets = Math.max(1, Number(spec.sets || 1));
+        const reps = Number(spec.reps || 0);
+        const work = Number(spec.work || 0);
+        if (task.invalidSpec || !task.spec || (reps <= 0 && work <= 0)) {
+            return task.spec ? `${category.label} · ${sets}组 · 待补充剂量` : `${category.label} · 待补充剂量`;
+        }
+        const mode = String(spec.mode || '');
+        const isHold = mode ? (mode === 'hold' || mode === 'alt-hold') : (work > 0 && reps <= 1);
+        const main = isHold ? (reps > 1 ? `每组${reps}×${work}秒` : `每次${work}秒`) : `每组${reps}次`;
+        const weight = Number(spec.weight || 0);
+        const weightUnit = spec.weightUnit === 'lb' ? 'lb' : spec.weightUnit === 'band' ? '档' : 'kg';
+        const targetRpe = Number(spec.targetRpe || 0);
         const details = [
+            weight > 0 ? `负荷${weight}${weightUnit}` : '',
+            targetRpe >= 1 ? `目标RPE ${targetRpe}` : '',
             Number(spec.repRest || 0) > 0 ? `次休${Number(spec.repRest || 0)}秒` : '',
             Number(spec.actionRest || 0) > 0 ? `组休${Number(spec.actionRest || 0)}秒` : '',
-            spec.isAlt ? '双侧交替' : ''
+            (spec.isAlt || mode === 'alt-reps' || mode === 'alt-hold') ? '双侧交替' : ''
         ].filter(Boolean);
-        return `${category.label} · ${Number(spec.sets || 1)}组 · ${main}${details.length ? ` · ${details.join(' · ')}` : ''}`;
+        return `${category.label} · ${sets}组 · ${main}${details.length ? ` · ${details.join(' · ')}` : ''}`;
+    }
+
+    function hasTaskValidDose(task = {}) {
+        if (!task || task.invalidSpec || !task.spec) return false;
+        const spec = task.spec;
+        if (Number(spec.sets || 0) < 1) return false;
+        const mode = String(spec.mode || '');
+        if (mode === 'hold' || mode === 'alt-hold') return Number(spec.work || 0) > 0;
+        if (mode === 'reps' || mode === 'alt-reps') return Number(spec.reps || 0) > 0;
+        return Number(spec.reps || 0) > 0 || Number(spec.work || 0) > 0;
     }
 
     function planStatusClass(type = 'rehab') {
@@ -112,6 +142,9 @@
         selectTodayPlan(planId) {
             this.selectedPlanId = planId;
             this.renderTodayPage?.();
+            if ((this._activePageId || document.querySelector?.('.page.active')?.id) === 'workout') {
+                this.render?.('workout');
+            }
         },
 
         todayPlanAiTypes() {
@@ -125,7 +158,7 @@
         },
 
         openPlanTodayAiSheet() {
-            this.openNewPlanSheet?.({ defaultTypes: this.todayPlanAiTypes() });
+            return this.openPlanAiSheet?.('today', this.todayPlanAiTypes());
         },
 
         async openNewPlanSheet(options = {}) {
@@ -206,7 +239,7 @@
                 ['已跳过', 'skipped', items.filter((item) => item.status === 'skipped')]
             ];
             return `<div class="plan-task-drawer"><div class="plan-drawer-summary ${planStatusClass(plan.type)}"><span class="material-symbols-rounded plan-drawer-summary-icon">${planMeta.icon}</span><span class="plan-drawer-summary-copy"><strong>${this.escapeHtml(plan.title || planMeta.label)}</strong><small>${completion.total ? `${completion.done}/${completion.total} 完成` : '暂无待完成训练'}${plan.notes ? ` · ${this.escapeHtml(plan.notes)}` : ''}</small></span><button class="md-btn md-btn-tonal plan-cancel-day-btn" type="button" data-cancel-plan-id="${this.escapeHtml(plan.id)}" title="取消今日计划" aria-label="取消今日计划"><span class="material-symbols-rounded">event_busy</span><span>取消计划</span></button></div>
-                <div class="plan-drawer-toolbar" style="display:flex; justify-content:flex-end; margin:8px 0;"><button class="md-btn md-btn-tonal plan-add-task-btn" type="button" data-open-add-task-plan-id="${this.escapeHtml(plan.id)}"><span class="material-symbols-rounded">add</span> 添加动作</button></div>
+                <div class="plan-drawer-toolbar" style="display:flex; justify-content:flex-end; gap:8px; margin:8px 0;">${sections[0][2].length > 1 ? `<button class="md-btn md-btn-filled" type="button" data-plan-start-continuous="${this.escapeHtml(plan.id)}">连续完成 (${sections[0][2].length})</button>` : ''}<button class="md-btn md-btn-tonal plan-add-task-btn" type="button" data-open-add-task-plan-id="${this.escapeHtml(plan.id)}"><span class="material-symbols-rounded">add</span> 添加动作</button></div>
                 ${sections.map(([label, key, list]) => `
                     <section class="plan-section plan-section-${key}"><div class="plan-section-head"><strong>${label}</strong><small>${list.length}</small></div>
                         ${list.length ? list.map((task, index) => this.renderPlanTaskRow(plan.id, task, index + 1, false)).join('') : '<div class="plan-empty">暂无</div>'}
@@ -233,6 +266,16 @@
                 });
             });
             modal.addEventListener('click', (event) => {
+                const contBtn = event.target.closest('[data-plan-start-continuous]');
+                if (contBtn) {
+                    event.preventDefault();
+                    const pId = contBtn.getAttribute('data-plan-start-continuous') || planId;
+                    this.closePlanTaskDrawerInternal?.();
+                    Promise.resolve(window.trainingUi ? null : window.loadAppScript?.('training-ui')).then(() => {
+                        window.trainingUi?.startTodayPlanContinuous?.(pId);
+                    });
+                    return;
+                }
                 const addBtn = event.target.closest('[data-open-add-task-plan-id]');
                 if (addBtn) {
                     event.preventDefault();
@@ -378,15 +421,29 @@
             if (!task) return;
             const current = task.spec || {};
             const category = task.category || 'main';
+            const inferredMode = current.mode || (current.isAlt
+                ? (Number(current.work || 0) > 0 && Number(current.reps || 0) <= 1 ? 'alt-hold' : 'alt-reps')
+                : (Number(current.work || 0) > 0 && Number(current.reps || 0) <= 1 ? 'hold' : 'reps'));
+            const weightUnit = /^(?:kg|lb|band)$/.test(current.weightUnit) ? current.weightUnit : 'kg';
             return this._openModal({
                 title: '编辑计划动作',
                 icon: 'edit',
                 bodyHtml: `
-                    <div class="md-grid modal-grid" style="gap:10px"><div class="md-field span-full"><input id="planEditName" type="text" placeholder=" " autocomplete="off" value="${this.escapeHtml(task.name || '')}" oninput="data.renderPlanEditActionSuggestions?.(this)" onfocus="data.renderPlanEditActionSuggestions?.(this)"><label>动作名称</label></div><div id="planEditActionSuggestions" class="plan-action-suggestions span-full"></div><div class="md-field"><select id="planEditCategory"><option value="warmup" ${category === 'warmup' ? 'selected' : ''}>热身</option><option value="main" ${category === 'main' ? 'selected' : ''}>主训练</option><option value="cooldown" ${category === 'cooldown' ? 'selected' : ''}>拉伸/放松</option></select><label>阶段</label></div><div class="md-field"><input id="planEditSets" type="number" placeholder=" " value="${Number(current.sets || 1)}"><label>组数</label></div><div class="md-field"><input id="planEditReps" type="number" placeholder=" " value="${Number(current.reps || 0)}"><label>次数</label></div><div class="md-field"><input id="planEditWork" type="number" placeholder=" " value="${Number(current.work || 0)}"><label>时长（秒）</label></div><div class="md-field"><input id="planEditRest" type="number" placeholder=" " value="${Number(current.actionRest || 0)}"><label>组间休息</label></div><div class="md-field"><input id="planEditRepRest" type="number" min="0" placeholder=" " value="${Number(current.repRest || 0)}"><label>次/侧间休息（秒）</label></div><label class="plan-edit-alt"><input id="planEditIsAlt" type="checkbox" ${current.isAlt ? 'checked' : ''}><span>双侧交替（左右换边）</span></label><div class="md-field span-full"><input id="planEditReason" type="text" placeholder=" " value="${this.escapeHtml(task.aiReasoning || '')}"><label>修改理由/备注（可选）</label></div></div>`,
+                    <div class="md-grid modal-grid" style="gap:10px"><div class="md-field span-full"><input id="planEditName" type="text" placeholder=" " autocomplete="off" value="${this.escapeHtml(task.name || '')}" oninput="data.renderPlanEditActionSuggestions?.(this)" onfocus="data.renderPlanEditActionSuggestions?.(this)"><label>动作名称</label></div><div id="planEditActionSuggestions" class="plan-action-suggestions span-full"></div><div class="md-field"><select id="planEditCategory"><option value="warmup" ${category === 'warmup' ? 'selected' : ''}>热身</option><option value="main" ${category === 'main' ? 'selected' : ''}>主训练</option><option value="cooldown" ${category === 'cooldown' ? 'selected' : ''}>拉伸/放松</option></select><label>阶段</label></div><div class="md-field"><select id="planEditMode"><option value="reps" ${inferredMode === 'reps' ? 'selected' : ''}>计次 (reps)</option><option value="hold" ${inferredMode === 'hold' ? 'selected' : ''}>计时保持 (hold)</option><option value="alt-reps" ${inferredMode === 'alt-reps' ? 'selected' : ''}>双侧计次 (alt-reps)</option><option value="alt-hold" ${inferredMode === 'alt-hold' ? 'selected' : ''}>双侧计时 (alt-hold)</option></select><label>执行模式</label></div><div class="md-field"><input id="planEditSets" type="number" min="1" placeholder=" " value="${current.sets ? Number(current.sets) : ''}"><label>组数</label></div><div class="md-field"><input id="planEditReps" type="number" min="0" placeholder=" " value="${current.reps != null && !task.invalidSpec ? Number(current.reps) : ''}"><label>次数</label></div><div class="md-field"><input id="planEditWork" type="number" min="0" placeholder=" " value="${current.work != null && !task.invalidSpec ? Number(current.work) : ''}"><label>时长（秒）</label></div><div class="md-field"><input id="planEditRest" type="number" min="0" placeholder=" " value="${Number(current.actionRest || 0)}"><label>组间休息</label></div><div class="md-field"><input id="planEditRepRest" type="number" min="0" placeholder=" " value="${Number(current.repRest || 0)}"><label>次/侧间休息（秒）</label></div><div class="md-field"><input id="planEditWeight" type="number" min="0" step="0.5" placeholder=" " value="${Number(current.weight || 0) > 0 ? Number(current.weight) : ''}"><label>目标负荷（可选）</label></div><div class="md-field"><select id="planEditWeightUnit"><option value="kg" ${weightUnit === 'kg' ? 'selected' : ''}>kg</option><option value="lb" ${weightUnit === 'lb' ? 'selected' : ''}>lb</option><option value="band" ${weightUnit === 'band' ? 'selected' : ''}>弹力带档位</option></select><label>负荷单位</label></div><div class="md-field"><input id="planEditTargetRpe" type="number" min="1" max="10" step="0.5" placeholder=" " value="${Number(current.targetRpe || 0) >= 1 ? Number(current.targetRpe) : ''}"><label>目标 RPE 1-10（可选）</label></div><label class="plan-edit-alt"><input id="planEditIsAlt" type="checkbox" ${current.isAlt || inferredMode.startsWith('alt-') ? 'checked' : ''}><span>双侧交替（左右换边）</span></label>${current.groupRest != null && Number(current.groupRest) > 0 ? `<small class="md-muted span-full" data-plan-edit-group-rest-note>原方案动作间休息 ${Number(current.groupRest)} 秒（今日计划每项反馈后手动开始下一项）</small>` : ''}<div class="md-field span-full"><input id="planEditReason" type="text" placeholder=" " value="${this.escapeHtml(task.aiReasoning || '')}"><label>修改理由/备注（可选）</label></div></div>`,
                 actionsHtml: `
                     <button class="md-btn" type="button" data-modal-close>取消</button><button class="md-btn md-btn-filled" type="button" data-save-task-edit>保存</button>
                 `,
                 onMount: (root, close) => {
+                    const modeEl = root.querySelector('#planEditMode');
+                    const altEl = root.querySelector('#planEditIsAlt');
+                    modeEl?.addEventListener('change', () => {
+                        if (altEl) altEl.checked = String(modeEl.value || '').startsWith('alt-');
+                    });
+                    altEl?.addEventListener('change', () => {
+                        if (!modeEl) return;
+                        const hold = modeEl.value === 'hold' || modeEl.value === 'alt-hold';
+                        modeEl.value = altEl.checked ? (hold ? 'alt-hold' : 'alt-reps') : (hold ? 'hold' : 'reps');
+                    });
                     root.querySelector('[data-save-task-edit]')?.addEventListener('click', () => {
                         this.savePlanTaskEdit(planId, taskId);
                     });
@@ -403,27 +460,87 @@
             const nextName = name || task.name || '未命名任务';
             const nameChanged = nextName !== previousName;
             const category = String(document.getElementById('planEditCategory')?.value || task.category || 'main');
+            const curSpec = task.spec || {};
+            const readVal = (id, fallback) => {
+                const raw = document.getElementById(id)?.value;
+                return raw == null || String(raw).trim() === '' ? fallback : Number(raw);
+            };
+            const sets = readVal('planEditSets', Number(curSpec.sets || 1));
+            const rawReps = readVal('planEditReps', 0);
+            const rawWork = readVal('planEditWork', 0);
+            const actionRest = readVal('planEditRest', Number(curSpec.actionRest || 0));
+            const repRest = readVal('planEditRepRest', Number(curSpec.repRest || 0));
+            const rawMode = String(document.getElementById('planEditMode')?.value || curSpec.mode || 'reps');
+            const isAlt = !!document.getElementById('planEditIsAlt')?.checked || rawMode.startsWith('alt-');
+            const isHold = rawMode === 'hold' || rawMode === 'alt-hold';
+            const mode = isAlt ? (isHold ? 'alt-hold' : 'alt-reps') : (isHold ? 'hold' : 'reps');
+            const weightRaw = document.getElementById('planEditWeight')?.value;
+            const weight = weightRaw != null && String(weightRaw).trim() !== '' ? Number(weightRaw) : null;
+            const weightUnitRaw = String(document.getElementById('planEditWeightUnit')?.value || curSpec.weightUnit || 'kg');
+            const weightUnit = /^(?:kg|lb|band)$/.test(weightUnitRaw) ? weightUnitRaw : 'kg';
+            const rpeRaw = document.getElementById('planEditTargetRpe')?.value;
+            const targetRpe = rpeRaw != null && String(rpeRaw).trim() !== '' ? Number(rpeRaw) : null;
+
+            if (!Number.isFinite(sets) || sets < 1) {
+                window.toast?.show?.('组数至少为 1', 'error');
+                return;
+            }
+            if ([rawReps, rawWork, actionRest, repRest].some((n) => !Number.isFinite(n) || n < 0)) {
+                window.toast?.show?.('剂量参数不能为负数', 'error');
+                return;
+            }
+            if (weight !== null && (!Number.isFinite(weight) || weight < 0)) {
+                window.toast?.show?.('目标负荷不能为负数', 'error');
+                return;
+            }
+            if (targetRpe !== null && (!Number.isFinite(targetRpe) || targetRpe < 1 || targetRpe > 10)) {
+                window.toast?.show?.('目标 RPE 需在 1 到 10 之间', 'error');
+                return;
+            }
+            if (isHold && rawWork <= 0) {
+                window.toast?.show?.('计时模式请填写每次秒数（大于 0）', 'error');
+                return;
+            }
+            if (!isHold && rawReps <= 0) {
+                window.toast?.show?.('计次模式请填写每组次数（大于 0）', 'error');
+                return;
+            }
+
+            const wasConfirmed = nameChanged ? false : task.userConfirmed === true;
+            const prevPolicy = task.policy && typeof task.policy === 'object' ? { ...task.policy } : {};
+            const hasIndependentRisk = Boolean(
+                prevPolicy.riskConfirmRequired
+                || prevPolicy.blocked
+                || prevPolicy.cautious
+                || (prevPolicy.source === 'non-prescription' && !wasConfirmed)
+                || (task.requiresUserConfirm && !task.invalidSpec && !prevPolicy.missingDose && !wasConfirmed)
+            );
             task.name = nextName;
             task.category = ['warmup', 'main', 'cooldown'].includes(category) ? category : 'main';
-            const curSpec = task.spec || {};
-            task.spec = {
-                ...curSpec,
-                sets: Math.max(1, Number(document.getElementById('planEditSets')?.value || curSpec.sets || 1)),
-                reps: Math.max(0, Number(document.getElementById('planEditReps')?.value || curSpec.reps || 0)),
-                work: Math.max(0, Number(document.getElementById('planEditWork')?.value || curSpec.work || 0)),
-                actionRest: Math.max(0, Number(document.getElementById('planEditRest')?.value || curSpec.actionRest || 0)),
-                repRest: Math.max(0, Number(document.getElementById('planEditRepRest')?.value || curSpec.repRest || 0)),
-                isAlt: !!document.getElementById('planEditIsAlt')?.checked
-            };
-            task.aiReasoning = String(document.getElementById('planEditReason')?.value || '').trim();
-            const hasValidDose = (Number(task.spec.reps) > 0 || Number(task.spec.work) > 0);
-            task.invalidSpec = !hasValidDose;
-            if (hasValidDose) {
-                task.requiresUserConfirm = false;
-                task.userConfirmed = true;
-            }
             const choiceId = nameInput?.getAttribute?.('data-plan-edit-choice-id') || '';
             const choice = this.resolvePlanActionChoiceForText?.(task.name, choiceId) || null;
+            const keptGroupRest = choice?.spec?.groupRest ?? curSpec.groupRest;
+            const nextSpec = {
+                sets: Math.max(1, Math.round(sets)),
+                reps: isHold ? Math.max(1, Math.round(rawReps || 1)) : Math.max(1, Math.round(rawReps)),
+                work: isHold ? Math.max(1, Math.round(rawWork)) : Math.max(0, Math.round(rawWork)),
+                actionRest: Math.max(0, Math.round(actionRest)),
+                repRest: Math.max(0, Math.round(repRest)),
+                ...(keptGroupRest !== undefined && keptGroupRest !== null && keptGroupRest !== '' && Number.isFinite(Number(keptGroupRest)) ? { groupRest: Math.max(0, Math.round(Number(keptGroupRest))) } : {}),
+                isAlt,
+                mode
+            };
+            if (weight !== null && weight > 0) {
+                nextSpec.weight = Math.round(weight * 100) / 100;
+                nextSpec.weightUnit = weightUnit;
+            }
+            if (targetRpe !== null) {
+                nextSpec.targetRpe = Math.round(targetRpe * 10) / 10;
+            }
+            task.spec = nextSpec;
+            task.aiReasoning = String(document.getElementById('planEditReason')?.value || '').trim();
+            task.invalidSpec = false;
+            if (prevPolicy.missingDose) prevPolicy.missingDose = false;
             if (choice || nameChanged) {
                 const meta = choice || window.planPolicy?.actionMetaForName?.([task.name, task.aiReasoning].filter(Boolean).join(' ')) || {};
                 task.actionKey = choice?.actionKey || meta.actionKey || '';
@@ -436,11 +553,20 @@
                 if (choice?.prescriptionActionId) task.prescriptionActionId = choice.prescriptionActionId;
                 else delete task.prescriptionActionId;
                 task.policy = {
-                    ...(task.policy || {}),
+                    ...prevPolicy,
                     source: choice?.source || 'user-edit',
                     choiceLabel: choice?.sourceLabel || '',
                     prescriptionName: choice?.source === 'prescription' ? choice.name : ''
                 };
+            } else {
+                task.policy = { ...prevPolicy };
+            }
+            if (!hasIndependentRisk && !task.policy?.riskConfirmRequired && !task.policy?.blocked && !task.policy?.cautious) {
+                task.requiresUserConfirm = false;
+                task.userConfirmed = true;
+            } else {
+                task.requiresUserConfirm = true;
+                task.userConfirmed = wasConfirmed;
             }
             const prefs = this.ensurePlanPrefs?.() || {};
             if (prefs.askOnEdit !== 'pass_default') task.userOverride = true;
@@ -549,8 +675,10 @@
             const sets = Math.max(1, Number(document.getElementById('planAddSets')?.value || 3));
             const reps = Math.max(0, Number(document.getElementById('planAddReps')?.value || 0));
             const work = Math.max(0, Number(document.getElementById('planAddWork')?.value || 0));
-            const actionRest = Math.max(0, Number(document.getElementById('planAddRest')?.value || 60));
-            const repRest = Math.max(0, Number(document.getElementById('planAddRepRest')?.value || 20));
+            const restRaw = document.getElementById('planAddRest')?.value;
+            const actionRest = restRaw != null && String(restRaw).trim() !== '' ? Math.max(0, Number(restRaw)) : 60;
+            const repRestRaw = document.getElementById('planAddRepRest')?.value;
+            const repRest = repRestRaw != null && String(repRestRaw).trim() !== '' ? Math.max(0, Number(repRestRaw)) : 20;
             const isAlt = !!document.getElementById('planAddIsAlt')?.checked;
             const reason = String(document.getElementById('planAddReason')?.value || '').trim();
             const choiceId = nameInput?.getAttribute?.('data-plan-edit-choice-id') || '';
@@ -599,10 +727,7 @@
         markPlanTaskDone(planId, taskId) {
             const { plan, task } = this.findTask?.(planId, taskId) || {};
             if (!task) return;
-            const spec = task.spec || {};
-            const reps = Number(spec.reps || 0);
-            const work = Number(spec.work || 0);
-            const hasValidDose = !task.invalidSpec && (reps > 0 || work > 0);
+            const hasValidDose = hasTaskValidDose(task);
             if (!hasValidDose) {
                 window.toast?.show?.('请先补充动作剂量参数后再标记完成', 'warning');
                 return this.openPlanTaskEdit?.(planId, taskId);
@@ -759,8 +884,7 @@
         async handlePlanTaskTap(planId, taskId) {
             const { task } = this.findTask?.(planId, taskId) || {};
             if (!task) return;
-            const hasValidDose = task.spec && ((Number(task.spec.sets) > 0 && (Number(task.spec.reps) > 0 || Number(task.spec.work) > 0)) || Number(task.spec.work) > 0);
-            if (task.invalidSpec || !hasValidDose) {
+            if (!hasTaskValidDose(task)) {
                 window.toast?.show?.('请先补充动作剂量参数', 'info');
                 this.openPlanTaskEdit?.(planId, taskId);
                 return;
@@ -829,6 +953,9 @@
 
         buildWorkoutActionFromPlanTask(task, options = {}) {
             const spec = task.spec || {};
+            const mode = String(spec.mode || '');
+            const isHold = mode ? (mode === 'hold' || mode === 'alt-hold') : (Number(spec.work || 0) > 0 && Number(spec.reps || 0) <= 1);
+            const isAlt = !!(spec.isAlt || mode === 'alt-reps' || mode === 'alt-hold');
             const phase = options.asCooldown ? 'cooldown' : (task.category === 'warmup' ? 'warmup' : (task.category === 'cooldown' ? 'cooldown' : 'main'));
             const prefix = phase === 'warmup' ? '计划·热身' : (phase === 'cooldown' ? '计划·拉伸' : '计划');
             return {
@@ -836,13 +963,16 @@
                 sourceActionId: task.id,
                 name: `${prefix}·${task.name}`,
                 sets: Math.max(1, Number(spec.sets || 1)),
-                reps: Math.max(0, Number(spec.reps || 0)),
-                work: Math.max(0, Number(spec.work || 0)),
-                repRest: Math.max(0, Number(spec.repRest || 0)),
-                actionRest: Math.max(0, Number(spec.actionRest || 0)),
-                groupRest: Math.max(0, Number(spec.actionRest || 0)),
+                reps: isHold ? Math.max(1, Number(spec.reps || 1)) : Math.max(1, Number(spec.reps || 1)),
+                work: isHold ? Math.max(1, Number(spec.work || 1)) : Math.max(0, Number(spec.work || 0)),
+                repRest: Math.max(0, Number(spec.repRest ?? 0)),
+                actionRest: Math.max(0, Number(spec.actionRest ?? 0)),
+                groupRest: Math.max(0, Number(spec.groupRest ?? spec.actionRest ?? 0)),
                 switchRest: 3,
-                isAlt: !!spec.isAlt,
+                isAlt,
+                ...(mode ? { mode } : {}),
+                ...(Number(spec.weight || 0) > 0 ? { targetWeight: Number(spec.weight), weightUnit: spec.weightUnit || 'kg' } : {}),
+                ...(Number(spec.targetRpe || 0) >= 1 ? { targetRpe: Number(spec.targetRpe) } : {}),
                 phase,
                 libOnly: false,
                 deleted: false,
@@ -856,8 +986,7 @@
         async runPlanTask(planId, taskId, options = {}) {
             const { plan, task } = this.findTask?.(planId, taskId) || {};
             if (!plan || !task) return;
-            const hasValidDose = task.spec && ((Number(task.spec.sets) > 0 && (Number(task.spec.reps) > 0 || Number(task.spec.work) > 0)) || Number(task.spec.work) > 0);
-            if (task.invalidSpec || !hasValidDose) {
+            if (!hasTaskValidDose(task)) {
                 window.toast?.show?.('请先补充动作剂量参数', 'info');
                 this.openPlanTaskEdit?.(planId, taskId);
                 return;
@@ -873,8 +1002,14 @@
                 }
             }
             this._currentPlanSessionPlanId = planId;
+            if (plan.date && plan.date === (this.logicalDateKey?.() || '')) {
+                this.selectedPlanId = planId;
+            }
             this.updateItemStatus?.(planId, taskId, 'in-progress', {}, { save: false });
-            const previousPlan = JSON.parse(JSON.stringify(this._planActions?.() || []));
+            const rawQueue = this._planActions?.() || [];
+            const previousPlan = Array.isArray(this.activeRun?.previousPlan)
+                ? JSON.parse(JSON.stringify(this.activeRun.previousPlan))
+                : JSON.parse(JSON.stringify(rawQueue.filter((item) => !item?.plan && !String(item?.id || '').startsWith('plan-run-'))));
             const sessionId = options.sessionId || this._currentPlanSessionId || (this.activeRun?.planId === planId ? this.activeRun?.sessionId : null) || (this.generateRecordId ? this.generateRecordId('session') : ('sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)));
             this._currentPlanSessionId = sessionId;
             this.activeRun = {
@@ -953,7 +1088,8 @@
                 targetStatus = 'done';
                 targetDoneSets = plannedSets;
             }
-            this.updateItemStatus?.(ctx.planId, ctx.taskId, targetStatus, { doneSets: targetDoneSets }, { save: false });
+            const taskIds = Array.isArray(ctx.taskIds) && ctx.taskIds.length ? ctx.taskIds : [ctx.taskId];
+            taskIds.forEach((tId) => this.updateItemStatus?.(ctx.planId, tId, targetStatus, { doneSets: targetDoneSets }, { save: false }));
             if (ctx.previousPlan) this._replacePlanActions?.(ctx.previousPlan);
             this.save();
             this.updatePlanWorkoutBanner?.();

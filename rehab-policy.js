@@ -167,6 +167,9 @@
       action.actionName,
       action.rawDescription,
       action.description,
+      action.dosage,
+      typeof action.spec === 'string' ? action.spec : '',
+      typeof action.suggestedSpec === 'string' ? action.suggestedSpec : '',
       action.coachNote,
       action.note,
       action.displayName,
@@ -181,10 +184,10 @@
     if (!compact) return null;
     for (const action of ACTIONS) {
       if (action.patterns.some((pattern) => pattern.test(text) || pattern.test(compact))) {
-        return { ...action };
+        return { ...action, knownAction: true };
       }
       if (action.aliases.some((alias) => compact.includes(normalizeActionName(alias)))) {
-        return { ...action };
+        return { ...action, knownAction: true };
       }
     }
     return {
@@ -193,7 +196,8 @@
       progressionGroup: '',
       progressionLevel: 0,
       chainId: '',
-      categoryHint: inferCategory('', text)
+      categoryHint: inferCategory('', text),
+      knownAction: false
     };
   }
 
@@ -225,12 +229,13 @@
     const text = sourceText(action);
     const pain = Number(action?.painScore ?? action?.painLevel ?? action?.pain ?? 0);
     if (BLOCKED_STATUS.has(status) || pain >= 4) return true;
-    if (/停做|暂停|不要做|禁止|先别做|疼痛明显/.test(text)) return true;
-    if (!/避免/.test(text)) return false;
+    const unconditional = text.replace(/(?:如果|若|如出现|一旦|倘若|出现)[^，。；;\n]{0,18}(?:停做|暂停|不要做|停止|先别做)/g, '');
+    if (/停做|暂停|不要做|禁止|先别做|疼痛明显/.test(unconditional)) return true;
+    if (!/避免/.test(unconditional)) return false;
     const name = action?.name || action?.title || action?.actionName || '';
     const escapedName = String(name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (escapedName && new RegExp(`避免.{0,16}${escapedName}|${escapedName}.{0,8}避免`).test(text)) return true;
-    return /避免.{0,12}(臀桥|桥式|侧桥|深蹲|下蹲|外展|内收|行走|跑步|跳跃|拉伸|放松|按压)/.test(text);
+    if (escapedName && new RegExp(`避免.{0,16}${escapedName}|${escapedName}.{0,8}避免`).test(unconditional)) return true;
+    return /避免.{0,12}(臀桥|桥式|侧桥|深蹲|下蹲|外展|内收|行走|跑步|跳跃|拉伸|放松|按压)/.test(unconditional);
   }
 
   function isCautiousAction(action) {
@@ -240,12 +245,13 @@
     return Boolean(action?.needsReview)
       || CAUTIOUS_STATUS.has(status)
       || confidence < 80
-      || /如果|视情况|不稳|不舒服|观察|谨慎|可选|需要确认|疼痛/.test(text);
+      || /如果|视情况|不稳|不舒服|观察|谨慎|可选|需要确认|疼痛|暂停|停做/.test(text);
   }
 
   function classifyPrescriptionAction(action) {
-    const name = action?.name || action?.title || action?.actionName || '';
-    const meta = actionMetaForName(sourceText(action));
+    const name = action?.displayName || action?.name || action?.title || action?.actionName || '';
+    const fullMeta = actionMetaForName(sourceText(action));
+    const meta = fullMeta?.knownAction ? fullMeta : actionMetaForName(name);
     const blocked = isBlockedAction(action);
     const cautious = !blocked && isCautiousAction(action);
     const status = String(action?.status || '').toLowerCase();
@@ -255,7 +261,7 @@
       ...action,
       ...(meta || {}),
       name: name || meta?.canonicalName || '',
-      canonicalName: meta?.canonicalName || name || '',
+      canonicalName: (fullMeta?.knownAction ? fullMeta.canonicalName : '') || action?.canonicalName || name || '',
       policyType: blocked ? 'blocked' : cautious ? 'cautious' : preferred ? 'preferred' : 'baseline',
       canAutoAdd: preferred,
       canAutoProgress,
@@ -302,6 +308,11 @@
     return PLAN_TYPES.flatMap((type) => Array.isArray(plan?.[type]) ? plan[type].filter((item) => !item?.deletedAt).map((item) => ({ ...item, type })) : []);
   }
 
+  function namesForMatch(v, meta) {
+    const raw = typeof v === 'string' ? [v] : [meta?.canonicalName, v?.canonicalName, v?.displayName, v?.name, ...(Array.isArray(v?.aliases) ? v.aliases : [])];
+    return [...new Set(raw.map(normalizeActionName).filter((s) => s.length >= 3))];
+  }
+
   function itemsMatch(a, b) {
     const leftPrescriptionId = typeof a === 'object' ? String(a?.prescriptionActionId || '') : '';
     const rightPrescriptionId = typeof b === 'object' ? String(b?.prescriptionActionId || '') : '';
@@ -314,9 +325,9 @@
     if (!left || !right) return false;
     if (left.actionKey && right.actionKey && left.actionKey === right.actionKey) return true;
     if (left.progressionGroup && right.progressionGroup && left.progressionGroup === right.progressionGroup) return true;
-    const leftName = normalizeActionName(left.canonicalName || sourceText(a));
-    const rightName = normalizeActionName(right.canonicalName || sourceText(b));
-    return leftName.length >= 3 && rightName.length >= 3 && (leftName.includes(rightName) || rightName.includes(leftName));
+    const lNames = namesForMatch(a, left);
+    const rNames = namesForMatch(b, right);
+    return lNames.some((ln) => rNames.some((rn) => ln.includes(rn) || rn.includes(ln)));
   }
 
   function tasksShareIdentity(a = {}, b = {}) {
@@ -442,9 +453,10 @@
       }));
     const latestText = [latestWeek.rawText, latestWeek.notes, latestWeek.homework, latestWeek.therapistAssessment].filter(Boolean).join('\n');
     const legacyContinueAllowed = Boolean(latestWeek.legacyContinueAllowed) || hasLegacyContinueIntent(latestText);
-    const hardBlocks = actions.filter((action) => action.policyType === 'blocked');
-    const cautiousActions = actions.filter((action) => action.policyType === 'cautious');
-    const prescriptionActions = [...actions, ...catalogActions].filter((action) => action.policyType !== 'blocked');
+    const allScoped = [...actions, ...catalogActions];
+    const hardBlocks = allScoped.filter((action) => action.policyType === 'blocked');
+    const cautiousActions = allScoped.filter((action) => action.policyType === 'cautious');
+    const prescriptionActions = allScoped.filter((action) => action.policyType !== 'blocked');
     const preferredActions = prescriptionActions.filter((action) => action.weekIndex === 0 && action.policyType === 'preferred');
     const dailyPlans = getActive(db?.dailyPlans || []);
     const historicalPlans = activeRecords([...(Array.isArray(sourcePlans) ? sourcePlans : []), ...dailyPlans]);
@@ -487,20 +499,24 @@
   }
 
   function annotatePlanItem(item, context, sourceItems = []) {
-    const meta = actionMetaForName(sourceText(item));
-    const type = inferCategory(item?.type, item?.name || meta?.canonicalName || '');
+    const baseName = item?.displayName || item?.name || item?.canonicalName || '';
+    const fullMeta = actionMetaForName(sourceText(item));
+    const meta = fullMeta?.knownAction ? fullMeta : actionMetaForName(baseName);
+    const type = inferCategory(item?.type, baseName || meta?.canonicalName || '');
     const blocked = matchAction(context?.hardBlocks, item);
-    const cautious = matchAction(context?.cautiousActions, item);
     const prescription = matchAction(context?.prescriptionActions, item);
+    const cautious = Boolean(matchAction(context?.cautiousActions, item) || (prescription && isCautiousAction(prescription)) || isCautiousAction({ name: item?.name, rawDescription: item?.rawDescription, dosage: item?.dosage, coachNote: item?.coachNote, status: item?.status, needsReview: item?.needsReview }));
     const sourceItem = matchAction(sourceItems, item);
     const stableLegacy = context?.legacyContinueAllowed && matchAction(context?.stableLegacyItems, item);
-    const userChosen = Boolean(item?.userOverride) || ['action-library', 'routine-library', 'user-preview', 'user-edit'].includes(String(item?.policy?.source || item?.source || ''));
+    const userChosen = Boolean(item?.userOverride) || /^(?:action-library|routine-library|user-preview|user-edit|template)$/.test(String(item?.policy?.source || item?.source || ''));
     const nonPrescriptionNew = type === 'main' && !prescription && !sourceItem && !stableLegacy && !userChosen;
-    const requiresUserConfirm = Boolean(item?.requiresUserConfirm)
-      || Boolean(blocked)
-      || Boolean(cautious)
-      || Boolean(meta?.conditional)
-      || nonPrescriptionNew;
+    const sObj = item?.spec && typeof item.spec === 'object' ? item.spec : null;
+    const incompleteSpecObj = Boolean(sObj && !isValidObjSpec(sObj));
+    const missingDose = Boolean(item?.invalidSpec || item?.policy?.missingDose || item?.spec == null || incompleteSpecObj);
+    const partialSpec = missingDose ? (item?.partialSpec || (incompleteSpecObj ? sObj : null)) : null;
+    const riskConfirmRequired = Boolean(blocked || cautious || meta?.conditional || nonPrescriptionNew || item?.policy?.riskConfirmRequired);
+    const requiresUserConfirm = Boolean(item?.requiresUserConfirm) || riskConfirmRequired || missingDose;
+    const hadPriorRiskConfirm = !item?.fromAiPayload && Boolean(item?.requiresUserConfirm || item?.policy?.riskConfirmRequired) && item?.userConfirmed === true;
     const policySource = blocked ? 'blocked'
       : prescription ? 'prescription'
         : sourceItem ? 'current-plan'
@@ -511,20 +527,25 @@
       ...item,
       type,
       category: item?.category || type,
+      ...(missingDose ? { spec: null, ...(partialSpec ? { partialSpec } : {}) } : {}),
       actionKey: item?.actionKey || meta?.actionKey || '',
-      canonicalName: item?.canonicalName || meta?.canonicalName || item?.name || '',
+      canonicalName: (fullMeta?.knownAction ? fullMeta.canonicalName : '') || item?.canonicalName || baseName || '',
       progressionGroup: item?.progressionGroup || meta?.progressionGroup || '',
       progressionLevel: Number(item?.progressionLevel || meta?.progressionLevel || 0),
       chainId: item?.chainId || meta?.chainId || '',
       sourceActionId: item?.sourceActionId || '',
       prescriptionActionId: item?.prescriptionActionId || prescription?.prescriptionActionId || '',
+      invalidSpec: missingDose,
       requiresUserConfirm,
-      userConfirmed: requiresUserConfirm ? item?.userConfirmed === true : item?.userConfirmed !== false,
+      userConfirmed: riskConfirmRequired ? hadPriorRiskConfirm : (missingDose ? false : (item?.fromAiPayload ? false : item?.userConfirmed !== false)),
       policy: {
         ...(item?.policy && typeof item.policy === 'object' ? item.policy : {}),
         source: policySource,
         blocked: Boolean(blocked),
         cautious: Boolean(cautious),
+        missingDose,
+        riskConfirmRequired,
+        mustKeep: Boolean(item?.policy?.mustKeep || item?.mustKeep),
         prescriptionName: prescription?.canonicalName || prescription?.name || '',
         requiresUserConfirm
       }
@@ -535,39 +556,71 @@
     return annotated;
   }
 
+  const toInt = (v) => Math.max(0, Math.round(Number(v)));
+  const hasN = (v) => v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v));
+  const pickMode = (raw, alt, w, r) => raw || ((alt ? 'alt-' : '') + (w > 0 && r <= 0 ? 'hold' : 'reps'));
+  const isValidObjSpec = (o) => Boolean(o && Number(o.sets || 0) >= 1 && (/hold$/.test(o.mode || '') || (Number(o.work || 0) > 0 && Number(o.reps || 0) <= 0) ? Number(o.work || 0) > 0 : (Number(o.reps || 0) > 0 || Number(o.work || 0) > 0)));
+
+  function parsePrescriptionDose(action = {}) {
+    if (!action || typeof action !== 'object') return { complete: false, spec: null, partialSpec: null };
+    const rawObj = [action.spec, action.suggestedSpec, action.defaultSpec, action.prescription].find((v) => v && typeof v === 'object') || null;
+    const rawStr = [action.spec, action.suggestedSpec, action.dosage, typeof action.reps === 'string' ? action.reps : '', action.rawDescription].find((v) => typeof v === 'string' && /(?<![第前近])\d+\s*(组|次|秒|s(?![a-zA-Z]))/.test(v)) || '';
+    let restStripped = rawStr;
+    const pullRest = (re) => {
+      let val = null;
+      restStripped = restStripped.replace(re, (_, a, b) => {
+        if (val == null) val = Number(a || b);
+        return ' ';
+      });
+      return val;
+    };
+    const gStr = rawStr ? pullRest(/(?:项目间|动作间|项间)\s*休息\s*[:：]?\s*(\d+)\s*(?:秒|s)?|项休\s*[:：]?\s*(\d+)\s*(?:秒|s)?/gi) : null;
+    const rrStr = rawStr ? pullRest(/(?:次间|侧间|单次间|换边)\s*休息\s*[:：]?\s*(\d+)\s*(?:秒|s)?|次休\s*[:：]?\s*(\d+)\s*(?:秒|s)?/gi) : null;
+    const arStr = rawStr ? pullRest(/(?:组间\s*休息|每组\s*休息|组休|间歇|休息)\s*[:：]?\s*(\d+)\s*(?:秒|s)?|(\d+)\s*(?:秒|s)\s*(?:组间\s*休息|组休|休息)/gi) : null;
+    const numStr = (u) => { const m = restStripped.match(new RegExp(`(?<![第前近])(\\d+)\\s*${u}`)); return m ? Number(m[1]) : 0; };
+    const useObj = isValidObjSpec(rawObj);
+    const alt = Boolean(useObj ? (rawObj.isAlt || String(rawObj.mode || '').startsWith('alt-')) : (rawObj?.isAlt || /侧|交替|单/.test(rawStr)));
+    const sets = useObj ? toInt(rawObj.sets) : (Number(rawObj?.sets || 0) >= 1 ? toInt(rawObj.sets) : numStr('组'));
+    const reps = useObj ? toInt(rawObj.reps || 0) : (Number(rawObj?.reps || 0) > 0 ? toInt(rawObj.reps) : numStr('次'));
+    const work = useObj ? toInt(rawObj.work || 0) : (Number(rawObj?.work || 0) > 0 ? toInt(rawObj.work) : numStr('(?:秒|s(?![a-zA-Z]))'));
+    const rawMode = String(rawObj?.mode || '').trim();
+    const isHold = rawMode ? /hold$/.test(rawMode) : (work > 0 && reps <= 0);
+    const mode = pickMode(rawMode, alt, work, isHold ? 0 : Math.max(1, reps));
+    const repRest = hasN(rawObj?.repRest) ? toInt(rawObj.repRest) : (rrStr != null ? toInt(rrStr) : 20);
+    const actionRest = hasN(rawObj?.actionRest) ? toInt(rawObj.actionRest) : (arStr != null ? toInt(arStr) : 60);
+    const groupRestVal = hasN(rawObj?.groupRest) ? toInt(rawObj.groupRest) : (gStr != null ? toInt(gStr) : null);
+    const hasWeight = Number(rawObj?.weight || 0) > 0;
+    const hasRpe = Number(rawObj?.targetRpe || 0) >= 1;
+    const extras = {
+      ...(hasWeight ? { weight: Number(rawObj.weight), weightUnit: /^(?:kg|lb|band)$/.test(rawObj.weightUnit) ? rawObj.weightUnit : 'kg' } : {}),
+      ...(hasRpe ? { targetRpe: Number(rawObj.targetRpe) } : {}),
+      ...(groupRestVal != null ? { groupRest: groupRestVal } : {})
+    };
+    if (sets >= 1 && (isHold ? work > 0 : (reps > 0 || work > 0))) {
+      return { complete: true, spec: { sets, reps: isHold ? Math.max(1, reps || 1) : reps, work, repRest, actionRest, isAlt: alt, mode, ...extras }, partialSpec: null };
+    }
+    const partial = (sets >= 1 || reps > 0 || work > 0 || hasWeight || hasRpe || hasN(rawObj?.actionRest) || arStr != null || rrStr != null || gStr != null || rawMode) ? {
+      ...(sets >= 1 ? { sets } : {}), ...(reps > 0 ? { reps } : {}), ...(work > 0 ? { work } : {}),
+      ...(hasN(rawObj?.repRest) || rrStr != null ? { repRest } : {}),
+      ...(hasN(rawObj?.actionRest) || arStr != null ? { actionRest } : {}),
+      ...extras,
+      isAlt: alt, mode
+    } : null;
+    return { complete: false, spec: null, partialSpec: partial };
+  }
+
   function prescriptionTask(action) {
-    const meta = actionMetaForName(sourceText(action)) || {};
-    const name = action.canonicalName || action.name || meta.canonicalName || '医嘱动作';
+    const baseName = action.displayName || action.name || action.canonicalName || '';
+    const fullMeta = actionMetaForName(sourceText(action));
+    const meta = (fullMeta?.knownAction ? fullMeta : actionMetaForName(baseName)) || {};
+    const name = action.canonicalName || (fullMeta?.knownAction ? fullMeta.canonicalName : '') || baseName || '医嘱动作';
     const category = inferCategory(meta.categoryHint, name);
-    let spec = action.spec || action.suggestedSpec || action.defaultSpec;
-    let hasExplicitSpec = false;
-    if (spec && typeof spec === 'object') {
-      const sets = Number(spec.sets || 0);
-      const reps = Number(spec.reps || 0);
-      const work = Number(spec.work || 0);
-      if (sets > 0 && (reps > 0 || work > 0)) {
-        hasExplicitSpec = true;
-      }
-    }
-    if (!hasExplicitSpec) {
-      const raw = String(action.spec || action.suggestedSpec || action.reps || action.dosage || '').trim();
-      const sMatch = raw.match(/(\d+)\s*组/);
-      const rMatch = raw.match(/(\d+)\s*次/);
-      const wMatch = raw.match(/(\d+)\s*秒/);
-      if (sMatch || rMatch || wMatch) {
-        const alt = /侧|交替|单/.test(raw);
-        const sets = sMatch ? parseInt(sMatch[1], 10) : 3;
-        const reps = rMatch ? parseInt(rMatch[1], 10) : (wMatch ? 1 : 12);
-        const work = wMatch ? parseInt(wMatch[1], 10) : 0;
-        const mode = alt ? (work > 0 ? 'alt-hold' : 'alt-reps') : (work > 0 ? 'hold' : 'reps');
-        spec = { sets, reps, work, repRest: 20, actionRest: 60, isAlt: alt, mode };
-        hasExplicitSpec = true;
-      } else {
-        spec = null;
-      }
-    }
-    const missingDose = !hasExplicitSpec;
-    const requiresUserConfirm = missingDose || Boolean(action.requiresUserConfirm);
+    const dose = parsePrescriptionDose(action);
+    const spec = dose.complete ? dose.spec : null;
+    const missingDose = !dose.complete;
+    const cautious = isCautiousAction(action);
+    const riskConfirmRequired = Boolean(action.requiresUserConfirm || cautious || action.cautious || meta.conditional);
+    const requiresUserConfirm = missingDose || riskConfirmRequired;
     const userConfirmed = !requiresUserConfirm;
     return {
       id: `prescription-${action.actionKey || meta.actionKey || normalizeActionName(name)}-${Date.now().toString(36)}`,
@@ -575,6 +628,7 @@
       category,
       type: category,
       spec,
+      ...(dose.partialSpec ? { partialSpec: dose.partialSpec } : {}),
       invalidSpec: missingDose,
       status: 'todo',
       source: 'prescription',
@@ -590,9 +644,14 @@
       equipment: Array.isArray(action.equipment) ? action.equipment : (meta.requiredEquipment || []),
       requiresUserConfirm,
       userConfirmed,
-      policy: { source: 'prescription', prescriptionName: name, requiresUserConfirm, missingDose },
+      policy: { source: 'prescription', prescriptionName: name, requiresUserConfirm, missingDose, riskConfirmRequired, mustKeep: true },
       aiReasoning: missingDose ? '最新医嘱动作，剂量待用户补充后执行' : '补入最新医嘱中应保留的动作'
     };
+  }
+
+  function isUncappedItem(item) {
+    const src = String(item?.policy?.source || item?.source || '');
+    return Boolean(item?.userOverride || item?.policy?.mustKeep || item?.mustKeep || /^(?:done|in-progress)$/.test(item?.status || '') || USER_PLAN_SOURCES.has(src) || /^(?:routine-library|action-library|template|user-preview|user-edit)$/.test(src));
   }
 
   function capItems(items) {
@@ -600,7 +659,7 @@
     const bucket = { warmup: [], main: [], cooldown: [] };
     items.forEach((item) => {
       const type = inferCategory(item.type, item.name);
-      if (bucket[type].length < caps[type]) bucket[type].push({ ...item, type });
+      if (isUncappedItem(item) || bucket[type].length < caps[type]) bucket[type].push({ ...item, type });
     });
     return [...bucket.warmup, ...bucket.main, ...bucket.cooldown];
   }
@@ -682,7 +741,14 @@
               item: summarizePolicyItemForDebug(task)
             });
             items[replaceIndex] = task;
+            return;
           }
+          policyDebug.mustKeep.push({
+            action: action.canonicalName || action.name || '',
+            mode: 'append-over-cap',
+            item: summarizePolicyItemForDebug(task)
+          });
+          items.push(task);
         } else {
           policyDebug.mustKeep.push({
             action: action.canonicalName || action.name || '',
@@ -730,8 +796,11 @@
       reps: Number(spec.reps || 0),
       work: Number(spec.work || 0),
       weight: Number(spec.weight || 0),
+      weightUnit: String(spec.weightUnit || ''),
+      targetRpe: Number(spec.targetRpe || 0),
       repRest: Number(spec.repRest || 0),
       actionRest: Number(spec.actionRest || 0),
+      groupRest: Number(spec.groupRest || 0),
       isAlt: !!spec.isAlt,
       mode: String(spec.mode || '')
     });
@@ -1122,6 +1191,7 @@
     restorePlanAdjustmentPlans,
     buildProgressionSuggestion,
     applyFutureProgressionSuggestion,
+    parsePrescriptionDose,
     prescriptionTask
   };
   root.rehabPolicy = root.planPolicy;

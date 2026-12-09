@@ -110,50 +110,240 @@ export function createAcpBridgeServer(options = {}) {
     const cwd = String(options.cwd || process.cwd());
     const pingIntervalMs = Number.isFinite(Number(options.pingIntervalMs)) ? Number(options.pingIntervalMs) : 25000;
     const activeSockets = new Set();
+    const httpSessions = new Map();
 
-    const server = http.createServer((req, res) => {
-        const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const isEndpointPath = pathname => {
+        const clean = normalizePath(pathname);
+        return clean === endpointPath || clean === '/';
+    };
+
+    const isAuthorized = (req, requestUrl) => {
+        if (!token) return true;
+        const candidate = extractCandidateToken(req, requestUrl);
+        return Boolean(candidate && sha256Equal(candidate, token));
+    };
+
+    const setCorsHeaders = res => {
         res.setHeader('Access-Control-Allow-Origin', '*');
-        res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-ACP-Client-Id, Last-Event-ID');
+        res.setHeader('Access-Control-Expose-Headers', 'X-ACP-Client-Id');
+        res.setHeader('Access-Control-Max-Age', '86400');
+    };
+
+    const sendJsonResponse = (res, status, payload) => {
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(payload));
+    };
+
+    const spawnAcpChild = () => {
+        const useShell = process.platform === 'win32' && !/\.(exe|js|mjs|cjs)$/i.test(command);
+        return spawn(command, args, {
+            cwd,
+            stdio: ['pipe', 'pipe', 'pipe'],
+            env: process.env,
+            windowsHide: true,
+            shell: useShell
+        });
+    };
+
+    const readJsonBody = (req, maxBytes = 16 * 1024 * 1024) => new Promise((resolve, reject) => {
+        const chunks = [];
+        let total = 0;
+        let done = false;
+        const fail = (status, message) => {
+            if (done) return;
+            done = true;
+            reject({ status, message });
+        };
+        req.on('data', chunk => {
+            if (done) return;
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+            total += buf.length;
+            if (total > maxBytes) {
+                fail(413, 'Payload too large');
+                return;
+            }
+            chunks.push(buf);
+        });
+        req.on('end', () => {
+            if (done) return;
+            done = true;
+            const raw = Buffer.concat(chunks).toString('utf8').trim();
+            if (!raw) {
+                reject({ status: 400, message: 'Empty JSON body' });
+                return;
+            }
+            try {
+                resolve(JSON.parse(raw));
+            } catch {
+                reject({ status: 400, message: 'Invalid JSON body' });
+            }
+        });
+        req.on('error', () => fail(400, 'Request stream error'));
+    });
+
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+        setCorsHeaders(res);
         if (req.method === 'OPTIONS') {
             res.writeHead(204);
             res.end();
             return;
         }
         if (req.method === 'GET' && url.pathname === '/healthz') {
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({
+            sendJsonResponse(res, 200, {
                 ok: true,
-                protocol: 'acp-ws-bridge',
+                protocol: 'acp-bridge',
+                transports: ['websocket', 'streamable-http'],
                 path: endpointPath,
                 command,
                 args,
                 cwd,
                 authRequired: Boolean(token),
-                activeConnections: activeSockets.size
-            }));
+                activeConnections: activeSockets.size + httpSessions.size,
+                activeWsConnections: activeSockets.size,
+                activeHttpSessions: httpSessions.size
+            });
             return;
         }
-        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: 'Not Found' }));
+        if (isEndpointPath(url.pathname)) {
+            if (!isAuthorized(req, url)) {
+                sendJsonResponse(res, 401, { error: 'Unauthorized' });
+                return;
+            }
+            if (req.method === 'GET') {
+                const clientId = crypto.randomUUID();
+                res.writeHead(200, {
+                    'Content-Type': 'text/event-stream; charset=utf-8',
+                    'Cache-Control': 'no-cache, no-transform',
+                    'Connection': 'keep-alive',
+                    'X-Accel-Buffering': 'no',
+                    'X-ACP-Client-Id': clientId
+                });
+                const child = spawnAcpChild();
+                const rl = child.stdout
+                    ? readline.createInterface({ input: child.stdout, crlfDelay: Infinity })
+                    : null;
+                let closed = false;
+                const keepaliveTimer = pingIntervalMs > 0
+                    ? setInterval(() => {
+                        if (!closed && !res.writableEnded) {
+                            try { res.write(': keepalive\n\n'); } catch {}
+                        }
+                    }, pingIntervalMs)
+                    : null;
+                if (keepaliveTimer?.unref) keepaliveTimer.unref();
+
+                const teardown = () => {
+                    if (closed) return;
+                    closed = true;
+                    session.closed = true;
+                    httpSessions.delete(clientId);
+                    if (keepaliveTimer) clearInterval(keepaliveTimer);
+                    try { rl?.close(); } catch {}
+                    if (!res.writableEnded) {
+                        try { res.end(); } catch {}
+                    }
+                    if (!child.killed) {
+                        try { child.kill(); } catch {}
+                    }
+                };
+
+                const session = { clientId, child, res, closed: false, teardown };
+                httpSessions.set(clientId, session);
+
+                try {
+                    res.write(`event: ready\ndata: ${JSON.stringify({ clientId })}\n\n`);
+                } catch {
+                    teardown();
+                    return;
+                }
+
+                child.on('error', err => {
+                    if (!closed && !res.writableEnded) {
+                        try {
+                            const errFrame = JSON.stringify({
+                                jsonrpc: '2.0',
+                                id: null,
+                                error: { code: -32000, message: `Failed to spawn ACP command "${command}": ${err.message}` }
+                            });
+                            res.write(`data: ${errFrame}\n\n`);
+                        } catch {}
+                    }
+                    teardown();
+                });
+
+                child.on('exit', () => teardown());
+
+                rl?.on('line', line => {
+                    const clean = String(line || '').trim();
+                    if (!clean || closed || res.writableEnded) return;
+                    try {
+                        res.write(`data: ${clean}\n\n`);
+                    } catch {
+                        teardown();
+                    }
+                });
+
+                child.stderr?.on('data', chunk => {
+                    if (options.quiet !== true) {
+                        process.stderr.write(`[acp-bridge:${command}] ${String(chunk)}`);
+                    }
+                });
+
+                res.on?.('close', teardown);
+                res.on?.('error', teardown);
+                req.on?.('aborted', teardown);
+                return;
+            }
+            if (req.method === 'POST') {
+                const clientId = String(req.headers['x-acp-client-id'] || url.searchParams.get('clientId') || '').trim();
+                const session = clientId ? httpSessions.get(clientId) : null;
+                if (!session || session.closed || !session.child.stdin || session.child.stdin.destroyed) {
+                    sendJsonResponse(res, 410, { error: 'ACP session not found or closed' });
+                    return;
+                }
+                let parsed;
+                try {
+                    parsed = await readJsonBody(req);
+                } catch (err) {
+                    sendJsonResponse(res, err?.status || 400, { error: err?.message || 'Invalid JSON body' });
+                    return;
+                }
+                if (session.closed || !session.child.stdin || session.child.stdin.destroyed) {
+                    sendJsonResponse(res, 410, { error: 'ACP session not found or closed' });
+                    return;
+                }
+                session.child.stdin.write(`${JSON.stringify(parsed)}\n`);
+                sendJsonResponse(res, 202, { ok: true });
+                return;
+            }
+            if (req.method === 'DELETE') {
+                const clientId = String(req.headers['x-acp-client-id'] || url.searchParams.get('clientId') || '').trim();
+                const session = clientId ? httpSessions.get(clientId) : null;
+                if (session) session.teardown();
+                sendJsonResponse(res, 200, { ok: true });
+                return;
+            }
+            sendJsonResponse(res, 405, { error: 'Method Not Allowed' });
+            return;
+        }
+        sendJsonResponse(res, 404, { error: 'Not Found' });
     });
 
     server.on('upgrade', (req, socket) => {
         const requestUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-        const pathname = normalizePath(requestUrl.pathname);
-        if (pathname !== endpointPath && pathname !== '/') {
+        if (!isEndpointPath(requestUrl.pathname)) {
             socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
             socket.destroy();
             return;
         }
 
-        if (token) {
-            const candidate = extractCandidateToken(req, requestUrl);
-            if (!candidate || !sha256Equal(candidate, token)) {
-                socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
-                socket.destroy();
-                return;
-            }
+        if (!isAuthorized(req, requestUrl)) {
+            socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
         }
 
         const wsKey = String(req.headers['sec-websocket-key'] || '').trim();
@@ -181,14 +371,7 @@ export function createAcpBridgeServer(options = {}) {
         socket.write(headers.join('\r\n'));
 
         activeSockets.add(socket);
-        const useShell = process.platform === 'win32' && !/\.(exe|js|mjs|cjs)$/i.test(command);
-        const child = spawn(command, args, {
-            cwd,
-            stdio: ['pipe', 'pipe', 'pipe'],
-            env: process.env,
-            windowsHide: true,
-            shell: useShell
-        });
+        const child = spawnAcpChild();
 
         let closed = false;
         let rxBuffer = Buffer.alloc(0);
@@ -315,6 +498,10 @@ export function createAcpBridgeServer(options = {}) {
                 try { sock.destroy(); } catch {}
             }
             activeSockets.clear();
+            for (const session of [...httpSessions.values()]) {
+                try { session.teardown(); } catch {}
+            }
+            httpSessions.clear();
             return new Promise(resolve => server.close(() => resolve()));
         }
     };
@@ -350,7 +537,7 @@ if (isMain) {
     const opts = parseCliArgs(process.argv.slice(2));
     if (opts.help) {
         console.log([
-            'Antigravity ACP WebSocket Pure Bridge (WebSocket <-> agy acp stdio)',
+            'Antigravity ACP Dual-Transport Bridge (WebSocket + Streamable HTTP <-> agy acp stdio)',
             '',
             'Usage:',
             '  node scripts/acp-ws-bridge.mjs [options]',
@@ -358,18 +545,17 @@ if (isMain) {
             'Options:',
             '  --host <addr>    Bind host (default: 127.0.0.1)',
             '  --port <port>    Bind port (default: 8787)',
-            '  --path <path>    WebSocket path (default: /acp)',
+            '  --path <path>    Endpoint path for WS & HTTP SSE/POST (default: /acp)',
             '  --token <secret> Auth token (recommended for remote access)',
             '  --cmd <bin>      ACP command binary (default: agy)',
             '  --args <args>    ACP command args (default: acp)',
             '  --cwd <dir>      Remote agent workspace directory (default: cwd)',
             '',
             'Examples:',
-            '  # Local dev: ws://127.0.0.1:8787/acp',
+            '  # Local dev (supports both ws://127.0.0.1:8787/acp and http://127.0.0.1:8787/acp):',
             '  node scripts/acp-ws-bridge.mjs --token my-secret-token',
             '',
-            '  # Remote HTTPS PWA (expose via Tailscale Serve / Cloudflare Tunnel -> wss://...):',
-            '  tailscale serve --bg http://127.0.0.1:8787'
+            '  # Behind Nginx HTTPS reverse proxy -> https://your-domain.com/acp or wss://your-domain.com/acp'
         ].join('\n'));
         process.exit(0);
     }
@@ -381,7 +567,7 @@ if (isMain) {
 
     const bridge = createAcpBridgeServer(opts);
     const info = await bridge.listen();
-    console.log(`[acp-ws-bridge] listening on ws://${info.host}:${info.port}${info.path}`);
+    console.log(`[acp-ws-bridge] listening (WebSocket + Streamable HTTP) on ws://${info.host}:${info.port}${info.path} and http://${info.host}:${info.port}${info.path}`);
     console.log(`[acp-ws-bridge] health check: http://${info.host}:${info.port}/healthz`);
     console.log(`[acp-ws-bridge] target command: ${opts.command} ${opts.args} (cwd=${opts.cwd})`);
     const shutdown = () => {

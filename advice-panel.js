@@ -1354,6 +1354,7 @@ const advicePanel = {
         content.className = 'advice-model-picker-content';
         content.innerHTML = this.renderAdviceModelPicker();
         this.bindAdviceModelPickerActions(content);
+        if (window.data?.isAcpPluginEnabled?.()) ai._acp?.().then?.(c => c?.enhancePicker?.('model', content, this));
         modal.classList.remove('hidden');
         modal.setAttribute('aria-hidden', 'false');
         window.navStack?.open?.('modal', 'aiModelPickerSheet', () => this.closeAdviceModelPicker(true));
@@ -1526,6 +1527,7 @@ const advicePanel = {
     openAdviceReasoningPicker() {
         const route = ai.getTaskRoute?.(this.advicePickerTaskId()) || {};
         window.aiTaskSettings?.openReasoningMenu?.(route, [], next => this.setAdviceReasoningDepth(next.reasoningDepth));
+        if (window.data?.isAcpPluginEnabled?.()) ai._acp?.().then?.(c => c?.enhancePicker?.('reasoning', document.getElementById('aiModelPickerContent'), this));
     },
 
     setAdviceReasoningDepth(depth = 'auto') {

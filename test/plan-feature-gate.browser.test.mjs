@@ -468,11 +468,14 @@ test('H1-T2 browser: AI opener first click with delayed plan-ui opens plan modal
             await page.evaluate(() => {
                 if (window.data) window.data._activePageId = 'today';
             });
-            const aiBtn = page.locator('button:has-text("AI 生成"), button:has-text("AI 安排"), [aria-label="AI"]').first();
+            const aiBtn = page.locator('button:has-text("AI 生成"), button:has-text("AI 安排"), button:has-text("AI 调整今日计划"), [aria-label="AI"]').first();
             await aiBtn.waitFor({ state: 'visible', timeout: 20000 });
             await aiBtn.click({ timeout: 5000 });
-            await page.waitForFunction(() => !!document.querySelector('.md-modal[data-rl-modal="1"]'), null, { timeout: 20000 });
-            const modals = await page.locator('.md-modal[data-rl-modal="1"]').count();
+            await page.waitForFunction(() => {
+                const sheet = document.getElementById('planAiSheet');
+                return (sheet && !sheet.classList.contains('hidden')) || !!document.querySelector('.md-modal[data-rl-modal="1"]');
+            }, null, { timeout: 20000 });
+            const modals = await page.locator('#planAiSheet:not(.hidden), .md-modal[data-rl-modal="1"]').count();
             const evidence = { pageErrors, modals, planUiHits: http.planUiHits };
             await writeFile(path.join(evidenceRoot, 'h1-t2-ai.json'), JSON.stringify(evidence, null, 2));
             assert.equal(pageErrors.filter((m) => /TypeError|is not a function/i.test(m)).length, 0, String(pageErrors));

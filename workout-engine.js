@@ -10,7 +10,8 @@ const workoutEngine = {
             !!workout.isPlaying &&
             !!this.state &&
             this._runToken === runToken &&
-            this.state._runToken === runToken
+            this.state._runToken === runToken &&
+            !(typeof window !== 'undefined' && window.workoutTabLock && !window.workoutTabLock.hasOwnership?.())
         );
     },
 
@@ -182,6 +183,9 @@ const workoutEngine = {
     },
 
     skipCurrentPhase() {
+        if (window.trainingRuntime?.hasActiveSession?.()) {
+            return window.trainingRuntime.skipCurrentPhase();
+        }
         const target = this.skipTarget();
         if (!target) return false;
         window.errorBus?.event?.('workout.engine', 'skipTarget', { from: this.state?.phase || '', to: target.phase || '' });
@@ -212,10 +216,46 @@ const workoutEngine = {
             this.state.activeAction = JSON.parse(JSON.stringify(firstAction));
             this.syncPanelLabels('intro');
         }
+        if (window.trainingRuntime?.hasActiveSession?.()) {
+            if (!window.trainingRuntime.hasOwnership?.()) {
+                if (typeof workout !== 'undefined') {
+                    workout.isPlaying = false;
+                    workout.isPaused = false;
+                    clearInterval(workout.sessionInt);
+                    workout.sessionInt = null;
+                    workout.updateStateClasses?.();
+                }
+                return;
+            }
+            await window.trainingRuntime.runSessionLoop(runToken);
+            return;
+        }
+        if (window.trainingRuntime?.prepareSession) {
+            const prep = await window.trainingRuntime.prepareSession(this.currentActions(), {
+                planContext: (typeof workout !== 'undefined' && workout.planContext) || window.data?.activeRun || null
+            });
+            if (prep?.error) {
+                if (typeof workout !== 'undefined') {
+                    workout.isPlaying = false;
+                    workout.isPaused = false;
+                    clearInterval(workout.sessionInt);
+                    workout.sessionInt = null;
+                    workout.updateStateClasses?.();
+                }
+                return;
+            }
+            if (prep?.ok) {
+                await window.trainingRuntime.runSessionLoop(runToken);
+                return;
+            }
+        }
         await this.run(runToken);
     },
 
     async run(runToken = this._runToken) {
+        if (window.trainingRuntime?.hasActiveSession?.()) {
+            return window.trainingRuntime.runSessionLoop(runToken);
+        }
         const actions = this.currentActions();
         while (this.isRunActive(runToken) && this.state.actionIndex < actions.length) {
             const action = actions[this.state.actionIndex];

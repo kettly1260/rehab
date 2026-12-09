@@ -293,8 +293,9 @@
                 const empty = el('div', 'ai-task-settings-empty', '暂无可用模型');
                 const manage = el('button', 'md-btn md-btn-filled', '管理供应商');
                 manage.type = 'button';
-                manage.addEventListener('click', () => {
+                manage.addEventListener('click', async () => {
                     closeQuickSheet();
+                    if (!root.aiProviderManager) await root.loadAppScript?.('ai-provider-manager');
                     root.aiProviderManager?.open?.();
                 });
                 body.append(empty, manage);
@@ -650,8 +651,7 @@
         if (!host) {
             host = el('div');
             host.id = 'planAiTaskPicker';
-            const actions = body.querySelector('.modal-actions');
-            const target = resolveInsertionTarget(body, actions);
+            const target = resolveInsertionTarget(body, body.querySelector('.plan-sheet-head')?.nextSibling || body.firstChild);
             target.parent.insertBefore(host, target.before);
         }
         // force: true re-mounts after failure/retry or mode switch when host still has children
@@ -750,26 +750,15 @@
     root.aiTaskSettings = api;
     root.addEventListener?.('ai:catalog-changed', render);
     root.addEventListener?.('ai:task-routes-changed', render);
-    root.addEventListener?.('ai:ready', () => {
-        render();
-        mountInlinePickers(document, { force: true });
-    });
+    root.addEventListener?.('ai:ready', () => { render(); mountInlinePickers(document, { force: true }); });
     if (typeof document !== 'undefined') {
         const boot = () => {
-            render();
-            mountInlinePickers(document);
-            mountPlanAiPicker();
-            if (typeof MutationObserver === 'function' && document.body) {
-                const observer = new MutationObserver(records => {
-                    records.forEach(record => record.addedNodes.forEach(node => {
-                        if (node?.nodeType === 1) mountInlinePickers(node);
-                    }));
-                });
-                observer.observe(document.body, { childList: true, subtree: true });
-            }
+            render(); mountInlinePickers(document); mountPlanAiPicker();
+            document.body && typeof MutationObserver === 'function' && new MutationObserver(rs => {
+                rs.forEach(r => r.addedNodes.forEach(n => { n?.nodeType === 1 && mountInlinePickers(n); }));
+            }).observe(document.body, { childList: true, subtree: true });
         };
-        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
-        else queueMicrotask(boot);
+        document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', boot, { once: true }) : queueMicrotask(boot);
     }
     root.addEventListener?.('click', event => {
         if (event.target?.closest?.('[data-plan-ai-mode]')) setTimeout(mountPlanAiPicker, 0);

@@ -21,9 +21,9 @@ function makeMockAcpScript() {
         "  if (msg.method === 'initialize') {",
         "    send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentInfo: { name: 'mock-agy', title: 'Mock Antigravity' }, agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true } } } });",
         "  } else if (msg.method === 'session/new') {",
-        "    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess_mock_1', configOptions: [{ id: 'model', category: 'model', currentValue: 'gemini-3-pro', options: [{ value: 'gemini-3-pro', name: 'Gemini 3 Pro' }, { value: 'gemini-3-flash', name: 'Gemini 3 Flash' }] }] } });",
+        "    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess_mock_1', configOptions: [{ id: 'model', category: 'model', currentValue: 'gemini-3-pro', options: [{ value: 'gemini-3-pro', name: 'Gemini 3 Pro' }, { value: 'gemini-3-flash', name: 'Gemini 3 Flash' }] }, { id: 'thought_level', category: 'thought_level', currentValue: 'medium', options: [{ value: 'off', name: 'Off' }, { value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] }] } });",
         "  } else if (msg.method === 'session/set_config_option') {",
-        "    send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: [{ id: msg.params.configId, category: 'model', currentValue: msg.params.value }] } });",
+        "    send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: [{ id: msg.params.configId, category: msg.params.configId === 'thought_level' ? 'thought_level' : 'model', currentValue: msg.params.value }] } });",
         "  } else if (msg.method === 'session/prompt') {",
         "    pendingPromptId = msg.id;",
         "    pendingSessionId = msg.params.sessionId;",
@@ -34,6 +34,9 @@ function makeMockAcpScript() {
         "      pendingPermId = 9001;",
         "      send({ jsonrpc: '2.0', id: pendingPermId, method: 'session/request_permission', params: { sessionId: pendingSessionId, toolCall: { title: 'Run check', kind: 'execute' }, options: [{ optionId: 'allow-once', name: 'Allow', kind: 'allow_once' }, { optionId: 'reject-once', name: 'Reject', kind: 'reject_once' }] } });",
         "      return;",
+        "    }",
+        "    if (textPart.includes('PUSH_CONFIG_UPDATE')) {",
+        "      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: pendingSessionId, update: { sessionUpdate: 'config_option_update', configOptions: [{ id: 'model', category: 'model', currentValue: 'gemini-3-flash', options: [{ value: 'gemini-3-pro', name: 'Gemini 3 Pro' }, { value: 'gemini-3-flash', name: 'Gemini 3 Flash' }] }, { id: 'thought_level', category: 'thought_level', currentValue: 'high', options: [{ value: 'off', name: 'Off' }, { value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] }] } } });",
         "    }",
         "    const longPad = 'x'.repeat(200);",
         "    send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: pendingSessionId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '思考中' } } } });",
@@ -205,7 +208,125 @@ function createInMemoryBridgeWebSocketClass(server) {
     };
 }
 
-function loadBrowserAcpStack({ WebSocketImpl, acpPluginEnabled = true } = {}) {
+function createInMemoryBridgeFetch(server) {
+    return (rawUrl, init = {}) => new Promise((resolve, reject) => {
+        const parsed = new URL(rawUrl);
+        const headers = {};
+        for (const [k, v] of Object.entries(init.headers || {})) {
+            headers[String(k).toLowerCase()] = String(v);
+        }
+        headers.host = parsed.host || '127.0.0.1:8787';
+
+        const req = new EventEmitter();
+        req.method = String(init.method || 'GET').toUpperCase();
+        req.url = `${parsed.pathname}${parsed.search}`;
+        req.headers = headers;
+        req.aborted = false;
+
+        const res = new EventEmitter();
+        const resHeaders = new Map();
+        let headersSent = false;
+        let streamClosed = false;
+        let streamController = null;
+        res.writableEnded = false;
+
+        const bodyStream = new ReadableStream({
+            start(controller) {
+                streamController = controller;
+            },
+            cancel() {
+                streamClosed = true;
+                res.writableEnded = true;
+                queueMicrotask(() => res.emit('close'));
+            }
+        });
+
+        const makeAbortErr = () => {
+            const err = new Error('The operation was aborted');
+            err.name = 'AbortError';
+            return err;
+        };
+
+        const onAbort = () => {
+            req.aborted = true;
+            req.emit('aborted');
+            res.writableEnded = true;
+            res.emit('close');
+            if (!streamClosed) {
+                streamClosed = true;
+                try { streamController?.close(); } catch {}
+            }
+            if (!headersSent) reject(makeAbortErr());
+        };
+        if (init.signal?.aborted) {
+            onAbort();
+            return;
+        }
+        init.signal?.addEventListener?.('abort', onAbort, { once: true });
+
+        res.setHeader = (name, val) => {
+            resHeaders.set(String(name).toLowerCase(), String(val));
+        };
+        res.writeHead = (status, extraHeaders = {}) => {
+            for (const [k, v] of Object.entries(extraHeaders || {})) {
+                resHeaders.set(String(k).toLowerCase(), String(v));
+            }
+            if (!headersSent) {
+                headersSent = true;
+                resolve({
+                    ok: status >= 200 && status < 300,
+                    status,
+                    headers: { get: name => resHeaders.get(String(name).toLowerCase()) ?? null },
+                    body: bodyStream,
+                    async text() {
+                        const reader = bodyStream.getReader();
+                        const chunks = [];
+                        while (true) {
+                            const { done, value } = await reader.read();
+                            if (done) break;
+                            chunks.push(Buffer.from(value));
+                        }
+                        return Buffer.concat(chunks).toString('utf8');
+                    }
+                });
+            }
+        };
+        res.write = chunk => {
+            if (streamClosed || res.writableEnded) return false;
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+            try { streamController?.enqueue(new Uint8Array(buf)); } catch {}
+            return true;
+        };
+        res.end = chunk => {
+            if (chunk !== undefined && chunk !== null && !streamClosed) {
+                const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+                try { streamController?.enqueue(new Uint8Array(buf)); } catch {}
+            }
+            if (!headersSent) res.writeHead(200);
+            res.writableEnded = true;
+            if (!streamClosed) {
+                streamClosed = true;
+                try { streamController?.close(); } catch {}
+            }
+            init.signal?.removeEventListener?.('abort', onAbort);
+            res.emit('finish');
+        };
+
+        queueMicrotask(() => {
+            server.emit('request', req, res);
+            if (req.method !== 'GET' && req.method !== 'HEAD') {
+                queueMicrotask(() => {
+                    if (init.body !== undefined && init.body !== null) {
+                        req.emit('data', Buffer.from(String(init.body), 'utf8'));
+                    }
+                    req.emit('end');
+                });
+            }
+        });
+    });
+}
+
+function loadBrowserAcpStack({ WebSocketImpl, fetchImpl, acpPluginEnabled = true } = {}) {
     const pureSrc = readFileSync(new URL('../acp-protocol-pure.mjs', import.meta.url), 'utf8')
         .replace(/export\s+(const|function)\s+/g, '$1 ');
     const clientSrc = readFileSync(new URL('../acp-client.js', import.meta.url), 'utf8');
@@ -228,7 +349,9 @@ function loadBrowserAcpStack({ WebSocketImpl, acpPluginEnabled = true } = {}) {
         atob,
         AbortController,
         DOMException,
+        ReadableStream,
         WebSocket: WebSocketImpl || globalThis.WebSocket,
+        fetch: fetchImpl || globalThis.fetch,
         CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
         data: {
             db: { prefs: { experiments: { acpAgent: acpPluginEnabled } } },
@@ -242,8 +365,10 @@ function loadBrowserAcpStack({ WebSocketImpl, acpPluginEnabled = true } = {}) {
             location: { protocol: 'http:' },
             addEventListener() {},
             dispatchEvent() {},
+            CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
             toast: { show() {} },
-            WebSocket: WebSocketImpl || globalThis.WebSocket
+            WebSocket: WebSocketImpl || globalThis.WebSocket,
+            fetch: fetchImpl || globalThis.fetch
         }
     };
     sandbox.globalThis = sandbox;
@@ -293,6 +418,7 @@ test('acp-ws-bridge enforces auth, discovers models, streams >126B chunks, and r
         const healthJson = JSON.parse(healthBody);
         assert.equal(healthJson.ok, true);
         assert.equal(healthJson.authRequired, true);
+        assert.deepEqual(healthJson.transports, ['websocket', 'streamable-http']);
 
         const sandbox = loadBrowserAcpStack({ WebSocketImpl, acpPluginEnabled: true });
 
@@ -371,4 +497,153 @@ test('ACP plugin gating hides ACP profiles when disabled and allows key-less loc
     sandbox.data.db.prefs.experiments.acpAgent = true;
     assert.equal(sandbox.ai.listSelectableModels('advice.chat').length, 1);
     assert.equal(sandbox.ai.resolveTaskConfig('advice.chat').enabled, true);
+});
+
+test('acp-bridge supports pure HTTP Streamable HTTP (SSE + POST + DELETE + CORS) and automatic WS/HTTP fallback', async () => {
+    const token = 'streamable_secret_测试';
+    const bridge = createAcpBridgeServer({
+        host: '127.0.0.1',
+        port: 0,
+        path: '/acp',
+        token,
+        command: process.execPath,
+        args: ['-e', makeMockAcpScript()],
+        pingIntervalMs: 0,
+        quiet: true
+    });
+    const fetchImpl = createInMemoryBridgeFetch(bridge.server);
+    const WebSocketImpl = createInMemoryBridgeWebSocketClass(bridge.server);
+    const httpUrl = 'http://127.0.0.1:8787/acp';
+    const wsUrl = 'ws://127.0.0.1:8787/acp';
+
+    try {
+        // Preflight CORS check
+        const preflight = await fetchImpl(httpUrl, { method: 'OPTIONS' });
+        assert.equal(preflight.status, 204);
+        assert.equal(preflight.headers.get('access-control-expose-headers'), 'X-ACP-Client-Id');
+
+        const sandbox = loadBrowserAcpStack({ WebSocketImpl, fetchImpl, acpPluginEnabled: true });
+
+        // Wrong token must reject with 401 auth error without fallback
+        await assert.rejects(
+            () => sandbox.window.acpClient.discoverModels({ baseUrl: httpUrl, apiKey: 'wrong-token', timeoutMs: 5000 }),
+            /鉴权失败/
+        );
+
+        // Streamable HTTP model discovery + DELETE cleanup
+        const discovered = await sandbox.window.acpClient.discoverModels({ baseUrl: httpUrl, apiKey: token, timeoutMs: 5000 });
+        assert.deepEqual(Array.from(discovered, m => m.id), ['gemini-3-pro', 'gemini-3-flash']);
+
+        // Streamable HTTP streaming + warm session + permission round-trip
+        sandbox.ai.cfg.profiles = [
+            { id: 'acp_http', name: 'HTTPS ACP', provider: 'acp', baseUrl: httpUrl, model: 'gemini-3-flash', acpCwd: '.', enabled: true, archived: false }
+        ];
+        sandbox.ai.cfg.activeProfileId = 'acp_http';
+        sandbox.ai.keyMap = { acp_http: token };
+        sandbox.ai.models = discovered.map(m => ({ ...m, profileId: 'acp_http', provider: 'acp', enabled: true }));
+        await sandbox.ai.setTaskRoute('advice.chat', {
+            primary: { profileId: 'acp_http', modelId: 'gemini-3-flash' },
+            reasoningDepth: 'auto'
+        });
+
+        const streamed = [];
+        const res = await sandbox.ai.runStream(
+            'advice.chat',
+            [
+                { role: 'system', content: '结合档案' },
+                { role: 'user', content: '之前问题' },
+                { role: 'assistant', content: '之前回答' },
+                { role: 'user', content: 'HTTPS流式检查' }
+            ],
+            2000,
+            (delta, accumulated) => {
+                if (delta) streamed.push({ delta, accumulated });
+            },
+            { returnMeta: true }
+        );
+        assert.equal(res.meta.provider, 'acp');
+        assert.match(res.text, /^\[CTX_OK\]HTTPS流式检查:x{200}$/);
+        assert.ok(streamed.length >= 1);
+
+        sandbox.window.acpClient.requestPermissionFromUser = async () => ({
+            outcome: { outcome: 'selected', optionId: 'allow-once' }
+        });
+        const permReply = await sandbox.ai.run({
+            taskId: 'advice.chat',
+            messages: [{ role: 'user', content: 'NEED_PERM' }],
+            stream: false
+        });
+        assert.equal(permReply, 'PERM:allow-once');
+
+        // Query live remote model & thought level and sync to Coach route
+        const remoteEvents = [];
+        sandbox.window.addEventListener = (type, fn) => {
+            if (type === 'acp:remote-state') remoteEvents.push(fn);
+        };
+        const liveState = await sandbox.window.acpClient.fetchRemoteState({
+            profileId: 'acp_http',
+            baseUrl: httpUrl,
+            apiKey: token,
+            syncToLocal: true,
+            taskId: 'advice.chat'
+        });
+        assert.equal(liveState.currentModelId, 'gemini-3-pro');
+        assert.equal(liveState.currentThoughtLevel, 'medium');
+        assert.equal(liveState.mappedReasoningDepth, 'medium');
+        assert.equal(liveState.thoughtLevels.length, 4);
+        assert.equal(sandbox.ai.getTaskRoute('advice.chat').primary.modelId, 'gemini-3-pro');
+        assert.equal(sandbox.ai.getTaskRoute('advice.chat').reasoningDepth, 'medium');
+
+        // Live push config_option_update during turn updates cached remote state immediately
+        let pushedState = null;
+        sandbox.window.dispatchEvent = ev => {
+            if (ev?.type === 'acp:remote-state') pushedState = ev.detail;
+            for (const fn of remoteEvents) {
+                if (ev?.type === 'acp:remote-state') fn(ev);
+            }
+        };
+        await sandbox.ai.run({
+            taskId: 'advice.chat',
+            messages: [{ role: 'user', content: 'PUSH_CONFIG_UPDATE' }],
+            stream: false
+        });
+        assert.equal(pushedState?.currentModelId, 'gemini-3-flash');
+        assert.equal(pushedState?.currentThoughtLevel, 'high');
+        assert.equal(sandbox.window.acpClient.getCachedRemoteState('acp_http')?.currentThoughtLevel, 'high');
+
+        // Fallback test 1: wss/ws URL where 101 Upgrade fails (e.g. HTTP/2 fallback) -> automatically falls back to HTTP SSE/POST
+        class FailingWebSocket extends EventEmitter {
+            static CONNECTING = 0;
+            static OPEN = 1;
+            static CLOSED = 3;
+            constructor() {
+                super();
+                this.readyState = 0;
+                queueMicrotask(() => {
+                    this.readyState = 3;
+                    this.emit('error', new Error('101 upgrade rejected'));
+                    this.emit('close', { code: 1006 });
+                });
+            }
+            addEventListener(type, fn, opts) { if (opts?.once) this.once(type, fn); else this.on(type, fn); }
+            removeEventListener(type, fn) { this.off(type, fn); }
+            close() { this.readyState = 3; }
+        }
+        const wsToHttpSandbox = loadBrowserAcpStack({ WebSocketImpl: FailingWebSocket, fetchImpl, acpPluginEnabled: true });
+        const wsFallbackModels = await wsToHttpSandbox.window.acpClient.discoverModels({ baseUrl: wsUrl, apiKey: token, timeoutMs: 5000 });
+        assert.deepEqual(Array.from(wsFallbackModels, m => m.id), ['gemini-3-pro', 'gemini-3-flash']);
+
+        // Fallback test 2: http(s) URL where HTTP returns 404 (WS-only gateway) -> automatically falls back to WebSocket
+        const failingHttpFetch = async () => ({
+            ok: false,
+            status: 404,
+            headers: { get: () => null },
+            body: null
+        });
+        const httpToWsSandbox = loadBrowserAcpStack({ WebSocketImpl, fetchImpl: failingHttpFetch, acpPluginEnabled: true });
+        const httpFallbackModels = await httpToWsSandbox.window.acpClient.discoverModels({ baseUrl: httpUrl, apiKey: token, timeoutMs: 5000 });
+        assert.deepEqual(Array.from(httpFallbackModels, m => m.id), ['gemini-3-pro', 'gemini-3-flash']);
+    } finally {
+        await bridge.close();
+    }
 });

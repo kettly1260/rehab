@@ -67,7 +67,11 @@ export function createWorkoutWakeLock(env) {
                 state.sentinel = null;
                 state.sentinelToken = null;
             }
-            try { env.errorBus?.report?.('wakelock', e); } catch {}
+            if (e?.name === 'NotAllowedError') {
+                logOnce('[wakelock] Wake Lock permission denied');
+            } else {
+                try { env.errorBus?.report?.('wakelock', e); } catch {}
+            }
             return false;
         }
     }
@@ -84,7 +88,11 @@ export function createWorkoutWakeLock(env) {
         state.sentinelToken = null;
         if (!s?.release) return;
         try { await s.release(); } catch (e) {
-            try { env.errorBus?.report?.('wakelock', e); } catch {}
+            if (e?.name === 'NotAllowedError') {
+                logOnce('[wakelock] Wake Lock permission denied');
+            } else {
+                try { env.errorBus?.report?.('wakelock', e); } catch {}
+            }
         }
     }
 

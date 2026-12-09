@@ -74,7 +74,11 @@
                 state.sentinelToken = null;
                 renderStatus();
             }
-            try { errorBus?.report?.('wakelock', e); } catch {}
+            if (e?.name === 'NotAllowedError') {
+                logOnce('[wakelock] Wake Lock permission denied');
+            } else {
+                try { errorBus?.report?.('wakelock', e); } catch {}
+            }
             return false;
         }
     }
@@ -92,7 +96,11 @@
         renderStatus();
         if (!s?.release) return;
         try { await s.release(); } catch (e) {
-            try { errorBus?.report?.('wakelock', e); } catch {}
+            if (e?.name === 'NotAllowedError') {
+                logOnce('[wakelock] Wake Lock permission denied');
+            } else {
+                try { errorBus?.report?.('wakelock', e); } catch {}
+            }
         }
     }
 

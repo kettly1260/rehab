@@ -4,23 +4,25 @@
 
     function n0(v) { return +v || 0; }
 
-    function taskSort(task) {
-        const order = { 'in-progress': 0, todo: 1, done: 2, skipped: 3 };
-        return order[task?.status] ?? 9;
-    }
+    const ORDER = { 'in-progress': 0, todo: 1, done: 2, skipped: 3 };
+    function taskSort(t) { return ORDER[t?.status] ?? 9; }
 
     function taskSpecText(task = {}) {
-        const spec = task.spec || {};
-        const reps = Number(spec.reps || 0);
-        const work = Number(spec.work || 0);
-        const main = reps > 0 ? `每组${reps}次` : work > 0 ? `每次${work}秒` : '参数不完整';
-        const details = [
-            Number(spec.repRest || 0) > 0 ? `次休${Number(spec.repRest || 0)}秒` : '',
-            Number(spec.actionRest || 0) > 0 ? `组休${Number(spec.actionRest || 0)}秒` : '',
-            spec.isAlt ? '双侧交替' : ''
-        ].filter(Boolean);
-        const category = task.category === 'warmup' ? '热身' : task.category === 'cooldown' ? '拉伸' : '主训练';
-        return `${category} · ${Number(spec.sets || 1)}组 · ${main}${details.length ? ` · ${details.join(' · ')}` : ''}`;
+        const s = task.spec || {};
+        const sets = Math.max(1, n0(s.sets) || 1), reps = n0(s.reps), work = n0(s.work);
+        const cat = task.category === 'warmup' ? '热身' : task.category === 'cooldown' ? '拉伸' : '主训练';
+        if (task.invalidSpec || !task.spec || (reps <= 0 && work <= 0)) return `${cat}${task.spec ? ` · ${sets}组` : ''} · 待补充剂量`;
+        const m = String(s.mode || ''), hold = m ? (m === 'hold' || m === 'alt-hold') : (work > 0 && reps <= 1);
+        const main = hold ? (reps > 1 ? `每组${reps}×${work}秒` : `每次${work}秒`) : `每组${reps}次`;
+        const w = n0(s.weight), wu = { lb: 'lb', band: '档' }[s.weightUnit] || 'kg', rpe = n0(s.targetRpe);
+        const d = [
+            w > 0 ? `负荷${w}${wu}` : '',
+            rpe >= 1 ? `目标RPE ${rpe}` : '',
+            n0(s.repRest) > 0 ? `次休${n0(s.repRest)}秒` : '',
+            n0(s.actionRest) > 0 ? `组休${n0(s.actionRest)}秒` : '',
+            (s.isAlt || m.startsWith('alt-')) ? '双侧交替' : ''
+        ].filter(Boolean).join(' · ');
+        return `${cat} · ${sets}组 · ${main}${d ? ` · ${d}` : ''}`;
     }
 
     function planTypeMeta(type = 'rehab', title = '') {
@@ -113,31 +115,20 @@
             return readTodayPlans(this, date ?? todayKey(this));
         },
 
-        completionRate(plan) {
-            return completionRate(plan);
-        },
+        completionRate,
 
         aggregateCompletionRate(plans) {
-            return aggregateCompletionRate(plans == null ? this.getTodayDailyPlans?.() || [] : plans);
+            return aggregateCompletionRate(plans ?? this.getTodayDailyPlans());
         },
 
-        planTypeMeta(type, title) {
-            return planTypeMeta(type, title);
-        },
+        planTypeMeta,
 
         renderPlanIntakeRing(summary) {
-            summary = ths(this, summary);
-            const m = summary.macros || {};
-            const g = summary.goals || {};
-            const intake = n0(summary.intake);
-            const goalCal = n0(g.cal || this.db?.health?.dietGoal?.dailyCal);
-            const displayPercent = goalCal ? Math.max(0, Math.round(intake / goalCal * 100)) : 0;
-            const ringProgress = Math.min(100, displayPercent);
-            if (!goalCal) {
-                return '<div class="ring ring-diet"><span class="ring-motion-aura" aria-hidden="true"></span><div><b>--</b><small>饮食</small></div></div>';
-            }
+            const s = ths(this, summary), m = s.macros || {}, g = s.goals || {}, intake = n0(s.intake), goalCal = n0(g.cal);
+            const pct = goalCal ? Math.max(0, Math.round(intake / goalCal * 100)) : 0;
+            if (!goalCal) return '<div class="ring ring-diet"><span class="ring-motion-aura" aria-hidden="true"></span><div><b>--</b><small>饮食</small></div></div>';
             const st = (v, t, b) => b + Math.min(120, this.ratio(n0(v), n0(t)) * 1.2);
-            return `<div class="ring ring-diet" style="--progress:${ringProgress};--pro-stop:${st(m.pro, g.pro, 0)}deg;--carb-stop:${st(m.carb, g.carb, 120)}deg;--fat-stop:${st(m.fat, g.fat, 240)}deg"><span class="ring-motion-aura" aria-hidden="true"></span><div><b>${displayPercent}%</b><small>饮食</small><em>${intake}/${goalCal}</em></div></div>`;
+            return `<div class="ring ring-diet" style="--progress:${Math.min(100, pct)};--pro-stop:${st(m.pro, g.pro, 0)}deg;--carb-stop:${st(m.carb, g.carb, 120)}deg;--fat-stop:${st(m.fat, g.fat, 240)}deg"><span class="ring-motion-aura" aria-hidden="true"></span><div><b>${pct}%</b><small>饮食</small><em>${intake}/${goalCal}</em></div></div>`;
         },
 
         switchTodayOverviewTab(tab, triggerEl) {
@@ -163,41 +154,22 @@
         },
 
         renderPlanTodaySection(summary) {
-            const todayPlans = this.getTodayDailyPlans();
-            const aggregate = this.aggregateCompletionRate(todayPlans);
-            const streakDays = this.computeStreakDays?.() || 0;
-            const pain = latestPainFeedback(todayPlans);
-            const recoveryIndex = typeof this.recoveryIndex === 'function'
-                ? Number(this.recoveryIndex(this.db))
-                : (typeof window.planAnalytics?.recoveryIndex === 'function' ? Number(window.planAnalytics.recoveryIndex(this.db)) : NaN);
-            const hasRecovery = Number.isFinite(recoveryIndex);
-            const boundedRecovery = hasRecovery ? Math.max(0, Math.min(100, Math.round(recoveryIndex))) : null;
-            const status = hasRecovery
-                ? (boundedRecovery >= 80 ? '恢复状态良好' : boundedRecovery >= 60 ? '恢复状态一般' : '建议优先恢复')
-                : '数据不足';
-            const hint = hasRecovery
-                ? (boundedRecovery >= 80 ? '可按计划训练，避免额外加量' : boundedRecovery >= 60 ? '建议保持中等强度并关注反馈' : '今天优先轻量训练或休息')
-                : '完成首次训练或记录后生成恢复评估';
+            const plans = this.getTodayDailyPlans(), agg = aggregateCompletionRate(plans), streakDays = this.computeStreakDays?.() || 0, pain = latestPainFeedback(plans);
+            const ri = Number((typeof this.recoveryIndex === 'function' ? this.recoveryIndex(this.db) : window.planAnalytics?.recoveryIndex?.(this.db)) ?? NaN);
+            const hasRec = Number.isFinite(ri), rec = hasRec ? Math.max(0, Math.min(100, Math.round(ri))) : null;
+            const status = hasRec ? (rec >= 80 ? '恢复状态良好' : rec >= 60 ? '恢复状态一般' : '建议优先恢复') : '数据不足';
+            const hint = hasRec ? (rec >= 80 ? '可按计划训练，避免额外加量' : rec >= 60 ? '建议保持中等强度并关注反馈' : '今天优先轻量训练或休息') : '完成首次训练或记录后生成恢复评估';
 
-            const s = ths(this, summary);
-            const m = s.macros || {};
-            const g = s.goals || {};
-            const intake = n0(s.intake);
-            const pro = n0(m.pro);
-            const goalCal = n0(g.cal || this.db?.health?.dietGoal?.dailyCal);
+            const s = ths(this, summary), m = s.macros || {}, g = s.goals || {}, intake = n0(s.intake), pro = n0(m.pro), goalCal = n0(g.cal);
             const statusMainVal = intake ? `${Math.round(intake)}` : '0';
             const statusMainLabel = goalCal ? `摄入 / ${goalCal} kcal` : '今日摄入 kcal';
-            const statusHint = goalCal
-                ? (intake > 0
-                    ? `已完成目标 ${Math.min(999, Math.round((intake / goalCal) * 100))}% · 蛋白 ${Math.round(pro)}g`
-                    : `今日目标 ${goalCal} kcal，点击右下角＋号记录饮食`)
-                : '点击右下角＋号快速记录饮食、运动与体重';
+            const statusHint = goalCal ? (intake > 0 ? `已完成目标 ${Math.min(999, Math.round((intake / goalCal) * 100))}% · 蛋白 ${Math.round(pro)}g` : `今日目标 ${goalCal} kcal，点击右下角＋号记录饮食`) : '点击右下角＋号快速记录饮食、运动与体重';
 
             const activeTab = this._todayOverviewTab === 'recovery' ? 'recovery' : 'status';
             const isStatus = activeTab === 'status';
             const isRec = activeTab === 'recovery';
 
-            return `<section class="hero today-readiness-card" data-overview-tab="${activeTab}" aria-label="${isStatus ? '今日状态' : '今日恢复'}"><div class="today-overview-bar"><div class="today-overview-tabs" role="tablist" aria-label="今日概览切换"><button type="button" role="tab" class="today-overview-tab ${isStatus ? 'is-active' : ''}" aria-selected="${isStatus}" data-overview-tab="status" onclick="data.switchTodayOverviewTab('status', this)">今日状态</button><button type="button" role="tab" class="today-overview-tab ${isRec ? 'is-active' : ''}" aria-selected="${isRec}" data-overview-tab="recovery" onclick="data.switchTodayOverviewTab('recovery', this)">今日恢复</button></div></div><div class="today-overview-pane today-status-strip ${isStatus ? 'is-active' : ''}" data-overview-pane="status"${isStatus ? '' : ' hidden'}><div class="today-readiness-head"><div><div class="today-status-label sr-only">今日状态</div><div class="today-readiness-main"><strong class="today-readiness-score">${statusMainVal}</strong><span class="today-readiness-status">${statusMainLabel}</span></div><p>${statusHint}</p></div></div><div class="today-readiness-meta today-status-metrics"><span><small>计划任务</small><b>${aggregate.total ? `${aggregate.done}/${aggregate.total}` : '--'}</b></span><span><small>${goalCal ? `摄入 / ${goalCal} kcal` : '摄入 kcal'}</small><b>${intake ? Math.round(intake) : '--'}</b></span><span><small>蛋白</small><b>${pro ? `${Math.round(pro)}g` : '--'}</b></span></div></div><div class="today-overview-pane ${isRec ? 'is-active' : ''}" data-overview-pane="recovery"${isRec ? '' : ' hidden'}><div class="today-readiness-head"><div><div class="hero-label sr-only">今日恢复</div><div class="today-readiness-main"><strong class="today-readiness-score">${hasRecovery ? boundedRecovery : '—'}</strong><span class="today-readiness-status">${status}</span></div><p>${hint}</p></div></div><div class="today-readiness-meta"><span><small>连续训练</small><b>${streakDays ? `${streakDays} 天` : '0 天'}</b></span><span><small>疼痛反馈</small><b>${Number.isFinite(pain) ? `${pain}/10` : '未记录'}</b></span><span><small>计划完成</small><b>${aggregate.total ? `${aggregate.done}/${aggregate.total}` : '未安排'}</b></span></div></div></section>`;
+            return `<section class="hero today-readiness-card" data-overview-tab="${activeTab}" aria-label="${isStatus ? '今日状态' : '今日恢复'}"><div class="today-overview-bar"><div class="today-overview-tabs" role="tablist" aria-label="今日概览切换"><button type="button" role="tab" class="today-overview-tab ${isStatus ? 'is-active' : ''}" aria-selected="${isStatus}" data-overview-tab="status" onclick="data.switchTodayOverviewTab('status', this)">今日状态</button><button type="button" role="tab" class="today-overview-tab ${isRec ? 'is-active' : ''}" aria-selected="${isRec}" data-overview-tab="recovery" onclick="data.switchTodayOverviewTab('recovery', this)">今日恢复</button></div></div><div class="today-overview-pane today-status-strip ${isStatus ? 'is-active' : ''}" data-overview-pane="status"${isStatus ? '' : ' hidden'}><div class="today-readiness-head"><div><div class="today-status-label sr-only">今日状态</div><div class="today-readiness-main"><strong class="today-readiness-score">${statusMainVal}</strong><span class="today-readiness-status">${statusMainLabel}</span></div><p>${statusHint}</p></div></div><div class="today-readiness-meta today-status-metrics"><span><small>计划任务</small><b>${agg.total ? `${agg.done}/${agg.total}` : '--'}</b></span><span><small>${goalCal ? `摄入 / ${goalCal} kcal` : '摄入 kcal'}</small><b>${intake ? Math.round(intake) : '--'}</b></span><span><small>蛋白</small><b>${pro ? `${Math.round(pro)}g` : '--'}</b></span></div></div><div class="today-overview-pane ${isRec ? 'is-active' : ''}" data-overview-pane="recovery"${isRec ? '' : ' hidden'}><div class="today-readiness-head"><div><div class="hero-label sr-only">今日恢复</div><div class="today-readiness-main"><strong class="today-readiness-score">${hasRec ? rec : '—'}</strong><span class="today-readiness-status">${status}</span></div><p>${hint}</p></div></div><div class="today-readiness-meta"><span><small>连续训练</small><b>${streakDays ? `${streakDays} 天` : '0 天'}</b></span><span><small>疼痛反馈</small><b>${Number.isFinite(pain) ? `${pain}/10` : '未记录'}</b></span><span><small>计划完成</small><b>${agg.total ? `${agg.done}/${agg.total}` : '未安排'}</b></span></div></div></section>`;
         },
 
         renderTodayV6PlanCard() {
@@ -205,7 +177,7 @@
             const selected = selectedPlan(this, todayPlans);
             const headActions = (primaryAction) => `<span class="today-plan-head-actions"><button class="today-weekly-plan-btn" aria-label="近期计划" type="button" onclick="data.openPlanWeeklySheet()">近期计划</button>${primaryAction}</span>`;
             if (!selected) {
-                return `<div class="sect-head"><span class="t">今日计划</span>${headActions('')}</div><div class="glass-card plan-card today-plan-empty" aria-label="当前训练计划"><div><div class="pn">今天还没有训练计划</div><div class="plan-meta">创建计划，或让 AI 根据当前目标安排今天的训练。</div></div><div class="plan-actions"><button class="today-primary-launch md-btn md-btn-filled" type="button" onclick="data.openNewPlanSheet()"><span class="material-symbols-rounded">add</span>创建计划</button><button class="md-btn md-btn-text" type="button" onclick="data.openPlanTodayAiSheet()"><span class="material-symbols-rounded">psychology</span>AI 安排</button></div></div>`;
+                return `<div class="sect-head"><span class="t">今日计划</span>${headActions('')}</div><div class="glass-card plan-card today-plan-empty" aria-label="当前训练计划"><div><div class="pn">今天还没有训练计划</div><div class="plan-meta">创建手动计划，或让 AI 安排今日训练。</div></div><div class="plan-actions"><button class="today-primary-launch md-btn md-btn-filled" type="button" onclick="data.openNewPlanSheet()"><span class="material-symbols-rounded">add</span>手动创建计划</button><button class="md-btn md-btn-tonal today-plan-ai-btn" type="button" onclick="data.openPlanTodayAiSheet()"><span class="material-symbols-rounded">auto_awesome</span>AI 安排</button></div></div>`;
             }
             const plan = selected;
             const planMeta = this.planTypeMeta(plan.type || 'rehab', plan.title);
@@ -219,32 +191,19 @@
                 return `<button type="button" role="tab" aria-selected="${active}" class="${active ? 'is-active' : ''}" onclick="data.selectTodayPlan('${item.id}')">${esc(item.title || meta.label)}</button>`;
             }).join('')}</div>` : '';
             const visible = items.slice(0, 3);
-            let primaryActionHtml = '';
-            if (window.workout?.isPlaying) {
-                primaryActionHtml = '<button class="today-primary-launch md-btn md-btn-filled" type="button" onclick="ui.tab(\'workout\', document.querySelector(\'[data-tab=workout]\'))"><span class="material-symbols-rounded">play_circle</span>继续进行中训练</button>';
-            } else if (current) {
-                primaryActionHtml = `<button class="today-primary-launch md-btn md-btn-filled" type="button" onclick="data.handlePlanTaskTap('${plan.id}','${current.id}')"><span class="material-symbols-rounded">play_arrow</span>开始今日训练</button>`;
-            } else {
-                primaryActionHtml = `<button class="today-primary-launch md-btn md-btn-tonal" type="button" onclick="data.openPlanTaskDrawer('${plan.id}')"><span class="material-symbols-rounded">visibility</span>查看今日训练</button>`;
-            }
+            const primaryActionHtml = this.renderTodayPrimaryAction(plan);
             return `<div class="sect-head"><span class="t">今日计划</span>${headActions(`<button class="a" onclick="data.openPlanTaskDrawer('${plan.id}')" type="button">查看全部</button>`)}</div>${switcher}<div class="glass-card plan-card today-plan-list" aria-label="当前训练计划 · ${esc(plan.title || planMeta.label)}">${visible.length ? visible.map((item, index) => {
                 const done = item.status === 'done';
                 const active = current && item.id === current.id;
                 const status = done ? '已完成' : active ? '待完成' : item.status === 'skipped' ? '已跳过' : '待开始';
                 return `<button class="today-plan-row ${done ? 'is-done' : ''} ${active ? 'is-current' : ''}" type="button" onclick="data.openPlanTaskDrawer('${plan.id}')"><span class="today-plan-index">${done ? '<span class="material-symbols-rounded">check</span>' : index + 1}</span><span class="today-plan-copy"><b>${esc(item.name || `训练动作 ${index + 1}`)}</b><small>${esc(taskSpecText(item))}</small></span><span class="today-plan-state">${status}</span></button>`;
-            }).join('') : `<div class="today-plan-no-items"><b>${esc(plan.title || planMeta.label)}</b><span>计划暂无可执行动作</span></div>`}<div class="today-plan-foot"><span>${items.length > 3 ? `显示 3/${items.length} · ${esc(planMeta.label)}` : esc(planMeta.label)}</span><span>${completion.done}/${completion.total || 0} 完成</span></div><div class="today-plan-primary-wrap">${primaryActionHtml}</div></div>`;
+            }).join('') : `<div class="today-plan-no-items"><b>${esc(plan.title || planMeta.label)}</b><span>计划暂无可执行动作</span></div>`}<div class="today-plan-foot"><span>${items.length > 3 ? `显示 3/${items.length} · ${esc(planMeta.label)}` : esc(planMeta.label)}</span><span>${completion.done}/${completion.total || 0} 完成</span></div><div class="today-plan-primary-wrap">${primaryActionHtml}<button class="md-btn md-btn-tonal today-plan-ai-btn" type="button" onclick="data.openPlanTodayAiSheet()"><span class="material-symbols-rounded">auto_awesome</span>AI 调整今日计划</button></div></div>`;
         },
 
         renderTodayV6DietCard(summary) {
-            summary = ths(this, summary);
-            const m = summary.macros || {};
-            const g = summary.goals || {};
-            const intake = n0(summary.intake);
-            const pro = n0(m.pro);
-            const goalCal = n0(g.cal || this.db?.health?.dietGoal?.dailyCal);
-            const todayPlans = this.getTodayDailyPlans();
-            const aggregate = this.aggregateCompletionRate(todayPlans);
-            return `<section class="glass-card today-status-strip" aria-label="今日状态"><div class="today-status-label">今日状态</div><div class="today-status-metrics"><span><b>${aggregate.total ? `${aggregate.done}/${aggregate.total}` : '--'}</b><small>计划任务</small></span><span><b>${intake ? Math.round(intake) : '--'}</b><small>${goalCal ? `摄入 / ${goalCal} kcal` : '摄入 kcal'}</small></span><span><b>${pro ? `${Math.round(pro)}g` : '--'}</b><small>蛋白</small></span></div></section>`;
+            const s = ths(this, summary), m = s.macros || {}, g = s.goals || {}, intake = n0(s.intake), pro = n0(m.pro), goalCal = n0(g.cal);
+            const agg = this.aggregateCompletionRate();
+            return `<section class="glass-card today-status-strip" aria-label="今日状态"><div class="today-status-label">今日状态</div><div class="today-status-metrics"><span><b>${agg.total ? `${agg.done}/${agg.total}` : '--'}</b><small>计划任务</small></span><span><b>${intake ? Math.round(intake) : '--'}</b><small>${goalCal ? `摄入 / ${goalCal} kcal` : '摄入 kcal'}</small></span><span><b>${pro ? `${Math.round(pro)}g` : '--'}</b><small>蛋白</small></span></div></section>`;
         },
 
         renderTodayActionDock() {
@@ -262,13 +221,12 @@
             return `<section class="glass-card today-trend-card today-trend-compact" aria-label="训练完成趋势"><div class="today-trend-head"><b>训练完成趋势</b><span class="today-trend-badge">暂无数据</span></div><p class="today-trend-compact-hint">连续完成多天训练计划后将在此生成完成率走势图</p></section>`;
         },
 
-        renderTodayPrimaryAction() {
+        renderTodayPrimaryAction(prefPlan = null) {
             if (window.workout?.isPlaying) {
                 return '<button class="today-primary-launch md-btn md-btn-filled" type="button" onclick="ui.tab(\'workout\', document.querySelector(\'[data-tab=workout]\'))"><span class="material-symbols-rounded">play_circle</span>继续进行中训练</button>';
             }
-            const plans = this.getTodayDailyPlans();
-            const plan = selectedPlan(this, plans);
-            if (!plan) return '<button class="today-primary-launch md-btn md-btn-filled" type="button" onclick="data.openNewPlanSheet()"><span class="material-symbols-rounded">add</span>创建计划</button>';
+            const plan = prefPlan || selectedPlan(this, this.getTodayDailyPlans());
+            if (!plan) return '<button class="today-primary-launch md-btn md-btn-filled" type="button" onclick="data.openNewPlanSheet()"><span class="material-symbols-rounded">add</span>手动创建计划</button>';
             const items = (plan.items || []).filter((item) => item && !item.deleted).sort((a, b) => taskSort(a) - taskSort(b));
             const current = items.find((item) => item.status === 'in-progress') || items.find((item) => item.status === 'todo');
             if (current) return `<button class="today-primary-launch md-btn md-btn-filled" type="button" onclick="data.handlePlanTaskTap('${plan.id}','${current.id}')"><span class="material-symbols-rounded">play_arrow</span>开始今日训练</button>`;
@@ -285,8 +243,7 @@
             greetLine.textContent = name ? `${greet}，${name}` : greet;
             if (greetSub) {
                 const now = new Date();
-                const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-                greetSub.textContent = `${now.getMonth() + 1}月${now.getDate()}日 · ${weekdays[now.getDay()]}`;
+                greetSub.textContent = `${now.getMonth() + 1}月${now.getDate()}日 · 周${'日一二三四五六'[now.getDay()]}`;
             }
         },
 

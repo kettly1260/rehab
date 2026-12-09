@@ -515,6 +515,12 @@ test('E-T19: lazy workoutState absence still recognizes strict strength/cardio j
     });
     assert.equal(strength.appUpdate.getUpdateBlockReason(), 'active-session');
 
+    const strengthV2 = createHarness({
+        workoutStatePresent: false,
+        journal: validStrengthJournal({ schemaVersion: 2 })
+    });
+    assert.equal(strengthV2.appUpdate.getUpdateBlockReason(), 'active-session');
+
     const cardio = createHarness({
         workoutStatePresent: false,
         journal: validStrengthJournal({
@@ -529,7 +535,7 @@ test('E-T19: lazy workoutState absence still recognizes strict strength/cardio j
 test('E-T20: lazy workoutState absence deletes journals that fail strict schema', () => {
     const future = new Date(Date.now() + 60_000).toISOString();
     const invalidJournals = [
-        validStrengthJournal({ schemaVersion: 2 }),
+        validStrengthJournal({ schemaVersion: 3 }),
         validStrengthJournal({ journal: 'other' }),
         validStrengthJournal({ mode: 'other' }),
         validStrengthJournal({ totalSec: '12' }),

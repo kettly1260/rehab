@@ -19,6 +19,43 @@ function fromBase64Url(encoded) {
     return bytes;
 }
 
+export function resolveAcpTransport(rawUrl, pageProtocol = '') {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) {
+        throw new Error('请填写远程 ACP 地址（https:// 或 wss://）');
+    }
+    let url;
+    try {
+        url = new URL(trimmed);
+    } catch {
+        throw new Error('远程 ACP 地址格式无效，请输入完整的 https:// 或 wss:// 地址');
+    }
+    if (!['ws:', 'wss:', 'http:', 'https:'].includes(url.protocol)) {
+        throw new Error('远程 ACP 仅支持 https://、wss://、http:// 或 ws:// 地址');
+    }
+    if (url.pathname.length > 1) {
+        url.pathname = url.pathname.replace(/\/+$/, '') || '/';
+    }
+    if (String(pageProtocol || '').toLowerCase() === 'https:' && (url.protocol === 'ws:' || url.protocol === 'http:')) {
+        throw new Error('当前页面为 HTTPS，浏览器禁止明文连接，请使用 https:// 或 wss:// 安全地址');
+    }
+    const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
+    const isSecure = url.protocol === 'https:' || url.protocol === 'wss:';
+    const httpUrlObj = new URL(url.toString());
+    httpUrlObj.protocol = isSecure ? 'https:' : 'http:';
+    const wsUrlObj = new URL(url.toString());
+    wsUrlObj.protocol = isSecure ? 'wss:' : 'ws:';
+    const httpUrl = httpUrlObj.toString();
+    const wsUrl = wsUrlObj.toString();
+    return {
+        primary: isHttp ? 'http' : 'ws',
+        fallback: isHttp ? 'ws' : 'http',
+        httpUrl,
+        wsUrl,
+        canonicalUrl: isHttp ? httpUrl : wsUrl
+    };
+}
+
 export function normalizeAcpEndpointUrl(rawUrl, pageProtocol = '') {
     const trimmed = String(rawUrl || '').trim();
     if (!trimmed) {
@@ -42,6 +79,37 @@ export function normalizeAcpEndpointUrl(rawUrl, pageProtocol = '') {
         throw new Error('当前页面为 HTTPS，浏览器禁止连接明文 ws://，请使用 wss:// 安全隧道地址');
     }
     return url.toString();
+}
+
+export function parseSseChunk(buffer = '') {
+    const raw = String(buffer || '');
+    const hasTrailingCr = raw.endsWith('\r');
+    const body = (hasTrailingCr ? raw.slice(0, -1) : raw).replace(/\r\n/g, '\n');
+    const holdTail = hasTrailingCr ? '\r' : '';
+    const parts = body.split('\n\n');
+    const incomplete = parts.pop() ?? '';
+    const rest = `${incomplete}${holdTail}`;
+    const events = [];
+    for (const block of parts) {
+        if (!block) continue;
+        let event = 'message';
+        let id = '';
+        const dataLines = [];
+        for (const line of block.split('\n')) {
+            if (!line || line.startsWith(':')) continue;
+            const colonIdx = line.indexOf(':');
+            const field = colonIdx >= 0 ? line.slice(0, colonIdx) : line;
+            let value = colonIdx >= 0 ? line.slice(colonIdx + 1) : '';
+            if (value.startsWith(' ')) value = value.slice(1);
+            if (field === 'event') event = value || 'message';
+            else if (field === 'data') dataLines.push(value);
+            else if (field === 'id') id = value;
+        }
+        if (dataLines.length) {
+            events.push({ event, data: dataLines.join('\n'), id });
+        }
+    }
+    return { events, rest };
 }
 
 export function encodeAcpTokenSubprotocol(token = '') {
@@ -183,6 +251,74 @@ export function extractDiscoveredAcpModels(initResult = {}, sessionResult = {}) 
     return collected;
 }
 
+export function mapAcpThoughtToReasoningDepth(rawLevel = '') {
+    const val = String(rawLevel || '').trim().toLowerCase();
+    if (!val) return '';
+    if (['off', 'none', 'disabled', 'disable', '0', 'false'].includes(val)) return 'off';
+    if (['low', 'minimal', 'min', 'light', 'fast'].includes(val)) return 'low';
+    if (['medium', 'med', 'normal', 'balanced', 'standard', 'default'].includes(val)) return 'medium';
+    if (['high', 'max', 'maximum', 'xhigh', 'extra_high', 'extra-high', 'deep', 'extended'].includes(val)) return 'high';
+    if (val === 'auto') return 'auto';
+    return '';
+}
+
+export function extractAcpRemoteState(initResult = {}, sessionResult = {}) {
+    const models = extractDiscoveredAcpModels(initResult, sessionResult);
+    const configOptions = Array.isArray(sessionResult?.configOptions) ? sessionResult.configOptions : [];
+    const modelOpt = configOptions.find(opt =>
+        opt && (opt.category === 'model' || opt.id === 'model' || opt.id === 'model_id')
+    );
+    const thoughtOpt = configOptions.find(opt =>
+        opt && (opt.category === 'thought_level' || /^(thought_level|reasoning|thinking)/i.test(String(opt.id || '')))
+    );
+
+    const hasModelInfo = Boolean(modelOpt || Array.isArray(sessionResult?.models?.availableModels));
+    const currentModelId = String(
+        modelOpt?.currentValue
+        ?? modelOpt?.value
+        ?? sessionResult?.models?.currentModelId
+        ?? (hasModelInfo && models.length === 1 ? models[0].id : '')
+    ).trim();
+    const matchedModel = models.find(m => m.id === currentModelId);
+    const currentModelName = matchedModel?.displayName || currentModelId;
+
+    const thoughtConfigId = String(thoughtOpt?.id || '').trim();
+    const thoughtLevels = [];
+    const seenThought = new Set();
+    if (thoughtOpt) {
+        for (const item of flattenConfigOptions(thoughtOpt.options)) {
+            const value = String(item.value ?? item.id ?? '').trim();
+            if (!value || seenThought.has(value)) continue;
+            seenThought.add(value);
+            thoughtLevels.push({
+                value,
+                label: String(item.name ?? item.label ?? item.title ?? value).trim() || value,
+                description: String(item.description || '').trim(),
+                mappedDepth: mapAcpThoughtToReasoningDepth(value)
+            });
+        }
+    }
+    const currentThoughtLevel = String(thoughtOpt?.currentValue ?? thoughtOpt?.value ?? '').trim();
+    const matchedThought = thoughtLevels.find(item => item.value === currentThoughtLevel);
+    const currentThoughtLabel = matchedThought?.label || currentThoughtLevel;
+    const mappedReasoningDepth = mapAcpThoughtToReasoningDepth(currentThoughtLevel);
+    const agentName = String(initResult?.agentInfo?.title || initResult?.agentInfo?.name || 'Antigravity ACP').trim();
+
+    return {
+        agentName,
+        hasModelInfo,
+        hasThoughtInfo: Boolean(thoughtOpt),
+        currentModelId,
+        currentModelName,
+        currentThoughtLevel,
+        currentThoughtLabel,
+        mappedReasoningDepth,
+        thoughtConfigId,
+        thoughtLevels,
+        models
+    };
+}
+
 export function resolveAcpModelSwitchCalls(sessionResult = {}, targetModelId = '', reasoningDepth = 'auto') {
     const calls = [];
     const wantedModel = String(targetModelId || '').trim();
@@ -217,7 +353,8 @@ export function resolveAcpModelSwitchCalls(sessionResult = {}, targetModelId = '
         );
         if (thoughtOpt) {
             const items = flattenConfigOptions(thoughtOpt.options);
-            const matched = items.find(item => String(item.value ?? item.id ?? '').toLowerCase() === depth);
+            const matched = items.find(item => String(item.value ?? item.id ?? '').toLowerCase() === depth)
+                || items.find(item => mapAcpThoughtToReasoningDepth(item.value ?? item.id ?? '') === depth);
             if (matched) {
                 const nextValue = matched.value ?? matched.id;
                 if ((thoughtOpt.currentValue ?? thoughtOpt.value) !== nextValue) {
@@ -327,12 +464,20 @@ export function extractAcpSessionUpdate(params = {}) {
             status: String(update.status || '')
         };
     }
+    if (kind === 'config_option_update' || kind === 'config_options_update') {
+        const configOptions = Array.isArray(update.configOptions)
+            ? update.configOptions
+            : (Array.isArray(params?.configOptions) ? params.configOptions : []);
+        return { kind: 'config', configOptions };
+    }
     return { kind: 'other', rawKind: kind };
 }
 
 if (typeof window !== 'undefined') {
     window.acpProtocolPure = {
+        resolveAcpTransport,
         normalizeAcpEndpointUrl,
+        parseSseChunk,
         encodeAcpTokenSubprotocol,
         decodeAcpTokenSubprotocol,
         createJsonRpcRequest,
@@ -340,6 +485,8 @@ if (typeof window !== 'undefined') {
         createJsonRpcResponse,
         createJsonRpcError,
         parseJsonRpcMessage,
+        mapAcpThoughtToReasoningDepth,
+        extractAcpRemoteState,
         extractDiscoveredAcpModels,
         resolveAcpModelSwitchCalls,
         buildAcpPromptBlocks,

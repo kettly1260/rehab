@@ -337,6 +337,16 @@ test('plan-ui waits for routine-plan before replaying a cold-start task tap', as
     const load = harness.api.loadScript('plan-ui');
     await flushMicrotasks();
 
+    assert.equal(harness.nodesFor('plan-ui').length, 0);
+    for (let pass = 0; pass < 5 && harness.nodesFor('routine-plan').length === 0; pass += 1) {
+        for (const node of harness.appended) {
+            if (/training-(dose|catalog|migration)-pure\.js/.test(String(node.src || ''))) {
+                node.onload?.();
+            }
+        }
+        await flushMicrotasks();
+    }
+
     assert.equal(
         harness.nodesFor('routine-plan').length,
         1,

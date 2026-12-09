@@ -623,13 +623,18 @@
 }
 
 .rehab-v7-shell #today .today-plan-primary-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     margin-top: 0.75rem;
     padding-top: 0.75rem;
     border-top: 1px solid var(--v7-row-divider);
 }
 
 .rehab-v7-shell #today .today-plan-primary-wrap .today-primary-launch {
-    width: 100%;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
     margin: 0;
     min-height: 2.875rem;
     display: inline-flex;
@@ -640,6 +645,26 @@
     font-weight: var(--v7-weight-semibold);
     border-radius: var(--v7-radius-pill);
     box-shadow: var(--v7-shadow-2);
+}
+
+.rehab-v7-shell #today .today-plan-ai-btn {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 2.875rem;
+    margin: 0;
+    padding-inline: 0.875rem;
+    border-radius: var(--v7-radius-pill);
+    font-size: var(--v7-type-xs);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3125rem;
+    white-space: nowrap;
+}
+
+.rehab-v7-shell #today .today-plan-empty .today-plan-ai-btn {
+    min-height: 2.5rem;
+    height: 2.5rem;
 }
 
 .rehab-v7-shell #today .today-plan-empty .plan-actions .today-primary-launch {

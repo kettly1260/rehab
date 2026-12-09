@@ -11,6 +11,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stat } from 'node:fs/promises';
+import { launchAuditBrowser } from '../test/helpers/browser-launch.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(__filename), '..');
@@ -267,8 +268,7 @@ async function main() {
     const pw = loadPlaywright();
     const chromium = pw.chromium || pw.default?.chromium;
     if (!chromium?.launch) throw new Error('playwright.chromium unavailable');
-    const channel = process.env.AUDIT_CHANNEL || 'msedge';
-    const browser = await chromium.launch({ channel, headless: true });
+    const { browser, channel } = await launchAuditBrowser(chromium, { headless: true });
     const t0 = Date.now();
 
     try {
@@ -282,7 +282,7 @@ async function main() {
                 page.on('pageerror', (e) => pageErrors.push(e.message));
                 await page.goto(http.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
                 await waitBoot(page);
-                await page.locator('button:has-text("新建计划")').first().click({ timeout: 10000 });
+                await page.locator('button:has-text("手动创建计划"), button:has-text("新建计划")').first().click({ timeout: 10000 });
                 await page.waitForFunction(() => !!document.querySelector('.md-modal[data-rl-modal="1"]'), null, { timeout: 15000 });
                 const modals = await page.locator('.md-modal[data-rl-modal="1"]').count();
                 const ok = modals === 1 && pageErrors.filter((m) => /TypeError|is not a function/i.test(m)).length === 0;

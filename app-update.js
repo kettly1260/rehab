@@ -4,11 +4,11 @@ const appUpdate = {
     waitingWorker: null,
     checking: false,
     controllerReloadBound: false,
-    swUrl: './sw.js?v=474',
-    version: '474',
+    swUrl: './sw.js?v=498',
+    version: '498',
 
     controllerReloadKey() {
-        return 'rehab-sw-controller-reload-v474';
+        return 'rehab-sw-controller-reload-v498';
     },
 
     claimControllerReload() {
@@ -339,7 +339,7 @@ const appUpdate = {
 
     isRecoverableSessionJournal(snapshot, now = Date.now()) {
         if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return false;
-        if (snapshot.schemaVersion !== 1 || snapshot.journal !== 'rehab-session') return false;
+        if ((snapshot.schemaVersion !== 1 && snapshot.schemaVersion !== 2) || snapshot.journal !== 'rehab-session') return false;
         if (snapshot.isPlaying !== true) return false;
         if (snapshot.mode !== 'strength' && snapshot.mode !== 'cardio') return false;
         if (!Number.isFinite(snapshot.totalSec) || snapshot.totalSec < 0) return false;

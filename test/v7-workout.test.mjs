@@ -45,7 +45,8 @@ test('V7 Workout reserves Liquid interaction for the Play/Pause control', () => 
 
 test('Workout route cleanup releases UI listeners without stopping the session owner', () => {
     assert.match(feature, /scope\.listen\(host, 'workout:state'/);
-    assert.match(feature, /scope\.observe\(observer, root/);
+    assert.match(feature, /scope\.listen\(host, 'training:draft-changed'/);
+    assert.doesNotMatch(feature, /MutationObserver/);
     assert.match(feature, /workoutReadiness\?\.unmount/);
     assert.match(feature, /workout\?\.unbindHotkeys/);
     assert.doesNotMatch(feature, /\.stop\?\.|\.finish\?\.|workoutState\?\.clear/);

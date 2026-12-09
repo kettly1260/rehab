@@ -28,3 +28,28 @@ test('workout-wakelock listens to workout:state events', async () => {
     await wl.release();
     assert.equal(released, 1);
 });
+
+test('workout-wakelock logs NotAllowedError once via console.info without reporting errorBus noise', async () => {
+    const infoLogs = [];
+    const errorReports = [];
+    const env = {
+        window: { addEventListener() {} },
+        document: { hidden: false, addEventListener() {} },
+        navigator: {
+            wakeLock: {
+                request: async () => {
+                    const err = new Error('Wake Lock permission request denied');
+                    err.name = 'NotAllowedError';
+                    throw err;
+                }
+            }
+        },
+        errorBus: { report(scope, err) { errorReports.push([scope, err]); } },
+        console: { info(msg) { infoLogs.push(msg); } }
+    };
+    const wl = createWorkoutWakeLock(env);
+    assert.equal(await wl.request(), false);
+    assert.equal(await wl.request(), false);
+    assert.equal(infoLogs.length, 1);
+    assert.deepEqual(errorReports, []);
+});

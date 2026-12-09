@@ -141,7 +141,7 @@ test('custom elliptical stays custom while built-in elliptical stays cardio', ()
     assert.equal(cardioApp.exerciseLibraryActions('cardio').length, 1);
 });
 
-test('non-strength library cards and editor hide strength-only fields', () => {
+test('non-strength library cards and editor allow editing dose fields regardless of category', async () => {
     const app = createApp();
     app.db.actions = [{
         id: 'other-1',
@@ -157,15 +157,10 @@ test('non-strength library cards and editor hide strength-only fields', () => {
 
     const html = app.renderActionLibrary();
     assert.match(html, /其他/);
-    assert.doesNotMatch(html, /1组 × 1次/);
-    assert.doesNotMatch(html, /5s/);
+    assert.match(html, /新建动作/);
 
     app._openModal = (options) => options;
-    const modal = app.editActionFromLibrary('other-1');
-    assert.match(modal.bodyHtml, /md-field hidden" data-rl-strength-field/);
-
-    app.db.actions[0].category = 'training';
-    const trainingHtml = app.renderActionLibrary();
-    assert.match(trainingHtml, /1组 × 1次/);
-    assert.match(trainingHtml, /5s/);
+    const modal = await app.editActionFromLibrary('other-1');
+    assert.ok(modal.bodyHtml.includes('rlAeSets'));
+    assert.ok(!modal.bodyHtml.includes('md-field hidden" data-rl-strength-field'));
 });

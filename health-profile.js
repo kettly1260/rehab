@@ -329,10 +329,10 @@
                     </div>
                     <div class="profile-edit-btn-row">
                         <button class="md-btn md-btn-tonal profile-edit-btn" onclick="data.openRehabWeeklySheet()" type="button"><span class="material-symbols-rounded">auto_awesome</span> 录入</button>
-                        ${latest ? `<button class="md-btn md-btn-tonal profile-edit-btn" onclick="data.openRehabWeeklySheet('${esc(this, latest.weekStart)}')" type="button"><span class="material-symbols-rounded">edit</span> 编辑</button>` : ''}
+                        ${latest ? `<button class="md-btn md-btn-tonal profile-edit-btn" onclick="data.openRehabWeeklySheet('${esc(this, latest.weekStart)}')" type="button"><span class="material-symbols-rounded">edit</span> 编辑</button><button class="md-btn md-btn-tonal profile-edit-btn" onclick="window.trainingUi?.importRehabWeek?.('${esc(this, latest.weekStart)}')" type="button">导入</button>` : ''}
                     </div>
                 </div>
-                ${latest ? `<div class="rehab-week-action-list">${actionPreview || '<div class="profile-condition-note">本周处方暂无动作明细</div>'}</div>` : `<div class="profile-condition-note">适合每周从康复中心回来后录入新动作、暂停动作和疼痛反馈。</div>`}
+                ${latest ? `<div class="rehab-week-action-list">${actionPreview || '<div class="profile-condition-note">暂无明细</div>'}</div>` : `<div class="profile-condition-note">录入每周康复新动作、暂停与疼痛反馈。</div>`}
                 ${sourceTrail(latest)}
                 ${weeks.length > 1 ? `<details class="rehab-week-history"><summary><span class="material-symbols-rounded">history</span> 查看/编辑旧处方（共 ${weeks.length} 个版本）</summary><div class="rehab-week-history-list">${historyRows}</div></details>` : ''}
             </div>`;

@@ -32,7 +32,26 @@ function parseBoolean(value) {
 }
 
 const VALID_MODES = ['reps', 'hold', 'alt-reps', 'alt-hold'];
+const WEIGHT_UNIT_RE = /^(?:kg|lb|band)$/;
 const PLAN_AI_TYPES = ['rehab', 'cut', 'bulk', 'maintenance', 'custom'];
+
+function readOptionalWeight(spec = {}, item = {}) {
+    const raw = spec.weight ?? spec.targetWeight ?? item.weight ?? item.targetWeight;
+    if (raw == null || raw === '') return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    const unitRaw = String(spec.weightUnit ?? item.weightUnit ?? 'kg').trim().toLowerCase();
+    const weightUnit = WEIGHT_UNIT_RE.test(unitRaw) ? unitRaw : 'kg';
+    return { weight: Math.round(n * 100) / 100, weightUnit };
+}
+
+function readOptionalTargetRpe(spec = {}, item = {}) {
+    const raw = spec.targetRpe ?? item.targetRpe;
+    if (raw == null || raw === '') return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 1 || n > 10) return null;
+    return Math.round(n * 10) / 10;
+}
 
 // 计划阶段枚举的唯一定义在 action-taxonomy-pure.js（对外 JSON 契约，不可改名改值）。
 function actionTaxonomy() {
@@ -88,6 +107,14 @@ function validateAiSpec(spec, name) {
     if (actionRest != null && (!Number.isInteger(actionRest) || actionRest < 0 || actionRest > 90)) {
         errs.push(`${name}.spec.actionRest 必须 0..90`);
     }
+    if (spec.weight != null && spec.weight !== '') {
+        const w = Number(spec.weight);
+        if (!Number.isFinite(w) || w < 0) errs.push(`${name}.spec.weight 必须为非负数`);
+    }
+    if (spec.targetRpe != null && spec.targetRpe !== '') {
+        const r = Number(spec.targetRpe);
+        if (!Number.isFinite(r) || r < 1 || r > 10) errs.push(`${name}.spec.targetRpe 必须 1..10`);
+    }
     return errs;
 }
 
@@ -112,47 +139,67 @@ function phaseIntensityCaps(category = 'main') {
 function coerceAiSpec(item = {}, options = {}) {
     const spec = item.spec && typeof item.spec === 'object' ? { ...item.spec } : {};
     const category = normalizeAiCategory(item.category || item.phase || item.section);
-    const timed = isTimedAiAction(item);
+    const preserveUserValues = options.preserveUserValues === true;
+    const explicitModeRaw = String(spec.mode ?? item.mode ?? '').trim();
+    const explicitMode = VALID_MODES.includes(explicitModeRaw) ? explicitModeRaw : '';
+    const timed = explicitMode
+        ? (explicitMode === 'hold' || explicitMode === 'alt-hold')
+        : isTimedAiAction(item);
     const lowLevelRehab = isLowLevelRehabAction(item, options.planType || item.planType || '');
-    const caps = phaseIntensityCaps(category);
+    const caps = preserveUserValues ? null : phaseIntensityCaps(category);
     const autoFilled = [];
-    const isAlt = parseBoolean(spec.isAlt ?? item.isAlt ?? item.alternating ?? item.bilateral ?? item.sideMode);
+    const isAlt = explicitMode
+        ? (explicitMode === 'alt-reps' || explicitMode === 'alt-hold')
+        : parseBoolean(spec.isAlt ?? item.isAlt ?? item.alternating ?? item.bilateral ?? item.sideMode);
 
     let sets = readPositiveInteger(spec.sets ?? item.sets, 0);
     if (sets < 1) { sets = 3; autoFilled.push('sets'); }
     if (caps && sets > caps.sets) { sets = caps.sets; autoFilled.push('phaseCap.sets'); }
 
     let reps = readPositiveNumber(spec.reps ?? item.reps ?? item.count ?? item.times ?? item.perSet, 0);
-    let work = readCappedPositiveNumber(spec.work ?? item.work ?? item.seconds ?? item.duration, 0, 90);
+    let work = readCappedPositiveNumber(spec.work ?? item.work ?? item.seconds ?? item.duration, 0, preserveUserValues ? Infinity : 90);
 
     if (reps <= 0 && work <= 0) {
         if (timed) { work = 30; reps = 1; autoFilled.push('work', 'reps'); }
         else { reps = 12; work = 3; autoFilled.push('reps', 'work'); }
     } else if (reps > 0 && work <= 0) {
-        work = 3; autoFilled.push('work');
-    } else if (timed && reps <= 0) {
+        work = timed ? 30 : 3; autoFilled.push('work');
+    } else if (timed && reps <= 0 && !preserveUserValues) {
         reps = 1; autoFilled.push('reps');
     }
     if (caps && reps > caps.reps) { reps = caps.reps; autoFilled.push('phaseCap.reps'); }
     if (caps && work > caps.work) { work = caps.work; autoFilled.push('phaseCap.work'); }
 
-    const mode = isAlt ? (timed ? 'alt-hold' : 'alt-reps') : (timed ? 'hold' : 'reps');
+    const mode = explicitMode || (isAlt ? (timed ? 'alt-hold' : 'alt-reps') : (timed ? 'hold' : 'reps'));
 
     const repRestDefault = lowLevelRehab ? 0 : (timed ? 10 : 15);
     const actionRestDefault = lowLevelRehab ? 20 : (timed ? 30 : 45);
-    let repRest = readCappedPositiveNumber(spec.repRest ?? item.repRest ?? item.restBetweenReps, repRestDefault, 30);
+    const maxActionRest = preserveUserValues ? Infinity : (lowLevelRehab ? 45 : 75);
+    let repRest = readCappedPositiveNumber(spec.repRest ?? item.repRest ?? item.restBetweenReps, repRestDefault, preserveUserValues ? Infinity : 30);
     if (spec.repRest === undefined && item.repRest === undefined && item.restBetweenReps === undefined) {
         autoFilled.push('repRest');
     }
     if (caps && repRest > caps.repRest) { repRest = caps.repRest; autoFilled.push('phaseCap.repRest'); }
-    let actionRest = readCappedPositiveNumber(spec.actionRest ?? item.actionRest ?? item.restBetweenSets ?? item.groupRest, actionRestDefault, lowLevelRehab ? 45 : 75);
-    if (spec.actionRest === undefined && item.actionRest === undefined && item.restBetweenSets === undefined && item.groupRest === undefined) {
+    let actionRest = readCappedPositiveNumber(spec.actionRest ?? item.actionRest ?? item.restBetweenSets, actionRestDefault, maxActionRest);
+    if (spec.actionRest === undefined && item.actionRest === undefined && item.restBetweenSets === undefined) {
         autoFilled.push('actionRest');
     }
     if (caps && actionRest > caps.actionRest) { actionRest = caps.actionRest; autoFilled.push('phaseCap.actionRest'); }
 
+    const rawGroupRest = spec.groupRest ?? (preserveUserValues ? item.groupRest : undefined);
+    const groupRestNum = rawGroupRest !== undefined && rawGroupRest !== null && rawGroupRest !== '' ? Number(rawGroupRest) : NaN;
+    const weightInfo = readOptionalWeight(spec, item);
+    const targetRpe = readOptionalTargetRpe(spec, item);
+    const nextSpec = { sets, reps, work, repRest, actionRest, isAlt, mode };
+    if (Number.isFinite(groupRestNum) && groupRestNum >= 0) nextSpec.groupRest = Math.round(groupRestNum);
+    if (weightInfo) {
+        nextSpec.weight = weightInfo.weight;
+        nextSpec.weightUnit = weightInfo.weightUnit;
+    }
+    if (targetRpe != null) nextSpec.targetRpe = targetRpe;
+
     return {
-        spec: { sets, reps, work, repRest, actionRest, isAlt, mode },
+        spec: nextSpec,
         autoFilled,
         warnings: autoFilled.length ? [`${item.name || '未命名动作'} 以下字段由默认值补全: ${autoFilled.join(', ')}`] : []
     };
@@ -392,7 +439,38 @@ function parsePlanAiPayload(rawText = '', options = {}) {
                 preferredChoiceId: item.choiceId || item.prescriptionActionId || '',
                 planType
             }) || null;
-            const coerced = coerceAiSpec({ ...item, category }, { planType });
+            const rawS = item.spec && typeof item.spec === 'object' ? item.spec : {};
+            const rSets = rawS.sets ?? item.sets;
+            const rReps = rawS.reps ?? item.reps ?? item.repsPerSet;
+            const rWork = rawS.work ?? item.work ?? item.seconds ?? item.duration;
+            const rMode = String(rawS.mode ?? item.mode ?? '').trim();
+            const rHold = /hold$/.test(rMode);
+            const aiHasCompleteDose = rSets != null && Number(rSets) >= 1
+                && (rHold ? (rWork != null && Number(rWork) > 0) : ((rReps != null && Number(rReps) > 0) || (rWork != null && Number(rWork) > 0)));
+            const rxMissing = choice?.source === 'prescription' && (choice.missingDose || !choice.spec);
+            const keepMissingRx = rxMissing && !aiHasCompleteDose;
+            const coerced = keepMissingRx
+                ? null
+                : coerceAiSpec(
+                    choice?.source === 'prescription' && !choice.missingDose && choice.spec && !aiHasCompleteDose
+                        ? { ...item, category, spec: { ...choice.spec, ...rawS } }
+                        : { ...item, category },
+                    { planType, preserveUserValues: !aiHasCompleteDose && choice?.source === 'prescription' && !choice.missingDose }
+                );
+            const wInfo = readOptionalWeight(rawS, item);
+            const rpeVal = readOptionalTargetRpe(rawS, item);
+            const partialSpec = keepMissingRx ? {
+                ...(choice.partialSpec || {}),
+                ...(rSets != null && Number(rSets) >= 1 ? { sets: Math.round(Number(rSets)) } : {}),
+                ...(rReps != null && Number(rReps) > 0 ? { reps: Math.round(Number(rReps)) } : {}),
+                ...(rWork != null && Number(rWork) > 0 ? { work: Math.round(Number(rWork)) } : {}),
+                ...(wInfo || {}),
+                ...(rpeVal != null ? { targetRpe: rpeVal } : {})
+            } : null;
+            const cleanPolicy = item.policy && typeof item.policy === 'object'
+                ? (({ userConfirmed: _uc, userConfirmedAt: _uca, ...rest }) => rest)(item.policy)
+                : null;
+            const riskConfirmRequired = Boolean(rxMissing && aiHasCompleteDose);
             return {
                 name,
                 category,
@@ -403,21 +481,32 @@ function parsePlanAiPayload(rawText = '', options = {}) {
                 bodyParts: normalizeAiBodyParts(item.bodyParts),
                 chainId: progressionAllowed ? String(item.chainId || item.chainHint || choice?.chainId || meta.chainId || '') : '',
                 currentLevel: progressionAllowed && item.currentLevel != null ? Number(item.currentLevel) : null,
-                spec: coerced.spec,
+                spec: coerced ? coerced.spec : null,
+                ...(partialSpec && Object.keys(partialSpec).length ? { partialSpec } : {}),
+                ...(keepMissingRx ? { invalidSpec: true } : {}),
                 cooldownRefs: Array.isArray(item.cooldownRefs) ? item.cooldownRefs.map((value) => String(value || '')) : [],
                 aiReasoning: String(item.aiReasoning || item.reason || item.rationale || item.note || ''),
                 durationEstHint: String(item.durationEstHint || item.durationHint || item.estimatedDuration || ''),
-                requiresUserConfirm: !!(item.requiresUserConfirm || item.requiresConfirmation || item.needsReview),
-                userConfirmed: item.userConfirmed === true,
-                policy: item.policy && typeof item.policy === 'object' ? item.policy : null,
+                requiresUserConfirm: keepMissingRx || riskConfirmRequired || !!(item.requiresUserConfirm || item.requiresConfirmation || item.needsReview),
+                userConfirmed: false,
+                fromAiPayload: true,
+                policy: choice
+                    ? {
+                        ...(cleanPolicy || {}),
+                        source: choice.source || 'prescription',
+                        choiceLabel: choice.sourceLabel || '',
+                        prescriptionName: choice.source === 'prescription' ? choice.name : '',
+                        ...(keepMissingRx ? { missingDose: true } : {}),
+                        ...(riskConfirmRequired ? { riskConfirmRequired: true } : {})
+                    }
+                    : cleanPolicy,
                 status: 'todo',
                 doneSets: 0,
                 userOverride: false,
                 excludeFromPr: true,
                 sourceActionId: choice?.sourceActionId || item.sourceActionId || '',
                 prescriptionActionId: choice?.prescriptionActionId || item.prescriptionActionId || '',
-                ...(choice ? { policy: { ...(item.policy && typeof item.policy === 'object' ? item.policy : {}), source: choice.source || 'prescription', choiceLabel: choice.sourceLabel || '', prescriptionName: choice.source === 'prescription' ? choice.name : '' } } : {}),
-                autoFilled: coerced.autoFilled.length ? coerced.autoFilled : undefined
+                autoFilled: coerced?.autoFilled?.length ? coerced.autoFilled : undefined
             };
         }).filter(Boolean);
         return {

@@ -186,6 +186,7 @@ const sync = {
             routines: db.routines || [],
             history: db.history || [],
             dailyPlans: db.dailyPlans || [],
+            workoutDrafts: db.workoutDrafts || [],
             progressionChains: db.progressionChains || [],
             prescriptionActions: health.prescriptionActions || [],
             weights: health.weights || [],
@@ -316,6 +317,11 @@ const sync = {
                 return {
                     get: () => db.dailyPlans || [],
                     set: (value) => { db.dailyPlans = value; }
+                };
+            case 'workoutDrafts':
+                return {
+                    get: () => db.workoutDrafts || [],
+                    set: (value) => { db.workoutDrafts = value; }
                 };
             case 'progressionChains':
                 return {
@@ -452,6 +458,40 @@ const sync = {
         }
         if (entity === 'healthProfile') {
             ref.set(this.mergeHealthProfileLists(ref.get(), remoteRecords || []));
+            return true;
+        }
+        if (entity === 'workoutDrafts' && window.trainingMigrationPure?.mergeWorkoutDraftRecord) {
+            const localMap = new Map((ref.get() || []).filter(i => i?.id).map(i => [i.id, i]));
+            for (const item of (remoteRecords || [])) {
+                if (!item?.id) continue;
+                const res = window.trainingMigrationPure.mergeWorkoutDraftRecord(localMap.get(item.id), item);
+                localMap.set(item.id, res.draft);
+                if (res.conflicts?.length) {
+                    const meta = this.getSyncMeta();
+                    meta.conflictLog = [...(meta.conflictLog || []), ...res.conflicts.map(c => ({ ...c, entity: 'workoutDrafts', id: item.id, mergedAt: Date.now() }))].slice(-50);
+                }
+            }
+            ref.set(Array.from(localMap.values()));
+            return true;
+        }
+        if ((entity === 'actions' || entity === 'routines' || entity === 'dailyPlans') && window.trainingMigrationPure?.mergeDoseV2Records) {
+            const localMap = new Map((ref.get() || []).filter(i => i?.id).map(i => [i.id, i]));
+            for (const item of (remoteRecords || [])) {
+                if (!item?.id) continue;
+                const local = localMap.get(item.id);
+                if (!local) { localMap.set(item.id, item); continue; }
+                if (item.doseV2 || local.doseV2) {
+                    const res = window.trainingMigrationPure.mergeDoseV2Records(local, item);
+                    localMap.set(item.id, res.record);
+                    if (res.conflicts?.length) {
+                        const meta = this.getSyncMeta();
+                        meta.conflictLog = [...(meta.conflictLog || []), ...res.conflicts.map(c => ({ ...c, entity, id: item.id, mergedAt: Date.now() }))].slice(-50);
+                    }
+                } else if (Number(item.updatedAt || 0) >= Number(local.updatedAt || 0)) {
+                    localMap.set(item.id, item);
+                }
+            }
+            ref.set(Array.from(localMap.values()));
             return true;
         }
         const merged = this.mergeRecordLists(ref.get(), remoteRecords || []);
@@ -761,6 +801,7 @@ const sync = {
             routines: dbObj?.routines?.length || 0,
             history: dbObj?.history?.length || 0,
             dailyPlans: dbObj?.dailyPlans?.length || 0,
+            workoutDrafts: dbObj?.workoutDrafts?.length || 0,
             prescriptionActions: health.prescriptionActions?.length || 0,
             food: health.foodLogs?.length || 0,
             exercise: health.exerciseLogs?.length || 0,
@@ -962,7 +1003,13 @@ const sync = {
         }
     },
 
-    async pullChanges() {
+    async pullChanges(options = {}) {
+        if (typeof window !== 'undefined' && window.workout?.isPlaying && !options.forceDuringActiveWorkout) {
+            this._pendingRemotePull = true;
+            this.debugEvent('pull:deferred-active-workout');
+            this.setStatus('cloud', '训练进行中，远端更新已排队等待结束后应用');
+            return { deferred: true };
+        }
         const started = Date.now();
         this.debugEvent('pull:start');
         try {

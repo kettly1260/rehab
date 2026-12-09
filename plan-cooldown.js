@@ -42,7 +42,7 @@
                 const nextTask = items.slice(currentIndex + 1).find((item) => item.category !== 'cooldown' && (item.status === 'todo' || item.status === 'in-progress'))
                     || items.find((item) => item.id !== taskId && item.category !== 'cooldown' && (item.status === 'todo' || item.status === 'in-progress'));
                 if (nextTask) {
-                    this.showPlanNextTaskPrompt(planId, nextTask, sessionId);
+                    this.showPlanNextTaskPrompt(planId, nextTask, sessionId, task);
                     return;
                 }
                 if (Array.isArray(plan.pendingCooldowns) && plan.pendingCooldowns.length > 0) {
@@ -82,14 +82,19 @@
             this.showPlanCooldownPrompt(planId, cooldownId, cooldownTask, proceedToNextTask);
         },
 
-        showPlanNextTaskPrompt(planId, nextTask, sessionId) {
+        showPlanNextTaskPrompt(planId, nextTask, sessionId, prevTask = null) {
             document.querySelectorAll('.plan-cooldown-toast').forEach((el) => removePrompt(el));
             const root = document.createElement('div');
             root.className = 'plan-cooldown-toast';
+            const groupRest = Number(prevTask?.spec?.groupRest || 0);
+            const restHint = groupRest > 0
+                ? `建议项间休息 ${groupRest} 秒 · 反馈后手动开始下一项`
+                : '今日计划反馈后手动开始下一项';
+            const subLine = [formatTaskSpec(nextTask), restHint].filter(Boolean).join(' · ');
             root.innerHTML = `
                 <div class="plan-cooldown-toast-head">
                     <strong>准备开始下一项「${this.escapeHtml(nextTask.name || '计划动作')}」</strong>
-                    <small>${this.escapeHtml(formatTaskSpec(nextTask))}</small>
+                    <small>${this.escapeHtml(subLine)}</small>
                 </div>
                 <div class="plan-cooldown-actions">
                     <button class="md-btn" type="button" data-plan-next-act="skip">跳过此项</button>

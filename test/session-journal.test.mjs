@@ -127,7 +127,7 @@ function loadWorkoutState({
 test('H5-T1: snapshot includes schema marker and required strength payload', () => {
     const { workoutState } = loadWorkoutState();
     const snap = workoutState.snapshot();
-    assert.equal(snap.schemaVersion, 1);
+    assert.equal(snap.schemaVersion, 2);
     assert.equal(snap.journal, 'rehab-session');
     assert.equal(snap.mode, 'strength');
     assert.equal(snap.isPlaying, true);
@@ -162,7 +162,7 @@ test('H5-T2: active saveJournal round-trip protects snapshot identity and payloa
     assert.ok(saved);
     assert.equal(store.has(JOURNAL_KEY), true);
     assert.equal(saved.deferredForUpdate, true);
-    assert.equal(saved.schemaVersion, 1);
+    assert.equal(saved.schemaVersion, 2);
     assert.equal(saved.journal, 'rehab-session');
     assert.equal(saved.mode, 'strength');
     assert.equal(saved.isPlaying, true);
@@ -189,9 +189,10 @@ test('H5-T3: isRecoverableJournal enforces schema, marker, mode and base payload
     const valid = validStrengthJournal({ updatedAt: new Date(now).toISOString() });
 
     assert.equal(workoutState.isRecoverableJournal(valid, now), true);
+    assert.equal(workoutState.isRecoverableJournal({ ...valid, schemaVersion: 2 }, now), true);
     assert.equal(workoutState.isRecoverableJournal(null, now), false);
     assert.equal(workoutState.isRecoverableJournal([], now), false);
-    assert.equal(workoutState.isRecoverableJournal({ ...valid, schemaVersion: 2 }, now), false);
+    assert.equal(workoutState.isRecoverableJournal({ ...valid, schemaVersion: 3 }, now), false);
     assert.equal(workoutState.isRecoverableJournal({ ...valid, journal: 'other' }, now), false);
     assert.equal(workoutState.isRecoverableJournal({ ...valid, isPlaying: false }, now), false);
     assert.equal(workoutState.isRecoverableJournal({ ...valid, mode: 'strengthLog' }, now), false);

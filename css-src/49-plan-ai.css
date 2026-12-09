@@ -716,6 +716,129 @@
     white-space: pre-wrap;
 }
 
+.plan-ai-task-picker-top {
+    display: grid;
+    gap: 8px;
+}
+
+.plan-ai-start-box {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--md-sys-outline-variant) 72%, transparent);
+    border-radius: var(--md-sys-shape-lg);
+    background: var(--md-sys-surface-container-low);
+}
+
+.plan-ai-draft-clear {
+    border: 0;
+    background: transparent;
+    color: var(--md-sys-primary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.plan-ai-tpl-list,
+.plan-ai-draft-list {
+    display: grid;
+    gap: 8px;
+}
+
+.plan-ai-tpl-card,
+.plan-ai-draft-row {
+    display: grid;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--md-sys-outline-variant) 72%, transparent);
+    border-radius: var(--md-sys-shape-md);
+    background: var(--md-sys-surface-container-lowest);
+}
+
+.plan-ai-draft-row.is-replacing {
+    border-color: var(--md-sys-primary);
+}
+
+.plan-ai-tpl-head,
+.plan-ai-draft-row-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.plan-ai-draft-row-head input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--md-sys-outline-variant);
+    border-radius: var(--md-sys-shape-sm);
+    background: var(--md-sys-surface-container-lowest);
+    color: var(--md-sys-on-surface);
+    font: inherit;
+    font-weight: 700;
+}
+
+.plan-ai-tpl-items {
+    color: var(--md-sys-on-surface-variant);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.plan-ai-draft-row-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    gap: 6px;
+}
+
+.plan-ai-draft-row-grid > select,
+.plan-ai-draft-num {
+    min-width: 0;
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    border: 1px solid var(--md-sys-outline-variant);
+    border-radius: var(--md-sys-shape-sm);
+    background: var(--md-sys-surface-container-lowest);
+    color: var(--md-sys-on-surface);
+    font-size: 12px;
+}
+
+.plan-ai-draft-num input,
+.plan-ai-draft-num select {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    outline: none;
+}
+
+.plan-ai-draft-num span {
+    flex: none;
+    color: var(--md-sys-on-surface-variant);
+    font-size: 11px;
+}
+
+.plan-ai-dose-badge {
+    grid-column: 1 / -1;
+    padding: 6px 10px;
+    border-radius: var(--md-sys-shape-sm);
+    background: color-mix(in srgb, var(--md-sys-error-container) 74%, var(--md-sys-surface-container-lowest));
+    color: var(--md-sys-on-error-container);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.plan-ai-preview-item.is-missing-dose {
+    border-color: color-mix(in srgb, var(--md-sys-error) 56%, var(--md-sys-outline-variant));
+}
+
 @media (max-width: 480px) {
     .plan-feedback-sheet .plan-feedback-detail-grid,
     .plan-feedback-sheet .plan-feedback-checks {

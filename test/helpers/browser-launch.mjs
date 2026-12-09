@@ -33,14 +33,34 @@ export async function launchAuditBrowser(chromium, options = {}) {
     };
     let lastError = null;
 
-    try {
-        return {
-            browser: await chromium.launch({ channel: preferred, ...launchOptions }),
-            channel: preferred
-        };
-    } catch (error) {
-        lastError = error;
-        if (explicitChannel) throw error;
+    if (preferred === 'chromium') {
+        try {
+            return {
+                browser: await chromium.launch(launchOptions),
+                channel: 'chromium'
+            };
+        } catch (error) {
+            lastError = error;
+            try {
+                return {
+                    browser: await chromium.launch({ channel: 'chromium', ...launchOptions }),
+                    channel: 'chromium'
+                };
+            } catch (fallbackError) {
+                lastError = fallbackError;
+                if (explicitChannel) throw fallbackError;
+            }
+        }
+    } else {
+        try {
+            return {
+                browser: await chromium.launch({ channel: preferred, ...launchOptions }),
+                channel: preferred
+            };
+        } catch (error) {
+            lastError = error;
+            if (explicitChannel) throw error;
+        }
     }
 
     for (const executablePath of systemChromiumCandidates()) {

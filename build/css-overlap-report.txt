@@ -1266,7 +1266,7 @@ to
   files: 67-v7-coach.css
     overflow-x: hidden (67-v7-coach.css / 67-v7-coach.css)
 
-## COMPLEMENTS (same selector, disjoint properties): 193
+## COMPLEMENTS (same selector, disjoint properties): 201
 :root
   files: 01-vars.css, 49-plan.css, 41-m3e-effects.css
 
@@ -1772,6 +1772,30 @@ body.is-paused .fab-play
   files: 65-v7-workout.css
 
 .rehab-v7-shell #workout[data-v7-workout-state="idle"] .fab-play
+  files: 65-v7-workout.css
+
+.tu-task-shell
+  files: 65-v7-workout.css
+
+.tu-icon-btn
+  files: 65-v7-workout.css
+
+.tu-choice-row
+  files: 65-v7-workout.css
+
+.tu-banner-info
+  files: 65-v7-workout.css
+
+.tu-banner-warn
+  files: 65-v7-workout.css
+
+.tu-error-banner
+  files: 65-v7-workout.css
+
+.tu-risk-box
+  files: 65-v7-workout.css
+
+.tu-badge-warn
   files: 65-v7-workout.css
 
 .rehab-v7-shell #records.v7-feature-records
