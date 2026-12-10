@@ -9,7 +9,13 @@
 }
 .sync-actions { margin-top: 16px; }
 .sync-actions .md-btn { margin-top: 8px; }
-.sync-actions .md-row .md-btn { margin-top: 0; }
+.sync-actions .md-row { flex-wrap: wrap; }
+.sync-actions .md-row .md-btn {
+    margin-top: 0;
+    flex: 1 1 auto;
+    min-width: max-content;
+    padding: 0 12px;
+}
 .sync-card .md-field { margin-bottom: 8px; }
 .sync-backup-row { flex-wrap: wrap; }
 .sync-detail-status {

@@ -162,12 +162,29 @@
         return null;
     }
 
-    function makeControlsButton(testId, text, onClick, cls = 'md-chip tu-touch-btn') {
+    function makeControlsButton(testId, text, onClick, cls = 'md-chip tu-touch-btn', opts = {}) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = cls;
         if (testId) btn.setAttribute('data-testid', testId);
-        btn.textContent = text;
+        const label = opts.ariaLabel || text;
+        if (label) {
+            btn.setAttribute('aria-label', label);
+            btn.setAttribute('title', label);
+        }
+        if (opts.icon) {
+            const ic = document.createElement('span');
+            ic.className = 'material-symbols-rounded';
+            ic.setAttribute('aria-hidden', 'true');
+            ic.textContent = opts.icon;
+            btn.appendChild(ic);
+        }
+        if (text) {
+            const span = document.createElement('span');
+            span.className = 'tu-btn-label';
+            span.textContent = text;
+            btn.appendChild(span);
+        }
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             onClick();
@@ -200,36 +217,58 @@
         const stateSig = `${session.runId}|${session.planRevision}|${session.cursor}|${phaseKind}|${cur?.completion || ''}|${paused ? 1 : 0}`;
         if (box.dataset.sig === stateSig) {
             const badge = box.querySelector('[data-testid="training-runtime-phase"]');
-            if (badge) badge.textContent = formatPhaseBadge(cur, session, paused);
+            if (badge) {
+                const txt = formatPhaseBadge(cur, session, paused);
+                badge.textContent = txt;
+                badge.title = txt;
+            }
             return;
         }
         box.dataset.sig = stateSig;
         box.replaceChildren();
 
+        const statusRow = document.createElement('div');
+        statusRow.className = 'tu-runtime-status-row';
         const badge = document.createElement('div');
-        badge.className = 'tu-banner-info tu-field-full';
+        badge.className = 'tu-banner-info tu-runtime-phase';
         badge.setAttribute('data-testid', 'training-runtime-phase');
         badge.textContent = formatPhaseBadge(cur, session, paused);
-        box.appendChild(badge);
-
-        if (cur && isRestKind(cur.kind) && cur.completion === 'timer') {
-            box.appendChild(makeControlsButton('training-runtime-rest-minus', '-15s 休息', () => adjustRest(-15)));
-            box.appendChild(makeControlsButton('training-runtime-rest-plus', '+15s 休息', () => adjustRest(15)));
-            box.appendChild(makeControlsButton('training-runtime-rest-end', '结束休息', () => endRest()));
-            if (cur.kind === 'set-rest') {
-                box.appendChild(makeControlsButton(null, '记录本组', () => {
-                    window.workout?.openSetReview?.(cur.itemName || '动作', Number(cur.setIndex || 0) + 1, cur.totalReps || 10);
-                }));
-            }
-        }
-
-        if (cur && cur.completion === 'user') {
-            const label = cur.kind === 'stepwise-wait' ? '开始下一项' : `完成本次 (${(cur.repIndex || 0) + 1}/${cur.totalReps || 1})`;
-            box.appendChild(makeControlsButton('training-runtime-confirm-step', label, () => confirmUserPhase(), 'md-btn md-btn-filled tu-touch-btn'));
-        }
-
+        badge.title = badge.textContent;
+        statusRow.appendChild(badge);
         if (cur) {
-            box.appendChild(makeControlsButton('training-runtime-edit-remaining', '暂停并调整剩余动作', () => openEditRemaining(), 'md-btn md-btn-tonal tu-touch-btn'));
+            statusRow.appendChild(makeControlsButton(
+                'training-runtime-edit-remaining',
+                '',
+                () => openEditRemaining(),
+                'tu-icon-btn tu-runtime-edit-btn',
+                { icon: 'tune', ariaLabel: '暂停并调整剩余动作' }
+            ));
+        }
+        box.appendChild(statusRow);
+
+        const isRestTimer = Boolean(cur && isRestKind(cur.kind) && cur.completion === 'timer');
+        const isUserStep = Boolean(cur && cur.completion === 'user');
+        if (isRestTimer || isUserStep) {
+            const actionRow = document.createElement('div');
+            actionRow.className = 'tu-runtime-action-row';
+            if (isRestTimer) {
+                actionRow.appendChild(makeControlsButton('training-runtime-rest-minus', '-15s', () => adjustRest(-15), 'md-chip tu-touch-btn', { ariaLabel: '减少 15 秒休息' }));
+                actionRow.appendChild(makeControlsButton('training-runtime-rest-plus', '+15s', () => adjustRest(15), 'md-chip tu-touch-btn', { ariaLabel: '增加 15 秒休息' }));
+                actionRow.appendChild(makeControlsButton('training-runtime-rest-end', '', () => endRest(), 'tu-icon-btn tu-runtime-rest-icon', { icon: 'skip_next', ariaLabel: '结束休息' }));
+                if (cur.kind === 'set-rest') {
+                    actionRow.appendChild(makeControlsButton(null, '', () => {
+                        window.workout?.openSetReview?.(cur.itemName || '动作', Number(cur.setIndex || 0) + 1, cur.totalReps || 10);
+                    }, 'tu-icon-btn tu-runtime-rest-icon', { icon: 'edit_note', ariaLabel: '记录本组' }));
+                }
+            }
+            if (isUserStep) {
+                if (cur.kind === 'stepwise-wait') {
+                    actionRow.appendChild(makeControlsButton('training-runtime-confirm-step', '下一项', () => confirmUserPhase(), 'md-btn md-btn-filled tu-touch-btn', { icon: 'skip_next', ariaLabel: '开始下一项' }));
+                } else {
+                    actionRow.appendChild(makeControlsButton('training-runtime-confirm-step', `完成 ${(cur.repIndex || 0) + 1}/${cur.totalReps || 1}`, () => confirmUserPhase(), 'md-btn md-btn-filled tu-touch-btn', { icon: 'check', ariaLabel: `完成本次 (${(cur.repIndex || 0) + 1}/${cur.totalReps || 1})` }));
+                }
+            }
+            box.appendChild(actionRow);
         }
     }
 
@@ -241,7 +280,7 @@
         const repTxt = cur.repIndex != null && cur.totalReps ? `第 ${cur.repIndex + 1}/${cur.totalReps} 次` : '';
         const kindLabel = isRestKind(cur.kind)
             ? (cur.kind === 'set-rest' ? '组间休息' : cur.kind === 'switch-rest' ? '换边休息' : cur.kind === 'interval-rest' ? '分次休息' : cur.kind === 'item-rest' ? '动作间休息' : '次间休息')
-            : (cur.completion === 'user' ? (cur.kind === 'stepwise-wait' ? '待手动确认进入下一项' : '手动计次中') : '进行中');
+            : (cur.completion === 'user' ? (cur.kind === 'stepwise-wait' ? '待确认下一项' : '手动计次') : '进行中');
         const pPrefix = paused ? '已暂停 · ' : '';
         return [`${pPrefix}${name}`, kindLabel, setTxt, repTxt, `rev.${session.planRevision}`].filter(Boolean).join(' · ');
     }

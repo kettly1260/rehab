@@ -90,7 +90,7 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
         page.on('pageerror', (e) => pageErrors.push(String(e)));
 
         await page.goto(`${http.base}/index.html`, { waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab));
+        await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab) && Boolean(window.rehabV7));
         await page.locator('.nav-item[onclick*="\'workout\'"]').click();
         await page.waitForFunction(() => Boolean(window.trainingDosePure) && Boolean(window.trainingRuntime));
 
@@ -237,7 +237,7 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
 
         // Tab switch + reload persistence check
         await page.evaluate(async () => {
-            window.data.saveAndBackup?.();
+            await window.data.saveAndBackup?.();
             await window.data.flush?.();
         });
         await page.locator('.nav-item[onclick*="\'records\'"]').click();
