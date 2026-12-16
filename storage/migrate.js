@@ -447,9 +447,13 @@
             } catch (e) {
                 const reason = e && e.message ? e.message : '迁移流程异常';
                 window.errorBus?.event?.('storage.migration', 'exception', { targetVersion: Number(options.targetVersion || 2), error: e });
-                localStorage.setItem(options.migrationFailedKey, reason);
-                localStorage.removeItem(options.storageVersionKey);
-                try { await window.storageIdb.destroy(); } catch (_) {}
+                // A malformed legacy copy or transient error is not proof that
+                // IndexedDB is disposable. Another tab may have completed migration.
+                try {
+                    if (Number(localStorage.getItem(options.storageVersionKey) || 0) < targetVersion) {
+                        localStorage.setItem(options.migrationFailedKey, reason);
+                    }
+                } catch (_) {}
                 migration = { ok: false, reason: reason };
             }
             if (!migration.ok) {

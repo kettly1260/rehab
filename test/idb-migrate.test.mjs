@@ -138,6 +138,38 @@ test('a failing migration never erases IndexedDB or replays the original local s
     assert.deepEqual(await storageIdb.get('existing'), { id: 'already-saved' });
 });
 
+test('malformed legacy input cannot delete IndexedDB or change the original local value', async () => {
+    const { localStorage, storageIdb, storageMigrate } = loadStorageMigrate();
+    localStorage.setItem('rehab.db', '{malformed fixture');
+    await storageIdb.set('rehab.db', { history: [{ id: 'existing-history' }] });
+    await storageIdb.set('rehab.db:advice', [{ id: 'existing-advice' }]);
+    const result = await storageMigrate.createAdapter({
+        dbKey: 'rehab.db', cfgKey: 'rehab.cfg', storageVersionKey: 'storageVersion',
+        migrationFailedKey: 'migration.failed', targetVersion: 4
+    });
+    assert.equal(result.migration.ok, false);
+    assert.equal(localStorage.getItem('rehab.db'), '{malformed fixture');
+    assert.deepEqual(await storageIdb.get('rehab.db'), { history: [{ id: 'existing-history' }] });
+    assert.deepEqual(await storageIdb.get('rehab.db:advice'), [{ id: 'existing-advice' }]);
+});
+
+test('an outer migration exception cannot clear another tab’s version marker or records', async () => {
+    const { localStorage, storageIdb, storageMigrate } = loadStorageMigrate();
+    storageMigrate.migrateLocalToIdb = async () => {
+        localStorage.setItem('storageVersion', '4');
+        await storageIdb.set('rehab.db', { history: [{ id: 'other-tab' }] });
+        throw new Error('simulated outer failure');
+    };
+    const result = await storageMigrate.createAdapter({
+        dbKey: 'rehab.db', cfgKey: 'rehab.cfg', storageVersionKey: 'storageVersion',
+        migrationFailedKey: 'migration.failed', targetVersion: 4
+    });
+    assert.equal(result.migration.ok, false);
+    assert.equal(localStorage.getItem('storageVersion'), '4');
+    assert.equal(localStorage.getItem('migration.failed'), null);
+    assert.deepEqual(await storageIdb.get('rehab.db'), { history: [{ id: 'other-tab' }] });
+});
+
 test('idb adapter persists advice chat when advice collection store is unavailable', async () => {
     const { localStorage, storageIdb, storageMigrate } = loadStorageMigrate();
     const initial = {
