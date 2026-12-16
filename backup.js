@@ -62,13 +62,36 @@ async function gzipBlob(text) {
     return new Blob([blob], { type: 'application/gzip' });
 }
 
-async function ungzipText(blob) {
+const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
+
+async function readBoundedBackupStream(stream, maxBytes) {
+    const reader = stream.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const chunks = [];
+    let bytes = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytes += value.byteLength;
+            if (bytes > maxBytes) throw new Error('备份内容超过检查大小上限');
+            chunks.push(decoder.decode(value, { stream: true }));
+        }
+        chunks.push(decoder.decode());
+        return chunks.join('');
+    } catch (err) {
+        await reader.cancel().catch(() => {});
+        throw err;
+    } finally {
+        reader.releaseLock();
+    }
+}
+
+async function ungzipText(blob, maxBytes = MAX_BACKUP_BYTES) {
     if (typeof DecompressionStream !== 'function') {
         throw new Error('当前浏览器不支持解压 .gz 备份，请升级 Chrome 或导入未压缩 .json 备份');
     }
-    return await new Response(
-        blob.stream().pipeThrough(new DecompressionStream('gzip'))
-    ).text();
+    return readBoundedBackupStream(blob.stream().pipeThrough(new DecompressionStream('gzip')), maxBytes);
 }
 
 function isGzipBackupFile(file, bytes) {
@@ -84,13 +107,13 @@ function isGzipBackupFile(file, bytes) {
         || (!!bytes && bytes[0] === 0x1f && bytes[1] === 0x8b);
 }
 
-async function readBackupFileText(file) {
-    const buf = await file.arrayBuffer();
-    const bytes = new Uint8Array(buf.slice(0, 2));
+async function readBackupFileText(file, maxBytes = MAX_BACKUP_BYTES) {
+    if (file.size > maxBytes) throw new Error('备份文件超过检查大小上限');
+    const bytes = new Uint8Array(await file.slice(0, 2).arrayBuffer());
     if (isGzipBackupFile(file, bytes)) {
-        return await ungzipText(new Blob([buf], { type: file.type || 'application/gzip' }));
+        return ungzipText(file, maxBytes);
     }
-    return new TextDecoder().decode(buf);
+    return readBoundedBackupStream(file.stream(), maxBytes);
 }
 
 function backupCounts(dbObj = {}) {
@@ -157,12 +180,7 @@ const backup = {
         const dbStr = JSON.stringify(dbToExport);
         const sizeMB = dbStr.length / (1024 * 1024);
         if (sizeMB > 8) console.warn('[backup] db over 8MB, consider purge');
-        const checksum = await sha256Hex(dbStr);
-        await new Promise(r => {
-            if (typeof requestIdleCallback === 'function') requestIdleCallback(r);
-            else setTimeout(r, 0);
-        });
-        const payload = {
+        const header = {
             app: '训练助手',
             exportedAt: new Date().toISOString(),
             schemaVersion: dbToExport.schemaVersion || data.SCHEMA_VERSION || 1,
@@ -177,11 +195,11 @@ const backup = {
                 weight: dbToExport.health?.weights?.length || 0,
                 prescriptionActions: dbToExport.health?.prescriptionActions?.length || 0,
                 advice: dbToExport.health?.aiAdviceChat?.length || 0
-            },
-            checksum,
-            db: dbToExport
+            }
         };
-        const jsonStr = JSON.stringify(payload);
+        const checksum = await sha256Hex(dbStr);
+        // Hash and encode the same immutable bytes; no second read of the live DB.
+        const jsonStr = JSON.stringify({ ...header, checksum }).slice(0, -1) + ',"db":' + dbStr + '}';
         const blob = await gzipBlob(jsonStr);
         const ts = new Date().toISOString().replace(/[:\-\.]/g, '').slice(0, 19);
         const filename = `rehab-${ts}-${checksum.slice(0, 8)}.json.gz`;
@@ -190,9 +208,9 @@ const backup = {
             blobBytes: blob.size || 0,
             jsonBytes: jsonStr.length,
             checksumPrefix: checksum.slice(0, 8),
-            itemCounts: payload.itemCounts
+            itemCounts: header.itemCounts
         });
-        return { blob, filename, checksum, payload };
+        return { blob, filename, checksum };
     },
 
     async snapshotToRing(blob, filename, source) {
@@ -268,7 +286,7 @@ const backup = {
                         db.close(); resolve();
                     });
                 };
-                tx.onerror = () => { window.errorBus?.event?.('backup', 'ring:failed', { source, elapsedMs: Date.now() - started, error: tx.error }); db.close(); reject(tx.error); };
+                tx.onerror = tx.onabort = () => { window.errorBus?.event?.('backup', 'ring:failed', { source, elapsedMs: Date.now() - started, error: tx.error }); db.close(); reject(tx.error || new Error('备份快照未写入')); };
             };
             req.onerror = () => { window.errorBus?.event?.('backup', 'ring:failed', { source, elapsedMs: Date.now() - started, error: req.error }); reject(req.error); };
         });
@@ -334,30 +352,8 @@ const backup = {
                     }
                     try {
                         const text = await ungzipText(record.blob);
-                        const json = JSON.parse(text);
-                        const nextDb = json.db || json;
-                        if (!nextDb || typeof nextDb !== 'object') {
-                            throw new Error('快照数据格式无效');
-                        }
-                        data.db = nextDb;
-                        if (window.storageMigrate?.migrateAdviceToVersioned) {
-                            data.db = window.storageMigrate.migrateAdviceToVersioned(data.db);
-                        }
-                        if (window.adviceCollections && Array.isArray(data.db.health?.aiAdviceChat)) {
-                            await window.adviceCollections.clear();
-                            await window.adviceCollections.putMany(data.db.health.aiAdviceChat);
-                            if (data.db.health.aiAdviceChat.length > 50) {
-                                data.db.health.aiAdviceChat = data.db.health.aiAdviceChat.slice(-50);
-                            }
-                        }
-                        data.normalizeDb();
-                        if (typeof data._initAdviceApi === 'function') {
-                            await data._initAdviceApi();
-                        }
-                        data.save({ render: false });
-                        await data.flush();
-                        data.render();
-                        resolve(true);
+                        await this.inspectBackupText(text, record.filename);
+                        reject(new Error('快照已通过预检；当前版本暂停覆盖恢复，原数据未更改。'));
                     } catch (err) {
                         reject(err);
                     }
@@ -426,8 +422,22 @@ const backup = {
     },
 
     promptImport() {
-        if (window.workout?.isPlaying) return alert('训练进行中无法导入备份');
         document.getElementById('backupImportInput')?.click();
+    },
+
+    async inspectBackupText(text, fileName = '') {
+        const api = window.backupImportPure;
+        if (!api?.readBackupEnvelope || !api?.buildBackupImportPlan) throw new Error('备份校验组件不可用');
+        const { db, meta } = api.readBackupEnvelope(JSON.parse(text));
+        if (meta.checksum && (await sha256Hex(JSON.stringify(db))) !== meta.checksum.toLowerCase()) {
+            throw new Error('备份文件校验失败：checksum 不匹配');
+        }
+        const plan = api.buildBackupImportPlan({
+            fileName, nextDb: db, meta, localDb: data.db || {},
+            localSchemaVersion: data.SCHEMA_VERSION || 1, checksumStatus: meta.checksum ? 'verified' : 'missing'
+        });
+        // Do not return raw data, URLs, or tokens to callers of the preview.
+        return { plan };
     },
 
     async importFile(event) {
@@ -436,77 +446,20 @@ const backup = {
         const started = Date.now();
         window.errorBus?.event?.('backup', 'import:start', { fileBytes: file.size || 0, fileType: file.type || '' });
         try {
-            await this.buildArchive().then(({ blob, filename }) =>
-                this.snapshotToRing(blob, filename, 'pre-import')
-            ).catch(e => console.warn('pre-import snapshot failed', e));
-
-            const text = await readBackupFileText(file);
-
-            const json = JSON.parse(text);
-            const nextDb = json?.db && typeof json.db === 'object' ? json.db : json;
-            if (!nextDb || typeof nextDb !== 'object') throw new Error('文件格式不正确');
-
-            let checksumStatus = 'missing';
-            if (json.checksum && typeof json.checksum === 'string') {
-                const nextDbStr = JSON.stringify(nextDb);
-                const recomputed = await sha256Hex(nextDbStr);
-                if (recomputed !== json.checksum) {
-                    throw new Error('备份文件校验失败：checksum 不匹配');
-                }
-                checksumStatus = 'verified';
-            }
-
-            const importPlan = window.backupImportPure?.buildBackupImportPlan?.({
-                fileName: file.name || '备份文件',
-                nextDb,
-                meta: json || {},
-                localDb: data.db || {},
-                localSchemaVersion: data.SCHEMA_VERSION || 1,
-                checksumStatus
-            }) || { schemaRisk: null, countRisks: [] };
-
-            const preview = backupPreviewText(`即将导入：${file.name || '备份文件'}`, nextDb, json || {});
-            if (!confirm(`${preview}\n\n导入前已自动创建本地回滚快照。是否继续？`)) return;
-
-            if (importPlan.schemaRisk) {
-                if (!confirm(importPlan.schemaRisk.message)) {
-                    return;
-                }
-            }
-
-            for (const risk of importPlan.countRisks || []) {
-                if (!confirm(risk.message)) {
-                    return;
-                }
-            }
-
-            if (!confirm('最后确认：导入后会覆盖当前本地数据，是否继续？')) return;
-
-            data.db = nextDb;
-            if (window.storageMigrate?.migrateAdviceToVersioned) {
-                data.db = window.storageMigrate.migrateAdviceToVersioned(data.db);
-            }
-            if (window.adviceCollections && Array.isArray(data.db.health?.aiAdviceChat)) {
-                await window.adviceCollections.clear();
-                await window.adviceCollections.putMany(data.db.health.aiAdviceChat);
-                if (data.db.health.aiAdviceChat.length > 50) {
-                    data.db.health.aiAdviceChat = data.db.health.aiAdviceChat.slice(-50);
-                }
-            }
-            data.normalizeDb();
-            if (typeof data._initAdviceApi === 'function') {
-                await data._initAdviceApi();
-            }
-            data.save({ render: false });
-            await data.flush();
-            if (typeof ai !== 'undefined') await ai.init({ saveData: true, renderData: false });
-            if (typeof syncStatus !== 'undefined') syncStatus.render();
-            data.render();
-            window.errorBus?.event?.('backup', 'import:success', { elapsedMs: Date.now() - started, fileBytes: file.size || 0, itemCounts: backupCounts(nextDb) });
-            alert('备份导入成功');
+            const { plan } = await this.inspectBackupText(await readBackupFileText(file), file.name || '备份文件');
+            const lines = [
+                '已检查备份，当前版本暂停覆盖导入。原数据未更改。',
+                plan.checksumStatus === 'verified' ? '校验和匹配。' : '旧备份未提供校验和，无法验证完整性。',
+                `备份中有 ${plan.remoteCounts.history} 条训练记录、${plan.remoteCounts.dailyPlans} 份计划。`
+            ];
+            if (plan.schemaRisk) lines.push('备份格式版本比当前应用新。');
+            if (plan.countRisks.length) lines.push('备份记录数量比本机少；覆盖可能造成数据缺失。');
+            if (plan.newerSessionRisk) lines.push('本机有比备份更新的训练记录。');
+            window.errorBus?.event?.('backup', 'import:preview', { elapsedMs: Date.now() - started, fileBytes: file.size || 0 });
+            alert(lines.join('\n'));
         } catch (e) {
-            window.errorBus?.event?.('backup', 'import:failed', { elapsedMs: Date.now() - started, fileBytes: file.size || 0, error: e });
-            alert('备份导入失败: ' + e.message);
+            window.errorBus?.event?.('backup', 'import:failed', { elapsedMs: Date.now() - started, fileBytes: file.size || 0 });
+            alert('备份检查未通过，原数据未更改。');
         } finally {
             if (event?.target) event.target.value = '';
         }

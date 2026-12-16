@@ -47,6 +47,15 @@ test('backup import still accepts plain json files', async () => {
   assert.equal(await backup.readBackupFileText(file), payload);
 });
 
+test('backup inspection refuses oversized plain or expanded archive content', async () => {
+  const backup = loadBackup();
+  const plain = JSON.stringify({ history: [{ id: 'fixture', note: 'x'.repeat(1024) }] });
+  const compressed = gzipSync(Buffer.from(plain));
+  assert.ok(compressed.byteLength < 128);
+  await assert.rejects(backup.readBackupFileText(new File([compressed], 'test.gz'), 128), /内容超过/);
+  await assert.rejects(backup.readBackupFileText(new File([plain], 'test.json'), 128), /文件超过/);
+});
+
 test('backup checksum works when crypto.subtle is unavailable on insecure Android HTTP', async () => {
   const backup = loadBackup({ crypto: {} });
 
@@ -76,7 +85,7 @@ test('backup import plan reports schema and count risks before mutation', () => 
   assert.equal(plan.needsCountConfirm, true);
 });
 
-test('backup import rejects bad checksum after creating pre-import snapshot', async () => {
+test('backup preview rejects bad checksum before any snapshot or mutation', async () => {
   const alerts = [];
   const confirms = [];
   const snapshots = [];
@@ -97,28 +106,28 @@ test('backup import rejects bad checksum after creating pre-import snapshot', as
   backup.buildArchive = async () => ({ blob: new Blob(['before']), filename: 'before.json.gz' });
   backup.snapshotToRing = async (_blob, _filename, source) => { snapshots.push(source); };
 
-  const file = new File([JSON.stringify({ db: { actions: [] }, checksum: 'bad' })], 'bad.json', { type: 'application/json' });
+  const file = new File([JSON.stringify({ db: { actions: [] }, checksum: '0'.repeat(64) })], 'bad.json', { type: 'application/json' });
   const target = { files: [file], value: 'selected' };
   await backup.importFile({ target });
 
-  assert.deepEqual(snapshots, ['pre-import']);
+  assert.deepEqual(snapshots, []);
   assert.equal(confirms.length, 0);
-  assert.match(alerts.at(-1), /checksum 不匹配/);
+  assert.match(alerts.at(-1), /未通过/);
+  await assert.rejects(backup.inspectBackupText(await file.text()), /checksum 不匹配/);
   assert.equal(data.db, localDb);
   assert.equal(target.value, '');
 });
 
-test('backup import count drop asks for confirmation and preserves local data when declined', async () => {
+test('backup preview shows count-drop and newer local record risks without any writes or sync', async () => {
   const confirms = [];
   const snapshots = [];
-  const localDb = { history: Array.from({ length: 10 }, (_, id) => ({ id })), health: {} };
+  const alerts = [];
+  const localDb = { history: Array.from({ length: 10 }, (_, id) => ({ id, updatedAt: 1000 })), health: {} };
+  const noWrite = () => { throw new Error('unexpected write'); };
   const data = {
     SCHEMA_VERSION: 3,
     db: localDb,
-    normalizeDb() {},
-    save() {},
-    async flush() {},
-    render() {}
+    normalizeDb: noWrite, save: noWrite, flush: noWrite, render: noWrite
   };
   const backup = loadBackup({
     data,
@@ -126,21 +135,58 @@ test('backup import count drop asks for confirmation and preserves local data wh
       confirms.push(message);
       return confirms.length === 1;
     },
-    alert() {}
+    alert(message) { alerts.push(message); },
+    ai: { init: noWrite },
+    window: { backupImportPure, adviceCollections: { clear: noWrite, putMany: noWrite } },
   });
   backup.buildArchive = async () => ({ blob: new Blob(['before']), filename: 'before.json.gz' });
   backup.snapshotToRing = async (_blob, _filename, source) => { snapshots.push(source); };
 
   const remoteDb = { schemaVersion: 3, history: [{ id: 'remote' }], health: {} };
-  const file = new File([JSON.stringify({ db: remoteDb, schemaVersion: 3, itemCounts: { history: 1 } })], 'drop.json', { type: 'application/json' });
+  const file = new File([JSON.stringify({ db: remoteDb, schemaVersion: 3,
+    exportedAt: new Date(500).toISOString(), itemCounts: { history: 99 } })], 'drop.json', { type: 'application/json' });
   const target = { files: [file], value: 'selected' };
   await backup.importFile({ target });
 
-  assert.deepEqual(snapshots, ['pre-import']);
-  assert.match(confirms[0], /导入前已自动创建本地回滚快照/);
-  assert.match(confirms[1], /远端 history 数量\(1\)远小于本地\(10\)/);
+  assert.deepEqual(snapshots, []);
+  assert.deepEqual(confirms, []);
+  assert.match(alerts[0], /暂停覆盖导入/);
+  assert.match(alerts[0], /备份记录数量比本机少/);
+  assert.match(alerts[0], /本机有比备份更新的训练记录/);
   assert.equal(data.db, localDb);
   assert.equal(target.value, '');
+});
+
+test('backup preview strictly validates containers while accepting old rows without IDs in read-only mode', async () => {
+  const backup = loadBackup();
+  for (const payload of [[], { db: [] }, { unrelated: true }, { db: { history: 'oops' } },
+    { db: { health: [] } }, { db: { history: [null] } }]) {
+    await assert.rejects(backup.inspectBackupText(JSON.stringify(payload)), /备份|训练助手/);
+  }
+  const { plan } = await backup.inspectBackupText(JSON.stringify({
+    history: [{ duration: 0 }], health: { aiAdviceChat: [{ content: 'synthetic' }] }
+  }));
+  assert.equal(plan.remoteCounts.history, 1);
+  assert.equal(plan.remoteCounts.advice, 1);
+  assert.equal(plan.checksumStatus, 'missing');
+});
+
+test('backup export serializes and checksums the same bytes even if the live database changes', async () => {
+  const data = { db: { history: [{ id: 'before' }], health: {} }, SCHEMA_VERSION: 3 };
+  const realCrypto = globalThis.crypto;
+  const backup = loadBackup({
+    data, crypto: { subtle: { digest(algorithm, bytes) {
+      data.db.history.push({ id: 'after' });
+      return realCrypto.subtle.digest(algorithm, bytes);
+    } } }
+  });
+  const archive = await backup.buildArchive();
+  const text = await backup.readBackupFileText(new File([archive.blob], archive.filename));
+  const payload = JSON.parse(text);
+  const { plan } = await loadBackup({ data }).inspectBackupText(text);
+  assert.deepEqual(payload.db.history, [{ id: 'before' }]);
+  assert.equal(payload.itemCounts.history, 1);
+  assert.equal(plan.checksumStatus, 'verified');
 });
 
 test('backup ring prune keeps newest critical pre-import and pre-pull snapshots', () => {

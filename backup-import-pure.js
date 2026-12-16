@@ -16,10 +16,31 @@ function backupCounts(dbObj = {}) {
     };
 }
 
-function itemCountsFromMeta(meta = {}, nextDb = {}) {
-    return meta.itemCounts && typeof meta.itemCounts === 'object'
-        ? meta.itemCounts
-        : backupCounts(nextDb);
+function backupObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readBackupEnvelope(payload) {
+    if (!backupObject(payload)) throw new Error('备份必须是 JSON 对象');
+    const wrapped = Object.hasOwn(payload, 'db');
+    const db = wrapped ? payload.db : payload;
+    if (!backupObject(db)) throw new Error('备份数据库格式无效');
+    const top = ['actions', 'routines', 'history', 'dailyPlans', 'workoutDrafts'];
+    const health = ['foodLogs', 'exerciseLogs', 'weights', 'rehabWeekly', 'prescriptionActions', 'aiAdviceChat'];
+    if (![...top, 'health', 'schemaVersion'].some((key) => Object.hasOwn(db, key))) throw new Error('未识别到训练助手数据');
+    if (Object.hasOwn(db, 'health') && !backupObject(db.health)) throw new Error('备份健康数据格式无效');
+    for (const [parent, keys] of [[db, top], [db.health || {}, health]]) {
+        for (const key of keys) {
+            if (Object.hasOwn(parent, key) && (!Array.isArray(parent[key]) || !parent[key].every(backupObject))) {
+                throw new Error(`备份集合 ${key} 格式无效`);
+            }
+        }
+    }
+    const meta = wrapped ? payload : {};
+    if (Object.hasOwn(meta, 'checksum') && (typeof meta.checksum !== 'string' || !/^[a-f0-9]{64}$/i.test(meta.checksum))) {
+        throw new Error('备份文件校验失败：checksum 格式无效');
+    }
+    return { db, meta };
 }
 
 function buildBackupImportPlan(options = {}) {
@@ -28,7 +49,7 @@ function buildBackupImportPlan(options = {}) {
     const localDb = options.localDb || {};
     const localSchemaVersion = Number(options.localSchemaVersion || 1);
     const schemaVersion = Number(meta.schemaVersion || nextDb.schemaVersion || 0);
-    const remoteCounts = itemCountsFromMeta(meta, nextDb);
+    const remoteCounts = backupCounts(nextDb);
     const localCounts = backupCounts(localDb);
     const countRisks = Object.entries(remoteCounts).flatMap(([key, value]) => {
         const local = Number(localCounts[key] || 0);
@@ -74,6 +95,7 @@ function buildBackupImportPlan(options = {}) {
 
 const backupImportPure = {
     backupCounts,
+    readBackupEnvelope,
     buildBackupImportPlan
 };
 
@@ -83,6 +105,7 @@ if (typeof window !== 'undefined') {
 
 export {
     backupCounts,
+    readBackupEnvelope,
     buildBackupImportPlan,
     backupImportPure
 };
