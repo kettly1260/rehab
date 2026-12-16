@@ -398,7 +398,7 @@
         const ticket = lockApi()?.captureOwnedRun?.();
         const w = window.workout;
         if (!ticket || !w?.isPlaying || w._isStarting || w._isFinishing || window.cardio?._isStarting
-            || window.cardio?._pendingFinalizeRunId || window.data?.db?.actualSetsBuffer?.length || w._discomfort || hasCompletedWork()) return null;
+            || window.cardio?._pendingFinalizeRunId || window.data?.db?.actualSetsBuffer?.length || w._discomfort || hasHandledWork()) return null;
         return { ticket, session: runtimeState.session, token: w._runToken, mode: w.mode };
     }
 
@@ -406,7 +406,7 @@
         const w = window.workout;
         return w?.isPlaying && !w._isFinishing && w._runToken === replacement.token && w.mode === replacement.mode
             && runtimeState.session === replacement.session && !window.cardio?._isStarting && !window.cardio?._pendingFinalizeRunId
-            && !window.data?.db?.actualSetsBuffer?.length && !w._discomfort && !hasCompletedWork();
+            && !window.data?.db?.actualSetsBuffer?.length && !w._discomfort && !hasHandledWork();
     }
 
     async function prepareSession(plannedActions = [], options = {}) {
@@ -825,10 +825,43 @@
         return (window.data?.db?.history || []).some((h) => h && !h.deleted && h.finalizeId === runId);
     }
 
+    function workEvents(session, actualOnly) {
+        const ids = new Set((session.phases || []).filter((phase) => phase.kind === 'work').map((phase) => phase.phaseId));
+        return (session.events || []).filter((event) => event.type === 'phase-completed'
+            && (event.kind === 'work' || ids.has(event.phaseId))
+            && (!actualOnly || ['timer-finished', 'user-confirmed'].includes(event.reason)));
+    }
+
+    function hasHandledWork() {
+        const s = runtimeState.session;
+        return !!s && workEvents(s, false).length > 0;
+    }
+
     function hasCompletedWork() {
         const s = runtimeState.session;
-        if (!s) return false;
-        return s.events.some((ev) => ev.type === 'phase-completed' && (ev.kind === 'work' || s.phases.some((p) => p.phaseId === ev.phaseId && p.kind === 'work')));
+        return !!s && workEvents(s, true).length > 0;
+    }
+
+    // This is transient finish-time evidence, not a new history or sync payload.
+    function readPlanTaskSettlement(runId) {
+        const s = runtimeState.session;
+        if (!s || s.runId !== runId || !s.context?.planId) return null;
+        const completed = new Set(workEvents(s, true).map((event) => event.phaseId));
+        const taskByItem = new Map((s.draftSnapshot?.items || []).map((item) => [item.itemId, item.taskId]));
+        const byTask = new Map();
+        for (const phase of s.phases || []) {
+            if (phase.kind !== 'work' || !phase.setId) continue;
+            const taskId = taskByItem.get(phase.itemId);
+            if (!taskId) continue;
+            if (!byTask.has(taskId)) byTask.set(taskId, new Map());
+            const sets = byTask.get(taskId);
+            const setKey = JSON.stringify([phase.itemId, phase.blockId, phase.roundIndex, phase.setId]);
+            sets.set(setKey, (sets.get(setKey) ?? true) && completed.has(phase.phaseId));
+        }
+        return { planId: s.context.planId, runId,
+            tasks: [...byTask].map(([taskId, sets]) => ({
+                taskId, expectedSets: sets.size, doneSets: [...sets.values()].filter(Boolean).length
+            })) };
     }
 
     window.trainingRuntime = {
@@ -851,6 +884,7 @@
         isFinalized,
         markFinalized,
         hasCompletedWork,
+        readPlanTaskSettlement,
         acquireTabLock,
         releaseTabLock,
         verifyOwnership,

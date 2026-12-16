@@ -1199,7 +1199,7 @@
             banner.innerHTML = `<span class="material-symbols-rounded">${meta.icon}</span><strong>${this.escapeHtml(meta.taskLabel)} · ${this.escapeHtml(task.name || '')}</strong><small>${completion.done}/${completion.total || 0} 完成</small>`;
         },
 
-        handlePlanWorkoutFinished(historyRecord) {
+        handlePlanWorkoutFinished(historyRecord, settlement = null) {
             const ctx = this.activeRun || historyRecord.__planCtx || (typeof window !== 'undefined' && window.workout?.planContext) || null;
             if (!ctx) return;
             const { plan, task } = this.findTask?.(ctx.planId, ctx.taskId) || {};
@@ -1214,27 +1214,36 @@
             historyRecord.planId = ctx.planId;
             historyRecord.planTaskId = ctx.taskId;
             historyRecord.planCooldown = !!ctx.asCooldown;
-            const plannedSets = Math.max(1, Number(task.spec?.sets || 1));
-            const actualSetsCount = Array.isArray(historyRecord.actualSets) ? historyRecord.actualSets.length : 0;
-            let targetStatus = 'done';
-            let targetDoneSets = plannedSets;
-            if (historyRecord.manualStop) {
-                if (actualSetsCount <= 0) {
-                    targetStatus = task.status === 'in-progress' ? 'in-progress' : 'todo';
-                    targetDoneSets = Number(task.doneSets || 0);
-                } else if (actualSetsCount < plannedSets) {
-                    targetStatus = 'in-progress';
-                    targetDoneSets = actualSetsCount;
-                } else {
-                    targetStatus = 'done';
-                    targetDoneSets = plannedSets;
-                }
-            } else {
-                targetStatus = 'done';
-                targetDoneSets = plannedSets;
-            }
             const taskIds = Array.isArray(ctx.taskIds) && ctx.taskIds.length ? ctx.taskIds : [ctx.taskId];
-            taskIds.forEach((tId) => this.updateItemStatus?.(ctx.planId, tId, targetStatus, { doneSets: targetDoneSets }, { save: false }));
+            const compiled = settlement !== null;
+            const evidence = settlement && settlement.planId === ctx.planId && settlement.runId === historyRecord.finalizeId
+                && Array.isArray(settlement.tasks) ? new Map(settlement.tasks.map((row) => [row.taskId, row])) : new Map();
+            for (const id of new Set(taskIds)) {
+                const current = (plan.items || []).find((item) => item?.id === id && !item.deleted)
+                    || (id === task.id || id === ctx.taskId ? task : null);
+                if (!current || current.status === 'done') continue;
+                const plannedSets = Math.max(1, Number(current.spec?.sets) || 1);
+                const prior = Math.max(0, Number(current.doneSets) || 0);
+                const proof = evidence.get(id);
+                let status;
+                let doneSets;
+                if (compiled || taskIds.length > 1) {
+                    const proven = Number.isInteger(proof?.doneSets) && proof.doneSets > 0 ? proof.doneSets : 0;
+                    doneSets = Math.max(prior, proven);
+                    const completed = proven > 0 && proven >= Math.max(plannedSets, Number(proof?.expectedSets) || 0);
+                    status = completed ? 'done' : doneSets > 0 ? 'in-progress' : 'todo';
+                } else {
+                    // The legacy single-task editor's actual-set buffer is already scoped
+                    // to that task. Never broadcast this fallback to a multi-task session.
+                    const actual = Array.isArray(historyRecord.actualSets) ? historyRecord.actualSets.length : 0;
+                    doneSets = historyRecord.manualStop ? Math.max(prior, Math.min(plannedSets, actual)) : Math.max(prior, plannedSets);
+                    status = doneSets >= plannedSets ? 'done'
+                        : doneSets > 0 || current.status === 'in-progress' ? 'in-progress' : 'todo';
+                }
+                if (current.status !== status || prior !== doneSets) {
+                    this.updateItemStatus?.(ctx.planId, id, status, { doneSets }, { save: false });
+                }
+            }
             if (ctx.previousPlan) this._replacePlanActions?.(ctx.previousPlan);
             this.save();
             this.updatePlanWorkoutBanner?.();

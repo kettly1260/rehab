@@ -800,6 +800,7 @@ Object.assign(workout, {
             return;
         }
         const compiledNormalFinish = !!rtSession && !this._manualStopRequested && window.trainingRuntime.hasCompletedWork?.();
+        const taskSettlement = rtSession ? (window.trainingRuntime.readPlanTaskSettlement?.(rtSession.runId) || {}) : null;
         let shouldMarkFinalized = false;
         this._isFinishing = true;
         try {
@@ -876,7 +877,7 @@ Object.assign(workout, {
                 const historyRecord = attachPlanContext(buildHistoryRecord());
                 historyRecord.planShortRun = true;
                 if (!historyRecord._planHandled) {
-                    window.data?.handlePlanWorkoutFinished?.(historyRecord);
+                    window.data?.handlePlanWorkoutFinished?.(historyRecord, taskSettlement);
                     historyRecord._planHandled = true;
                 }
                 data.db.actualSetsBuffer = [];
@@ -920,7 +921,7 @@ Object.assign(workout, {
         }
         window.errorBus?.event?.('workout', 'finish:recorded', { duration, manualStop, actionCount: historyRecord.actions.length, actualSetCount: historyRecord.actualSets.length });
         if (!historyRecord._planHandled) {
-            window.data?.handlePlanWorkoutFinished?.(historyRecord);
+            window.data?.handlePlanWorkoutFinished?.(historyRecord, taskSettlement);
             historyRecord._planHandled = true;
         }
         data.db.actualSetsBuffer = [];

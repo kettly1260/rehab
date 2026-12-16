@@ -508,6 +508,55 @@ test('Sol: naturally finalized browser workout projects goals without adding a h
     } finally { await browser.close(); }
 });
 
+test('Sol continuous results: touch stop and skip never give another task completed sets', { timeout: 70000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+            for (const variant of ['stop', 'skip', 'natural']) {
+                const outside = [];
+                const layout = viewport.width > 800 && variant === 'natural' ? { width: 1180, height: 820 } : viewport;
+                const context = await newSolContext(browser, outside, { viewport: layout, isMobile: true, hasTouch: true });
+                const page = await openWorkout(context);
+                page.setDefaultTimeout(5000);
+                const errors = [];
+                page.on('pageerror', (error) => errors.push(error.message));
+                await page.evaluate(() => { window.confirm = () => true; });
+                await page.evaluate(async (variant) => {
+                    const data = window.data;
+                    const base = { mode: 'hold', reps: 1, actionRest: 0, repRest: 0 };
+                    data.db.dailyPlans = [{ id: 'settle-plan', date: data.logicalDateKey(), type: 'custom', source: 'manual',
+                        items: [{ id: 'one', name: '单组验收动作', status: 'todo', spec: { ...base, sets: 1, work: 1 } },
+                            { id: 'three', name: '三组验收动作', status: 'todo', spec: { ...base, sets: 3,
+                                work: variant === 'stop' ? 8 : variant === 'skip' ? 2 : 1 } }] }];
+                    await data.saveAndBackup();
+                    if (!(await data.runPlanTask('settle-plan', 'one', { continuous: true }))) {
+                        throw new Error('synthetic continuous workout did not start');
+                    }
+                }, variant);
+                if (variant !== 'natural') {
+                    await page.waitForFunction(() => {
+                        const s = window.trainingRuntime.getSession();
+                        const phase = s?.phases[s.cursor];
+                        return phase?.kind === 'work' && s.draftSnapshot.items.some((item) =>
+                            item.itemId === phase.itemId && item.taskId === 'three') &&
+                            s.events.some((event) => event.reason === 'timer-finished');
+                    }, null, { timeout: 8000 });
+                    if (variant === 'stop') await page.locator('#stopBtn').tap();
+                    else await page.getByRole('button', { name: '跳过当前阶段', exact: true }).tap();
+                }
+                await page.waitForFunction(() => !window.trainingRuntime.getSession() && !window.workout.isPlaying, null, { timeout: 9500 });
+                const tasks = await page.evaluate(() => window.data.findTask('settle-plan', 'one').plan.items
+                    .map(({ status, doneSets }) => [status, doneSets || 0]));
+                assert.deepEqual(tasks, [['done', 1], variant === 'stop' ? ['todo', 0]
+                    : variant === 'skip' ? ['in-progress', 2] : ['done', 3]], variant);
+                assert.deepEqual(errors, []);
+                assert.deepEqual(outside, []);
+                await context.close();
+            }
+        }
+    } finally { await browser.close(); }
+});
+
 test('Sol dose editor: phone and tablet preserve the plan task and prescription link', { timeout: 50000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {
