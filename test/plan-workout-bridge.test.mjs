@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { countSessions } from '../src/features/records/index.js';
+import { makeGoalCompletionReceipt, saveGoalCompletionReceipt, projectLocalGoalCompletions,
+  LOCAL_GOAL_COMPLETIONS_KEY } from '../src/features/records/training-goal-completions.js';
 
 function makeElement() {
   return {
@@ -61,6 +64,7 @@ function loadWorkoutCore() {
   });
   const sandbox = {
     console,
+    window: /** @type {any} */ (null),
     workout: {
       mode: 'strength',
       totalSec: 12,
@@ -137,4 +141,101 @@ test('natural short plan workout completes plan task without creating history', 
   assert.deepEqual(ctx.calls.filter((call) => call[0] === 'plan-finished'), [['plan-finished', 12, false]]);
   assert.deepEqual(ctx.data.db.history, []);
   assert.equal(ctx.calls.some((call) => call[0] === 'alert'), false);
+});
+
+/** @type {Pick<LockManager, 'request'>} */
+const localGoalLock = { request: (_name, callback) => Promise.resolve().then(() => callback(null)) };
+
+function localGoalFixture(manualStop = false) {
+  const ctx = loadWorkoutCore();
+  const activeRun = ctx.data.activeRun;
+  activeRun.sessionId = 'sol-session';
+  activeRun.taskIds = ['task-1', 'task-2'];
+  activeRun.executionMode = 'continuous';
+  Object.assign(ctx.workout, {
+    totalSec: 42,
+    _manualStopRequested: manualStop,
+    _workoutActionsSnapshot: activeRun.taskIds.map((taskId) => ({ id: `plan-run-${taskId}`, taskId })),
+  });
+  Object.assign(ctx.window, { trainingRuntime: {
+    getSession: () => ({ runId: 'sol-run' }), hasCompletedWork: () => !manualStop,
+    markFinalized() {}, clearSession() {}
+  } });
+  ctx.workout.finish();
+  const history = JSON.parse(JSON.stringify(ctx.data.db.history));
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  const proof = {
+    runId: 'sol-run', planId: 'plan-1', sessionId: 'sol-session', completedWork: !manualStop,
+    taskIds: ['task-1', 'task-2'], goalIdsByTask: { 'task-1': ['strength', 'cardio'], 'task-2': ['strength'] }
+  };
+  return { history, proof, storage, values };
+}
+
+test('Sol real finish record can credit two goals without creating a second physical session or duration', async () => {
+  const { history, proof, storage } = localGoalFixture();
+  assert.equal(history.length, 1);
+  assert.equal(history[0].finalizeId, 'sol-run');
+  assert.equal(history[0].manualStop, false);
+  const settled = await Promise.all([
+    saveGoalCompletionReceipt(storage, localGoalLock, history[0], proof),
+    saveGoalCompletionReceipt(storage, localGoalLock, history[0], proof)
+  ]);
+  assert.deepEqual(settled, [{ ok: true, duplicate: false }, { ok: true, duplicate: true }]);
+  assert.equal(countSessions(history), 1);
+  const receipt = makeGoalCompletionReceipt(history[0], proof);
+  assert.deepEqual(receipt?.goalIds, ['cardio', 'strength']);
+  const reopened = { ...storage };
+  assert.deepEqual(projectLocalGoalCompletions(reopened, [...history, ...history]), {
+    sessions: 1, seconds: 42, goalSessions: { cardio: 1, strength: 1 }
+  });
+  assert.equal(history.length, 1);
+  assert.ok(!('goalIds' in history[0]));
+});
+
+test('Sol stop, absent identity and failed writes cannot become completed goal credit', async () => {
+  const stopped = localGoalFixture(true);
+  assert.equal(stopped.history[0].manualStop, true);
+  assert.deepEqual(await saveGoalCompletionReceipt(stopped.storage, localGoalLock, stopped.history[0], {
+    ...stopped.proof, completedWork: true,
+  }), { ok: false, reason: 'no_completion_proof' });
+  const { history, proof, storage } = localGoalFixture();
+  assert.equal(makeGoalCompletionReceipt(history[0], { ...proof, runId: 'unrelated' }), null);
+  assert.equal(makeGoalCompletionReceipt({ ...history[0], actions: [{ name: 'same name' }] }, proof), null);
+  assert.equal(makeGoalCompletionReceipt({ ...history[0], planShortRun: true }, proof), null);
+  const full = { ...storage, setItem() { throw new Error('quota'); } };
+  assert.deepEqual(await saveGoalCompletionReceipt(full, localGoalLock, history[0], proof), {
+    ok: false, reason: 'storage_unavailable'
+  });
+  assert.deepEqual(projectLocalGoalCompletions(storage, history), { sessions: 0, seconds: 0, goalSessions: {} });
+});
+
+test('Sol two finalized segments in the same physical session sum seconds, not session counts', async () => {
+  const { history, proof, storage } = localGoalFixture();
+  const later = { ...history[0], id: 'history-next', finalizeId: 'run-next', dayKey: '2026-05-26', duration: 12 };
+  const wrote = await saveGoalCompletionReceipt(storage, localGoalLock, history[0], proof);
+  const added = await saveGoalCompletionReceipt(storage, localGoalLock, later, { ...proof, runId: 'run-next' });
+  assert.equal(wrote.ok && added.ok, true);
+  assert.equal(countSessions([...history, later]), 1);
+  assert.deepEqual(projectLocalGoalCompletions(storage, [...history, later, later]), {
+    sessions: 1, seconds: 54, goalSessions: { cardio: 1, strength: 1 }
+  });
+});
+
+test('Sol removed or replaced history cannot be resurrected by an old receipt or conflicting duplicate', async () => {
+  const { history, proof, storage, values } = localGoalFixture();
+  const original = history[0];
+  assert.equal((await saveGoalCompletionReceipt(storage, localGoalLock, original, proof)).ok, true);
+  const conflict = await saveGoalCompletionReceipt(storage, localGoalLock, original, {
+    ...proof, goalIdsByTask: { 'task-1': ['cardio'] },
+  });
+  assert.deepEqual(conflict, { ok: false, reason: 'conflicting_receipt' });
+  const empty = { sessions: 0, seconds: 0, goalSessions: {} };
+  for (const replaced of [[], [{ ...original, id: 'remote-copy' }],
+    [original, { ...original, id: 'remote-copy' }], [original, { ...original, deleted: true }],
+    [{ ...original, duration: 50 }], [{ ...original, actions: [] }]
+  ]) assert.deepEqual(projectLocalGoalCompletions(storage, replaced), empty);
+  assert.equal(projectLocalGoalCompletions(storage, history).sessions, 1);
+  values.set(LOCAL_GOAL_COMPLETIONS_KEY, '{}');
+  assert.deepEqual(projectLocalGoalCompletions(storage, history), empty);
 });

@@ -451,3 +451,59 @@ test('Sol: Profile settings survive reload and real plan confirmation rejects st
         await context.close();
     } finally { await browser.close(); }
 });
+
+test('Sol: naturally finalized browser workout projects goals without adding a history row', { timeout: 35000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const context = await newSolContext(browser);
+        const page = await openWorkout(context);
+        await page.evaluate(async () => {
+            const data = window.data;
+            const spec = { mode: 'hold', sets: 1, reps: 1, work: 2, actionRest: 0, repRest: 0 };
+            data.db.dailyPlans = [{ id: 'sol-goal-plan', date: data.logicalDateKey(), type: 'custom', source: 'manual',
+                items: [{ id: 'sol-goal-task', name: '单机归属验收动作', status: 'todo', userConfirmed: true, spec }] }];
+            await data.saveAndBackup();
+            const started = await data.runPlanTask('sol-goal-plan', 'sol-goal-task', { continuous: true });
+            if (!started) throw new Error(JSON.stringify(window.__notices));
+        });
+        await page.waitForFunction(() => window.data.db.history.some((row) => row.__planCtx?.planId === 'sol-goal-plan'), null, { timeout: 13000 });
+        await page.evaluate(() => window.data.flush());
+        const before = await page.evaluate(async () => {
+            for (let attempt = 0; attempt < 20; attempt++) {
+                const rows = (await window.storageCollections.getAll()).filter((row) => row.__planCtx?.planId === 'sol-goal-plan');
+                if (rows.length) return rows;
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+            return [];
+        });
+        assert.equal(before.length, 1);
+        assert.equal(before[0].manualStop, false);
+        assert.ok(before[0].finalizeId);
+        const outcome = await page.evaluate(async (record) => {
+            const { saveGoalCompletionReceipt, projectLocalGoalCompletions } = await import('/src/features/records/training-goal-completions.js');
+            // Synthetic launch-time authorization, read against a genuinely finalized stored history record.
+            const proof = { completedWork: true, runId: record.finalizeId, planId: 'sol-goal-plan',
+                sessionId: record.sessionId, taskIds: ['sol-goal-task'], goalIdsByTask: { 'sol-goal-task': ['strength', 'cardio'] } };
+            return Promise.all([
+                saveGoalCompletionReceipt(localStorage, navigator.locks, record, proof),
+                saveGoalCompletionReceipt(localStorage, navigator.locks, record, proof),
+            ]).then((writes) => ({ writes, stats: projectLocalGoalCompletions(localStorage, [record]) }));
+        }, before[0]);
+        assert.equal(outcome.writes.filter((entry) => entry.ok && !entry.duplicate).length, 1, JSON.stringify(outcome));
+        assert.equal(outcome.writes.filter((entry) => entry.ok && entry.duplicate).length, 1);
+        assert.deepEqual(outcome.stats, { sessions: 1, seconds: before[0].duration, goalSessions: { cardio: 1, strength: 1 } });
+        await page.close();
+        const next = await openWorkout(context);
+        const reopened = await next.evaluate(async () => {
+            await window.loadAppScript('storage/idb-collections');
+            const { projectLocalGoalCompletions } = await import('/src/features/records/training-goal-completions.js');
+            const all = await window.storageCollections.getAll();
+            return { rows: all.filter((row) => row.__planCtx?.planId === 'sol-goal-plan'),
+                stats: projectLocalGoalCompletions(localStorage, all) };
+        });
+        assert.deepEqual(reopened.rows, before);
+        assert.deepEqual(reopened.stats, outcome.stats);
+        assert.ok(!Object.hasOwn(reopened.rows[0], 'goalIds'));
+        await context.close();
+    } finally { await browser.close(); }
+});
