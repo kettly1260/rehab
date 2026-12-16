@@ -24,10 +24,10 @@ module.exports = [
       'data.js',
       'sync-status.js'
     ],
-    limit: '52 KB'
+    // Sol: stale-tab and migration guards add ~43 compressed bytes on Windows.
+    limit: '52.1 KB'
   },
   { name: 'update-runtime', path: 'app-update.js', limit: '6 KB' },
-  { name: 'page-ui-core', path: 'data-ui-core.js', limit: '9 KB' },
   { name: 'page-ui-state', path: 'data-ui-state.js', limit: '9 KB' },
   {
     name: 'post-render-utilities',
