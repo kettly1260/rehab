@@ -114,3 +114,87 @@ test('Sol backup settings: phone and tablet touch UI inspect old synthetic files
         }
     } finally { await browser.close(); }
 });
+
+test('Sol recovery rehearsal: phone and tablet roll back all stores, then reopen the smaller snapshot', { timeout: 40000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const rehearsal = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>合成备份恢复演练</title><main><h1>合成备份恢复演练</h1>
+            <label>选择合成备份 <input type="file"></label>
+            <p><label><input data-abort type="checkbox">演练中途失败</label></p>
+            <button data-apply disabled>确认合成恢复</button><p role="status" aria-live="polite"></p></main>
+            <script src="/storage/idb.js"></script><script src="/backup.js"></script>
+            <script type="module" src="/test/fixtures/sol-backup-recovery-browser.mjs"></script>`;
+        const assets = new Map([['/rehearsal', { body: rehearsal, contentType: 'text/html' }]]);
+        for (const file of ['storage/idb.js', 'backup.js', 'backup-import-pure.js', 'storage/backup-recovery.js',
+            'test/fixtures/sol-backup-recovery-browser.mjs']) {
+            assets.set('/' + file, { body: await readFile(new URL(`../${file}`, import.meta.url)), contentType: 'text/javascript' });
+        }
+        const selectArchive = async (page, snapshot) => {
+            await page.bringToFront();
+            const choosing = page.waitForEvent('filechooser');
+            await page.getByLabel('选择合成备份').tap();
+            await (await choosing).setFiles({ name: 'synthetic-old.json.gz', mimeType: 'application/gzip',
+                buffer: gzipSync(JSON.stringify(snapshot)) });
+            const status = page.getByRole('status');
+            await status.filter({ hasText: '等待确认' }).waitFor().catch(async (error) => {
+                throw new Error(`合成文件状态：${await status.textContent()} / ${await page.evaluate(() => window.__syntheticReadError)}`, { cause: error });
+            });
+        };
+        for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+            const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+            const unexpected = [];
+            await context.route('**/*', (route) => {
+                const url = new URL(route.request().url());
+                const file = url.origin === origin && assets.get(url.pathname);
+                if (file) return route.fulfill(file);
+                unexpected.push(url.origin);
+                return route.abort();
+            });
+            const page = await context.newPage();
+            page.setDefaultTimeout(6000);
+            await page.goto(origin + '/rehearsal');
+            await page.waitForFunction(() => window.seed && window.snapshot);
+            assert.deepEqual(await page.evaluate(() => window.seed()), { ok: true, revision: 1 });
+            const original = await page.evaluate(() => window.snapshot());
+            const other = await context.newPage();
+            await other.goto(origin + '/rehearsal');
+            await other.waitForFunction(() => window.snapshot);
+            assert.equal((await other.evaluate(() => window.snapshot())).revision, 1);
+            const oldArchive = { schemaVersion: 1, history: [{ duration: 0 }],
+                health: { weeklyGoalSessions: 0, aiAdviceChat: [{ content: 'synthetic' }] } };
+            await selectArchive(page, oldArchive);
+            await page.getByLabel('演练中途失败').tap();
+            await page.getByRole('button', { name: '确认合成恢复' }).tap();
+            await page.getByRole('status').filter({ hasText: '完整回滚' }).waitFor();
+            assert.deepEqual(await page.evaluate(() => window.snapshot()), original);
+            await page.getByLabel('演练中途失败').tap();
+            await page.getByRole('button', { name: '确认合成恢复' }).tap();
+            await page.getByRole('status').filter({ hasText: '已提交' }).waitFor();
+            const imported = await page.evaluate(() => window.snapshot());
+            assert.equal(imported.revision, 2);
+            assert.deepEqual(await other.evaluate(() => window.staleWrite()), { ok: false, reason: 'stale_revision' });
+            await other.close();
+            assert.equal(imported.snapshot.history[0].duration, 0);
+            assert.equal(imported.snapshot.health.weeklyGoalSessions, 0);
+            assert.equal(imported.snapshot.health.aiAdviceChat[0].id, 'legacy-advice-1');
+            if (viewport.width > 800) await page.setViewportSize({ width: 1180, height: 820 });
+            await selectArchive(page, { schemaVersion: 1, history: [], health: { weeklyGoalSessions: 0, aiAdviceChat: [] } });
+            await page.getByRole('button', { name: '确认合成恢复' }).tap();
+            await page.getByRole('status').filter({ hasText: '已提交' }).waitFor();
+            await page.reload();
+            await page.waitForFunction(() => window.snapshot && window.staleWrite);
+            const reopened = await page.evaluate(async () => ({ current: await window.snapshot(),
+                oldCount: JSON.parse(localStorage.getItem('synthetic-sol-backup:legacy-full')).history.length,
+                staleResult: await window.staleWrite() }));
+            assert.equal(reopened.oldCount, 3);
+            assert.deepEqual(reopened.staleResult, { ok: false, reason: 'stale_revision' });
+            assert.deepEqual(reopened.current, {
+                revision: 3, snapshot: { schemaVersion: 1, history: [], health: { weeklyGoalSessions: 0, aiAdviceChat: [] } }
+            });
+            assert.deepEqual(await page.evaluate(() => window.snapshot()), reopened.current);
+            assert.deepEqual(unexpected, []);
+            await context.close();
+        }
+    } finally { await browser.close(); }
+});

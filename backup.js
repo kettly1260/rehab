@@ -432,9 +432,10 @@ const backup = {
         if (meta.checksum && (await sha256Hex(JSON.stringify(db))) !== meta.checksum.toLowerCase()) {
             throw new Error('备份文件校验失败：checksum 不匹配');
         }
+        const current = typeof data === 'undefined' ? null : data;
         const plan = api.buildBackupImportPlan({
-            fileName, nextDb: db, meta, localDb: data.db || {},
-            localSchemaVersion: data.SCHEMA_VERSION || 1, checksumStatus: meta.checksum ? 'verified' : 'missing'
+            fileName, nextDb: db, meta, localDb: current?.db || {},
+            localSchemaVersion: current?.SCHEMA_VERSION || 1, checksumStatus: meta.checksum ? 'verified' : 'missing'
         });
         // Do not return raw data, URLs, or tokens to callers of the preview.
         return { plan };
