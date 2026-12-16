@@ -241,13 +241,22 @@ test('frozen product files stay untouched since BASE_COMMIT', () => {
   assert.ok(!changed.has('css-src/55-v6-profile.css'), 'profile page CSS must not change');
 });
 
-test('Sol session handoff must not alter existing pause, timer rendering, stop, or finish', () => {
+test('Sol preserves pause, timer rendering, stop, and finish apart from task result handoff', () => {
   const baseline = execFileSync('git', ['show', `${BASE_COMMIT}:workout-core.js`], { cwd: ROOT, encoding: 'utf8' });
   const current = readRepo('workout-core.js');
   for (const name of ['setTrainingPaused', 'updateUI', 'stop', 'finish']) {
     const re = new RegExp(`^    (?:async )?${name}\\([^\\n]*\\{[\\s\\S]*?^    \\},?`, 'm');
     const extract = (source) => source.replace(/\r\n/g, '\n').match(re)?.[0];
     assert.ok(extract(baseline), name);
-    assert.equal(extract(current), extract(baseline), name);
+    let body = extract(current);
+    assert.ok(body, name);
+    if (name === 'finish') {
+      const readSettlement = "        const taskSettlement = rtSession ? (window.trainingRuntime.readPlanTaskSettlement?.(rtSession.runId) || {}) : null;\n";
+      const handoff = 'window.data?.handlePlanWorkoutFinished?.(historyRecord, taskSettlement);';
+      assert.equal(body.split(readSettlement).length - 1, 1, 'capture the task result once before clearing the session');
+      assert.equal(body.split(handoff).length - 1, 2, 'pass the captured result on both short and ordinary finish paths');
+      body = body.replace(readSettlement, '').replaceAll(handoff, 'window.data?.handlePlanWorkoutFinished?.(historyRecord);');
+    }
+    assert.equal(body, extract(baseline), name);
   }
 });
