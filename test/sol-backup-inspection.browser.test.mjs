@@ -193,6 +193,171 @@ test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolat
     } finally { await browser.close(); }
 });
 
+test('Sol recovered boot: real Records, Profile and Coach read the bound generation and Profile edits survive reload', { timeout: 115000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const root = fileURLToPath(new URL('../', import.meta.url));
+        const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
+            '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+            '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+        const bytes = new Map();
+        for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+            const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+            const requests = [];
+            await context.route('**/*', async (route) => {
+                const url = new URL(route.request().url());
+                const key = url.pathname;
+                const file = path.resolve(root, '.' + key);
+                if (url.origin !== origin || path.relative(root, file).startsWith('..')) {
+                    if (['fetch', 'xhr'].includes(route.request().resourceType())) requests.push(url.origin);
+                    return route.abort();
+                }
+                try {
+                    if (!bytes.has(key)) bytes.set(key, await readFile(file));
+                    const original = bytes.get(key);
+                    const body = key === '/storage/migrate.js' ? original.toString('utf8') + `
+                        if (new URLSearchParams(location.search).get('solRecoveryBoot') === 'fixture') {
+                            window.storageMigrate.createAdapter = async (options) => {
+                                const fixture = await import('/test/fixtures/sol-recovery-boot-adapter.mjs');
+                                const result = await fixture.createRecoveryBootAdapter(options);
+                                window.__solRecoveredBoot = result.probe;
+                                return result;
+                            };
+                        }
+                    ` : original;
+                    return route.fulfill({ body, contentType: mime[path.extname(file)] || 'application/octet-stream' });
+                } catch { return route.fulfill({ status: 404 }); }
+            });
+            const errors = [];
+            const newTab = async (url) => {
+                const tab = await context.newPage();
+                tab.on('pageerror', (error) => errors.push(error.message));
+                tab.setDefaultTimeout(9500);
+                await tab.goto(origin + url);
+                await tab.waitForFunction(() => window.data?._readyState === 'ready' && window.rehabV7);
+                return tab;
+            };
+            const nav = async (tab, pageId) => {
+                await tab.locator(`.nav-item[data-v7-page="${pageId}"]`).tap();
+                await tab.waitForFunction((pageId) => window.rehabV7?.lifecycle?.activeId === pageId, pageId);
+            };
+            const importer = await newTab('/index.html');
+            await importer.waitForFunction(() => window.data._storageMode === 'idb');
+            const legacyFields = () => importer.evaluate(async () => {
+                const key = window.data.DB_KEY;
+                const normalize = (db) => [db?.health?.profile?.age || null, (db?.history || []).map((item) => item.id),
+                    (db?.health?.aiAdviceChat || []).map((item) => item.id)];
+                return [normalize(await window.storageIdb.get(key)), normalize(JSON.parse(localStorage.getItem(key) || 'null'))];
+            });
+            const legacyBefore = await legacyFields();
+            await nav(importer, 'profile');
+            const day = await importer.evaluate(() => window.data.logicalDateKey());
+            await importer.getByRole('button', { name: /设备与同步/ }).tap();
+            await importer.getByRole('button', { name: /检查备份/ }).waitFor();
+            await importer.evaluate(async () => {
+                const fixture = await import('/test/fixtures/sol-profile-restore-pilot.mjs');
+                window.__solImporter = await fixture.mountProfileRestorePilot();
+            });
+            const file = (age, history, chat, rehabWeekly = []) => ({
+                schemaVersion: 1,
+                history,
+                health: { weeklyGoalSessions: 0, profile: { age, gender: 'female' }, aiAdviceChat: chat, rehabWeekly },
+            });
+            const restore = async (snapshot, ordinal) => {
+                await importer.bringToFront();
+                const chooser = importer.waitForEvent('filechooser');
+                await importer.getByRole('button', { name: /检查备份/ }).tap();
+                await (await chooser).setFiles({ name: `synthetic-boot-${ordinal}.gz`, mimeType: 'application/octet-stream',
+                    buffer: gzipSync(JSON.stringify(snapshot)) });
+                const confirm = importer.getByRole('dialog').filter({ hasText: '隔离恢复确认' });
+                await confirm.getByRole('button', { name: '确认隔离恢复' }).tap();
+                await confirm.waitFor({ state: 'detached' });
+                await importer.getByRole('status').filter({ hasText: '隔离恢复已完成' }).waitFor();
+            };
+            const history = [{ id: 'fixture-session', date: `${day}T08:00:00`, dayKey: day, duration: 62,
+                actions: [{ name: '恢复后训练记录验收', sets: 1, reps: 2 }] }];
+            const chat = [{ id: 'fixture-user', role: 'user', at: `${day}T08:10:00`, content: '合成对话问题' },
+                { id: 'fixture-coach', role: 'assistant', at: `${day}T08:11:00`, content: '恢复后教练答复验收' }];
+            const prescription = [{ id: 'fixture-rx', weekStart: day, actions: [{ name: '恢复后康复处方验收',
+                prescriptionActionId: 'fixture-rx-action', status: 'continued',
+                spec: { mode: 'hold', sets: 1, reps: 0, work: 10 } }] }];
+            await restore(file(37, history, chat, prescription), 1);
+            const startupUrl = '/index.html?solRecoveryBoot=fixture';
+            const restored = await newTab(startupUrl);
+            const observe = () => restored.evaluate(() => window.__solRecoveredBoot());
+            assert.deepEqual(await observe(), { reads: 1, revision: 1, lastResult: null });
+            await nav(restored, 'profile');
+            const openEdit = async () => {
+                await restored.locator('.v7-profile-edit').tap();
+                await restored.locator('#profAge').waitFor();
+            };
+            await openEdit();
+            const age = restored.locator('#profAge');
+            assert.equal(await age.inputValue(), '37');
+            await age.fill('38');
+            await restored.locator('#profileModal').getByRole('button', { name: '保存', exact: true }).tap();
+            await restored.waitForFunction(() => window.__solRecoveredBoot().lastResult?.ok);
+            await restored.locator('#profileModal').waitFor({ state: 'detached' });
+            assert.equal((await observe()).reads, 1);
+            await restored.reload();
+            await restored.waitForFunction(() => window.data?._readyState === 'ready' && window.__solRecoveredBoot);
+            assert.equal(await restored.evaluate(() => window.data.db.health.profile.age), 38);
+            assert.equal((await observe()).reads, 1);
+            await nav(restored, 'records');
+            await restored.locator('.v7-records-recent-row').filter({ hasText: '恢复后训练记录验收' }).waitFor();
+            await restored.locator('[data-v7-records-tab="training"]').tap();
+            await restored.locator('.rehab-week-action-mini').filter({ hasText: '恢复后康复处方验收' })
+                .filter({ hasText: /10\s*秒/ }).waitFor();
+            if (viewport.width > 800) await restored.setViewportSize({ width: 1180, height: 820 });
+            await nav(restored, 'ai-coach');
+            await restored.getByText('恢复后教练答复验收', { exact: true }).waitFor();
+            await restored.evaluate(() => {
+                window.ai.resolveTaskConfig = () => ({ enabled: true, provider: 'openai', model: 'sol-offline-recovery' });
+                window.ai.runStream = async (_task, _messages, _budget, onToken) => {
+                    const text = '恢复后新增教练回复验收';
+                    onToken?.(text, text);
+                    return { text, meta: { finishReason: 'stop' } };
+                };
+                window.ai.run = async () => { throw new Error('此测试不应调用额外模型请求'); };
+            });
+            await restored.locator('#advicePrompt').fill('恢复后新增教练问题验收');
+            await restored.locator('#adviceSendBtn').tap();
+            await restored.getByText('恢复后新增教练回复验收', { exact: true }).waitFor();
+            await restored.waitForFunction(() => !window.data._adviceSending);
+            await restored.evaluate(() => window.data.flush());
+            const working = await importer.evaluate(() => window.__solImporter.read());
+            assert.equal(working.snapshot.health.aiAdviceChat.length, 4);
+            assert.ok(working.snapshot.health.aiAdviceChat.some((row) => row.content === '恢复后教练答复验收'));
+            assert.ok(working.snapshot.health.aiAdviceChat.some((row) => row.content === '恢复后新增教练回复验收'));
+            await nav(restored, 'profile');
+            await restore(file(44, [], []), 2);
+            await restored.bringToFront();
+            await openEdit();
+            assert.equal(await age.inputValue(), '38', 'existing tab stays bound to its original generation');
+            await age.fill('55');
+            await restored.locator('#profileModal').getByRole('button', { name: '保存', exact: true }).tap();
+            await restored.waitForFunction(() => window.__solRecoveredBoot().lastResult?.reason === 'stale_domain');
+            await restored.getByText(/档案未完成保存，编辑内容仍在本页/).waitFor();
+            assert.equal(await age.inputValue(), '55');
+            const newest = await importer.evaluate(() => window.__solImporter.read());
+            assert.equal(newest.snapshot.health.profile.age, 44);
+            assert.deepEqual(newest.snapshot.history, []);
+            assert.deepEqual(newest.snapshot.health.aiAdviceChat, []);
+            assert.deepEqual(newest.snapshot.health.rehabWeekly, []);
+            assert.deepEqual(await legacyFields(), legacyBefore);
+            await restored.reload();
+            await restored.waitForFunction(() => window.data?._readyState === 'ready' && window.__solRecoveredBoot);
+            assert.deepEqual(await restored.evaluate(() => ({
+                age: window.data.db.health.profile.age, history: window.data.db.history.length,
+                advice: window.data.db.health.aiAdviceChat.length, reads: window.__solRecoveredBoot().reads
+            })), { age: 44, history: 0, advice: 0, reads: 1 });
+            assert.deepEqual(errors, []);
+            assert.deepEqual(requests, []);
+            await context.close();
+        }
+    } finally { await browser.close(); }
+});
+
 test('Sol restore domains: phone and tablet switch only verified generations without old-tab writes', { timeout: 45000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {

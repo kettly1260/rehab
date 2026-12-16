@@ -560,7 +560,15 @@
             if (row) row.remove();
         },
 
-        saveProfileFromModal() {
+        async saveProfileFromModal() {
+            const modal = document.getElementById('profileModal');
+            const save = modal?.querySelector('[onclick*="saveProfileFromModal"]');
+            if (!modal || save?.disabled) return;
+            if (this._dbWriteBlocked) {
+                window.toast?.show?.('本页数据已过期，未保存。请先核对其他页面，再重新打开档案。', 'error');
+                return;
+            }
+            if (save) save.disabled = true;
             const p = this.db.health.profile = this.db.health.profile || {};
             p.gender = document.getElementById('profGender')?.value || 'male';
             p.age = parseInt(document.getElementById('profAge')?.value) || null;
@@ -609,9 +617,16 @@
             });
             p.examResults = examResults;
             this.touchRecord(p);
-            this.saveAndBackup();
-            this.closeProfileModal();
-            this.renderHistory();
+            try {
+                await this.saveAndBackup();
+                if (document.getElementById('profileModal') === modal) this.closeProfileModal();
+                this.renderHistory?.();
+            } catch (error) {
+                const detail = window.toast?.sanitize?.(error) || error?.message || '';
+                window.toast?.show?.(`档案未完成保存，编辑内容仍在本页。${detail}`, 'error');
+            } finally {
+                if (save?.isConnected) save.disabled = false;
+            }
         },
 
         openRehabWeeklySheet(editWeekStart) {

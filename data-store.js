@@ -776,6 +776,9 @@
                 this._resolvePersist = resolve;
                 this._rejectPersist = reject;
             });
+            // The timer or explicit flush reports write failures even if no
+            // client is waiting on this optional, separate completion signal.
+            void this._pendingPersistPromise.catch(() => {});
             return this._pendingPersistPromise;
         },
 
