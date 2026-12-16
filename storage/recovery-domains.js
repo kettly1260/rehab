@@ -62,8 +62,13 @@ function activePointer(factory) {
     return usePointer(factory, (pointer) => pointer);
 }
 
-export async function prepareRecoveryDomain(factory, snapshot) {
+export async function readRecoveryEpoch(factory) {
+    return (await activePointer(factory)).epoch;
+}
+
+export async function prepareRecoveryDomain(factory, snapshot, expectedEpoch = null) {
     const before = await activePointer(factory);
+    if (expectedEpoch !== null && before.epoch !== expectedEpoch) return null;
     const id = crypto.randomUUID();
     const db = await openDomain(factory, id);
     try {

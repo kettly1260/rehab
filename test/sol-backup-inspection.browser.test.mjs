@@ -55,7 +55,7 @@ test('Sol backup inspection: actual browser reads old archive without touching d
     } finally { await browser.close(); }
 });
 
-test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolated recovery', { timeout: 65000 }, async () => {
+test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolated recovery', { timeout: 85000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {
         const root = fileURLToPath(new URL('../', import.meta.url));
@@ -85,11 +85,11 @@ test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolat
             const errors = [];
             page.on('pageerror', (err) => errors.push(err.message));
             await page.goto(origin + '/index.html');
-            const openBackupSettings = async () => {
-                await page.waitForFunction(() => window.data?._readyState === 'ready' && window.rehabV7);
-                await page.locator('.nav-item[data-v7-page="profile"]').tap();
-                await page.getByRole('button', { name: /设备与同步/ }).tap();
-                await page.getByRole('button', { name: /检查备份/ }).waitFor();
+            const openBackupSettings = async (tab = page) => {
+                await tab.waitForFunction(() => window.data?._readyState === 'ready' && window.rehabV7);
+                await tab.locator('.nav-item[data-v7-page="profile"]').tap();
+                await tab.getByRole('button', { name: /设备与同步/ }).tap();
+                await tab.getByRole('button', { name: /检查备份/ }).waitFor();
             };
             await openBackupSettings();
             const trigger = page.getByRole('button', { name: /检查备份/ });
@@ -111,14 +111,14 @@ test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolat
                 assert.match(dialog.message(), index ? /检查未通过，原数据未更改/ : /暂停覆盖导入。原数据未更改/);
                 assert.equal(await page.evaluate(() => JSON.stringify(window.data.db.history) === window.__solBackupBefore), true);
             }
-            const attach = () => page.evaluate(async () => {
+            const attach = (tab = page) => tab.evaluate(async () => {
                 const { mountProfileRestorePilot } = await import('/test/fixtures/sol-profile-restore-pilot.mjs');
                 window.__isolatedPilot = await mountProfileRestorePilot();
             });
             const snapshot = () => page.evaluate(() => window.__isolatedPilot.read());
-            const select = async (buffer, label) => {
-                const picking = page.waitForEvent('filechooser');
-                await trigger.tap();
+            const select = async (buffer, label, tab = page) => {
+                const picking = tab.waitForEvent('filechooser');
+                await tab.getByRole('button', { name: /检查备份/ }).tap();
                 await (await picking).setFiles({ name: label, mimeType: 'application/octet-stream', buffer });
             };
             const normal = gzipSync(JSON.stringify({ history: [{ duration: 0 }], health: { weeklyGoalSessions: 0, aiAdviceChat: [{}] } }));
@@ -143,6 +143,49 @@ test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolat
             await openBackupSettings();
             await attach();
             assert.deepEqual(await snapshot(), saved);
+
+            // Two real Profile surfaces now race to confirm different backups.
+            const nextTab = await context.newPage();
+            nextTab.setDefaultTimeout(8000);
+            nextTab.on('pageerror', (err) => errors.push(err.message));
+            await nextTab.setViewportSize(widths.at(-1));
+            await nextTab.goto(origin + '/index.html');
+            await openBackupSettings(nextTab);
+            await attach(nextTab);
+            const normalWrite = await page.evaluate(async () => {
+                const adapter = window.__oldRecovery = await window.__isolatedPilot.bind();
+                const { revision, snapshot } = await adapter.read();
+                snapshot.health.aiAdviceChat.push({ id: 'working', content: 'fixture' });
+                return adapter.writeWorking(snapshot, revision);
+            });
+            assert.equal(normalWrite.ok, true);
+            assert.equal((await snapshot()).snapshot.health.aiAdviceChat.length, 2);
+
+            await select(normal, 'synthetic-stale.gz');
+            await pilotDialog.getByRole('button', { name: '确认隔离恢复' }).waitFor();
+            const empty = gzipSync(JSON.stringify({ history: [], health: { weeklyGoalSessions: 1, aiAdviceChat: [] } }));
+            await select(empty, 'synthetic-newer.gz', nextTab);
+            await nextTab.getByRole('dialog').filter({ hasText: '隔离恢复确认' })
+                .getByRole('button', { name: '确认隔离恢复' }).tap();
+            await nextTab.getByRole('status').filter({ hasText: '隔离恢复已完成' }).waitFor();
+            await page.bringToFront();
+            await pilotDialog.getByRole('button', { name: '确认隔离恢复' }).tap();
+            await page.getByRole('status').filter({ hasText: '已有更新的恢复，未覆盖' }).waitFor();
+            const staleWrite = await page.evaluate(async () => {
+                const adapter = window.__oldRecovery;
+                const { revision, snapshot } = await adapter.read();
+                try { return await adapter.writeWorking(snapshot, revision); }
+                finally { adapter.close(); }
+            });
+            assert.deepEqual(staleWrite, { ok: false, reason: 'stale_domain' });
+            const newest = await snapshot();
+            assert.deepEqual(newest.snapshot.history, []);
+            assert.deepEqual(newest.snapshot.health.aiAdviceChat, []);
+            assert.equal(newest.snapshot.health.weeklyGoalSessions, 1);
+            await page.reload();
+            await openBackupSettings();
+            await attach();
+            assert.deepEqual(await snapshot(), newest);
             assert.deepEqual(errors, [], name);
             assert.deepEqual(external, [], name);
             await context.close();

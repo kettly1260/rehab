@@ -1,29 +1,23 @@
 // @ts-nocheck
 // Injected only by an isolated test, after entering the real Profile screen.
 import { readBackupEnvelope } from '../../backup-import-pure.js';
-import { readBackupRecovery, replaceBackupRecovery } from '../../storage/backup-recovery.js';
+import { activateRecoveryDomain, openActiveRecoveryAdapter, prepareRecoveryDomain, readRecoveryEpoch } from '../../storage/recovery-domains.js';
 
 export async function mountProfileRestorePilot() {
     const input = document.getElementById('backupImportInput');
-    const key = 'isolated-profile-recovery';
-    const db = await new Promise((resolve, reject) => {
-        const open = indexedDB.open('rehab-sol-isolated-profile-test', 4);
-        open.onupgradeneeded = () => {
-            const isolated = open.result;
-            isolated.createObjectStore('kv');
-            isolated.createObjectStore('history', { keyPath: 'id' });
-            isolated.createObjectStore('ai_messages', { keyPath: 'id' });
-        };
-        open.onsuccess = () => resolve(open.result);
-        open.onerror = () => reject(open.error);
-    });
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
     status.className = 'food-ai-status';
     input.after(status);
     input.removeAttribute('onchange');
     let generation = 0;
-    const read = () => readBackupRecovery(db, key);
+    const bind = () => openActiveRecoveryAdapter(indexedDB);
+    const read = async () => {
+        const adapter = await bind();
+        if (!adapter) return { revision: 0, snapshot: null };
+        try { return await adapter.read(); }
+        finally { adapter.close(); }
+    };
     input.addEventListener('change', async () => {
         const file = input.files?.[0];
         if (!file) return;
@@ -35,7 +29,7 @@ export async function mountProfileRestorePilot() {
             const { plan } = await window.backup.inspectBackupText(text);
             const { db: snapshot } = readBackupEnvelope(JSON.parse(text));
             if (plan.schemaRisk) return finish('备份格式比当前应用新，未恢复');
-            const before = await read();
+            const expectedEpoch = await readRecoveryEpoch(indexedDB);
             if (current !== generation || !status.isConnected) return;
             let requested = false;
             await window.data._openModal({
@@ -50,8 +44,10 @@ export async function mountProfileRestorePilot() {
                         requested = true;
                         apply.disabled = true;
                         try {
-                            const result = await replaceBackupRecovery(db, key, snapshot, before.revision);
-                            finish(result.ok ? '隔离恢复已完成' : '隔离恢复失败，原测试数据未更改');
+                            const candidate = await prepareRecoveryDomain(indexedDB, snapshot, expectedEpoch);
+                            if (!status.isConnected || current !== generation) return;
+                            const result = candidate && await activateRecoveryDomain(indexedDB, candidate);
+                            finish(result?.ok ? '隔离恢复已完成' : '已有更新的恢复，未覆盖；请重新检查备份');
                         } catch {
                             finish('隔离恢复失败，原测试数据未更改');
                         } finally {
@@ -64,5 +60,5 @@ export async function mountProfileRestorePilot() {
             finish('备份检查未通过，原测试数据未更改');
         }
     });
-    return { read };
+    return { read, bind };
 }
