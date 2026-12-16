@@ -81,6 +81,25 @@ test('applySnapshot preserves local encrypted AI config when remote omits it', a
     assert.equal(actions.some(item => item.id === 'remote-action'), true);
 });
 
+test('older snapshots preserve omitted goal settings without overriding explicit values', async () => {
+    const { sync, data } = loadSync();
+    data.db.health = {
+        weeklyGoalSessions: 2,
+        bodyPlan: { desiredDurationDays: 5 },
+        weightPlan: { days: 14 },
+        dietGoal: { dailyCal: 1970 }
+    };
+    await sync.applySnapshot({ schemaVersion: 3, health: { weightPlan: null } });
+    assert.equal(data.db.health.weeklyGoalSessions, 2);
+    assert.equal(data.db.health.bodyPlan.desiredDurationDays, 5);
+    assert.equal(data.db.health.weightPlan, null);
+    assert.equal(data.db.health.dietGoal.dailyCal, 1970);
+    await sync.applySnapshot({ schemaVersion: 3, health: { weeklyGoalSessions: 0, bodyPlan: null, dietGoal: { dailyCal: 1800 } } });
+    assert.equal(data.db.health.weeklyGoalSessions, 0);
+    assert.equal(data.db.health.bodyPlan, null);
+    assert.equal(data.db.health.dietGoal.dailyCal, 1800);
+});
+
 test('pushChanges queues manifest commit when window upload succeeded but manifest write fails', async () => {
     const { sync, data } = loadSync({
         db: {

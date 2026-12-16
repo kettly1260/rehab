@@ -592,6 +592,14 @@ const sync = {
         }
 
         data.db = remoteDb || {};
+        const remoteHealth = data.db.health && typeof data.db.health === 'object' && !Array.isArray(data.db.health) ? data.db.health : {};
+        const localHealth = localBefore.health || {};
+        // A snapshot from an older writer may omit goal settings entirely. An
+        // explicit remote value (including null or 0) is not an omission.
+        for (const key of ['weeklyGoalSessions', 'bodyPlan', 'weightPlan', 'dietGoal']) {
+            if (!Object.hasOwn(remoteHealth, key) && Object.hasOwn(localHealth, key)) remoteHealth[key] = localHealth[key];
+        }
+        data.db.health = remoteHealth;
         data.normalizeDb();
         if (!data.db.aiCipher && localBefore.aiCipher) data.db.aiCipher = localBefore.aiCipher;
         if (!data.db.encryptedAi && localBefore.encryptedAi) data.db.encryptedAi = localBefore.encryptedAi;
