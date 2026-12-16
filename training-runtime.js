@@ -700,9 +700,18 @@
             scopeMode: 'remaining',
             lockedBeforeSetIndex,
             onSave: (updatedItem) => {
+                if (runtimeState.session !== session || !hasOwnership()) return;
                 const nextDraft = JSON.parse(JSON.stringify(session.draftSnapshot));
                 const replaceIdx = nextDraft.items.findIndex((it) => it.itemId === updatedItem.itemId);
-                if (replaceIdx >= 0) nextDraft.items[replaceIdx] = updatedItem;
+                if (replaceIdx < 0) return;
+                const original = nextDraft.items[replaceIdx];
+                nextDraft.items[replaceIdx] = {
+                    ...updatedItem,
+                    taskId: original.taskId,
+                    prescriptionActionId: original.prescriptionActionId,
+                    sourceActionId: original.sourceActionId,
+                    sourceRef: original.sourceRef
+                };
                 const compiler = getCompiler();
                 const afterCursor = findSafeBoundary(session, cur);
                 const rec = compiler.recompileRemainingSuffix(session, nextDraft, {
@@ -728,6 +737,10 @@
                 window.workout._workoutActionsSnapshot = nextDraft.items.map((it) => doseApi.projectDoseV2ToLegacyFields(it.dose, {
                     id: it.itemId,
                     name: it.name,
+                    ...(it.taskId ? { taskId: it.taskId } : {}),
+                    ...(it.prescriptionActionId ? { prescriptionActionId: it.prescriptionActionId } : {}),
+                    ...(it.sourceActionId ? { sourceActionId: it.sourceActionId } : {}),
+                    ...(it.sourceRef ? { sourceRef: it.sourceRef } : {}),
                     doseV2: it.dose
                 }));
                 window.workoutState?.saveJournal?.();

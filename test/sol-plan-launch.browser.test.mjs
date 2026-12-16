@@ -12,8 +12,8 @@ const origin = 'http://127.0.0.1:38273';
 const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.mjs': 'application/javascript',
     '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
-async function newSolContext(browser, unexpected = []) {
-    const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
+async function newSolContext(browser, unexpected = [], options = {}) {
+    const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, ...options });
     await context.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         const file = path.resolve(root, '.' + url.pathname);
@@ -505,5 +505,57 @@ test('Sol: naturally finalized browser workout projects goals without adding a h
         assert.deepEqual(reopened.stats, outcome.stats);
         assert.ok(!Object.hasOwn(reopened.rows[0], 'goalIds'));
         await context.close();
+    } finally { await browser.close(); }
+});
+
+test('Sol dose editor: phone and tablet preserve the plan task and prescription link', { timeout: 50000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+            const outside = [];
+            const context = await newSolContext(browser, outside, { viewport, isMobile: true, hasTouch: true });
+            const page = await openWorkout(context);
+            const errors = [];
+            page.on('pageerror', (error) => errors.push(error.message));
+            await page.evaluate(async () => {
+                const data = window.data;
+                const day = data.logicalDateKey();
+                const spec = { mode: 'hold', sets: 2, reps: 1, work: 30, actionRest: 0, repRest: 0 };
+                const rx = { name: '合成处方动作', prescriptionActionId: 'edit-rx', status: 'active', spec };
+                data.db.health.rehabWeekly = [{ weekStart: day, id: 'edit-week', updatedAt: 8, actions: [rx] }];
+                const live = window.planPolicy.buildPlanPolicyContext({ db: data.db, targetDate: day }).allPrescriptionActions
+                    .find((entry) => entry.prescriptionActionId === 'edit-rx');
+                data.db.dailyPlans = [{ id: 'edit-plan', date: day, type: 'rehab', items: [
+                    { id: 'edit-task', name: rx.name, prescriptionActionId: 'edit-rx', status: 'todo', spec,
+                        prescriptionDose: window.planPolicy.prescriptionDoseSnapshot(live), policy: { source: 'prescription' } }
+                ] }];
+                await data.saveAndBackup();
+                if (!(await data.runPlanTask('edit-plan', 'edit-task', { continuous: true }))) {
+                    throw new Error('synthetic workout did not start');
+                }
+            });
+            const get = () => page.evaluate(() => {
+                const session = window.trainingRuntime.getSession();
+                const action = window.workout._workoutActionsSnapshot[0];
+                return { id: session.runId, revision: session.planRevision, task: action.taskId,
+                    rx: action.prescriptionActionId, source: action.sourceRef, paused: window.workout.isPaused };
+            });
+            const orientations = viewport.width > 800 ? [viewport, { width: 1180, height: 820 }] : [viewport];
+            for (const layout of orientations) {
+                await page.setViewportSize(layout);
+                const before = await get();
+                assert.equal(before.task, 'edit-task');
+                assert.equal(before.rx, 'edit-rx');
+                await page.locator('[data-testid="training-runtime-edit-remaining"]').tap();
+                const editor = page.locator('[data-testid="training-dose-editor"]');
+                await editor.waitFor();
+                await page.locator('[data-testid="training-editor-save"]').tap();
+                await editor.waitFor({ state: 'hidden' });
+                assert.deepEqual(await get(), { ...before, revision: before.revision + 1, paused: true });
+            }
+            assert.deepEqual(errors, []);
+            assert.deepEqual(outside, []);
+            await context.close();
+        }
     } finally { await browser.close(); }
 });
