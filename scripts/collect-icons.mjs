@@ -18,27 +18,30 @@ const STATUS_ICON_RE = /:\s*\[\s*["']([a-z][a-z0-9_]*)["']\s*,/g;
 const ICON_TEXT_ASSIGN_RE = /(?:innerText|textContent)\s*=\s*[^;\n]*(?:\?\s*)?["']([a-z][a-z0-9_]*)["'](?:\s*:\s*["']([a-z][a-z0-9_]*)["'])?/g;
 const SPORT_RETURN_RE = /return\s+["']([a-z][a-z0-9_]*)["']/g;
 const CONTEXT_RADIUS = 200;
-const SKIP_DIRS = new Set(['.git', '.kilo', '.worktrees', 'build', 'scripts', 'node_modules', '.gemini']);
+const SKIP_DIRS = new Set([
+    '.git', '.kilo', '.worktrees', 'build', 'scripts', 'node_modules', '.gemini',
+    // Prototypes, tests, and benchmark captures do not use the production font.
+    'docs', 'test', '.tmp', 'acl-recovery'
+]);
 
-function shouldSkipFile(fullPath) {
-    const rel = path.relative(root, fullPath).replace(/\\/g, '/');
+function shouldSkipFile(fullPath, sourceDir) {
+    const rel = path.relative(sourceDir, fullPath).replace(/\\/g, '/');
     if (!rel || rel.startsWith('..')) return true;
     if (rel.endsWith('.bak')) return true;
     return false;
 }
 
-function collectFiles(dir, files = []) {
+function collectFiles(dir, files = [], sourceDir = dir) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const fullPath = path.join(dir, entry.name);
-        const rel = path.relative(root, fullPath).replace(/\\/g, '/');
         if (entry.isDirectory()) {
             if (SKIP_DIRS.has(entry.name)) continue;
-            collectFiles(fullPath, files);
+            collectFiles(fullPath, files, sourceDir);
             continue;
         }
         if (!entry.isFile()) continue;
         if (!/\.(html|js)$/i.test(entry.name)) continue;
-        if (shouldSkipFile(fullPath)) continue;
+        if (shouldSkipFile(fullPath, sourceDir)) continue;
         files.push(fullPath);
     }
     return files;
@@ -136,12 +139,12 @@ function readAllowlist() {
         .filter(line => line && !line.startsWith('#'));
 }
 
-export function collectMaterialSymbolNames() {
+export function collectMaterialSymbolNames(sourceDir = root, allowlist = readAllowlist()) {
     const icons = new Set();
-    for (const filePath of collectFiles(root)) {
+    for (const filePath of collectFiles(sourceDir, [], sourceDir)) {
         extractFromContent(readText(filePath), icons);
     }
-    for (const icon of readAllowlist()) icons.add(icon);
+    for (const icon of allowlist) icons.add(icon);
     return [...icons].sort();
 }
 

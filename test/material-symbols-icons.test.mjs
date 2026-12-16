@@ -1,8 +1,10 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { extractFromContent } from '../scripts/collect-icons.mjs';
+import { collectMaterialSymbolNames, extractFromContent } from '../scripts/collect-icons.mjs';
 
 test('Material Symbols collector captures dynamic status maps and order tuples', () => {
     const icons = extractFromContent(`
@@ -17,6 +19,21 @@ test('Material Symbols collector captures dynamic status maps and order tuples',
     `);
     for (const name of ['account_tree', 'database', 'photo_camera', 'arrow_upward', 'arrow_downward', 'tune']) {
         assert.equal(icons.has(name), true, name);
+    }
+});
+
+test('production icon subset does not include prototype or test ligatures', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'rehab-symbols-'));
+    try {
+        const icon = name => `<span class="material-symbols-rounded">${name}</span>`;
+        writeFileSync(path.join(root, 'index.html'), icon('accessibility_new'));
+        for (const dir of ['docs', '.tmp', 'test']) {
+            mkdirSync(path.join(root, dir));
+            writeFileSync(path.join(root, dir, 'mock.html'), icon('prototype_only'));
+        }
+        assert.deepEqual(collectMaterialSymbolNames(root, ['check']), ['accessibility_new', 'check']);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
     }
 });
 
