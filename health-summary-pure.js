@@ -18,6 +18,31 @@
             .slice(-1)[0] || null;
     }
 
+    // Day keys represent civil dates, not elapsed 24-hour timers (including DST).
+    function bodyCycle({ baseDate, desiredDurationDays, desiredTargetDate, currentWeight, targetWeight, goalType, rehab }) {
+        const day = key => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return NaN;
+            const ms = Date.parse(key + 'T00:00:00Z');
+            return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === key ? ms / 86400000 : NaN;
+        };
+        const start = day(baseDate);
+        const days = desiredTargetDate ? day(desiredTargetDate) - start : Number(desiredDurationDays);
+        if (!Number.isSafeInteger(days) || days < 1 || !Number.isFinite(start) || start + days > day('9999-12-31')) return null;
+        const date = new Date((start + days) * 86400000).toISOString().slice(0, 10);
+        const gain = goalType === 'gain';
+        const delta = number(targetWeight) - number(currentWeight);
+        const valid = number(currentWeight) > 0 && number(targetWeight) > 0 && (gain ? delta > 0 : delta < 0);
+        const rate = valid ? delta * 7 / days : null;
+        const limit = gain ? 0.55 : rehab ? 0.75 : 1;
+        const conflict = Math.abs(rate) > limit + 1e-9;
+        return {
+            cycleMode: 'custom', desiredDurationDays: days, desiredTargetDate: date,
+            requiredWeeklyChangeKg: rate === null ? null : Number(rate.toFixed(4)),
+            feasibility: !valid ? 'insufficient_data' : !conflict ? 'feasible' : rehab && !gain ? 'conflict_rehab' : 'aggressive',
+            alternativeDays: conflict ? Math.ceil(Math.abs(delta) * 7 / (gain ? 0.3 : 0.5)) : null
+        };
+    }
+
     function dietGoals(health, weight) {
         const goal = health?.dietGoal || {};
         const cal = number(goal.dailyCal);
@@ -65,5 +90,5 @@
         };
     }
 
-    root.healthSummaryPure = { activeRecords, latestWeight, dietGoals, summarizeToday };
+    root.healthSummaryPure = { activeRecords, latestWeight, dietGoals, summarizeToday, bodyCycle };
 })(typeof window !== 'undefined' ? window : globalThis);

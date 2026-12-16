@@ -1597,6 +1597,7 @@ Object.assign(ai, {
             Array.isArray(params.allergies) && params.allergies.length ? `过敏/不耐受:${params.allergies.join('、')}` : ''
         ].filter(Boolean).join('\n');
         const healthPrompt = healthContext ? `\n健康档案（必须参考，检查结果可细化潦草诊断；如缺少诊断则按检查结果保守规避风险）：\n${healthContext}` : '';
+        const custom = params.cycleMode === 'custom';
         let prompt;
         if (isGain) {
             prompt = `你是运动营养师。请为用户制定增肌计划。\n用户信息：\n- 当前体重：${currentWeight} kg\n- 目标体重：${targetWeight} kg（需增 ${diff.toFixed(2)} kg）\n- 身高：${height || '未知'} cm\n- 日常活动水平：${activityMap[activityLevel] || activityLevel}\n- 每次运动时间：${dailyTrainMin} 分钟\n- 每周运动次数：${weeklyFreq} 次\n- 运动强度：${intensityMap[intensity] || intensity}\n- 主要运动项目：${sportMap[sportType] || sportType}\n- 训练经验：${experienceMap[experience] || experience || '未知'}
@@ -1606,11 +1607,20 @@ Object.assign(ai, {
         }
         if (healthPrompt) prompt = prompt.replace('\n\n请严格只返回', `${healthPrompt}\n\n请严格只返回`);
         if (healthPrompt && prefTags) prompt = prompt.replace(`\n\n${prefTags}\n`, `${healthPrompt}\n\n${prefTags}\n`);
+        if (custom) {
+            const { desiredDurationDays: days, desiredTargetDate: date, requiredWeeklyChangeKg: rate } = params;
+            if (!Number.isSafeInteger(days) || days < 1 || !Number.isFinite(rate) || !/^\d{4}-\d{2}-\d{2}$/.test(date))
+                throw new Error('自定义目标周期无效');
+            // One request, one option. Do not generate three unused paces.
+            prompt = prompt.slice(0, prompt.lastIndexOf('请严格只返回')) +
+                `自定义周期：${days} 天，目标日期：${date}，目标变化：${rate} kg/周。按此周期估算，不能承诺达成或用极端热量缺口、额外冲击训练凑目标。不可行时 feasibility 填 "conflict"，给出原因及温和替代建议。\n` +
+                `仅返回 JSON：{"custom":{"days":${days},"feasibility":"feasible","dailyCal":每日摄入kcal,"${isGain ? 'calorieDelta' : 'deficit'}":每日热量差绝对值,"proteinGoal":蛋白质克,"carbGoal":碳水克,"fatGoal":脂肪克,"desc":"说明"},"tips":["建议"]}`;
+        }
         const messages = [
             { role: 'system', content: sysMsg },
             { role: 'user', content: prompt }
         ];
-        const paceKeys = isGain
+        const paceKeys = custom ? ['custom'] : isGain
             ? ['conservative', 'moderate', 'aggressive']
             : ['fast', 'moderate', 'slow'];
         const parseOptions = {
