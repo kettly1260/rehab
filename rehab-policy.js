@@ -738,7 +738,9 @@
 
   function isUncappedItem(item) {
     const src = String(item?.policy?.source || item?.source || '');
-    return Boolean(item?.userOverride || item?.policy?.mustKeep || item?.mustKeep || /^(?:done|in-progress)$/.test(item?.status || '') || USER_PLAN_SOURCES.has(src) || /^(?:routine-library|action-library|template|user-preview|user-edit)$/.test(src));
+    return Boolean(item?.policy?.blocked || item?.prescriptionActionId || src === 'prescription' || item?.userOverride ||
+      item?.policy?.mustKeep || item?.mustKeep || (item?.requiresUserConfirm && item.userConfirmed) || hasTrainingFacts(item) ||
+      USER_PLAN_SOURCES.has(src) || /^(?:routine-library|action-library|template|user-preview|user-edit)$/.test(src));
   }
 
   function capItems(items) {
@@ -758,8 +760,7 @@
     const ensureTaskShape = typeof options.ensureTaskShape === 'function' ? options.ensureTaskShape : (item) => item;
     const emitDebug = typeof options.onDebug === 'function' ? options.onDebug : null;
     const keepBlockedAsConfirm = options.keepBlockedAsConfirm === true;
-    const respectUserOverride = options.respectUserOverride === true;
-    const canReplaceItem = (item) => !(respectUserOverride && item?.userOverride);
+    const canReplaceItem = (item) => !isUncappedItem(item);
     return activeRecords(plans).map((plan) => {
       const day = plan.date || options.targetDate || '';
       if (!contextByDate.has(day)) contextByDate.set(day, options.policyContext || buildPlanPolicyContext({ ...options, targetDate: day }));

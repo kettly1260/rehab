@@ -2021,7 +2021,6 @@
             const batchBeforePlans = [];
             const batchAfterPlans = [];
             const prepared = [];
-            const deletions = new Map();
             const wantedByDate = new Map();
             for (const plan of plans) {
                 if (!wantedByDate.has(plan.date)) wantedByDate.set(plan.date, new Set());
@@ -2033,21 +2032,25 @@
                 }
                 types.add(type);
             }
+            // Read once. getDailyPlans() normalizes/replaces db.dailyPlans; holding
+            // objects from before that call can make an apparent delete a no-op.
+            const before = this.activeRecords(this.db.dailyPlans || []).filter((plan) => wantedByDate.has(plan.date) && !plan.deleted);
+            const deletions = before.filter((plan) =>
+                plan.id && !wantedByDate.get(plan.date)?.has(plan.type || 'rehab')
+                && !window.planPolicy?.isUserOwnedPlan?.(plan)
+                && !(plan.items || []).some((item) => item && !item.deleted));
+            const deletedIds = new Set(deletions.map(({ id }) => id));
             let blockedReason = '';
             let blockedViolation = null;
             plans.forEach((plan) => {
                 if (blockedReason) return;
-                const sameDay = this.activeRecords(this.db.dailyPlans || []).filter((p) => p.date === plan.date && !p.deleted);
-                sameDay.forEach((old) => {
-                    const retained = wantedByDate.get(plan.date)?.has(old.type || 'rehab');
-                    const hasProtected = window.planPolicy?.isUserOwnedPlan?.(old)
-                        || (old.items || []).some((it) => protectedPlanTask(it, old) && !it.deleted);
-                    if (!retained && !hasProtected) deletions.set(old.id, old);
-                });
-                const current = this.getDailyPlans?.(plan.date)?.find((item) => (item.type || 'rehab') === (plan.type || 'rehab'));
+                const current = before.find((item) => item.date === plan.date && (item.type || 'rehab') === (plan.type || 'rehab'));
                 const currentUserPlan = window.planPolicy?.isUserOwnedPlan?.(current);
                 const forceCurrentUserPlan = forceUserPlanOverwrite && currentUserPlan;
-                const preserved = (current?.items || []).filter((item) => item && !item.deleted && (forceCurrentUserPlan ? (item.status === 'done' || Number(item.doneSets || 0) > 0) : protectedPlanTask(item, current)));
+                const preserved = (current?.items || []).filter((item) => item && !item.deleted &&
+                    (item.prescriptionActionId || item.policy?.source === 'prescription' || item.policy?.mustKeep || item.locked ||
+                    (forceCurrentUserPlan ? (item.status === 'done' || item.status === 'in-progress' ||
+                        Number(item.doneSets || 0) > 0 || item.feedback?.doneAt) : protectedPlanTask(item, current))));
                 const aiItems = plan.items.map((item) => {
                     const meta = window.planPolicy?.actionMetaForName?.(item.name || '') || {};
                     const chain = this.activeRecords(this.db.progressionChains || []).find((entry) => entry.id === item.chainId || entry.group === item.chainId)
@@ -2081,7 +2084,7 @@
                     blockedReason = blockedViolation?.reason || '存在受保护任务变更';
                     return;
                 }
-                if (current) batchBeforePlans.push(current);
+                if (current) batchBeforePlans.push(clone(current));
                 prepared.push({ current, merged, sourcePlan: plan, candidateIds: aiItems.map((item) => item.id).filter(Boolean) });
             });
             if (blockedReason) {
@@ -2101,8 +2104,7 @@
             if (typeof options?.checkLocalSchedule === 'function') {
                 const dates = [...wantedByDate.keys()];
                 const replacedIds = new Set(prepared.map(({ current }) => current?.id).filter(Boolean));
-                const before = this.activeRecords(this.db.dailyPlans || []).filter((plan) => wantedByDate.has(plan.date) && !plan.deleted);
-                const retained = before.filter((plan) => !replacedIds.has(plan.id) && !deletions.has(plan.id));
+                const retained = before.filter((plan) => !replacedIds.has(plan.id) && !deletedIds.has(plan.id));
                 scheduleCheck = options.checkLocalSchedule({
                     dates,
                     planned: clone([...retained, ...prepared.map(({ merged }) => merged)]),
@@ -2115,20 +2117,23 @@
                 }
             }
             const changes = [];
-            deletions.forEach((old) => {
-                batchBeforePlans.push(clone(old));
-                old.deleted = true;
-                this.touchRecord?.(old, ['deleted']);
-                batchAfterPlans.push(old);
-                if (this.selectedPlanId === old.id) this.selectedPlanId = '';
-            });
             prepared.forEach(({ current, merged, sourcePlan }) => {
                 changes.push(...(window.planPolicy?.buildPlanAdjustmentChanges?.(current || {}, merged, sourcePlan) || []));
-                batchAfterPlans.push(this.saveDailyPlan?.(merged, { save: false }) || merged);
+                const saved = this.saveDailyPlan?.(merged, { save: false }) || merged;
+                batchAfterPlans.push(clone(saved));
             });
-            this.cleanupEmptyUnselectedPlanTypes(plans);
+            deletions.forEach((old) => {
+                const live = this.db.dailyPlans.find((plan) => plan.id === old.id && !plan.deleted);
+                if (!live) return;
+                batchBeforePlans.push(clone(old));
+                live.deleted = true;
+                this.touchRecord?.(live, ['deleted']);
+                batchAfterPlans.push(clone(live));
+                if (this.selectedPlanId === old.id) this.selectedPlanId = '';
+            });
             if (!this.selectedPlanId && plans[0]) {
-                const selected = this.getDailyPlans?.(plans[0].date)?.find((item) => (item.type || 'rehab') === (plans[0].type || 'rehab'));
+                const selected = this.db.dailyPlans.find((item) => !item.deleted && item.date === plans[0].date &&
+                    (item.type || 'rehab') === (plans[0].type || 'rehab'));
                 this.selectedPlanId = selected?.id || '';
             }
             this.createPlanAdjustmentBatch?.({

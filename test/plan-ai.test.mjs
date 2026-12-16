@@ -112,6 +112,17 @@ test('Sol local conflict includes retained prescription and never trims it', () 
   assert.equal(fit.ctx.db.dailyPlans[0].deleted, undefined);
 });
 
+test('Sol ordinary AI plan of another type remains in the budget and survives acceptance', () => {
+  const existing = [{ id: 'other-type', date: solDate, type: 'bulk', source: 'ai',
+    items: [{ id: 'old-task', name: '原有动作', status: 'todo', spec: solSpec }] }];
+  const denied = runLocalSchedule([...solGoals, [`minutes:${solDate}`, '1']], { existing });
+  assert.deepEqual(denied.assessment.issues, [{ code: 'over_budget', date: solDate, excessSecAtLeast: 60 }]);
+  const approved = runLocalSchedule([...solGoals, [`minutes:${solDate}`, '2']], { existing });
+  assert.equal(approved.ctx.saveCount, 1);
+  assert.equal(approved.ctx.db.dailyPlans[0].deleted, undefined);
+  assert.equal(approved.assessment.daily[solDate].exactSec, 120);
+});
+
 test('Sol local conflicts stop even otherwise-deletable plans from being changed', () => {
   const existing = [{ id: 'old-ai', date: solDate, type: 'bulk', source: 'ai', items: [] }];
   const denied = runLocalSchedule([...solGoals, [`minutes:${solDate}`, '0']], { existing });

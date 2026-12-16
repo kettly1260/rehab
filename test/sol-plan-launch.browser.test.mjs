@@ -557,6 +557,98 @@ test('Sol continuous results: touch stop and skip never give another task comple
     } finally { await browser.close(); }
 });
 
+test('Sol planning: touch confirmation counts retained plans, undoes exact changes and rejects the seventh stopped action', { timeout: 65000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+            const outside = [];
+            const context = await newSolContext(browser, outside, { viewport, isMobile: true, hasTouch: true });
+            const page = await context.newPage();
+            page.setDefaultTimeout(8000);
+            const errors = [];
+            page.on('pageerror', (error) => errors.push(error.message));
+            await page.addInitScript(() => sessionStorage.setItem('rehab_sol_local_schedule_pilot', 'enabled'));
+            await page.goto(origin + '/index.html');
+            await page.waitForFunction(() => window.data?._readyState === 'ready' && window.rehabV7);
+            await page.evaluate(() => window.data.openPlanTodayAiSheet());
+            await page.waitForFunction(() => window.dataPlanAi?.confirmPlanAiPlans && window.data?._storageMode === 'idb', null, { timeout: 15000 });
+            await page.evaluate(async () => {
+                const data = window.data;
+                const day = data.logicalDateKey();
+                const spec = { mode: 'hold', sets: 1, reps: 1, work: 60, actionRest: 0, repRest: 0 };
+                window.__solSetMinutes = async (minutes) => {
+                    const mod = await import('/src/features/profile/training-schedule-settings.js');
+                    const { revision } = mod.readTrainingScheduleSettings(localStorage);
+                    return mod.saveTrainingScheduleSettings(localStorage, navigator.locks, revision, {
+                        goals: [], availability: [{ date: day, minutes }]
+                    });
+                };
+                await window.__solSetMinutes(1);
+                data.closePlanAiSheet();
+                data.db.dailyPlans = [{ id: 'retained-bulk', date: day, type: 'bulk', source: 'ai', items: [
+                    { id: 'bulk-item', name: '原有 1 分钟练习', category: 'main', status: 'todo', spec }
+                ] }, { id: 'empty-auto', date: day, type: 'cut', source: 'ai', items: [] }];
+                await data.saveAndBackup();
+                window.__solPlanPreview = () => data.previewPlanAiPlans([{ date: day, type: 'custom', items: [
+                    { name: '新建 1 分钟练习', category: 'main', spec, requiresUserConfirm: true }
+                ] }]);
+                window.__solStoppedPreview = async () => {
+                    const name = '测试停做动作';
+                    const rx = { name, prescriptionActionId: 'rx-p7', status: 'stopped', spec };
+                    data.db.health.rehabWeekly = [{ weekStart: day, id: 'week-p7', updatedAt: 8, actions: [rx] }];
+                    await data.saveAndBackup();
+                    data.previewPlanAiPlans([{ date: day, type: 'custom', items: [
+                        ...Array.from({ length: 6 }, (_, pos) => ({ name: `可确认动作 ${pos}`, category: 'main', spec, requiresUserConfirm: true })),
+                        { name, prescriptionActionId: 'rx-p7', category: 'main', spec }
+                    ] }]);
+                };
+                window.__solPlanPreview();
+            });
+            const confirm = page.locator('[data-plan-ai-confirm-save]');
+            const err = page.locator('[data-plan-ai-preview-error]');
+            const arm = async () => {
+                const all = page.locator('[data-plan-ai-confirm-all]');
+                if (await all.count()) await all.check();
+            };
+            const actives = () => page.evaluate(() => window.data.db.dailyPlans.filter((p) => !p.deleted).map((p) => p.id).sort());
+            await arm();
+            await confirm.tap();
+            await err.filter({ hasText: '至少超出 1 分钟' }).waitFor();
+            assert.deepEqual(await actives(), ['empty-auto', 'retained-bulk']);
+            await page.getByRole('button', { name: '取消', exact: true }).last().tap();
+            await confirm.waitFor({ state: 'detached' });
+            if (viewport.width > 800) await page.setViewportSize({ width: 1180, height: 820 });
+            await page.evaluate(async () => { await window.__solSetMinutes(2); window.__solPlanPreview(); });
+            await arm();
+            await confirm.tap();
+            await confirm.waitFor({ state: 'detached' });
+            const applied = await page.evaluate(() => {
+                const batch = window.data.db.planAdjustments.find((entry) => entry.status === 'applied');
+                const actual = window.data.db.dailyPlans;
+                return { id: batch.id, before: batch.beforePlans.map((p) => p.id),
+                    after: batch.afterPlans.map((p) => [p.id, p.deleted]),
+                    mismatch: batch.afterPlans.some((p) => !actual.some((a) => a.id === p.id && a.deleted === p.deleted)),
+                    retained: actual.find((p) => p.id === 'retained-bulk')?.items.length };
+            });
+            assert.deepEqual(applied.before, ['empty-auto']);
+            assert.ok(applied.after.some(([id, deleted]) => id === 'empty-auto' && deleted));
+            assert.equal(applied.retained, 1);
+            assert.equal(applied.mismatch, false);
+            await page.evaluate((id) => window.data.undoLastPlanAdjustment(id), applied.id);
+            assert.deepEqual(await actives(), ['empty-auto', 'retained-bulk']);
+            await page.evaluate(() => window.__solStoppedPreview());
+            assert.equal(await page.locator('[data-preview-name]').count(), 7);
+            await arm();
+            await confirm.tap();
+            await err.filter({ hasText: '测试停做动作' }).filter({ hasText: '本批计划未保存' }).waitFor();
+            assert.deepEqual(await actives(), ['empty-auto', 'retained-bulk']);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(outside, []);
+            await context.close();
+        }
+    } finally { await browser.close(); }
+});
+
 test('Sol dose editor: phone and tablet preserve the plan task and prescription link', { timeout: 50000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {
