@@ -517,12 +517,23 @@
             const snapshot = () => JSON.stringify((this.activeRecords?.(this.db.dailyPlans || []) || []).filter((plan) =>
                 plan.date === targetDate && types.includes(plan.type || 'rehab')));
             const beforeTarget = snapshot();
+            let rxRevision;
+            const prescriptionOk = async () => {
+                const issue = await this.checkAiPrescriptionRevision?.(rxRevision);
+                if (issue) window.toast?.show?.(issue, 'error');
+                return !issue;
+            };
 
             this._autoAdjustInFlight = true;
             window.toast?.show?.('正在根据今日反馈自动调整明天计划…', 'info', 3200);
             try {
                 await this.ensureAutoPlanAiReady?.();
+                if (this.checkAiPrescriptionRevision) {
+                    rxRevision = this.aiPrescriptionRevision?.();
+                    if (!(await prescriptionOk())) return false;
+                }
                 const plans = await this.generateAutoAdjustedPlans?.({ sourceDate, targetDate, sourcePlans, types, routeOverride });
+                if (this.checkAiPrescriptionRevision && !(await prescriptionOk())) return false;
                 if (snapshot() !== beforeTarget) return false;
                 const finalPlans = this.sanitizeAutoAdjustedPlans?.(plans, { sourceDate, targetDate, sourcePlans, types }) || [];
                 const applied = this.applyAutoAdjustedPlans?.(finalPlans, { sourceDate, targetDate, key, latestDoneAt });
@@ -535,6 +546,7 @@
                 }
                 return applied;
             } catch (error) {
+                if (this.checkAiPrescriptionRevision && !(await prescriptionOk())) return false;
                 if (snapshot() !== beforeTarget) return false;
                 const fallbackReason = errorSummary(error);
                 const fallbackTarget = window.aiRoutingPure?.manualFallbackTarget?.(error?.aiFallback?.target) || null;

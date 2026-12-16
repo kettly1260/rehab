@@ -99,6 +99,36 @@ test('plan.adjust carries routeOverride to ai.runStream while rebuilding from cu
     assert.equal(setTaskRouteCalls(), 0);
 });
 
+for (const requestFails of [false, true]) {
+    test(`plan.adjust refuses ${requestFails ? 'local fallback' : 'the returned plan'} if the prescription changes in flight`, async () => {
+        const toastCalls = [];
+        const { api } = loadAutoAdjust(toastCalls);
+        let revision = 'r1';
+        let writes = 0;
+        let requests = 0;
+        const ctx = {
+            ...api,
+            db: { dailyPlans: [completedSourcePlan()], health: {} },
+            activeRecords: (list) => list,
+            logicalDateKey: () => '2026-07-12',
+            ensureAutoPlanAiReady: async () => {},
+            aiPrescriptionRevision: () => revision,
+            checkAiPrescriptionRevision: async (expected) => (expected === revision ? '' : '处方已更新'),
+            generateAutoAdjustedPlans: async () => {
+                requests++;
+                revision = 'r2';
+                if (requestFails) throw new Error('offline fixture');
+                return [{ date: '2026-07-13' }];
+            },
+            applyAutoAdjustedPlans: () => { writes++; return true; }
+        };
+        assert.equal(await ctx.autoAdjustNextDayPlans(), false);
+        assert.equal(requests, 1);
+        assert.equal(writes, 0);
+        assert.ok(toastCalls.some(([message]) => message === '处方已更新'));
+    });
+}
+
 test('plan.adjust fallback action retries with its target and does not persist the route', async () => {
     const toastCalls = [];
     const { api, sandbox, setTaskRouteCalls } = loadAutoAdjust(toastCalls);

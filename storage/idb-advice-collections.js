@@ -18,6 +18,39 @@
     var STORE_NAME = 'ai_messages';
 
     var adviceCollections = {
+        // Stream finalization must not write a tab's older Rx or history.
+        // Read the recovery fence in the same transaction as these row writes.
+        putCoachTurn: async function (key, records) {
+            if (!key || !Array.isArray(records) || !records.length) return;
+            var db = await window.storageIdb.open();
+            var tx = db.transaction(['kv', STORE_NAME], 'readwrite');
+            var done = txDone(tx);
+            var metadata = tx.objectStore('kv');
+            var advice = tx.objectStore(STORE_NAME);
+            var root = metadata.get(key);
+            var marker = metadata.get(key + ':backup-recovery-v1');
+            var handled = false;
+            function writeWhenRead() {
+                if (handled || root.readyState !== 'done' || marker.readyState !== 'done') return;
+                handled = true;
+                if (marker.result != null || root.result?.__backupRecoveryRevision !== undefined) {
+                    tx.abort();
+                    return;
+                }
+                records.forEach(function (row) {
+                    var lookup = advice.get(row.id);
+                    lookup.onsuccess = function () {
+                        var previous = lookup.result;
+                        // Neither a stale render nor a stream can resurrect a deleted message.
+                        if (previous?.deleted && !row.deleted) return;
+                        if (!previous || Number(previous.updatedAt || 0) <= Number(row.updatedAt || 0)) advice.put(row);
+                    };
+                });
+            }
+            root.onsuccess = marker.onsuccess = writeWhenRead;
+            await done;
+        },
+
         putMany: function (records) {
             if (!Array.isArray(records) || !records.length) return Promise.resolve();
             return window.storageIdb.open().then(function (db) {

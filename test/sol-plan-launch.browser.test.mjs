@@ -880,6 +880,93 @@ test('Sol AI cross-tab: empty and failed replies do not save; stale prescription
     } finally { await browser.close(); }
 });
 
+test('Sol Coach in-flight: a stop in another tab preserves new Rx and prevents stale continuation or routine saving', { timeout: 95000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+            const external = [];
+            const context = await newSolContext(browser, external, { viewport, isMobile: true, hasTouch: true });
+            const a = await context.newPage();
+            const errors = [];
+            a.on('pageerror', (error) => errors.push(error.message));
+            await a.goto(origin + '/index.html');
+            await a.waitForFunction(() => window.data?._readyState === 'ready' && window.data._storageMode === 'idb' && window.rehabV7);
+            await a.evaluate(() => window.ui.tab('ai-coach', document.querySelector(".nav-item[onclick*='ai-coach']")));
+            await a.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'ai-coach' && window.data?.buildAdviceMessages);
+            await a.evaluate(() => window.loadAppScript('storage/idb-advice-collections'));
+            await a.evaluate(async () => {
+                const day = window.data.logicalDateKey();
+                window.data.db.health.rehabWeekly = [{ id: 'coach-r1', weekStart: day, updatedAt: Date.now(),
+                    actions: [{ name: '并发处方动作', prescriptionActionId: 'coach-race', status: 'continued',
+                        spec: { mode: 'hold', sets: 1, reps: 0, work: 10, actionRest: 0, repRest: 0 } }] }];
+                await window.data.saveAndBackup();
+                window.__coachRequests = 0;
+                window.ai.resolveTaskConfig = () => ({ enabled: true, provider: 'openai', model: 'gpt-offline-race' });
+                window.ai.runStream = async (_task, _messages, _budget, onToken) => {
+                    window.__coachRequests++;
+                    const head = '教练已回复的部分。';
+                    onToken(head, head);
+                    await new Promise((resolve) => { window.__finishCoach = resolve; });
+                    const fence = String.fromCharCode(96).repeat(3);
+                    return { text: head + '\n' + fence + 'routine\n' + JSON.stringify({
+                        name: '旧处方方案', actions: [{ name: '并发处方动作', work: 10 }]
+                    }) + '\n' + fence, meta: { finishReason: 'length' } };
+                };
+                window.ai.run = async () => { window.__coachRequests++; return { text: '不该发出的续写' }; };
+            });
+            const b = await context.newPage();
+            b.on('pageerror', (error) => errors.push(error.message));
+            await b.goto(origin + '/index.html');
+            await b.waitForFunction(() => window.data?._storageMode === 'idb' && window.data.db.health.rehabWeekly[0]?.id === 'coach-r1');
+            await a.bringToFront();
+            if (viewport.width > 800) await a.setViewportSize({ width: 1180, height: 820 });
+            await a.locator('#advicePrompt').fill('请根据当前处方安排并发处方动作');
+            await a.locator('#adviceSendBtn').tap();
+            await a.waitForFunction(() => typeof window.__finishCoach === 'function');
+            await a.evaluate(() => window.data.flush());
+            await b.evaluate(async () => {
+                const data = window.data;
+                const previous = data.db.health.rehabWeekly[0];
+                data.db.health.rehabWeekly.push({ ...previous, id: 'coach-r2', updatedAt: Date.now(),
+                    actions: [{ ...previous.actions[0], status: 'stopped' }] });
+                await data.saveAndBackup();
+            });
+            await a.evaluate(() => window.__finishCoach());
+            await a.waitForFunction(() => !window.data._adviceSending);
+            await a.evaluate(() => window.data.flush());
+            const result = await b.evaluate(async () => {
+                await window.loadAppScript('storage/idb-advice-collections');
+                const saved = await window.storageIdb.get(window.data.DB_KEY);
+                const chat = await window.adviceCollections.getAll();
+                return {
+                    rx: saved.health.rehabWeekly.at(-1).actions[0].status,
+                    question: chat.find((row) => String(row.content).includes('请根据当前处方安排'))?.content,
+                    reply: chat.find((row) => String(row.content).includes('教练已回复的部分'))?.content,
+                    stale: chat.find((row) => String(row.content).includes('教练已回复的部分'))?.prescriptionStale
+                };
+            });
+            assert.equal(result.rx, 'stopped', 'finishing Coach must not replay the old core snapshot');
+            assert.match(result.question, /并发处方动作/);
+            assert.match(result.reply, /教练已回复的部分/);
+            assert.equal(result.stale, true);
+            assert.equal(await a.evaluate(() => window.__coachRequests), 1);
+            await a.getByText(/该回复基于旧处方/).waitFor({ timeout: 5000 });
+            assert.equal(await a.getByRole('button', { name: /保存到方案库/ }).count(), 0);
+            assert.deepEqual(await a.evaluate(async () => {
+                const data = window.data;
+                const reply = data.db.health.aiAdviceChat.find((row) => row.prescriptionStale);
+                const saved = data.saveAdviceRoutine(reply.id);
+                await data.retryAdviceFrom(0, reply.id);
+                return { saved, requests: window.__coachRequests, recycled: data.adviceConversationContext().some(
+                    (message) => message.content.includes('旧处方方案')) };
+            }), { saved: false, requests: 1, recycled: false });
+            assert.deepEqual(errors, []);
+            assert.deepEqual(external, []);
+            await context.close();
+        }
+    } finally { await browser.close(); }
+});
+
 test('Sol dose editor: phone and tablet preserve the plan task and prescription link', { timeout: 50000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {

@@ -381,7 +381,7 @@ Object.assign(advicePanel, {
         const displayContent = isLongAssistant && !expandedLongMessage
             ? rawContent.slice(0, 4000)
             : rawContent;
-        const routineBlocks = msg.role === 'assistant' && !msg.pending && !msg.error && !msg.stopped && !limitedByTokens
+        const routineBlocks = msg.role === 'assistant' && !msg.pending && !msg.error && !msg.stopped && !msg.prescriptionStale && !limitedByTokens
             && typeof this.extractAdviceRoutineBlocks === 'function'
             ? this.extractAdviceRoutineBlocks(displayContent)
             : [];
@@ -432,7 +432,9 @@ Object.assign(advicePanel, {
             </div>`
             : '';
         const errorRecovery = msg.error ? (this.renderAdviceErrorRecovery?.(msg) || '') : '';
-        const limitNotice = limitedByTokens ? '<div class="advice-limit-notice"><span class="material-symbols-rounded">data_thresholding</span>回复达到模型输出上限，结尾可能不完整。可点击重试，或直接输入“继续”。</div>' : '';
+        const limitNotice = msg.prescriptionStale
+            ? '<div class="advice-limit-notice"><span class="material-symbols-rounded">warning</span>该回复基于旧处方，不能直接照做或保存为方案。请刷新并核对处方后重新提问。</div>'
+            : limitedByTokens ? '<div class="advice-limit-notice"><span class="material-symbols-rounded">data_thresholding</span>回复达到模型输出上限，结尾可能不完整。可点击重试，或直接输入“继续”。</div>' : '';
         const stoppedNotice = msg.stopped ? '<div class="advice-stopped-notice"><span class="material-symbols-rounded">stop</span>已停止生成，已保留上方部分回复。</div>' : '';
         const sourceTrail = window.searchEvidenceUi?.sourceTrail?.(msg.searchEvidence, escapeHtml) || '';
         const contextEvidenceTrail = this.renderContextEvidence?.(msg.contextEvidence, escapeHtml) || '';

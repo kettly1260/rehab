@@ -1195,7 +1195,8 @@ const advicePanel = {
         this._adviceSending = false;
         this.setAdviceStreamUiState?.('idle');
         this.releaseAdviceWakeLock?.();
-        this.save();
+        if (this._activeAdviceTurnSave) void this._activeAdviceTurnSave();
+        else this.save();
         this.rerenderAdvicePanel?.({ refreshMessages: true });
         return true;
     },
@@ -2108,7 +2109,7 @@ const advicePanel = {
         const recentMessages = messages.slice(-limit);
         const merged = [];
         [...todayMessages, ...recentMessages].forEach(msg => {
-            if (!msg?.content || msg.pending || msg.error) return;
+            if (!msg?.content || msg.pending || msg.error || msg.prescriptionStale) return;
             if (merged.includes(msg)) return;
             merged.push(msg);
         });
@@ -2291,6 +2292,11 @@ const advicePanel = {
 
     saveAdviceRoutine(messageId = '', blockIndex = 0, name = '', tagsText = '') {
         const msg = (this.db.health?.aiAdviceChat || []).find(item => item && item.id === messageId && !item.deleted);
+        if (msg?.prescriptionStale || msg?.pending || msg?.error || msg?.stopped ||
+            (this.isAdviceTokenLimitFinishReason || advicePanel.isAdviceTokenLimitFinishReason).call(this, msg?.finishReason)) {
+            window.toast?.show?.('当前回复已过期或不完整，不能保存为训练方案。', 'error');
+            return false;
+        }
         const routine = this.extractAdviceRoutineBlocks(msg?.content || '')[Number(blockIndex) || 0];
         if (!routine) {
             window.toast?.show?.('方案 JSON 校验失败', 'error');
@@ -2347,6 +2353,14 @@ const advicePanel = {
         const routeOverride = window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
         const effective = ai.resolveTaskConfig ? ai.resolveTaskConfig(adviceTaskId, routeOverride) : (ai.getEffectiveConfig ? ai.getEffectiveConfig() : { ...ai.cfg, profileId: ai.cfg.activeProfileId });
         if (!effective.enabled) return alert('请先在设置中配置 AI');
+        if (this._storageMode === 'idb' && !window.adviceCollections?.putCoachTurn) {
+            try { await window.loadAppScript?.('storage/idb-advice-collections'); } catch {}
+            if (!window.adviceCollections?.putCoachTurn) {
+                window.toast?.show?.('无法打开本机对话存储，问题尚未发送。', 'error');
+                return;
+            }
+        }
+        let rxRevision;
         if (this.checkAiPrescriptionRevision) {
             const issue = await this.checkAiPrescriptionRevision();
             if (this._adviceSending || (!promptOverride && input && input.value.trim() !== prompt)) return;
@@ -2354,6 +2368,7 @@ const advicePanel = {
                 window.toast?.show?.(issue, 'error');
                 return;
             }
+            rxRevision = this.aiPrescriptionRevision?.();
         }
         const model = effective.model || ai.cfg.model;
         const provider = effective.provider || ai.cfg.provider || 'openai';
@@ -2436,10 +2451,45 @@ const advicePanel = {
         const insertAfterIdx = insertAfterId ? this.db.health.aiAdviceChat.findIndex(msg => msg?.id === insertAfterId) : -1;
         if (insertAfterIdx >= 0) this.db.health.aiAdviceChat.splice(insertAfterIdx + 1, 0, pendingRecord);
         else this.db.health.aiAdviceChat.push(pendingRecord);
+        const touched = new Set([pendingId, userMessageId, options?.insertAfterId, replyToId].filter(Boolean));
+        if (replyToId) {
+            for (const row of this.db.health.aiAdviceChat) if (row.replyToId === replyToId) touched.add(row.id);
+        }
+        let stale = false;
+        const checkTurnPrescription = async () => {
+            if (!stale && this.checkAiPrescriptionRevision) {
+                stale = Boolean(await this.checkAiPrescriptionRevision(rxRevision));
+            }
+            if (stale) {
+                const reply = this.db.health.aiAdviceChat.find((row) => row.id === pendingId);
+                if (reply) reply.prescriptionStale = true;
+            }
+            return stale;
+        };
+        const saveTurn = async (final = true) => {
+            if (final) await checkTurnPrescription();
+            if (this._storageMode === 'idb') {
+                try {
+                    const rows = this.db.health.aiAdviceChat.filter((row) => touched.has(row.id));
+                    await window.adviceCollections.putCoachTurn(this.DB_KEY, rows);
+                    if (final && !stale) window.sync?.scheduleAutoPush?.();
+                } catch {
+                    window.toast?.show?.('这次对话暂未写入本机存储，内容仍在当前页。', 'error');
+                }
+                if (this._activeAdvicePendingId === pendingId) this.rerenderAdvicePanel?.();
+            } else if (!stale) {
+                this.save();
+            } else {
+                this.rerenderAdvicePanel?.();
+                window.toast?.show?.('处方已更新。本次对话仅保留在当前页，未覆盖本机数据。', 'info');
+            }
+        };
+        this._activeAdviceTurnSave = saveTurn;
         if (input) input.value = '';
         this.clearAdviceDraft();
         if (!options?.skipUserMessage) this.clearAdviceAttachments?.();
-        this.save();
+        if (this._storageMode === 'idb') await saveTurn(false);
+        else this.save();
         requestAnimationFrame(() => {
             if (!this._adviceUserScrollPaused && this._adviceFollowStream) {
                 this.scrollAdviceToLatest?.(true);
@@ -2452,6 +2502,14 @@ const advicePanel = {
         let baseMessages = null;
         let hasStreamedContent = false;
         try {
+            if (controller.signal.aborted) throw controller.signal.reason || new DOMException('已停止生成', 'AbortError');
+            if (this._storageMode === 'idb' && await checkTurnPrescription()) {
+                pendingRecord.content = '处方已更新，问题未发送给 AI。';
+                pendingRecord.pending = false;
+                pendingRecord.updatedAt = Date.now();
+                await saveTurn();
+                return;
+            }
             const contextMode = ['auto', 'light', 'none'].includes(options?.contextMode || this.adviceContextMode) ? (options?.contextMode || this.adviceContextMode) : 'auto';
             baseMessages = this.buildAdviceMessages(effectivePrompt, model, { contextMode });
             const messages = this.applyAdviceAttachmentsToMessages?.(baseMessages, attachments) || baseMessages;
@@ -2588,6 +2646,7 @@ const advicePanel = {
                 && autoContinueCount < autoContinueLimit
                 && String(full || '').trim()
                 && (this.isAdviceTokenLimitFinishReason || advicePanel.isAdviceTokenLimitFinishReason).call(this, lastFinishReason)) {
+                if (await checkTurnPrescription() || controller.signal.aborted) break;
                 autoContinueCount += 1;
                 const continuedFrom = full;
                 const previousFinishReason = lastFinishReason;
@@ -2635,7 +2694,7 @@ const advicePanel = {
             if (!String(full || '').trim()) {
                 if (idx >= 0) this.softDeleteById(this.db.health.aiAdviceChat, pendingId);
                 window.toast?.show?.('AI 返回为空，已删除空回复，请重试或切换模型。', 'error');
-                this.save();
+                await saveTurn();
                 return;
             }
             if (idx >= 0) this.db.health.aiAdviceChat[idx] = {
@@ -2664,7 +2723,7 @@ const advicePanel = {
                 wasBackgrounded: !!this._adviceRequestMeta?.wasBackgrounded,
                 pageHidden: !!this._adviceRequestMeta?.pageHidden
             });
-            this.save();
+            await saveTurn();
             requestAnimationFrame(() => {
                 const bubble = document.querySelector(`[data-advice-id="${pendingId}"]`);
                 if (bubble) {
@@ -2729,7 +2788,7 @@ const advicePanel = {
                     wasBackgrounded: !!this._adviceRequestMeta?.wasBackgrounded,
                     pageHidden: !!this._adviceRequestMeta?.pageHidden
                 });
-                this.save();
+                await saveTurn();
                 requestAnimationFrame(() => {
                     const bubble = document.querySelector(`[data-advice-id="${pendingId}"]`);
                     const contentEl = bubble?.querySelector?.('.advice-bubble-content');
@@ -2773,7 +2832,7 @@ const advicePanel = {
                     outputChars: interrupted.content.length,
                     type: interrupted.errorInfo.type
                 });
-                this.save();
+                await saveTurn();
                 return;
             }
             const failure = this.classifyAdviceFailure?.(e, requestMessages || [], model) || { content: `分析失败：${window.toast ? toast.sanitize(e) : e.message}`, info: {} };
@@ -2796,13 +2855,14 @@ const advicePanel = {
                 wasBackgrounded: !!this._adviceRequestMeta?.wasBackgrounded,
                 pageHidden: !!this._adviceRequestMeta?.pageHidden
             });
-            this.save();
+            await saveTurn();
             requestAnimationFrame(() => {
                 if (!this._adviceUserScrollPaused && this._adviceFollowStream) {
                     this.scrollAdviceToLatest?.(true);
                 }
             });
         } finally {
+            if (this._activeAdviceTurnSave === saveTurn) this._activeAdviceTurnSave = null;
             if (activeAttachmentPayloadId && !preserveAttachmentPayload) {
                 this.releaseAdviceAttachmentPayload?.(activeAttachmentPayloadId);
             }
@@ -2889,6 +2949,14 @@ const advicePanel = {
 
     async regenerateAdviceFromEditedUser(userId = '', prompt = '') {
         if (this._adviceSending) return;
+        if (this.checkAiPrescriptionRevision) {
+            const issue = await this.checkAiPrescriptionRevision();
+            if (issue) {
+                window.toast?.show?.(issue, 'error');
+                return;
+            }
+            if (this._adviceSending) return;
+        }
         const messages = this.db.health?.aiAdviceChat || [];
         const user = messages.find(msg => msg?.id === userId && msg.role === 'user' && !msg.deleted);
         const nextPrompt = String(prompt || '').trim();
@@ -2918,6 +2986,7 @@ const advicePanel = {
             versionActive: true
         });
         if (rootId) {
+            if (this.checkAiPrescriptionRevision && await this.checkAiPrescriptionRevision()) return;
             this.pruneAdviceVersionGroup(rootId, 10);
             this.save({ render: false });
         }
@@ -2978,6 +3047,18 @@ const advicePanel = {
     },
 
     retryAdviceFrom(idx, id = '', contextMode = '') {
+        if (this.checkAiPrescriptionRevision) {
+            const messageId = this.findAdviceMessage(idx, id)?.id;
+            if (!messageId) return;
+            return this.checkAiPrescriptionRevision().then((issue) => {
+                if (issue) { window.toast?.show?.(issue, 'error'); return; }
+                return advicePanel.retryAdviceCurrent.call(this, idx, messageId, contextMode);
+            });
+        }
+        return advicePanel.retryAdviceCurrent.call(this, idx, id, contextMode);
+    },
+
+    retryAdviceCurrent(idx, id = '', contextMode = '') {
         const messages = this.activeRecords(this.db.health.aiAdviceChat || []);
         const msg = this.findAdviceMessage(idx, id);
         if (!msg) return;
