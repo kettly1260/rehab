@@ -134,7 +134,9 @@ function renderProfileHome(root, data, view) {
         || (host?.appUpdate?.version ? `v${host.appUpdate.version}` : '')
         || '';
     const cachedSw = data?._cachedSwName || '';
-    const signature = JSON.stringify([model, version, cachedSw]);
+    let localSchedulePilot = false;
+    try { localSchedulePilot = host.sessionStorage.getItem('rehab_sol_local_schedule_pilot') === 'enabled'; } catch {}
+    const signature = JSON.stringify([model, version, cachedSw, localSchedulePilot]);
     if (overview.dataset.v7ProfileHomeSignature === signature && overview.querySelector('.v7-profile-home')) return;
     overview.dataset.v7ProfileHomeSignature = signature;
     overview.innerHTML = `<div class="v7-profile-home">
@@ -165,6 +167,7 @@ function renderProfileHome(root, data, view) {
         <section class="v7-profile-card v7-profile-service-list">
             <button class="v7-profile-service-row" type="button" onclick="data.setRoutineView('library')"><span><b>训练计划</b><small>方案 / 动作库</small></span><em>›</em></button>
             <button class="v7-profile-service-row" type="button" onclick="data.setRoutineView('weightloss')"><span><b>目标 &amp; 体型</b><small>${escapeHtml(model.goalLabel)} · 体重与热量目标</small></span><em>›</em></button>
+            ${localSchedulePilot ? '<button class="v7-profile-service-row" type="button" data-sol-settings-open><span><b>训练目标与可用时间</b><small>仅此设备</small></span><em>›</em></button>' : ''}
             <button class="v7-profile-service-row" type="button" onclick="data.setRoutineView('ai')"><span><b>AI 设置与语音</b><small>默认模型 / 供应商 / 语音播报</small></span><em>›</em></button>
             <button class="v7-profile-service-row" type="button" onclick="data.setRoutineView('sync')"><span><b>设备与同步</b><small>S3 / WebDAV / 备份与导出</small></span><em>›</em></button>
             <button class="v7-profile-service-row" type="button" onclick="theme.openSheet()"><span><b>外观与偏好</b><small>主题 / 明暗 / 动效模式</small></span><em>›</em></button>
@@ -179,6 +182,16 @@ function renderProfileHome(root, data, view) {
 
         ${renderProfileVersionFooter(data)}
     </div>`;
+    overview.querySelector('[data-sol-settings-open]')?.addEventListener('click', async (event) => {
+        const trigger = /** @type {HTMLButtonElement} */ (event.currentTarget);
+        trigger.disabled = true;
+        try {
+            const { openTrainingScheduleEditor } = await import('./training-schedule-editor.js');
+            if (trigger.isConnected && root.dataset.v7Mounted === 'true') await openTrainingScheduleEditor(data, host);
+        } catch {
+            host.toast?.show?.('暂时无法打开训练设置。', 'error');
+        } finally { trigger.disabled = false; }
+    });
 }
 
 function syncProfileTopBar(root, view) {

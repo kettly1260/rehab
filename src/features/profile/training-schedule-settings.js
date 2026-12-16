@@ -1,6 +1,9 @@
 // An explicit, device-only settings record. Never place it in the legacy sync snapshot.
 export const TRAINING_SCHEDULE_SETTINGS_KEY = 'rehab_sol_local_schedule_v1';
-const lockName = TRAINING_SCHEDULE_SETTINGS_KEY;
+export const TRAINING_SCHEDULE_LOCK = TRAINING_SCHEDULE_SETTINGS_KEY;
+export const LOCAL_SCHEDULE_GOALS = Object.freeze([
+    { id: 'strength', label: '力量训练' }, { id: 'cardio', label: '有氧训练' }
+]);
 
 /** @typedef {{ id: string, state: 'active' | 'paused' }} LocalGoal */
 /** @typedef {{ date: string, minutes?: number, rest?: true }} LocalAvailability */
@@ -79,7 +82,7 @@ export async function saveTrainingScheduleSettings(storage, locks, baseRevision,
     if (!next) return { ok: false, reason: 'invalid_draft' };
     if (typeof locks?.request !== 'function') return { ok: false, reason: 'lock_unavailable' };
     try {
-        return await locks.request(lockName, () => {
+        return await locks.request(TRAINING_SCHEDULE_LOCK, () => {
             const current = readTrainingScheduleSettings(storage);
             if (current.state === 'invalid') return { ok: false, reason: 'unreadable_settings' };
             if (current.revision !== baseRevision) return { ok: false, reason: 'stale_revision' };

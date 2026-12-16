@@ -290,6 +290,7 @@ test('Sol: local form value gates the real confirmation button and preserves the
         const formMinutes = page.locator('#sol-fixture-form input[type="number"]');
         const confirm = page.locator('[data-plan-ai-confirm-save]');
         const risk = page.locator('[data-plan-ai-confirm-all]');
+        assert.equal(await page.locator('[data-sol-preview-goals]').count(), 0, 'ordinary preview does not show the pilot');
         if (await risk.count()) await risk.check();
         const plans = () => page.evaluate(async () => ({
             inMemory: JSON.stringify(window.data.db.dailyPlans),
@@ -360,4 +361,93 @@ test('Sol: real tabs serialize device settings without touching the legacy snaps
     } finally {
         await browser.close();
     }
+});
+
+test('Sol: Profile settings survive reload and real plan confirmation rejects stale settings', { timeout: 45000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const unexpected = [];
+        const context = await newSolContext(browser, unexpected);
+        const page = await context.newPage();
+        page.setDefaultTimeout(8000);
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.addInitScript(() => sessionStorage.setItem('rehab_sol_local_schedule_pilot', 'enabled'));
+        await page.goto(origin + '/index.html');
+        const openProfile = async () => {
+            await page.waitForFunction(() => window.data?._readyState === 'ready' && window.rehabV7);
+            await page.locator('.nav-item[data-v7-page="profile"]').click();
+            await page.locator('[data-sol-settings-open]').click();
+        };
+        await openProfile();
+        const form = page.locator('[data-sol-settings]');
+        await form.locator('[name="strength"]').selectOption('active');
+        await form.locator('[name="cardio"]').selectOption('active');
+        await form.locator('[name="minutes"]').fill('0');
+        const day = await form.locator('[name="date"]').inputValue();
+        assert.ok(day);
+        await page.getByRole('button', { name: '保存此设备设置' }).click();
+        await form.waitFor({ state: 'hidden' });
+        await page.reload();
+        await openProfile();
+        assert.equal(await form.locator('[name="minutes"]').inputValue(), '0');
+        assert.equal(await form.locator('[name="strength"]').inputValue(), 'active');
+        await page.getByRole('button', { name: '取消', exact: true }).last().click();
+        await page.locator('.nav-item[data-v7-page="today"]').click();
+        await page.evaluate(() => window.data.openPlanTodayAiSheet());
+        await page.waitForFunction(() => window.dataPlanAi?.confirmPlanAiPlans && window.data?._storageMode === 'idb', null, { timeout: 15000 });
+        await page.evaluate(async () => {
+            const data = window.data;
+            data.closePlanAiSheet();
+            const spec = { mode: 'hold', sets: 1, reps: 1, work: 60, actionRest: 0, repRest: 0 };
+            data.db.dailyPlans = [{ id: 'sol-pilot-rx', date: data.logicalDateKey(), type: 'rehab', source: 'manual',
+                items: [{ id: 'sol-pilot-rx-task', name: '处方审核动作', prescriptionActionId: 'synthetic-rx', status: 'todo', spec }] }];
+            await data.saveAndBackup();
+            window.__solShowPreview = () => data.previewPlanAiPlans([{ date: data.logicalDateKey(), type: 'custom',
+                items: [{ name: '训练审核动作', category: 'main', spec, requiresUserConfirm: true }] }]);
+            window.__solNotices = [];
+            window.toast.show = (text) => window.__solNotices.push(text);
+            window.__solShowPreview();
+        });
+        const prepare = async () => {
+            await page.locator('[data-sol-preview-goals] input[value="strength"]').check();
+            await page.locator('[data-sol-preview-goals] input[value="cardio"]').check();
+            const confirmAll = page.locator('[data-plan-ai-confirm-all]');
+            if (await confirmAll.count()) await confirmAll.check();
+        };
+        const confirm = page.locator('[data-plan-ai-confirm-save]');
+        const issue = page.locator('[data-plan-ai-preview-error]');
+        const snapshot = () => page.evaluate(async () => (await window.storageIdb.get(window.data.DB_KEY)).dailyPlans);
+        const before = await snapshot();
+        await prepare();
+        await confirm.click();
+        await issue.filter({ hasText: '可用 0 分钟' }).waitFor();
+        assert.deepEqual(await snapshot(), before);
+        const other = await context.newPage();
+        await other.goto(origin + '/index.html');
+        assert.equal(await other.evaluate(async (day) => {
+            const settings = await import('/src/features/profile/training-schedule-settings.js');
+            const snap = settings.readTrainingScheduleSettings(localStorage);
+            return (await settings.saveTrainingScheduleSettings(localStorage, navigator.locks, snap.revision, {
+                goals: snap.settings.goals, availability: [{ date: day, minutes: 2 }]
+            })).ok;
+        }, day), true);
+        await confirm.click();
+        await issue.filter({ hasText: '设置有变更' }).waitFor();
+        assert.deepEqual(await snapshot(), before);
+        await page.getByRole('button', { name: '取消', exact: true }).last().click();
+        await confirm.waitFor({ state: 'detached' });
+        await page.evaluate(() => window.__solShowPreview());
+        await prepare();
+        await confirm.click();
+        await confirm.waitFor({ state: 'detached' });
+        await page.evaluate(() => window.data.flush());
+        const after = await snapshot();
+        assert.deepEqual(after.find((plan) => plan.id === 'sol-pilot-rx'), before[0]);
+        assert.ok(after.find((plan) => plan.type === 'custom').items.every((item) => !Object.hasOwn(item, 'goalIds')));
+        assert.match((await page.evaluate(() => window.__solNotices)).join(' '), /力量训练 1 次、有氧训练 1 次/);
+        assert.deepEqual(errors, []);
+        assert.deepEqual(unexpected, []);
+        await context.close();
+    } finally { await browser.close(); }
 });

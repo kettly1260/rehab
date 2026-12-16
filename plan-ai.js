@@ -1587,6 +1587,8 @@
             const allConfirmed = confirmCount > 0 && confirmItems.every((item) => item.userConfirmed === true);
             const blockedNames = allItems.filter((item) => item.policy?.blocked).map((item) => item.name).filter(Boolean);
             const initialIssue = options.issue?.message || (blockedNames.length ? `预选或生成的动作命中禁忌/暂停记录（${blockedNames.join('、')}），请确认冲突或删除` : '');
+            let localPilot = false;
+            try { localPilot = window.sessionStorage.getItem('rehab_sol_local_schedule_pilot') === 'enabled'; } catch {}
             this._openModal?.({
                 title: '确认训练计划',
                 icon: 'auto_awesome',
@@ -1618,8 +1620,17 @@
                 </div>`,
                 actionsHtml: `
                     <button class="md-btn" type="button" data-modal-close>取消</button>
-                    <button class="md-btn md-btn-filled" type="button" data-plan-ai-confirm-save onclick="data.confirmPlanAiPlans(this.dataset.force === 'true')">确认落库</button>
-                `
+                    <button class="md-btn md-btn-filled" type="button" data-plan-ai-confirm-save ${localPilot ? 'disabled' : 'onclick="data.confirmPlanAiPlans(this.dataset.force === \'true\')"'}>确认落库</button>
+                `,
+                ...(localPilot ? { onMount: (modal) => {
+                    const button = modal.querySelector('[data-plan-ai-confirm-save]');
+                    const panel = modal.querySelector('.plan-ai-preview');
+                    import('./src/features/profile/training-schedule-preflight.js').then(({ mountTrainingSchedulePreflight }) => {
+                        if (button?.isConnected && panel) mountTrainingSchedulePreflight(this, button, panel, window);
+                    }).catch(() => {
+                        if (button?.isConnected) this.setPlanAiPreviewIssue?.('无法打开本机时间审核，请关闭预览后重试。');
+                    });
+                } } : {})
             });
             this.syncPlanAiConfirmAllState?.();
             if (initialIssue) {
@@ -2071,7 +2082,7 @@
                     return;
                 }
                 if (current) batchBeforePlans.push(current);
-                prepared.push({ current, merged, sourcePlan: plan });
+                prepared.push({ current, merged, sourcePlan: plan, candidateIds: aiItems.map((item) => item.id).filter(Boolean) });
             });
             if (blockedReason) {
                 const canForce = blockedReason === '手工/导入计划不能被自动改写';
@@ -2086,18 +2097,20 @@
                 return;
             }
             // Explicit, local preflight only; legacy callers never consult scheduling settings.
+            let scheduleCheck;
             if (typeof options?.checkLocalSchedule === 'function') {
                 const dates = [...wantedByDate.keys()];
                 const replacedIds = new Set(prepared.map(({ current }) => current?.id).filter(Boolean));
                 const before = this.activeRecords(this.db.dailyPlans || []).filter((plan) => wantedByDate.has(plan.date) && !plan.deleted);
                 const retained = before.filter((plan) => !replacedIds.has(plan.id) && !deletions.has(plan.id));
-                const result = options.checkLocalSchedule({
+                scheduleCheck = options.checkLocalSchedule({
                     dates,
                     planned: clone([...retained, ...prepared.map(({ merged }) => merged)]),
                     before: clone(before),
+                    candidateIds: prepared.flatMap((entry) => entry.candidateIds),
                 });
-                if (result?.ok !== true) {
-                    this.setPlanAiPreviewIssue?.(result?.message || '无法核对可用时间，本批计划未保存。');
+                if (scheduleCheck?.ok !== true) {
+                    this.setPlanAiPreviewIssue?.(scheduleCheck?.message || '无法核对可用时间，本批计划未保存。');
                     return;
                 }
             }
@@ -2138,7 +2151,10 @@
             this.closePlanAiSheet();
             this._closeActiveModal?.();
             this.render?.();
-            if (hasAutoFilled) {
+            const localSummary = options?.localScheduleSummary?.(scheduleCheck);
+            if (localSummary) {
+                window.toast?.show?.(localSummary, 'success');
+            } else if (hasAutoFilled) {
                 window.toast?.show?.('训练计划已落库（部分字段由默认值补全，可进入「调整任务参数」修正）', 'info', 5000);
             } else {
                 window.toast?.show?.('训练计划已生成', 'success');
