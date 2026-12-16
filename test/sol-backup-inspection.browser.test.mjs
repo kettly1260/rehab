@@ -150,6 +150,86 @@ test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolat
     } finally { await browser.close(); }
 });
 
+test('Sol restore domains: phone and tablet switch only verified generations without old-tab writes', { timeout: 45000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+            <h1>隔离恢复切换演练</h1><label>合成备份<select><option value="one">一条训练</option><option value="empty">空训练集合</option></select></label>
+            <button data-prepare>准备恢复</button><button data-activate>确认切换</button><p role="status"></p>
+            <script src="/storage/idb.js"></script><script type="module" src="/test/fixtures/sol-recovery-domains-browser.mjs"></script>`;
+        const assets = new Map([['/domains', { body: html, contentType: 'text/html' }]]);
+        for (const f of ['storage/idb.js', 'storage/backup-recovery.js', 'storage/recovery-domains.js', 'backup-import-pure.js',
+            'test/fixtures/sol-recovery-domains-browser.mjs']) {
+            assets.set('/' + f, { body: await readFile(new URL(`../${f}`, import.meta.url)), contentType: 'text/javascript' });
+        }
+        for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+            const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+            const outside = [];
+            await context.route('**/*', (route) => {
+                const url = new URL(route.request().url());
+                const file = url.origin === origin && assets.get(url.pathname);
+                if (file) return route.fulfill(file);
+                outside.push(url.origin);
+                return route.abort();
+            });
+            const open = async () => {
+                const page = await context.newPage();
+                page.setDefaultTimeout(5500);
+                await page.goto(origin + '/domains');
+                await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
+                return page;
+            };
+            const old = await open();
+            await old.evaluate(() => window.putLegacy());
+            const active = await open();
+            const prepare = async (page, variant) => {
+                await page.bringToFront();
+                await page.getByLabel('合成备份').selectOption(variant);
+                await page.getByRole('button', { name: '准备恢复' }).tap();
+                await page.getByRole('status').filter({ hasText: '已准备，未切换' }).waitFor();
+            };
+            const activate = async (page, succeeds) => {
+                await page.bringToFront();
+                await page.getByRole('button', { name: '确认切换' }).tap();
+                await page.getByRole('status').filter({ hasText: succeeds ? '已切换到独立恢复库' : '原恢复库不变' }).waitFor();
+            };
+            await prepare(active, 'one');
+            assert.deepEqual(await active.evaluate(() => window.attemptReject()), { ok: false, reason: 'unverified_candidate' });
+            assert.equal(await active.evaluate(async () => { await window.adopt(); return window.boundRead(); }), null);
+            await activate(active, true);
+            const baseline = await active.evaluate(async () => { await window.adopt(); return window.boundRead(); });
+            await old.evaluate(() => window.putLegacy());
+            assert.equal(baseline.snapshot.history[0].id, 'new-domain-only');
+            assert.deepEqual(await active.evaluate(() => window.boundRead()), baseline);
+            const activity = await active.evaluate(async () => {
+                const { snapshot, revision } = await window.boundRead();
+                const advice = [{ id: 'working-advice', updatedAt: 3 }];
+                return window.boundWrite({ ...snapshot, health: { ...snapshot.health, aiAdviceChat: advice } }, revision);
+            });
+            assert.equal(activity.ok, true);
+            const working = await active.evaluate(() => window.boundRead());
+            assert.equal(working.snapshot.health.aiAdviceChat.length, 3, 'working set keeps advice outside the visible window');
+            assert.equal(working.snapshot.health.aiAdviceChat.find((item) => item.id === 'working-advice').updatedAt, 3);
+            await prepare(active, 'one');
+            if (viewport.width > 800) await old.setViewportSize({ width: 1180, height: 820 });
+            await prepare(old, 'empty');
+            await activate(old, true);
+            await activate(active, false);
+            assert.deepEqual(await active.evaluate(({ snapshot, revision }) => window.boundWrite(snapshot, revision), working),
+                { ok: false, reason: 'stale_domain' });
+            await old.reload();
+            await old.waitForFunction(() => document.documentElement.dataset.ready === '1');
+            const reopened = await old.evaluate(async () => ({ current: await window.boundRead(), legacy: await window.legacyRead() }));
+            assert.equal(reopened.current.revision, 1);
+            assert.deepEqual(reopened.current.snapshot.history, []);
+            assert.equal(reopened.current.snapshot.health.weeklyGoalSessions, 0);
+            assert.deepEqual(reopened.legacy.history, [{ id: 'old-tab-only' }]);
+            assert.deepEqual(outside, []);
+            await context.close();
+        }
+    } finally { await browser.close(); }
+});
+
 test('Sol recovery rehearsal: phone and tablet roll back all stores, then reopen the smaller snapshot', { timeout: 40000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {
