@@ -4,6 +4,7 @@ import { readBackupEnvelope } from '../backup-import-pure.js';
 
 const storeNames = ['kv', 'history', 'ai_messages'];
 const markerKey = (key) => key + ':backup-recovery-v1';
+export const BACKUP_RECOVERY_REVISION = '__backupRecoveryRevision';
 const validId = (id) => (typeof id === 'string' && id.length > 0) || Number.isFinite(id);
 
 function normalizedRows(records, kind) {
@@ -28,7 +29,19 @@ export function prepareBackupRecovery(snapshot) {
     const history = normalizedRows(db.history || [], 'history');
     const advice = normalizedRows(db.health?.aiAdviceChat || [], 'advice');
     const meta = { ...db, history: [], health: { ...db.health, aiAdviceChat: [] } };
+    delete meta[BACKUP_RECOVERY_REVISION];
     return { meta, history, advice };
+}
+
+function byId(left, right) {
+    if (typeof left.id !== typeof right.id) return typeof left.id === 'number' ? -1 : 1;
+    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+async function sealBundle(meta, history, advice) {
+    const bytes = new TextEncoder().encode(JSON.stringify([meta, [...history].sort(byId), [...advice].sort(byId)]));
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** @param {IDBTransaction} tx */
@@ -55,6 +68,7 @@ export async function replaceBackupRecovery(db, key, snapshot, expectedRevision)
         throw new Error('缺少有效的恢复基线');
     }
     const bundle = prepareBackupRecovery(snapshot);
+    const seal = await sealBundle(bundle.meta, bundle.history, bundle.advice);
     const tx = db.transaction(storeNames, 'readwrite');
     const done = finished(tx);
     let result = 'aborted';
@@ -69,8 +83,8 @@ export async function replaceBackupRecovery(db, key, snapshot, expectedRevision)
             const kv = tx.objectStore('kv');
             const history = tx.objectStore('history');
             const advice = tx.objectStore('ai_messages');
-            kv.put(bundle.meta, key);
-            kv.put({ version: 1, revision: expectedRevision + 1 }, markerKey(key));
+            kv.put({ ...bundle.meta, [BACKUP_RECOVERY_REVISION]: expectedRevision + 1 }, key);
+            kv.put({ version: 1, revision: expectedRevision + 1, seal }, markerKey(key));
             kv.delete(key + ':history');
             kv.delete(key + ':advice');
             history.clear();
@@ -99,12 +113,22 @@ export async function readBackupRecovery(db, key) {
     const history = tx.objectStore('history').getAll();
     const advice = tx.objectStore('ai_messages').getAll();
     await done;
+    const generation = revision(state.result);
+    const metadata = meta.result;
+    if (generation || metadata?.[BACKUP_RECOVERY_REVISION] !== undefined) {
+        if (!generation || metadata?.[BACKUP_RECOVERY_REVISION] !== generation ||
+            typeof state.result?.seal !== 'string') throw new Error('已恢复的备份版本不一致，需要核对');
+        delete metadata[BACKUP_RECOVERY_REVISION];
+        if (await sealBundle(metadata, history.result, advice.result) !== state.result.seal) {
+            throw new Error('已恢复的备份内容与确认版本不一致，需要核对');
+        }
+    }
     return {
-        revision: revision(state.result),
-        snapshot: meta.result ? {
-            ...meta.result,
+        revision: generation,
+        snapshot: metadata ? {
+            ...metadata,
             history: history.result,
-            health: { ...meta.result.health, aiAdviceChat: advice.result }
+            health: { ...metadata.health, aiAdviceChat: advice.result }
         } : null
     };
 }

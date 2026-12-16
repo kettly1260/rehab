@@ -80,6 +80,17 @@
             return value == null ? null : value;
         },
 
+        async getBackupState(key) {
+            const db = await this.open();
+            const tx = db.transaction(STORE_NAME, 'readonly');
+            const done = txDone(tx);
+            const store = tx.objectStore(STORE_NAME);
+            const [value, marker] = await Promise.all([
+                requestToPromise(store.get(key)), requestToPromise(store.get(key + ':backup-recovery-v1')), done
+            ]);
+            return { value: value ?? null, marker: marker ?? null };
+        },
+
         async set(key, value) {
             const db = await this.open();
             const tx = db.transaction(STORE_NAME, 'readwrite');

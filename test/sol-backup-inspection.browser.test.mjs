@@ -158,10 +158,10 @@ test('Sol recovery rehearsal: phone and tablet roll back all stores, then reopen
             <label>选择合成备份 <input type="file"></label>
             <p><label><input data-abort type="checkbox">演练中途失败</label></p>
             <button data-apply disabled>确认合成恢复</button><p role="status" aria-live="polite"></p></main>
-            <script src="/storage/idb.js"></script><script src="/backup.js"></script>
+            <script src="/storage/idb.js"></script><script src="/storage/migrate.js"></script><script src="/backup.js"></script>
             <script type="module" src="/test/fixtures/sol-backup-recovery-browser.mjs"></script>`;
         const assets = new Map([['/rehearsal', { body: rehearsal, contentType: 'text/html' }]]);
-        for (const file of ['storage/idb.js', 'backup.js', 'backup-import-pure.js', 'storage/backup-recovery.js',
+        for (const file of ['storage/idb.js', 'storage/migrate.js', 'backup.js', 'backup-import-pure.js', 'storage/backup-recovery.js',
             'test/fixtures/sol-backup-recovery-browser.mjs']) {
             assets.set('/' + file, { body: await readFile(new URL(`../${file}`, import.meta.url)), contentType: 'text/javascript' });
         }
@@ -209,6 +209,7 @@ test('Sol recovery rehearsal: phone and tablet roll back all stores, then reopen
             const imported = await page.evaluate(() => window.snapshot());
             assert.equal(imported.revision, 2);
             assert.deepEqual(await other.evaluate(() => window.staleWrite()), { ok: false, reason: 'stale_revision' });
+            assert.equal(await other.evaluate(() => window.ordinaryWrite()), false);
             await other.close();
             assert.equal(imported.snapshot.history[0].duration, 0);
             assert.equal(imported.snapshot.health.weeklyGoalSessions, 0);
@@ -228,6 +229,23 @@ test('Sol recovery rehearsal: phone and tablet roll back all stores, then reopen
                 revision: 3, snapshot: { schemaVersion: 1, history: [], health: { weeklyGoalSessions: 0, aiAdviceChat: [] } }
             });
             assert.deepEqual(await page.evaluate(() => window.snapshot()), reopened.current);
+            // Even malformed or apparently newer local data must not be parsed or selected here.
+            const ordinary = await page.evaluate(async () => {
+                localStorage.setItem('synthetic-sol-backup', '{broken old local fixture');
+                const migration = await window.migrateWithoutReplaying();
+                const read = await window.ordinaryRead();
+                const write = await window.ordinaryWrite();
+                return { migration, read, write };
+            });
+            assert.equal(ordinary.migration.ok, true);
+            assert.deepEqual(ordinary.read, reopened.current.snapshot);
+            assert.equal(ordinary.write, false);
+            const rejectedReplay = await page.evaluate(async () => {
+                await window.simulateOldCollectionWrite();
+                try { await window.ordinaryRead(); return false; }
+                catch (error) { return /内容与确认版本不一致/.test(error.message); }
+            });
+            assert.equal(rejectedReplay, true);
             assert.deepEqual(unexpected, []);
             await context.close();
         }

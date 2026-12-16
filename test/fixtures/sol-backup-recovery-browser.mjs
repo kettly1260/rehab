@@ -31,6 +31,24 @@ function abortAfterFirstAdviceWrite(db) {
 
 const db = await window.storageIdb.open();
 window.snapshot = () => readBackupRecovery(db, appKey);
+const adapter = window.storageMigrate.createIdbAdapter({ dbKey: appKey });
+window.ordinaryRead = () => adapter.read(appKey);
+window.ordinaryWrite = async () => {
+    try { await adapter.write(appKey, original); return true; }
+    catch { return false; }
+};
+window.simulateOldCollectionWrite = async () => {
+    const tx = db.transaction(['history'], 'readwrite');
+    const done = new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+    });
+    tx.objectStore('history').put({ id: 'unfenced-old-history' });
+    await done;
+};
+window.migrateWithoutReplaying = () => window.storageMigrate.migrateLocalToIdb({
+    dbKey: appKey, cfgKey: 'synthetic.cfg', storageVersionKey: 'synthetic.version', migrationFailedKey: 'synthetic.failed'
+}, window.storageMigrate.createLocalAdapter({ dbKey: appKey }));
 window.seed = async () => {
     localStorage.setItem(appKey + ':legacy-full', JSON.stringify({
         history: [{ id: 'old-1' }, { id: 'old-2' }, { id: 'old-3' }],

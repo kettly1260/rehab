@@ -203,9 +203,29 @@
         return { history: dbKey + ':history', advice: dbKey + ':advice' };
     }
 
+    function hasBackupAuthority(state) {
+        return state.marker != null || state.value?.__backupRecoveryRevision !== undefined;
+    }
+
+    function readBackupState(key) {
+        return window.storageIdb.getBackupState
+            ? window.storageIdb.getBackupState(key)
+            : Promise.all([window.storageIdb.get(key), window.storageIdb.get(key + ':backup-recovery-v1')])
+                .then(([value, marker]) => ({ value, marker }));
+    }
+
     function createIdbAdapter(options) {
         const dbKey = options?.dbKey;
         const keys = dbKey ? largeKeys(dbKey) : null;
+        let openedRecovered = false;
+
+        async function refuseUnfencedWrite(key) {
+            if (key !== dbKey) return;
+            if (openedRecovered || hasBackupAuthority(await readBackupState(key))) {
+                openedRecovered = true;
+                throw new Error('已确认的恢复快照暂不能由旧保存路径覆盖');
+            }
+        }
 
         function isNewerSnapshot(localValue, idbValue) {
             if (!localValue || Object.prototype.toString.call(localValue) !== '[object Object]') return false;
@@ -308,7 +328,16 @@
         return {
             mode: 'idb',
             async read(key) {
-                const idbValue = await window.storageIdb.get(key);
+                const state = key === dbKey ? await readBackupState(key) : { value: await window.storageIdb.get(key) };
+                if (key === dbKey && hasBackupAuthority(state)) {
+                    openedRecovered = true;
+                    const { readBackupRecovery } = await import('./backup-recovery.js');
+                    const result = await readBackupRecovery(await window.storageIdb.open(), key);
+                    if (!result.revision || !result.snapshot) throw new Error('无法核对恢复快照');
+                    return result.snapshot;
+                }
+                if (key === dbKey && openedRecovered) throw new Error('恢复标记已变更，请重新核对');
+                const idbValue = state.value;
                 const localSnapshot = readLocalSnapshot(key);
                 if (key === dbKey && idbValue) {
                     const storeOrKvHistory = await readHistoryHybrid();
@@ -375,6 +404,7 @@
             },
             async write(key, value) {
                 if (key === dbKey) {
+                    await refuseUnfencedWrite(key);
                     const split = splitLargeCollections(value);
                     safeSet(key, JSON.stringify(split.meta));
                     await window.storageIdb.set(key, split.meta);
@@ -387,12 +417,14 @@
             },
             flushSync(key, value) {
                 if (key === dbKey) {
+                    if (openedRecovered) return;
                     safeSet(key, JSON.stringify(splitLargeCollections(value).meta));
                     return;
                 }
                 safeSet(key, JSON.stringify(value));
             },
             async remove(key) {
+                await refuseUnfencedWrite(key);
                 await window.storageIdb.remove(key);
                 if (key === dbKey) {
                     if (window.storageCollections) {
@@ -475,6 +507,11 @@
                 return { ok: true, reason: '' };
             }
 
+            if (hasBackupAuthority(await readBackupState(dbKey))) {
+                // Let the adapter verify its sealed snapshot. Do not read/replay
+                // a potentially stale or corrupt local snapshot first.
+                return { ok: true, reason: '' };
+            }
             const sourceDbRaw = localStorage.getItem(dbKey);
             const sourceDb = stripInternalStorageFields(localAdapter.read(dbKey));
             const sourceCfg = localAdapter.read(cfgKey);
