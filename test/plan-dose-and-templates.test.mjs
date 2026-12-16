@@ -381,7 +381,7 @@ test('Regression 4 bugs: blocked template confirm unchecked, empty/partial presc
     });
     const blockedWall = sanitizedTpl[0].items.find((it) => it.name === '靠墙静蹲保持');
     assert.equal(blockedWall.policy.blocked, true);
-    assert.equal(blockedWall.requiresUserConfirm, true);
+    assert.equal(blockedWall.requiresUserConfirm, false, 'Hard stops are review-only, never confirmable');
     assert.equal(blockedWall.userConfirmed, false, 'Blocked template item must start unchecked');
 
     // Bug 2: Prescription empty & partial ('2组' string or {sets:2,reps:0,work:0} object) never fills 12
@@ -414,6 +414,7 @@ test('Regression 4 bugs: blocked template confirm unchecked, empty/partial presc
 
     // Bug 3 & Bug 4: 7 main actions in personal routine + 0s actionRest vs 90s groupRest
     data.db.health.rehabWeekly = [];
+    data.db.health.prescriptionActions = []; // Independent fixture: no carried prescription catalog.
     const sevenActions = Array.from({ length: 7 }, (_, i) => ({
         id: `rt-a-${i + 1}`,
         name: `方案主训_${i + 1}`,
@@ -503,7 +504,8 @@ test('Section 5 counter-examples: forged AI userConfirmed, AI/text/conditional d
     });
     const dropWall = sanitizedAi[0].items.find((i) => i.name === '靠墙静蹲保持');
     const twoSetsAi = sanitizedAi[0].items.find((i) => i.name === '只写两组医嘱');
-    assert.equal(dropWall.requiresUserConfirm, true);
+    assert.equal(dropWall.policy.blocked, true);
+    assert.equal(dropWall.requiresUserConfirm, false);
     assert.equal(dropWall.userConfirmed, false, 'AI cannot pre-confirm dropped/risk action');
     assert.equal(twoSetsAi.invalidSpec, true, 'AI omitting dose must not fabricate 1x12 for 2-set prescription');
     assert.equal(twoSetsAi.partialSpec?.sets, 2);
@@ -513,7 +515,7 @@ test('Section 5 counter-examples: forged AI userConfirmed, AI/text/conditional d
     const restPartial = policy.parsePrescriptionDose({ name: '休息干扰1', spec: '3组，组间休息60秒' });
     assert.equal(restPartial.complete, false);
     assert.equal(restPartial.spec, null);
-    assert.deepEqual(JSON.parse(JSON.stringify(restPartial.partialSpec)), { sets: 3, actionRest: 60, isAlt: false, mode: 'reps' });
+    assert.deepEqual(JSON.parse(JSON.stringify(restPartial.partialSpec)), { sets: 3, actionRest: 60 });
 
     const noSetsRest = policy.parsePrescriptionDose({ name: '休息干扰2', spec: '每组 10 次，组间休息 60 秒' });
     assert.equal(noSetsRest.complete, false);
@@ -564,6 +566,7 @@ test('Section 5 counter-examples: forged AI userConfirmed, AI/text/conditional d
     assert.match(partialHtml, /data-preview-target-rpe value="6"/);
 
     // 3. Sol ③: 6+1 user-selected main items + 1 mustKeep, and 8 distinct mustKeep prescriptions
+    data.db.health.prescriptionActions = [];
     data.db.health.rehabWeekly = [{
         weekStart: '2026-06-10',
         actions: [{ id: 'rx-must-1', prescriptionActionId: 'rx-must-1', name: '资料测试甲', status: 'continued', confidence: 96, spec: { sets: 2, reps: 7, mode: 'reps' } }]
@@ -586,6 +589,7 @@ test('Section 5 counter-examples: forged AI userConfirmed, AI/text/conditional d
     assert.equal(resSixPlusOne[0].items.length, 7, 'All 6 user-selected items + 1 mustKeep must survive');
     assert.ok(resSixPlusOne[0].items.some((i) => i.name === '资料测试甲' && i.canonicalName === '资料测试甲'));
 
+    data.db.health.prescriptionActions = [];
     data.db.health.rehabWeekly = [{
         weekStart: '2026-06-10',
         actions: Array.from({ length: 8 }, (_, i) => ({

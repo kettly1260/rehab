@@ -103,23 +103,16 @@
         reviewingReplacement = true;
         let accepted = false;
         try {
+            let onClose;
+            const closed = new Promise((resolve) => { onClose = resolve; });
             const dialog = await data._confirmModal({
                 title: '已有进行中的训练',
                 message: '放弃当前未完成的训练，改为执行所选计划？已保存的训练记录不受影响。',
                 okText: '放弃当前并开始新训练', cancelText: '继续原训练',
-                onOk: () => { accepted = true; }
+                onOk: () => { accepted = true; }, onClose
             });
             if (!dialog) return false;
-            if (dialog.isConnected) {
-                await new Promise((resolve) => {
-                    const observer = new MutationObserver(() => {
-                        if (dialog.isConnected) return;
-                        observer.disconnect();
-                        resolve();
-                    });
-                    observer.observe(document.body, { childList: true });
-                });
-            }
+            await closed;
             return accepted;
         } finally {
             reviewingReplacement = false;

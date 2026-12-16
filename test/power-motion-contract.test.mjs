@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BASE_COMMIT = '32ce46c';
+// Compare Sol against the accepted production V7 checkpoint, not the
+// earlier motion-only phase that had frozen subsequent V7 refactors.
+const BASE_COMMIT = '15fb6dc';
 
 const TODAY_CSS = 'css-src/51-v6-today.css';
 const WORKOUT_CSS = 'css-src/52-v6-workout.css';
@@ -29,7 +31,8 @@ const FORBIDDEN_HOST_ANIMATIONS = [
 ];
 
 const FROZEN_PATHS = [
-  'workout-core.js',
+  // Sol may integrate the checkout of a new session; the timer and visuals
+  // below retain dedicated safeguards rather than freezing the whole file.
   // Phase 7 may wrap route-owned hotkey lifecycle in workout-system.js.
   'workout-cardio.js',
   'workout-pip.js',
@@ -236,4 +239,15 @@ test('frozen product files stay untouched since BASE_COMMIT', () => {
   }
   assert.ok(!changed.has('css-src/54-v6-ai.css'), 'AI page CSS must not change');
   assert.ok(!changed.has('css-src/55-v6-profile.css'), 'profile page CSS must not change');
+});
+
+test('Sol session handoff must not alter existing pause, timer rendering, stop, or finish', () => {
+  const baseline = execFileSync('git', ['show', `${BASE_COMMIT}:workout-core.js`], { cwd: ROOT, encoding: 'utf8' });
+  const current = readRepo('workout-core.js');
+  for (const name of ['setTrainingPaused', 'updateUI', 'stop', 'finish']) {
+    const re = new RegExp(`^    (?:async )?${name}\\([^\\n]*\\{[\\s\\S]*?^    \\},?`, 'm');
+    const extract = (source) => source.replace(/\r\n/g, '\n').match(re)?.[0];
+    assert.ok(extract(baseline), name);
+    assert.equal(extract(current), extract(baseline), name);
+  }
 });

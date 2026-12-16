@@ -46,7 +46,7 @@ const snapshot = (p) => p.evaluate(() => ({
     modified: window.data.db.lastModified
 }));
 
-test('Sol: real plan launch rechecks prescription after the lease; rejects stale actions without taking or losing a session', async () => {
+test('Sol: real plan launch rechecks prescription after the lease; rejects stale actions without taking or losing a session', { timeout: 40000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {
         const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });

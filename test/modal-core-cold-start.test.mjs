@@ -167,7 +167,7 @@ function createRuntime(options = {}) {
         executedScripts.push(file);
         vm.runInContext(read(file), context, { filename: file });
     };
-    if (options.withUiState !== false) execute('data-ui-state.js');
+    if (options.withUiState !== false) execute(options.uiScript || 'data-ui-state.js');
     if (options.visit && options.visit !== 'today') execute('routine-library.js');
     execute('plan-ui.js');
 
@@ -272,8 +272,28 @@ test('missing required modal core fails explicitly instead of silently skipping 
     assert.equal(runtime.document.querySelector('.md-modal[data-rl-modal="1"]'), null);
 });
 
+test('the initial and lazy modal adapters signal closure once, after the dialog is removed', async () => {
+    for (const uiScript of ['data-ui-core.js', 'data-ui-state.js']) {
+        const runtime = createRuntime({ visit: 'today', uiScript });
+        const calls = [];
+        const open = () => runtime.data._confirmModal({
+            title: 'Replace', onOk: () => calls.push('confirmed'),
+            onClose: () => {
+                assert.equal(runtime.document.querySelector('.md-modal[data-rl-modal="1"]'), null);
+                calls.push('closed');
+            }
+        });
+        const accepted = await open();
+        accepted.querySelector('[data-rl-ok]').click();
+        runtime.data._closeActiveModal();
+        const cancelled = await open();
+        cancelled.querySelector('[data-modal-close]').click();
+        assert.deepEqual(calls, ['confirmed', 'closed', 'closed'], uiScript);
+    }
+});
+
 test('modal core has one owner and plan-ui has no hidden routine-library dependency', () => {
-    const uiState = read('data-ui-state.js');
+    const uiState = read('data-ui-core.js');
     const routine = read('routine-library.js');
     const planUi = read('plan-ui.js');
     const index = read('index.html');
@@ -291,7 +311,7 @@ test('modal core has one owner and plan-ui has no hidden routine-library depende
     assert.doesNotMatch(planUi, /this\._(?:openModal|confirmModal|closeActiveModal)\?\./);
     const planPrereqs = index.match(/'plan-ui':\s*\[([^\]]*)\]/)?.[1] || '';
     assert.doesNotMatch(planPrereqs, /routine-library/);
-    assert.ok(index.indexOf('data-ui-state.js') < index.indexOf('data.js'));
+    assert.ok(index.includes('data-ui-core.js') && index.indexOf('data-ui-core.js') < index.indexOf('data.js'));
     assert.doesNotMatch(`${uiState}\n${planUi}\n${routine}`, /new MutationObserver/);
     assert.match(errorBus, /window\.addEventListener\('error'/);
     assert.match(errorBus, /safeToast\(item\.message\)/);

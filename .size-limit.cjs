@@ -27,6 +27,7 @@ module.exports = [
     limit: '52 KB'
   },
   { name: 'update-runtime', path: 'app-update.js', limit: '6 KB' },
+  { name: 'page-ui-core', path: 'data-ui-core.js', limit: '9 KB' },
   { name: 'page-ui-state', path: 'data-ui-state.js', limit: '9 KB' },
   {
     name: 'post-render-utilities',

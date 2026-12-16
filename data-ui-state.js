@@ -43,6 +43,8 @@
             if (el) el.remove();
             this._activeModalEl = null;
             if (window.focusTrap?.release) window.focusTrap.release();
+            const onClose = el?._rehabOnClose;
+            if (onClose) { delete el._rehabOnClose; onClose(); }
             return true;
         },
 
@@ -74,7 +76,7 @@
             return !!window.focusTrap?.trap;
         },
 
-        async _openModal({ title, icon, bodyHtml, actionsHtml, onMount }) {
+        async _openModal({ title, icon, bodyHtml, actionsHtml, onMount, onClose }) {
             if (this._activeModalEl) window.navStack?.popType?.('modal');
             this._closeActiveModalInternal();
             // H3: trap must be ready before display. Skip await when already loaded so
@@ -111,6 +113,7 @@
 
             document.body.appendChild(modal);
             this._activeModalEl = modal;
+            modal._rehabOnClose = onClose;
             window.navStack?.push?.({
                 type: 'modal',
                 id: `routine-${Date.now()}`,
@@ -125,12 +128,13 @@
             return modal;
         },
 
-        _confirmModal({ title, icon, message, okText, cancelText, danger, onOk }) {
+        _confirmModal({ title, icon, message, okText, cancelText, danger, onOk, onClose }) {
             const msg = this.escapeHtml(message || '').replace(/\n/g, '<br>');
             const showCancel = cancelText !== '';
             return this._openModal({
                 title,
                 icon,
+                onClose,
                 bodyHtml: `<div style="color:var(--md-sys-on-surface-variant);font-size:13px;line-height:1.45">${msg}</div>`,
                 actionsHtml: `
                     ${showCancel ? `<button class=\"md-btn\" type=\"button\" data-modal-close>${this.escapeHtml(cancelText || '取消')}</button>` : ''}
