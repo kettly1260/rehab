@@ -699,7 +699,18 @@ Object.assign(advicePanel, {
             const enabledLabels = [contexts.diet && '饮食', contexts.training && '训练', contexts.weight && '体重', contexts.goal && '目标'].filter(Boolean).join('、') || '无';
             const prefResult = window.dataAiTemplates?.buildPromptMessages('advice_general', {}, this.db) || {};
             const focusLine = focus.hasFocus ? `问题重点：${focus.label}。请优先回答这个重点；除非用户明确要求，不要主动展开非重点维度。\n` : '';
-            const sys = `当前启用的分析维度：${enabledLabels}。上下文模式：${mode === 'light' ? '轻量' : mode === 'none' ? '仅提问' : '自动'}。${focusLine}未启用的维度不会提供数据，请不要编造，也不要要求用户开启。\n` + (prefResult.messages?.[0]?.content || '');
+            const policy = window.planPolicy;
+            const currentPolicy = contexts.training ? policy?.buildPlanPolicyContext?.({
+                db: this.db || {}, targetDate: today, activeRecords: this.activeRecords?.bind(this)
+            }) : null;
+            const currentRx = currentPolicy ? policy?.summarizeActivePrescriptionForAi?.(currentPolicy) || [] : [];
+            const library = contexts.training ? policy?.summarizeActionLibraryForAi?.(allActions, currentPolicy || {}, mode === 'light' ? 4 : 8) || [] : [];
+            const effectiveRxBlock = currentRx.length ? `【当前有效处方】\n${JSON.stringify(currentRx)}` : '';
+            const safetyLine = contexts.training
+                ? '安全规则：当前有效处方优先于已完成记录、旧处方、动作库和计划。hard_block 不可建议执行；剂量缺失或处方待确认不能猜填、加量或当作已获批准。历史中的中止/不适不等于完成。\n'
+                : '';
+            const sys = `当前启用的分析维度：${enabledLabels}。上下文模式：${mode === 'light' ? '轻量' : mode === 'none' ? '仅提问' : '自动'}。${focusLine}未启用的维度不会提供数据，请不要编造，也不要要求用户开启。\n` +
+                (prefResult.messages?.[0]?.content || '') + '\n' + safetyLine;
             const dataBlocks = [];
             if (targetDate && mode !== 'none') dataBlocks.push(`【优先分析日期】\n${targetDate}`);
             if (contexts.training && targetDate) dataBlocks.push(`【该日期训练记录】\n${formatTraining(targetHistory) || '该日期无训练记录'}`);
@@ -712,6 +723,7 @@ Object.assign(advicePanel, {
             if (contexts.training && targetDate) dataBlocks.push(`【该日期训练计划】\n${formatDailyPlans(targetDailyPlans) || '该日期无训练计划'}`);
             if (contexts.diet) { dataBlocks.push(`【今日饮食记录】\n${formatFoods(todayFoods) || '今日无饮食记录'}`); dataBlocks.push(`【今日宏量营养】\n摄入 ${todayMacros.cal || 0} kcal · 蛋白 ${todayMacros.pro.toFixed(1)}g / 碳水 ${todayMacros.carb.toFixed(1)}g / 脂肪 ${todayMacros.fat.toFixed(1)}g`); dataBlocks.push(`【${rangeLabel}饮食记录】\n${formatFoods(rangeFoods) || `${rangeLabel}暂无饮食记录`}`); dataBlocks.push(`【${rangeLabel}宏量营养】\n蛋白 ${rangeMacros.pro.toFixed(1)}g / 碳水 ${rangeMacros.carb.toFixed(1)}g / 脂肪 ${rangeMacros.fat.toFixed(1)}g`); }
             if (contexts.training) {
+                if (effectiveRxBlock) dataBlocks.push(effectiveRxBlock);
                 dataBlocks.push(`【${rangeLabel}训练记录】\n${formatTraining(rangeHistory) || `${rangeLabel}暂无训练记录`}`);
                 dataBlocks.push(`【${rangeLabel}手动运动】\n${rangeExerciseText || `${rangeLabel}暂无手动运动记录`}`);
                 dataBlocks.push(`【${rangeLabel}训练计划】\n${formatDailyPlans(rangeDailyPlans) || `${rangeLabel}暂无训练计划`}`);
@@ -720,8 +732,9 @@ Object.assign(advicePanel, {
                 }
                 dataBlocks.push(`【周计划绑定】\n${formatWeeklyPlan() || '暂无周计划绑定'}`);
                 dataBlocks.push(`【当前动作计划】\n${formatCurrentActions() || '暂无当前动作计划'}`);
+                if (library.length) dataBlocks.push(`【动作库候选，不是处方或已完成记录】\n${JSON.stringify(library)}`);
                 dataBlocks.push(`【方案库摘要】\n${formatRoutines() || '暂无保存方案'}`);
-                dataBlocks.push(`【近${mode === 'light' ? '3' : '6'}个版本康复中心处方】\n${formatRehabWeekly(rehabWeeks) || '暂无康复中心处方'}\n规则：优先遵守最近3个版本；更早处方用于理解长期禁忌、反复疼痛和动作演变。`);
+                dataBlocks.push(`【近${mode === 'light' ? '3' : '6'}个版本康复中心处方】\n${formatRehabWeekly(rehabWeeks) || '暂无康复中心处方'}\n仅供背景；历史处方不覆盖当前有效处方。`);
             }
             if (contexts.weight) { dataBlocks.push(`【${rangeLabel}体重记录】\n${formatWeights(rangeWeights) || `${rangeLabel}暂无体重记录`}`); if (range === 'today' && trendWeights.length) dataBlocks.push(`【近${trendWeights.length}条体重记录（用于趋势分析）】\n${formatWeights(trendWeights)}`); }
             if (contexts.goal) dataBlocks.push(`【目标与计划】\n${formatGoalPlans() || '暂无目标计划'}`);
@@ -756,7 +769,13 @@ Object.assign(advicePanel, {
             let resultMessages = [];
             if (template) {
                 const vars = this.buildAdviceTemplateVars?.({ prompt, range, blocks, today, todayFoods, todayHistory, todayExerciseLogs, todayExerciseText, todayManualExercises: todayExerciseText, todayWeights, todayDailyPlans, rangeFoods, rangeHistory, rangeExerciseLogs, rangeExerciseText, manualExercises: rangeExerciseText, rangeWeights, rangeDailyPlans, targetExerciseLogs, targetExerciseText, targetManualExercises: targetExerciseText, targetDailyPlans }) || {};
-                resultMessages = [{ role: 'system', content: String(template.system || '').trim() || sys }, ...conversation, { role: 'user', content: this.applyAdviceTemplate?.(template.user || '{prompt}', vars) || blocks.join('\n\n') }];
+                const templateSystem = String(template.system || '').trim();
+                const rendered = this.applyAdviceTemplate?.(template.user || '{prompt}', vars) || blocks.join('\n\n');
+                const withRx = effectiveRxBlock && !rendered.includes(effectiveRxBlock) ? rendered + '\n\n' + effectiveRxBlock : rendered;
+                resultMessages = [
+                    { role: 'system', content: templateSystem ? templateSystem + '\n' + safetyLine : sys },
+                    ...conversation, { role: 'user', content: withRx }
+                ];
             } else {
                 resultMessages = [{ role: 'system', content: sys }, ...conversation, { role: 'user', content: blocks.join('\n\n') }];
             }

@@ -1220,7 +1220,7 @@ test('plan AI context includes six recent rehab prescriptions', () => {
   assert.match(weeklyLine, /康复动作1/);
   assert.match(weeklyLine, /康复动作6/);
   assert.doesNotMatch(weeklyLine, /康复动作7/);
-  assert.match(prompt, /第4-6个版本处方仅用于理解长期禁忌/);
+  assert.match(prompt, /历史处方仅作背景，不覆盖当前状态/);
 });
 
 test('plan AI week context names every target date for the next seven days', () => {
@@ -1279,6 +1279,22 @@ test('plan AI weekly validation requires parsed plans for target dates', () => {
   assert.match(validation.errors.join('\n'), /缺:2026-07-06/);
 });
 
+test('plan AI generation rejects a wrong day, duplicate slot or missing selected type', () => {
+  const api = loadPlanAi();
+  const ctx = createContext(api);
+  const make = (date, type) => ({ date, type, items: [{
+    name: '合成训练动作', category: 'main', spec: { sets: 1, reps: 3, work: 2, repRest: 0, actionRest: 0, mode: 'reps' }
+  }] });
+  const day = '2026-05-25';
+  const validate = (plans) => api.validatePlanAiPayload.call(ctx, JSON.stringify({ plans }), ['rehab', 'custom'], [day]);
+  const invalid = validate([make(day, 'rehab'), make(day, 'rehab'), make('2026-05-24', 'custom')]);
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.errors.join('\n'), /重复计划/);
+  assert.match(invalid.errors.join('\n'), /超出要求的日期或类型/);
+  assert.match(invalid.errors.join('\n'), /缺:2026-05-25\/custom/);
+  assert.equal(validate([make(day, 'rehab'), make(day, 'custom')]).ok, true);
+});
+
 test('plan AI context binds unlinked weekly prescriptions into the prescription library', () => {
   const api = loadPlanAi();
   const ctx = createContext(api);
@@ -1332,7 +1348,7 @@ test('plan AI context includes current target plan and body part constraints', (
   assert.match(prompt, /"bodyPart":"膝"/);
   assert.match(prompt, /台阶下放\(疼痛4\/10\)/);
   assert.match(prompt, /跪姿后踢腿/);
-  assert.match(prompt, /安全\/健康禁忌\/疼痛阈值 > 最近3个版本康复处方 > 当前计划保留\/改造/);
+  assert.match(prompt, /安全\/健康禁忌\/疼痛阈值 > 当日有效处方 > 当前计划与实际训练记录/);
 });
 
 test('plan AI context can target an overridden date for auto adjustment', () => {

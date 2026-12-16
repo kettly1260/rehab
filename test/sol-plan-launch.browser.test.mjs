@@ -649,6 +649,113 @@ test('Sol planning: touch confirmation counts retained plans, undoes exact chang
     } finally { await browser.close(); }
 });
 
+test('Sol AI hooks: touch plan and Coach receive actual history and current prescription, then render output', { timeout: 65000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+            const outside = [];
+            const context = await newSolContext(browser, outside, { viewport, isMobile: true, hasTouch: true });
+            const page = await context.newPage();
+            page.setDefaultTimeout(7000);
+            const errors = [];
+            page.on('pageerror', (error) => errors.push(error.message));
+            await page.goto(origin + '/index.html');
+            await page.waitForFunction(() => window.data?._readyState === 'ready' && window.rehabV7);
+            await page.evaluate(() => window.data.openPlanTodayAiSheet());
+            await page.waitForFunction(() => window.dataPlanAi && window.ai?.runStream && window.data._storageMode === 'idb');
+            await page.evaluate(async () => {
+                const data = window.data;
+                const day = data.logicalDateKey();
+                const yesterday = new Date(Date.parse(`${day}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+                const spec = { mode: 'hold', sets: 1, reps: 0, work: 10, actionRest: 0, repRest: 0, isAlt: false };
+                const active = { name: '短保持验收动作', prescriptionActionId: 'hook-short', status: 'continued', spec };
+                const stopped = { name: '禁止验收动作', prescriptionActionId: 'hook-stop', status: 'stopped', spec };
+                data.db.health.rehabWeekly = [
+                    { id: 'hook-old', weekStart: yesterday, updatedAt: 1, actions: [
+                        { ...active, spec: { ...spec, work: 30 } }, { ...stopped, status: 'continued' }
+                    ] }, { id: 'hook-now', weekStart: day, updatedAt: 2, actions: [active, stopped] }
+                ];
+                data.db.actions = [{ id: 'hook-lib', name: '动作库验收候选', libOnly: true, sets: 1, reps: 5, work: 2 }];
+                data.db.history = [{ id: 'hook-real', dayKey: yesterday, date: `${yesterday}T12:00:00Z`,
+                    manualStop: true, stopReason: '合成中止证据', duration: 23, actions: [{ name: '上次实际验收动作' }] },
+                    { id: 'hook-deleted', deleted: true, dayKey: yesterday, actions: [{ name: '不应发送的已删除历史' }] }];
+                await data.saveAndBackup();
+                window.__solCapture = [];
+                window.__solInstallHook = () => {
+                    window.ai.resolveTaskConfig = () => ({ enabled: true, provider: 'openai', model: 'gpt-synthetic-hook' });
+                    window.ai.runStream = async (taskId, messages, _limit, onToken) => {
+                        const calls = window.__solCapture;
+                        calls.push({ taskId, messages: JSON.parse(JSON.stringify(messages)) });
+                        const count = calls.filter((call) => call.taskId === taskId).length;
+                        const reply = taskId === 'plan.today'
+                            ? JSON.stringify({ date: count === 1 ? yesterday : day, type: 'rehab', items: [
+                                { name: active.name, prescriptionActionId: active.prescriptionActionId, category: 'main',
+                                    spec: { ...spec, work: 30 }, aiReasoning: '检查是否会被当前正式处方修正。' }
+                            ] })
+                            : (count === 1 ? 'HOOK 教练答复：已区分当前处方、历史训练和中止记录。' : 'HOOK 仅提问答复：未引用档案。');
+                        onToken?.(reply.slice(0, 8), reply.slice(0, 8));
+                        onToken?.(reply.slice(8), reply);
+                        return { text: reply, meta: { provider: 'openai', modelId: 'gpt-synthetic-hook', finishReason: 'stop' } };
+                    };
+                };
+                window.__solInstallHook();
+            });
+            await page.locator('#planAiPrompt').fill('请按最近一周实际训练记录和当前康复处方排今日训练计划。');
+            await page.locator('#planAiSubmitBtn').tap();
+            const preview = page.locator('[data-plan-ai-confirm-save]');
+            await preview.waitFor({ timeout: 10000 });
+            assert.equal(await page.locator('[data-preview-work]').first().inputValue(), '10', 'AI output reused old 30 s; current 10 s wins');
+            const calls = () => page.evaluate(() => window.__solCapture);
+            const planCalls = (await calls()).filter((call) => call.taskId === 'plan.today');
+            assert.equal(planCalls.length, 2);
+            const sentPlan = planCalls[0].messages.map((entry) => entry.content).join('\n');
+            assert.match(sentPlan, /合成中止证据/);
+            assert.match(sentPlan, /上次实际验收动作/);
+            assert.match(sentPlan, /动作库验收候选/);
+            assert.match(sentPlan, /"prescriptionActionId":"hook-stop"[^\n]+"executionPolicy":"hard_block"/);
+            assert.doesNotMatch(sentPlan, /不应发送的已删除历史/);
+            assert.match(planCalls[1].messages.at(-1).content, /修正/);
+            assert.match(planCalls[1].messages.at(-1).content, /超出要求的日期或类型/);
+            await page.locator('.md-modal[data-rl-modal="1"]').getByRole('button', { name: '取消', exact: true }).tap();
+            await preview.waitFor({ state: 'detached' });
+            const planSheet = page.locator('#planAiSheet');
+            if (await planSheet.isVisible()) await planSheet.locator('.icon-btn[onclick*="closePlanAiSheet"]').tap();
+            await planSheet.waitFor({ state: 'hidden' });
+            if (viewport.width > 800) await page.setViewportSize({ width: 1180, height: 820 });
+            await page.goto(origin + '/index.html#/ai-coach');
+            await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'ai-coach' && window.data?.buildAdviceMessages);
+            await page.evaluate(() => {
+                // Register after the lazy route has finished loading, then use the actual composer.
+                window.__solInstallHook();
+                window.data.adviceRange = 'week';
+                window.data.adviceContextMode = 'auto';
+            });
+            const composer = page.locator('#advicePrompt');
+            await composer.fill('查看最近7天训练记录和康复处方：上次为何停止，今天怎样安排训练动作？');
+            await page.locator('#adviceSendBtn').tap();
+            await page.getByText('HOOK 教练答复：已区分当前处方、历史训练和中止记录。', { exact: true }).waitFor();
+            const coachCalls = (await calls()).filter((call) => call.taskId === 'advice.chat');
+            assert.equal(coachCalls.length, 1);
+            const sentCoach = coachCalls[0].messages.map((entry) => entry.content).join('\n');
+            assert.match(sentCoach, /当前有效处方/);
+            assert.match(sentCoach, /合成中止证据/);
+            assert.match(sentCoach, /动作库验收候选/);
+            assert.match(sentCoach, /"prescriptionActionId":"hook-stop"[^\n]+"executionPolicy":"hard_block"/);
+            assert.doesNotMatch(sentCoach, /不应发送的已删除历史/);
+            await page.evaluate(() => { window.data.adviceContextMode = 'none'; });
+            await composer.fill('只回答一个训练术语，不要读取记录。');
+            await page.locator('#adviceSendBtn').tap();
+            await page.getByText('HOOK 仅提问答复：未引用档案。', { exact: true }).waitFor();
+            const none = (await calls()).filter((call) => call.taskId === 'advice.chat')[1];
+            assert.doesNotMatch(none.messages.map((entry) => entry.content).join('\n'),
+                /合成中止证据|上次实际验收动作|禁止验收动作|短保持验收动作|动作库验收候选/);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(outside, []);
+            await context.close();
+        }
+    } finally { await browser.close(); }
+});
+
 test('Sol dose editor: phone and tablet preserve the plan task and prescription link', { timeout: 50000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {

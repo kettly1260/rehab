@@ -310,10 +310,10 @@
         return list;
     }
 
-    function summarizeTodayHistory(ctx, today) {
-        return (ctx.activeRecords?.(ctx.db?.history || []) || [])
-            .filter((record) => (ctx.historyDayKey?.(record) || record.dayKey || '') === today)
-            .slice(-6)
+    const trainingDay = (ctx, record) => record.dayKey || ctx.historyDayKey?.(record) || '';
+
+    function summarizeActualWorkoutHistory(ctx, records) {
+        return records
             .map((record) => {
                 const names = ctx.historyNames?.(record) || (record.actions || []).map((action) => action.name || '未命名');
                 const actions = (record.actions || []).slice(0, 8).map((action) => ({
@@ -325,6 +325,7 @@
                     isAlt: !!action.isAlt
                 }));
                 return {
+                    date: trainingDay(ctx, record),
                     source: record.plan ? 'plan-workout' : (record.type === 'cardio' ? 'cardio' : 'workout'),
                     minutes: formatMinutes(record.duration),
                     calories: Number(record.cardio?.calories || 0),
@@ -337,6 +338,13 @@
                     rpe: record.rpe || null
                 };
             });
+    }
+
+    function summarizeTodayHistory(ctx, today) {
+        const records = (ctx.activeRecords?.(ctx.db?.history || []) || [])
+            .filter((record) => trainingDay(ctx, record) === today)
+            .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)).slice(0, 6);
+        return summarizeActualWorkoutHistory(ctx, records);
     }
 
     function summarizeManualExercises(ctx, today) {
@@ -890,6 +898,15 @@
                     allPlansTruncationNotice = `（历史全部计划共 ${totalUniqueDates} 个日期，因长度限制已裁剪，仅保留最近 ${rangeDays} 个日期）`;
                 }
             }
+            const pastWorkouts = (this.activeRecords?.(this.db?.history || []) || [])
+                .filter((record) => {
+                    const day = trainingDay(this, record);
+                    return day && day < today && (!startDateKey || day >= startDateKey);
+                })
+                .sort((a, b) => Number(Boolean(b.manualStop || b.discomfort || b.stopReason)) -
+                    Number(Boolean(a.manualStop || a.discomfort || a.stopReason)) ||
+                    trainingDay(this, b).localeCompare(trainingDay(this, a)))
+                .slice(0, 8);
             const recentPlans = pastAndTodayPlans
                 .filter((plan) => allowedDates.has(plan.date) && (!startDateKey || plan.date >= startDateKey))
                 .map((plan) => ({
@@ -966,8 +983,11 @@
                 db: this.db || {},
                 activeRecords: this.activeRecords?.bind(this),
                 sourcePlans: this.activeRecords(this.db.dailyPlans || []),
-                types
+                types,
+                targetDate: targetDates[0] || today
             });
+            const currentRx = window.planPolicy?.summarizeActivePrescriptionForAi?.(policyContext) || [];
+            const library = window.planPolicy?.summarizeActionLibraryForAi?.(this.db.actions || [], policyContext, 10) || [];
             const userSpecRule = /(\d+\s*(组|次|秒|分钟|min)|次数|时长|每组|保持|休息)/i.test(userText)
                 ? '用户补充中的次数/组数/时长/休息=硬约束，写入 spec.sets/reps/work/repRest/actionRest；不安全则 aiReasoning 说明替代值。'
                 : '';
@@ -979,16 +999,16 @@
             const bodyPartEnum = (window.actionTaxonomy?.BODY_PARTS || []).join('/');
             const specRules = [
                 '只输出 JSON 本体，不要使用 Markdown 代码块、不要前后加自然语言、不要注释。所有数值字段必须是 number 类型，布尔字段必须是 true/false，禁止用字符串如 "3"、"true"。',
-                '字段必填: name、category(warmup/main/cooldown)、spec.sets≥1/reps≥0/work>0/repRest 0..30/actionRest 0..90/isAlt/mode；缺失、0、空都不合规。',
+                '字段必填: name、category(warmup/main/cooldown)、spec.sets≥1/reps≥0/work≥0/repRest≥0/actionRest≥0/isAlt/mode。按模式填写；0 次或 0 秒休息可以是明确的有效值。',
                 'spec.mode 决定动作类型，必须从以下四选一：',
                 '  mode="reps"：次数动作（如深蹲、俯卧撑）→ reps≥1, work≥1（每次动作秒数）, isAlt=false',
-                '  mode="hold"：静态保持（如靠墙静蹲、平板支撑）→ reps=0, work≥15（保持秒数）, isAlt=false',
+                '  mode="hold"：静态保持 → reps=0, work>0（保持秒数）, isAlt=false；短时处方照原值。',
                 '  mode="alt-reps"：双侧交替次数（如侧弓步、单臂划船）→ reps≥1, work≥1, isAlt=true',
-                '  mode="alt-hold"：双侧交替保持（如单腿站立）→ reps=0, work≥15, isAlt=true',
+                '  mode="alt-hold"：双侧交替保持 → reps=0, work>0, isAlt=true；短时处方照原值。',
                 'category 只能是 warmup（热身）/ main（主训练）/ cooldown（拉伸放松）三选一；不要使用其他词。',
                 '阶段难度必须分层：warmup 只用于准备身体，1-2组低中强度；cooldown 只用于拉伸/呼吸/恢复，1-2组低强度，不得作为进阶加量对象；main 才承载主要训练负荷。',
-                'work: 次数动作2-5秒，保持/拉伸20-45秒；拿不准用 reps=12,work=3。repRest: 0-10秒，慢速高强度最多15；actionRest: 康复15-30，主训30-60，大复合最多75。',
-                '必须参考今日已完成运动摘要；今日同动作/同部位已高强度训练时，后续降负荷或改恢复，除非用户要求加量。',
+                '一般训练示例只能用于非处方。有效处方组数、时长和休息照原值，不得套模板或自动补量；未记录剂量的处方用 spec:null 并标明待确认。',
+                '结合今日实际运动及中止反馈；已做的组数不重复安排，出现中止或不适不能只因用户要求就自动加量。',
                 bodyPartEnum
                     ? `bodyParts 是该动作主要涉及的身体部位，多选数组，只能从这 ${bodyPartEnum.split('/').length} 个固定值里取：${bodyPartEnum}；认不准就给空数组 []，不要编造这些之外的部位名。`
                     : '',
@@ -1040,7 +1060,7 @@
                 rehabPolicyRules,
                 bodyPartRules,
                 confirmationRules,
-                'spec sets/reps/work/repRest/actionRest/isAlt/mode 必须显式填写；拿不准按默认值，不能省略或填0/空。mode 要匹配动作。',
+                '已有剂量才完整填写 spec；处方未知剂量保留 spec:null，不得猜填。mode 要匹配动作。',
                 mode === 'week'
                     ? `目标日期列表:${JSON.stringify(targetDates)};${types.length > 1 ? `每日期每类型1 plan,共 ${targetDates.length * types.length} 个 plan:${typeInstructions}` : `每天1个${types[0]} plan,共 ${targetDates.length} 个 plan`}`
                     : (types.length > 1
@@ -1054,10 +1074,13 @@
                 `未选中病症安全限制: ${JSON.stringify(conditionTargets.safetyOnly)}`,
                 `检查结果证据/安全背景: ${JSON.stringify(conditionTargets.examEvidence || [])}`,
                 `训练计划策略上下文: ${JSON.stringify(policyContext?.summary || policyContext || {})}`,
+                currentRx.length ? `首个目标日当前有效处方（优先于旧计划、历史和动作库）: ${JSON.stringify(currentRx)}` : '',
+                library.length ? `动作库候选（不是处方，不代表做过）: ${JSON.stringify(library)}` : '',
                 `目标当前计划完整摘要: ${JSON.stringify(currentTargetPlans)}`,
                 `漏练补偿候选: ${JSON.stringify(missedCandidates)}`,
                 `计划调整偏好约束: ${JSON.stringify(adjustmentPrefs)}`,
-                `今日已完成运动摘要: ${JSON.stringify(todayCompleted)}`,
+                `今日已完成运动摘要（含中途停止记录，不等于整场完成）: ${JSON.stringify(todayCompleted)}`,
+                pastWorkouts.length ? `${rangeLabel}实际训练记录（优先保留中止或不适，与计划分开）: ${JSON.stringify(summarizeActualWorkoutHistory(this, pastWorkouts))}` : '',
                 `近6个版本康复中心处方: ${JSON.stringify(rehabWeekly)}`,
                 `处方动作标准库: ${JSON.stringify(prescriptionCatalog)}`,
                 unclassifiedBodyParts.length ? `待分类部位的处方动作: ${JSON.stringify(unclassifiedBodyParts)}` : '',
@@ -1065,8 +1088,8 @@
                 `选中病症相关处方强规则: ${JSON.stringify(rehabByCondition.target)}`,
                 `其他病症处方安全限制: ${JSON.stringify(rehabByCondition.safetyOnly)}`,
                 `诊断/处方部位约束: ${JSON.stringify(bodyPartConstraints)}`,
-                rehabWeekly.length ? '康复处方规则: 必须优先遵守最近3个版本康复中心处方；continued/progressed 动作应保留或参考；dropped 动作不能出现在计划中；new/watch/needsReview 动作不得自动加量，疼痛>=4/10 只能降级或替换。第4-6个版本处方仅用于理解长期禁忌、反复疼痛和动作演变。' : '',
-                '冲突优先级: 安全/健康禁忌/疼痛阈值 > 最近3个版本康复处方 > 当前计划保留/改造 > 用户临时目标。',
+                '康复处方规则: 以当日有效状态为准。hard_block 不得进入建议执行清单；待确认、观察或缺剂量不得自动加量。历史处方仅作背景，不覆盖当前状态。',
+                '冲突优先级: 安全/健康禁忌/疼痛阈值 > 当日有效处方 > 当前计划与实际训练记录 > 用户临时目标。',
                 userSpecRule,
                 preselectRule,
                 `${rangeLabel}对应类型计划摘要${allPlansTruncationNotice}: ${JSON.stringify(recentPlans)}`,
@@ -1393,9 +1416,20 @@
         validatePlanAiPayload(rawText, fallbackTypes = 'rehab', targetDates = []) {
             const options = buildPlanAiPayloadOptions(this, fallbackTypes);
             const validation = stripPlanAiMeta(validatePlanAiPayloadPure(rawText, options));
-            const planDates = new Set((stripPlanAiMeta(parsePlanAiPayloadPure(rawText, options)).plans || []).map((plan) => String(plan.date || '')));
-            const missing = (targetDates || []).filter((date) => date && !planDates.has(date));
-            if (missing.length) return { ...validation, ok: false, errors: [...(validation.errors || []), `缺:${missing.join('、')}`] };
+            if (!validation.ok || !targetDates.length) return validation;
+            const types = normalizePlanTypes(fallbackTypes);
+            const expected = new Set(targetDates.filter(Boolean).flatMap((date) => types.map((type) => `${date}/${type}`)));
+            const found = new Set();
+            const errors = [];
+            for (const plan of stripPlanAiMeta(parsePlanAiPayloadPure(rawText, options)).plans || []) {
+                const key = `${plan.date}/${plan.type || 'rehab'}`;
+                if (!expected.has(key)) errors.push(`超出要求的日期或类型:${key}`);
+                if (found.has(key)) errors.push(`重复计划:${key}`);
+                found.add(key);
+            }
+            const missing = [...expected].filter((key) => !found.has(key));
+            if (missing.length) errors.push(`缺:${missing.join('、')}`);
+            if (errors.length) return { ...validation, ok: false, errors };
             return validation;
         },
 
@@ -1442,7 +1476,7 @@
                         requestMeta = { ...result.meta, searchEvidence: window.searchEvidenceUi?.summary?.([...(requestMeta?.searchEvidence || []), ...(result.meta.searchEvidence || [])], taskId) || [] };
                     }
                     this.setPlanAiStatus?.('正在校验 JSON…', 'busy');
-                    validation = this.validatePlanAiPayload(text, types, mode === 'week' ? targetDates : []);
+                    validation = this.validatePlanAiPayload(text, types, targetDates);
                     if (validation.ok) break;
                     if (validation.errors?.length && attempt < 1) {
                         messages.push({ role: 'assistant', content: text });

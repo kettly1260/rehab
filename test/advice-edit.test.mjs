@@ -551,6 +551,23 @@ test('AI advice ignores structured plan template for normal coach questions', ()
     assert.doesNotMatch(userContent, /"plans"|"items"/);
 });
 
+test('a short Coach template cannot remove current prescription constraints or leak them in question-only mode', () => {
+    const { context, data } = loadCoachContextHarness({
+        getActiveAdviceTemplate: () => ({ name: '短模板', user: '{prompt}', system: '简洁回答。' })
+    });
+    data.db.aiTemplates = [{ id: 'short-coach', name: '短模板', user: '{prompt}', system: '简洁回答。' }];
+    data.db.aiTemplateActiveId = 'short-coach';
+    vm.runInContext(fs.readFileSync(new URL('../rehab-policy.js', import.meta.url), 'utf8'), context);
+    data.db.health.rehabWeekly = [{ id: 'rx-now', weekStart: '2026-05-30', updatedAt: 1,
+        actions: [{ name: '模板测试停做动作', prescriptionActionId: 'fixture-stop', status: 'stopped' }] }];
+    const training = data.buildAdviceMessages('安排今天康复训练', 'test-model', { contextMode: 'light' });
+    assert.match(training[0].content, /简洁回答。/);
+    assert.match(training[0].content, /hard_block 不可建议执行/);
+    assert.match(training.at(-1).content, /"prescriptionActionId":"fixture-stop"[^\n]+"executionPolicy":"hard_block"/);
+    const privateReply = data.buildAdviceMessages('只问康复术语', 'test-model', { contextMode: 'none' });
+    assert.doesNotMatch(privateReply.map((message) => message.content).join('\n'), /fixture-stop|模板测试停做动作/);
+});
+
 test('editing a user advice prompt inserts a new active answer version after the original prompt', async () => {
     const data = loadAdvicePanelHarness();
 

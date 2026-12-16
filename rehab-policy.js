@@ -689,6 +689,32 @@
     return { ...dose, revision: JSON.stringify([action.prescriptionActionId || '', action.weekDate || '', action.revision || '', dose.spec || dose.partialSpec]) };
   }
 
+  function summarizeActivePrescriptionForAi(context = {}) {
+    return (context?.allPrescriptionActions || []).map((action) => ({
+      prescriptionActionId: action.prescriptionActionId,
+      name: action.canonicalName || action.displayName || action.name || '',
+      date: action.weekDate || '',
+      executionPolicy: action.executionPolicy,
+      status: action.prescriptionStatus,
+      requiresUserConfirm: Boolean(action.requiresUserConfirm),
+      dose: action.executionPolicy === 'hard_block' ? null : (prescriptionDoseSnapshot(action).spec || null)
+    }));
+  }
+
+  function summarizeActionLibraryForAi(actions = [], context = {}, limit = 10) {
+    const candidates = [];
+    for (const row of activeRecords(actions)) {
+      if (candidates.length >= limit) break;
+      if (!row.libOnly || !row.name || resolvePrescriptionAction(context, row)?.executionPolicy === 'hard_block') continue;
+      candidates.push({
+        name: String(row.name).slice(0, 72),
+        equipment: Array.isArray(row.equipment) ? row.equipment.slice(0, 5) : [],
+        category: String(row.category || '').slice(0, 24)
+      });
+    }
+    return candidates;
+  }
+
   function normalizeUserPrescriptionDose(snapshot, input) {
     if (!input || typeof input !== 'object') return null;
     const fixed = snapshot.partialSpec || {};
@@ -1283,6 +1309,8 @@
     buildPlanPolicyContext,
     resolvePrescriptionAction,
     prescriptionDoseSnapshot,
+    summarizeActivePrescriptionForAi,
+    summarizeActionLibraryForAi,
     annotatePlanItem,
     sanitizeGeneratedPlans,
     repairPlanAiJson,
