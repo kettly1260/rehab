@@ -267,6 +267,9 @@
                 sourceActionId: item.sourceActionId || '',
                 prescriptionActionId: item.prescriptionActionId || '',
                 prescriptionWeekStart: item.prescriptionWeekStart || '',
+                ...(item.prescriptionDose ? { prescriptionDose: clone(item.prescriptionDose) } : {}),
+                ...(item.confirmedPrescriptionDose ? { confirmedPrescriptionDose: clone(item.confirmedPrescriptionDose) } : {}),
+                ...(item.partialSpec ? { partialSpec: clone(item.partialSpec) } : {}),
                 excludeFromPr: item.excludeFromPr !== false,
                 aiReasoning: String(item.aiReasoning || ''),
                 durationEstHint: String(item.durationEstHint || ''),
@@ -465,8 +468,17 @@
                 if (!item || item.deleted) return false;
                 return batchId ? item.id === batchId : item.undo?.canUndo && ['applied', 'partially-applied'].includes(item.status);
             });
-            if (!batch || !Array.isArray(batch.beforePlans)) {
+            if (!batch || !batch.undo?.canUndo || !['applied', 'partially-applied'].includes(batch.status) || !Array.isArray(batch.beforePlans)) {
                 window.toast?.show?.('没有可撤销的计划调整', 'info');
+                return false;
+            }
+            const conflict = (batch.afterPlans || []).some((expected) => {
+                const current = (this.db.dailyPlans || []).find((plan) => expected.id ? plan.id === expected.id
+                    : plan.date === expected.date && (plan.type || 'rehab') === (expected.type || 'rehab'));
+                return !current || !window.planPolicy.samePlanAdjustmentSnapshot(current, expected);
+            });
+            if (conflict) {
+                window.toast?.show?.('计划已有更新，未撤销，训练进度保留', 'info');
                 return false;
             }
             this.db.dailyPlans = window.planPolicy.restorePlanAdjustmentPlans(this.db.dailyPlans, batch.beforePlans, batch.afterPlans, (plan) => this.ensureDailyPlanShape(plan, { save: false }));

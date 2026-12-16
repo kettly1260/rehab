@@ -188,3 +188,26 @@ test('PS00: conflicting undo neither rewrites completed facts nor reverts anothe
     assert.equal(ctx.saves, saves);
     assert.equal(ctx.db.planAdjustments[0].status, 'applied');
 });
+
+test('PS00: an unchanged batch can be undone without touching unrelated plans', () => {
+    const { ctx } = setup();
+    assert.equal(ctx.applyAutoAdjustedPlans([plan([task('康复热身', { category: 'warmup' })], { date: tomorrow })]), true);
+    const distinct = ctx.saveDailyPlan(plan([task('保留热身', { category: 'warmup' })], { date: '2026-06-26' }), { save: false });
+    assert.equal(ctx.undoLastPlanAutoAdjust(), true);
+    assert.deepEqual(ctx.db.dailyPlans.map((p) => p.id), [distinct.id]);
+});
+
+test('PS00: a user-confirmed missing dose cannot overwrite a known field or survive a changed prescription', () => {
+    const { ctx, win } = setup([rx('rx-partial', '处方待补量', 'active', '2组')]);
+    const context = () => win.planPolicy.buildPlanPolicyContext({ db: ctx.db, targetDate: today });
+    const first = win.planPolicy.annotatePlanItem(task('处方待补量', { prescriptionActionId: 'rx-partial' }), context());
+    assert.equal(first.spec, null);
+    const filled = win.planPolicy.annotatePlanItem({
+        ...first, confirmedPrescriptionDose: { revision: first.prescriptionDose.revision, spec: { ...dose, sets: 7 } }
+    }, context());
+    assert.equal(filled.spec.sets, 2);
+    assert.equal(filled.spec.reps, 8);
+    assert.equal(ctx.ensureTaskShape(filled).confirmedPrescriptionDose.revision, first.prescriptionDose.revision);
+    ctx.db.health.rehabWeekly[0].actions[0].spec = '3组';
+    assert.equal(win.planPolicy.annotatePlanItem(filled, context()).spec, null);
+});

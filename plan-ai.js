@@ -1674,6 +1674,7 @@
                 ['data-original-reason', originalReason],
                 ['data-original-user-override', item.userOverride ? 'true' : 'false'],
                 ['data-missing-dose', missingDose ? 'true' : 'false'],
+                ['data-rx-dose-revision', item.prescriptionDose?.revision || ''],
                 ['data-must-keep', mustKeep ? 'true' : 'false'],
                 ['data-risk-confirm', riskConfirmRequired ? 'true' : 'false'],
                 ['data-choice-source', item.policy?.source || ''],
@@ -1686,9 +1687,7 @@
                 ['data-preview-source-action-id', item.sourceActionId || ''],
                 ['data-preview-prescription-action-id', item.prescriptionActionId || '']
             ].map(([key, value]) => `${key}="${this.escapeHtml(value)}"`).join(' ');
-            const confirmLabel = item.policy?.blocked || item.policy?.source === 'blocked'
-                ? '确认冲突候选'
-                : (item.policy?.source === 'prescription' || item.prescriptionActionId ? '确认医嘱' : '确认非医嘱建议');
+            const confirmLabel = item.policy?.source === 'prescription' || item.prescriptionActionId ? '确认医嘱' : '确认非医嘱建议';
             return `<div class="plan-ai-preview-item ${missingDose ? 'is-missing-dose' : ''}" data-item-index="${itemIndex}" ${metaAttrs}>
                 <div class="plan-ai-dose-badge"${missingDose ? '' : ' hidden'}>待补充剂量 · ${mustKeep ? '必留医嘱（需补齐后保存）' : '请补齐剂量或删除'}</div>
                 <div class="md-field plan-ai-preview-name">
@@ -1871,6 +1870,7 @@
                     const selectedMeta = choice || inferredMeta;
                     const sourceLabel = choice?.sourceLabel || (!userOverride ? itemEl.getAttribute('data-preview-choice-source-label') : '') || '';
                     const choiceSource = choice?.source || itemEl.getAttribute('data-choice-source') || '';
+                    const doseRevision = itemEl.getAttribute('data-rx-dose-revision') || '';
                     const confirmInput = itemEl.querySelector('[data-preview-user-confirm]');
                     const requiresRisk = Boolean(confirmInput || riskConfirm);
                     const requiresUserConfirm = Boolean(requiresRisk || missingDose);
@@ -1879,6 +1879,8 @@
                         category,
                         spec: coerced.spec,
                         ...(partialSpec ? { partialSpec } : {}),
+                        ...(doseRevision && coerced.spec && !invalidInputReason
+                            ? { confirmedPrescriptionDose: { revision: doseRevision, spec: coerced.spec } } : {}),
                         invalidSpec: missingDose,
                         ...(invalidInputReason ? { invalidInputReason } : {}),
                         cooldownRefs: [],
@@ -1979,6 +1981,14 @@
                     respectUserOverride: true
                 });
             }
+            const hardBlocked = plans.flatMap((plan) => plan.items || []).find((item) => item.policy?.blocked);
+            if (hardBlocked) {
+                const message = `「${hardBlocked.name || '未命名动作'}」与当前处方冲突，本批计划未保存。`;
+                this.setPlanAiPreviewIssue?.(message);
+                this.focusPlanAiPreviewItem?.(hardBlocked);
+                window.toast?.show?.(message, 'error', 5200);
+                return;
+            }
             const missingDoseItems = plans.flatMap((plan) => plan.items || []).filter((item) => item.invalidSpec || item.policy?.missingDose || !item.spec);
             if (missingDoseItems.length) {
                 const firstMissing = missingDoseItems[0] || {};
@@ -1997,26 +2007,31 @@
             }
             const isTemplateOrigin = this._pendingPlanAiDraftOrigin === 'template' || plans.every((p) => p.draftOrigin === 'template' || p.source === 'manual');
             const hasAutoFilled = plans.some((plan) => plan.items.some((item) => item.autoFilled?.length));
-            const beforePlansSnapshot = clone(this.db.dailyPlans || []);
-            const beforeSelectedPlanId = this.selectedPlanId;
             const batchBeforePlans = [];
             const batchAfterPlans = [];
             const prepared = [];
+            const deletions = new Map();
+            const wantedByDate = new Map();
+            for (const plan of plans) {
+                if (!wantedByDate.has(plan.date)) wantedByDate.set(plan.date, new Set());
+                const types = wantedByDate.get(plan.date);
+                const type = plan.type || 'rehab';
+                if (types.has(type)) {
+                    this.setPlanAiPreviewIssue?.('同一日期与类型存在重复计划，本批计划未保存。');
+                    return;
+                }
+                types.add(type);
+            }
             let blockedReason = '';
             let blockedViolation = null;
             plans.forEach((plan) => {
                 if (blockedReason) return;
                 const sameDay = this.activeRecords(this.db.dailyPlans || []).filter((p) => p.date === plan.date && !p.deleted);
                 sameDay.forEach((old) => {
-                    const sameType = (old.type || 'rehab') === (plan.type || 'rehab');
+                    const retained = wantedByDate.get(plan.date)?.has(old.type || 'rehab');
                     const hasProtected = window.planPolicy?.isUserOwnedPlan?.(old)
                         || (old.items || []).some((it) => protectedPlanTask(it, old) && !it.deleted);
-                    if (sameType || hasProtected) return;
-                    batchBeforePlans.push(clone(old));
-                    old.deleted = true;
-                    this.touchRecord?.(old, ['deleted']);
-                    batchAfterPlans.push(old);
-                    if (this.selectedPlanId === old.id) this.selectedPlanId = '';
+                    if (!retained && !hasProtected) deletions.set(old.id, old);
                 });
                 const current = this.getDailyPlans?.(plan.date)?.find((item) => (item.type || 'rehab') === (plan.type || 'rehab'));
                 const currentUserPlan = window.planPolicy?.isUserOwnedPlan?.(current);
@@ -2059,8 +2074,6 @@
                 prepared.push({ current, merged, sourcePlan: plan });
             });
             if (blockedReason) {
-                this.db.dailyPlans = beforePlansSnapshot;
-                this.selectedPlanId = beforeSelectedPlanId;
                 const canForce = blockedReason === '手工/导入计划不能被自动改写';
                 const message = `训练计划未保存：${blockedReason}${canForce ? '。确认替换请点强制入库。' : ''}`;
                 this.setPlanAiPreviewIssue?.(message);
@@ -2073,10 +2086,16 @@
                 return;
             }
             const changes = [];
+            deletions.forEach((old) => {
+                batchBeforePlans.push(clone(old));
+                old.deleted = true;
+                this.touchRecord?.(old, ['deleted']);
+                batchAfterPlans.push(old);
+                if (this.selectedPlanId === old.id) this.selectedPlanId = '';
+            });
             prepared.forEach(({ current, merged, sourcePlan }) => {
                 changes.push(...(window.planPolicy?.buildPlanAdjustmentChanges?.(current || {}, merged, sourcePlan) || []));
-                this.saveDailyPlan?.(merged, { save: false });
-                batchAfterPlans.push(merged);
+                batchAfterPlans.push(this.saveDailyPlan?.(merged, { save: false }) || merged);
             });
             this.cleanupEmptyUnselectedPlanTypes(plans);
             if (!this.selectedPlanId && plans[0]) {

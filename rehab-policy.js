@@ -678,9 +678,22 @@
       ...(hasN(rawObj?.repRest) || rrStr != null ? { repRest } : {}),
       ...(hasN(rawObj?.actionRest) || arStr != null ? { actionRest } : {}),
       ...extras,
-      isAlt: alt, mode
+      ...(alt || typeof rawObj?.isAlt === 'boolean' ? { isAlt: alt } : {}),
+      ...(rawMode || reps > 0 || work > 0 ? { mode } : {})
     } : null;
     return { complete: false, spec: null, partialSpec: partial };
+  }
+
+  function prescriptionDoseSnapshot(action = {}) {
+    const dose = parsePrescriptionDose(action);
+    return { ...dose, revision: JSON.stringify([action.prescriptionActionId || '', action.weekDate || '', action.revision || '', dose.spec || dose.partialSpec]) };
+  }
+
+  function normalizeUserPrescriptionDose(snapshot, input) {
+    if (!input || typeof input !== 'object') return null;
+    const fixed = snapshot.partialSpec || {};
+    const parsed = parsePrescriptionDose({ spec: { ...input, ...fixed } });
+    return parsed.complete ? parsed.spec : null;
   }
 
   function prescriptionTask(action) {
@@ -739,7 +752,8 @@
   }
 
   function sanitizeGeneratedPlans(plans, options = {}) {
-    const context = options.policyContext || buildPlanPolicyContext(options);
+    const contextByDate = new Map();
+    const seenByDate = new Map();
     const sourcePlans = activeRecords(options.sourcePlans || []);
     const ensureTaskShape = typeof options.ensureTaskShape === 'function' ? options.ensureTaskShape : (item) => item;
     const emitDebug = typeof options.onDebug === 'function' ? options.onDebug : null;
@@ -747,6 +761,11 @@
     const respectUserOverride = options.respectUserOverride === true;
     const canReplaceItem = (item) => !(respectUserOverride && item?.userOverride);
     return activeRecords(plans).map((plan) => {
+      const day = plan.date || options.targetDate || '';
+      if (!contextByDate.has(day)) contextByDate.set(day, options.policyContext || buildPlanPolicyContext({ ...options, targetDate: day }));
+      const context = contextByDate.get(day);
+      if (!seenByDate.has(day)) seenByDate.set(day, new Set());
+      const seen = seenByDate.get(day);
       const policyDebug = {
         date: plan.date || options.targetDate || '',
         type: plan.type || 'rehab',
@@ -759,7 +778,7 @@
       const sourceItems = activePlanItems(sourcePlan);
       let items = activePlanItems(plan).map((item) => annotatePlanItem(item, context, sourceItems));
       items = items.filter((item) => {
-        if (!item.policy?.blocked) return true;
+        if (!item.policy?.blocked) return !item.prescriptionActionId || !seen.has(item.prescriptionActionId);
         if (keepBlockedAsConfirm) {
           policyDebug.keptBlockedForConfirm.push(summarizePolicyItemForDebug(item));
           return true;
@@ -771,6 +790,7 @@
       sourceItems.filter((item) => inferCategory(item.type, item.name) === 'cooldown').slice(0, 2).forEach((sourceItem) => {
         if (!items.some((item) => inferCategory(item.type, item.name) === 'cooldown' && itemsMatch(item, sourceItem))) {
           const cooldownTask = appendReason(annotatePlanItem({ ...sourceItem, status: 'todo' }, context, sourceItems), '保留原计划放松，避免自动调整后缺少收操');
+          if (cooldownTask.policy?.blocked || (cooldownTask.prescriptionActionId && seen.has(cooldownTask.prescriptionActionId))) return;
           policyDebug.addedCooldown.push(summarizePolicyItemForDebug(cooldownTask));
           items.push(cooldownTask);
         }
@@ -778,6 +798,7 @@
 
       const mainCount = () => items.filter((item) => inferCategory(item.type, item.name) === 'main').length;
       const missingMustKeep = context.mustKeepActions.filter((action) => {
+        if (seen.has(action.prescriptionActionId)) return false;
         const coveringItem = items.find((item) => itemCoversMustKeepAction(item, action));
         if (coveringItem && !itemsExactMatch(coveringItem, action)) {
           policyDebug.mustKeep.push({
@@ -834,6 +855,9 @@
       });
 
       items = capItems(items).map((item) => ensureTaskShape(item, plan.type));
+      items.forEach((item) => {
+        if (item.prescriptionActionId && !item.policy?.blocked) seen.add(item.prescriptionActionId);
+      });
       const result = {
         ...plan,
         date: plan.date || options.targetDate || '',
@@ -1036,6 +1060,14 @@
         }
       });
     return next;
+  }
+
+  function samePlanAdjustmentSnapshot(current, expected) {
+    return Boolean(current && expected && samePlanIdentity(current, expected)
+      && Boolean(current.deleted) === Boolean(expected.deleted)
+      && current.title === expected.title && current.notes === expected.notes && current.source === expected.source
+      && JSON.stringify(current.pendingCooldowns || []) === JSON.stringify(expected.pendingCooldowns || [])
+      && JSON.stringify(current.items || []) === JSON.stringify(expected.items || []));
   }
 
   function buildProgressionSuggestion(result = {}, { plan = {}, task = {}, chain = {} } = {}) {
@@ -1248,6 +1280,8 @@
     classifyPrescriptionAction,
     hasLegacyContinueIntent,
     buildPlanPolicyContext,
+    resolvePrescriptionAction,
+    prescriptionDoseSnapshot,
     annotatePlanItem,
     sanitizeGeneratedPlans,
     repairPlanAiJson,
@@ -1263,6 +1297,7 @@
     detectMissedPlanCandidates,
     buildAdjustmentBatch,
     restorePlanAdjustmentPlans,
+    samePlanAdjustmentSnapshot,
     buildProgressionSuggestion,
     applyFutureProgressionSuggestion,
     parsePrescriptionDose,

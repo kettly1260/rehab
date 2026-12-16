@@ -514,12 +514,16 @@
             const key = `${AUTO_KEY_PREFIX}${sourceDate}:${targetDate}:${types.join(',')}`;
             const latestDoneAt = Math.max(...sourcePlans.flatMap((plan) => mainItems(plan).map((item) => Number(item.feedback?.doneAt || item.updatedAt || 0))));
             if (!options.force && this.db?.lastPlanAutoAdjust?.key === key && Number(this.db.lastPlanAutoAdjust.latestDoneAt || 0) >= latestDoneAt) return null;
+            const snapshot = () => JSON.stringify((this.activeRecords?.(this.db.dailyPlans || []) || []).filter((plan) =>
+                plan.date === targetDate && types.includes(plan.type || 'rehab')));
+            const beforeTarget = snapshot();
 
             this._autoAdjustInFlight = true;
             window.toast?.show?.('正在根据今日反馈自动调整明天计划…', 'info', 3200);
             try {
                 await this.ensureAutoPlanAiReady?.();
                 const plans = await this.generateAutoAdjustedPlans?.({ sourceDate, targetDate, sourcePlans, types, routeOverride });
+                if (snapshot() !== beforeTarget) return false;
                 const finalPlans = this.sanitizeAutoAdjustedPlans?.(plans, { sourceDate, targetDate, sourcePlans, types }) || [];
                 const applied = this.applyAutoAdjustedPlans?.(finalPlans, { sourceDate, targetDate, key, latestDoneAt });
                 if (applied) {
@@ -531,6 +535,7 @@
                 }
                 return applied;
             } catch (error) {
+                if (snapshot() !== beforeTarget) return false;
                 const fallbackReason = errorSummary(error);
                 const fallbackTarget = window.aiRoutingPure?.manualFallbackTarget?.(error?.aiFallback?.target) || null;
                 const fallback = this.sanitizeAutoAdjustedPlans?.(buildFallbackPlans({ ...this, sourceDate, targetDate, db: this.db }, sourcePlans), { sourceDate, targetDate, sourcePlans, types }) || [];
@@ -677,7 +682,7 @@
                     title: String(plan.title || this.planTypeMeta?.(plan.type)?.label || '训练计划'),
                     source: 'ai',
                     notes: String(plan.notes || `自动根据 ${ctx.sourceDate} 反馈调整`),
-                    items: capStructuredItems(planItemsByCategory({ items: plan.items || [] }))
+                    items: plan.items || []
                 })).filter((plan) => plan.items.length);
             }
             const avoidNames = avoidedActionNames(this.db || {});
@@ -713,15 +718,21 @@
 
         applyAutoAdjustedPlans(plans = [], meta = {}) {
             if (!plans.length) return false;
-            const beforePlans = meta.beforePlans || clone(this.db.dailyPlans || []);
             const batchBeforePlans = [];
             const afterPlans = [];
             const source = meta.fallback ? 'local-rule' : 'ai';
             const changes = [];
             let blockedReason = '';
-            let appliedCount = 0;
+            const prepared = [];
+            const seenPlans = new Set();
             plans.forEach((plan) => {
                 if (blockedReason) return;
+                const identity = `${plan.date}|${plan.type || 'rehab'}`;
+                if (seenPlans.has(identity)) {
+                    blockedReason = '同一日期和类型重复调整';
+                    return;
+                }
+                seenPlans.add(identity);
                 const current = (this.activeRecords?.(this.db.dailyPlans || []) || []).find((item) => item.date === plan.date && (item.type || 'rehab') === (plan.type || 'rehab'));
                 const preserved = activeItems(current).filter((item) => window.planPolicy?.isProtectedPlanTask?.(item, current));
                 const generatedItems = (plan.items || []).filter((item) => !preserved.some((protectedItem) => window.planPolicy?.tasksShareIdentity?.(item, protectedItem)));
@@ -746,16 +757,14 @@
                 }
                 changes.push(...(window.planPolicy?.buildPlanAdjustmentChanges?.(current || {}, merged, plan) || []));
                 if (current) batchBeforePlans.push(current);
-                this.saveDailyPlan?.(merged, { save: false });
-                afterPlans.push(merged);
-                appliedCount += 1;
+                prepared.push(merged);
             });
             if (blockedReason) {
-                this.db.dailyPlans = clone(beforePlans);
                 window.toast?.show?.(`自动调整被阻止：${blockedReason}`, 'error');
                 return false;
             }
-            if (!appliedCount) return false;
+            if (!prepared.length) return false;
+            prepared.forEach((plan) => afterPlans.push(this.saveDailyPlan?.(plan, { save: false }) || plan));
             const batch = this.createPlanAdjustmentBatch?.({
                 source,
                 status: 'applied',
@@ -789,7 +798,8 @@
 
         undoLastPlanAutoAdjust() {
             const batchId = this.db?.lastPlanAutoAdjust?.batchId || '';
-            if (batchId && this.undoLastPlanAdjustment?.(batchId)) {
+            if (batchId) {
+                if (!this.undoLastPlanAdjustment?.(batchId)) return false;
                 this.db.lastPlanAutoAdjust = null;
                 this.save?.();
                 return true;

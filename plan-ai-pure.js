@@ -477,25 +477,25 @@ function parsePlanAiPayload(rawText = '', options = {}) {
                 bodyParts: normalizeAiBodyParts(item.bodyParts),
                 chainId: progressionAllowed ? String(item.chainId || item.chainHint || choice?.chainId || meta.chainId || '') : '',
                 currentLevel: progressionAllowed && item.currentLevel != null ? Number(item.currentLevel) : null,
-                spec: coerced ? coerced.spec : null,
+                spec,
+                ...(aiProposedSpec ? { aiProposedSpec } : {}),
                 ...(partialSpec && Object.keys(partialSpec).length ? { partialSpec } : {}),
-                ...(keepMissingRx ? { invalidSpec: true } : {}),
+                ...(missingDose ? { invalidSpec: true } : {}),
                 cooldownRefs: Array.isArray(item.cooldownRefs) ? item.cooldownRefs.map((value) => String(value || '')) : [],
                 aiReasoning: String(item.aiReasoning || item.reason || item.rationale || item.note || ''),
                 durationEstHint: String(item.durationEstHint || item.durationHint || item.estimatedDuration || ''),
-                requiresUserConfirm: keepMissingRx || riskConfirmRequired || !!(item.requiresUserConfirm || item.requiresConfirmation || item.needsReview),
+                requiresUserConfirm: missingDose || Boolean(choice?.requiresUserConfirm || item.requiresUserConfirm || item.requiresConfirmation || item.needsReview),
                 userConfirmed: false,
                 fromAiPayload: true,
                 policy: choice
                     ? {
-                        ...(cleanPolicy || {}),
                         source: choice.source || 'prescription',
                         choiceLabel: choice.sourceLabel || '',
                         prescriptionName: choice.source === 'prescription' ? choice.name : '',
-                        ...(keepMissingRx ? { missingDose: true } : {}),
-                        ...(riskConfirmRequired ? { riskConfirmRequired: true } : {})
+                        ...(missingDose ? { missingDose: true } : {}),
+                        ...(choice.requiresUserConfirm ? { riskConfirmRequired: true } : {})
                     }
-                    : cleanPolicy,
+                    : null,
                 status: 'todo',
                 doneSets: 0,
                 userOverride: false,

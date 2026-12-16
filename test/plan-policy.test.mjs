@@ -112,7 +112,7 @@ test('plan policy keeps AI progressed bridge when safety note says avoid pressur
     assert.equal(policyDebug[0].removedBlocked.length, 0);
 });
 
-test('plan policy can keep blocked AI candidates for user confirmation', () => {
+test('plan policy can show a blocked AI candidate for review but not confirmation', () => {
     const policy = loadPlanPolicy();
     const db = {
         dailyPlans: [],
@@ -140,10 +140,10 @@ test('plan policy can keep blocked AI candidates for user confirmation', () => {
     const candidate = plans[0].items[0];
     assert.equal(plans[0].items.length, 1);
     assert.equal(candidate.name, '侧卧夹毛巾抬腿');
-    assert.equal(candidate.requiresUserConfirm, true);
+    assert.equal(candidate.requiresUserConfirm, false);
     assert.equal(candidate.userConfirmed, false);
     assert.equal(candidate.policy.blocked, true);
-    assert.match(candidate.aiReasoning, /暂停\/避免记录冲突/);
+    assert.match(candidate.aiReasoning, /不可确认入库/);
     assert.equal(policyDebug[0].removedBlocked.length, 0);
     assert.equal(policyDebug[0].keptBlockedForConfirm.length, 1);
 });
