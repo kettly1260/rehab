@@ -67,17 +67,20 @@ Object.assign(ai, {
         return (json.data || json.models || []).map(m => {
             const id = m.id || m.name || '';
             const verdict = this.analyzeVisionModel(id, 'openai');
+            const reasoningMeta = window.aiReasoningPure?.extractUpstreamReasoningMeta?.(m, 'openai') || {};
+            const rawCaps = m.capabilities && typeof m.capabilities === 'object' && !Array.isArray(m.capabilities) ? m.capabilities : {};
             return {
                 id,
                 displayName: m.display_name || m.displayName || id,
                 vendor: m.vendor || m.owned_by || m.ownedBy || m.publisher || '',
                 owned_by: m.owned_by || m.ownedBy || '',
                 capabilities: {
-                    ...(m.capabilities && typeof m.capabilities === 'object' ? m.capabilities : {}),
-                    vision: verdict.vision || this.inferVisionFromModelMeta(m) ? true : m.capabilities?.vision,
-                    streaming: m.capabilities?.streaming === true,
-                    json: m.capabilities?.json === true || m.capabilities?.json_mode === true,
-                    reasoning: m.capabilities?.reasoning
+                    ...rawCaps,
+                    ...reasoningMeta,
+                    vision: verdict.vision || this.inferVisionFromModelMeta(m) ? true : rawCaps.vision,
+                    streaming: rawCaps.streaming === true,
+                    json: rawCaps.json === true || rawCaps.json_mode === true,
+                    reasoning: reasoningMeta.reasoning ?? rawCaps.reasoning
                 },
                 input_modalities: m.input_modalities || m.inputModalities || m.modalities || [],
                 contextWindow: m.context_window || m.contextWindow || null,
@@ -124,17 +127,21 @@ Object.assign(ai, {
         return (json.models || []).map(m => {
             const id = (m.name || '').replace('models/', '');
             const verdict = this.analyzeVisionModel(id, 'gemini');
+            const reasoningMeta = window.aiReasoningPure?.extractUpstreamReasoningMeta?.(m, 'gemini') || {};
+            const rawCaps = m.capabilities && typeof m.capabilities === 'object' && !Array.isArray(m.capabilities) ? m.capabilities : {};
             return {
                 id,
                 displayName: m.displayName || id,
                 vendor: 'Google',
                 owned_by: 'Google',
                 capabilities: {
+                    ...rawCaps,
+                    ...reasoningMeta,
                     text: true,
-                    vision: verdict.vision || this.inferVisionFromModelMeta(m) ? true : m.capabilities?.vision,
+                    vision: verdict.vision || this.inferVisionFromModelMeta(m) ? true : rawCaps.vision,
                     streaming: (m.supportedGenerationMethods || []).includes('streamGenerateContent'),
                     json: false,
-                    reasoning: m.capabilities?.reasoning
+                    reasoning: reasoningMeta.reasoning ?? rawCaps.reasoning
                 },
                 input_modalities: m.inputModalities || m.input_modalities || [],
                 contextWindow: m.inputTokenLimit || null,
@@ -156,22 +163,27 @@ Object.assign(ai, {
         });
         if (!res.ok) throw new Error(`${res.status}`);
         const json = await res.json();
-        return (json.data || json.models || []).map(m => ({
-            id: m.id || m.name || '',
-            displayName: m.display_name || m.id || '',
-            vendor: m.vendor || m.owned_by || 'Anthropic',
-            owned_by: m.owned_by || 'Anthropic',
-            capabilities: {
-                ...(m.capabilities && typeof m.capabilities === 'object' ? m.capabilities : {}),
-                vision: this.analyzeVisionModel(m.id || m.name || '', 'claude').vision ? true : m.capabilities?.vision,
-                streaming: m.capabilities?.streaming !== false,
-                json: m.capabilities?.json === true,
-                reasoning: m.capabilities?.reasoning
-            },
-            contextWindow: m.context_window || m.contextWindow || null,
-            maxOutputTokens: m.max_output_tokens || m.maxOutputTokens || null,
-            ...this.analyzeVisionModel(m.id || m.name || '', 'claude')
-        })).sort((a, b) => a.isImageGen === b.isImageGen ? (a.vision === b.vision ? a.id.localeCompare(b.id) : (a.vision ? -1 : 1)) : (a.isImageGen ? 1 : -1));
+        return (json.data || json.models || []).map(m => {
+            const reasoningMeta = window.aiReasoningPure?.extractUpstreamReasoningMeta?.(m, 'claude') || {};
+            const rawCaps = m.capabilities && typeof m.capabilities === 'object' && !Array.isArray(m.capabilities) ? m.capabilities : {};
+            return {
+                id: m.id || m.name || '',
+                displayName: m.display_name || m.id || '',
+                vendor: m.vendor || m.owned_by || 'Anthropic',
+                owned_by: m.owned_by || 'Anthropic',
+                capabilities: {
+                    ...rawCaps,
+                    ...reasoningMeta,
+                    vision: this.analyzeVisionModel(m.id || m.name || '', 'claude').vision ? true : rawCaps.vision,
+                    streaming: rawCaps.streaming !== false,
+                    json: rawCaps.json === true,
+                    reasoning: reasoningMeta.reasoning ?? rawCaps.reasoning
+                },
+                contextWindow: m.context_window || m.contextWindow || null,
+                maxOutputTokens: m.max_output_tokens || m.maxOutputTokens || null,
+                ...this.analyzeVisionModel(m.id || m.name || '', 'claude')
+            };
+        }).sort((a, b) => a.isImageGen === b.isImageGen ? (a.vision === b.vision ? a.id.localeCompare(b.id) : (a.vision ? -1 : 1)) : (a.isImageGen ? 1 : -1));
     },
 
     isVisionModel(id) {

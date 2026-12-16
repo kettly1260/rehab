@@ -182,6 +182,9 @@
             const modelId = target?.modelId || profile?.model || this.cfg.model || '';
             const model = modelForTarget(profile?.id, modelId);
             const network = this.getTaskNetworkPolicy?.(taskId, route);
+            const customReasoningOverride = typeof localStorage !== 'undefined'
+                ? (window.aiReasoningPure?.readModelReasoningOverride?.(localStorage, profile?.id, modelId) || null)
+                : null;
             return {
                 taskId,
                 route,
@@ -194,6 +197,7 @@
                 extraVisionKeywords: profile?.extraVisionKeywords || this.cfg.extraVisionKeywords || '',
                 reasoningDepth: route.reasoningDepth || 'auto',
                 capabilities: model?.capabilities || {},
+                customReasoningOverride,
                 network,
                 enabled: !!(profile && profile.enabled !== false && profile.archived !== true && profile.baseUrl && modelId && model && profileUsable(profile)),
                 apiKey: profile?.id ? this.apiKeyFor(profile.id) : ''

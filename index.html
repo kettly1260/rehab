@@ -53,7 +53,7 @@
         (function installNonBlockingStartup() {
             'use strict';
 
-            const releaseVersion = '501';
+            const releaseVersion = '504';
             let applicationLaunchStarted = false;
 
             function acknowledgeReleasePage() {
@@ -420,8 +420,8 @@
         })();
         /* APP_STARTUP_NON_BLOCKING_BOOT_END */
     </script>
-    <link rel="preload" data-rehab-font-preload="primary" data-href="assets/material-symbols-rounded.woff2?v=501" as="font" type="font/woff2" crossorigin>
-    <link data-rehab-stylesheet="primary" data-href="build/generated.css?v=501">
+    <link rel="preload" data-rehab-font-preload="primary" data-href="assets/material-symbols-rounded.woff2?v=504" as="font" type="font/woff2" crossorigin>
+    <link data-rehab-stylesheet="primary" data-href="build/generated.css?v=504">
 </head>
 <body>
     <script>
@@ -940,7 +940,7 @@
         (function earlyUpgradeOverlay() {
             try {
                 const url = new URL(window.location.href);
-                if (url.searchParams.get('__rehab_upgrade') !== '501') return;
+                if (url.searchParams.get('__rehab_upgrade') !== '504') return;
                 const el = document.createElement('div');
                 el.id = 'rehabUpgradeOverlay';
                 el.setAttribute('role', 'alertdialog');
@@ -960,27 +960,27 @@
         })();
     </script>
 
-    <script data-rehab-entry data-kind="classic" data-src="m3e-ripple.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="toast.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="error-bus.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="i18n.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="theme.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="render-safe.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="nav-stack.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="app-route.js?v=501"></script>
-    <script data-rehab-entry data-kind="module" data-src="data-utils-pure.js?v=501"></script>
-    <script data-rehab-entry data-kind="module" data-src="action-taxonomy-pure.js?v=501"></script>
-    <script data-rehab-entry data-kind="module" data-src="action-identity.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-utils.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="storage/idb.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="storage/migrate.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-records.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-schema.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-store.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-ui-core.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data.js?v=501"></script>
-    <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=501"></script>
+    <script data-rehab-entry data-kind="classic" data-src="m3e-ripple.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="toast.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="error-bus.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="i18n.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="theme.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="render-safe.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="nav-stack.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="app-route.js?v=504"></script>
+    <script data-rehab-entry data-kind="module" data-src="data-utils-pure.js?v=504"></script>
+    <script data-rehab-entry data-kind="module" data-src="action-taxonomy-pure.js?v=504"></script>
+    <script data-rehab-entry data-kind="module" data-src="action-identity.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-utils.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="storage/idb.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="storage/migrate.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-records.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-schema.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-store.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-ui-core.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data.js?v=504"></script>
+    <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=504"></script>
     <div id="weightModal" class="md-modal md-modal-sheet hidden" aria-hidden="true">
         <div class="md-modal-backdrop" onclick="data.closeWeightModal()"></div>
         <div class="md-modal-card md-modal-sheet-card">
@@ -1322,10 +1322,10 @@
     </div>
     <script type="text/plain" id="rehab-app-main">
         const PAGE_DEPS = {
-            workout: ['voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','workout-readiness','strength-form','weekly-plan','action-history','plan-chains','plan-progression','plan-store','plan-feedback','plan-cooldown','plan-auto-adjust','plan-weekly','plan-equipment','plan-ui','workout-system','workout-pip','workout-core','workout-cardio-pure','workout-cardio','workout-engine','workout-tab-lock','workout-state','swipe-actions','training-dose-pure','training-catalog-pure','training-migration-pure','training-compiler-pure','training-ui','training-runtime','routine-plan','routine-library','workout-wakelock','workout-media-session','ai-store','ai-profile','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
-            'ai-coach': ['lib/virtual-core.umd','ai-store','ai-profile','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-evidence-ui','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings','search-settings','ai-provider-manager','ai-pricing','ai-templates','advice-template-manager','advice-rules','plan-analytics','advice-panel','coach-context','advice-attachments','advice-render','advice-prompt','advice-stream-renderer','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','plan-chains','plan-progression','plan-store','plan-ai-pure','plan-ai'],
-            profile: ['data-ui-state','voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','credential-fields','weekly-plan','backup','sync-ui','sync-adapters','sync','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','health-profile','goal-plan','report-version-pure','weekly-summary','plan-chains','plan-progression','plan-store','plan-equipment','plan-ui','ai-store','ai-profile','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-evidence-ui','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings','search-settings','ai-provider-manager'],
-            records: ['data-ui-state','history-view','report-version-pure','weekly-summary','search-evidence-ui','health-diet','health-weight','health-profile','health-exercise','goal-plan','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','food-ai-normalizer-pure','food-evidence-pure','food-evidence','food-log','pr-tracker','volume-heatmap','action-history','report-metrics-pure','report-panel','plan-chains','plan-progression','plan-store','plan-weekly','plan-ui','ai-store','ai-profile','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
+            workout: ['voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','workout-readiness','strength-form','weekly-plan','action-history','plan-chains','plan-progression','plan-store','plan-feedback','plan-cooldown','plan-auto-adjust','plan-weekly','plan-equipment','plan-ui','workout-system','workout-pip','workout-core','workout-cardio-pure','workout-cardio','workout-engine','workout-tab-lock','workout-state','swipe-actions','training-dose-pure','training-catalog-pure','training-migration-pure','training-compiler-pure','training-ui','training-runtime','routine-plan','routine-library','workout-wakelock','workout-media-session','ai-store','ai-profile','ai-reasoning-pure','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
+            'ai-coach': ['lib/virtual-core.umd','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-evidence-ui','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings','search-settings','ai-provider-manager','ai-pricing','ai-templates','advice-template-manager','advice-rules','plan-analytics','advice-panel','coach-context','advice-attachments','advice-render','advice-prompt','advice-stream-renderer','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','plan-chains','plan-progression','plan-store','plan-ai-pure','plan-ai'],
+            profile: ['data-ui-state','voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','credential-fields','weekly-plan','backup','sync-ui','sync-adapters','sync','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','health-profile','goal-plan','report-version-pure','weekly-summary','plan-chains','plan-progression','plan-store','plan-equipment','plan-ui','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-evidence-ui','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings','search-settings','ai-provider-manager'],
+            records: ['data-ui-state','history-view','report-version-pure','weekly-summary','search-evidence-ui','health-diet','health-weight','health-profile','health-exercise','goal-plan','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','food-ai-normalizer-pure','food-evidence-pure','food-evidence','food-log','pr-tracker','volume-heatmap','action-history','report-metrics-pure','report-panel','plan-chains','plan-progression','plan-store','plan-weekly','plan-ui','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
             today: ['history-view', 'today-view-core']
         };
         const CSS_DEPS = {
@@ -1336,8 +1336,8 @@
         const _loadingPromises = new Map();
         const _loadedCss = new Set();
         const _loadingCssPromises = new Map();
-        const MODULE_SCRIPTS = new Set(['data-utils-pure','action-taxonomy-pure','action-identity','sync-pure','workout-cardio-pure','voice-engine','report-metrics-pure','ai-vision-pure','ai-model-catalog-pure','ai-routing-pure','ai-json-pure','search-policy-pure','food-evidence-pure','backup-ring-pure','backup-import-pure','mi-scale-pure','acp-protocol-pure','training-dose-pure','training-catalog-pure','training-migration-pure','training-compiler-pure']);
-        const MJS_SCRIPTS = new Set(['ai-vision-pure','ai-model-catalog-pure','ai-routing-pure','ai-json-pure','search-policy-pure','food-evidence-pure','acp-protocol-pure']);
+        const MODULE_SCRIPTS = new Set(['data-utils-pure','action-taxonomy-pure','action-identity','sync-pure','workout-cardio-pure','voice-engine','report-metrics-pure','ai-vision-pure','ai-reasoning-pure','ai-model-catalog-pure','ai-routing-pure','ai-json-pure','search-policy-pure','food-evidence-pure','backup-ring-pure','backup-import-pure','mi-scale-pure','acp-protocol-pure','training-dose-pure','training-catalog-pure','training-migration-pure','training-compiler-pure']);
+        const MJS_SCRIPTS = new Set(['ai-vision-pure','ai-reasoning-pure','ai-model-catalog-pure','ai-routing-pure','ai-json-pure','search-policy-pure','food-evidence-pure','acp-protocol-pure']);
         const SCRIPT_PREREQUISITES = {
             'history-view': ['health-summary-pure'],
             'today-view-core': ['health-summary-pure'],
@@ -1349,17 +1349,20 @@
             'food-evidence': ['food-evidence-pure','search-tool-loop','ai-routing'],
             'goal-plan': ['health-summary-pure','search-evidence-ui'],
             'ai-model-visual': [],
+            'ai-reasoning-pure': [],
+            'ai-routing-pure': ['ai-reasoning-pure'],
+            'ai-model-catalog-pure': ['ai-reasoning-pure'],
             'ai-profile': ['ai-store'],
-            'ai-model-cache': ['ai-store','ai-model-catalog-pure'],
-            'ai-models': ['ai-store','ai-profile','ai-model-cache','ai-vision-pure'],
-            'ai-routing': ['ai-store','ai-profile','ai-model-cache','ai-routing-pure','search-policy-pure'],
+            'ai-model-cache': ['ai-store','ai-reasoning-pure','ai-model-catalog-pure'],
+            'ai-models': ['ai-store','ai-profile','ai-reasoning-pure','ai-model-cache','ai-vision-pure'],
+            'ai-routing': ['ai-store','ai-profile','ai-model-cache','ai-reasoning-pure','ai-routing-pure','search-policy-pure'],
             'search-store': ['ai-store'],
             'search-registry': ['search-policy-pure','search-store'],
             'search-adapters': ['search-policy-pure','search-store','search-registry'],
             'search-tool-loop': ['search-policy-pure','search-registry','search-adapters'],
             'search-settings': ['search-store','search-registry','search-adapters'],
             'ai-api': ['ai-store','ai-profile','ai-routing','ai-json-pure','search-tool-loop'],
-            'ai-task-settings': ['ai-model-visual','ai-routing','ai-models','search-settings'],
+            'ai-task-settings': ['ai-model-visual','ai-reasoning-pure','ai-routing','ai-models','search-settings'],
             'ai-provider-manager': ['ai-profile','ai-model-cache','ai-models','ai-routing','ai-task-settings'],
             'data-utils': ['render-safe'],
             'data-schema': ['data-records','action-identity'],
@@ -1519,7 +1522,7 @@
             return true;
         }
         window.claimServiceWorkerReload = claimServiceWorkerReload;
-        const SERVICE_WORKER_CONTROLLER_RELOAD_KEY = 'rehab-sw-controller-reload-v501';
+        const SERVICE_WORKER_CONTROLLER_RELOAD_KEY = 'rehab-sw-controller-reload-v504';
         void SERVICE_WORKER_CONTROLLER_RELOAD_KEY;
         function scheduleServiceWorkerRegistration() {
             if (scheduleServiceWorkerRegistration._scheduled) return;
@@ -1546,7 +1549,7 @@
                     return;
                 }
                 const script = document.createElement('script');
-                script.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl('app-update.js?v=501') : 'app-update.js?v=501');
+                script.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl('app-update.js?v=504') : 'app-update.js?v=504');
                 script.async = true;
                 script.dataset.rehabAppUpdate = '1';
                 script.onload = () => resolve(window.appUpdate);
@@ -1558,11 +1561,11 @@
                 try {
                     // Do not re-register / normalize while an intentional SW navigate is in flight.
                     try {
-                        if (new URL(window.location.href).searchParams.get('__rehab_upgrade') === '501') {
+                        if (new URL(window.location.href).searchParams.get('__rehab_upgrade') === '504') {
                             return;
                         }
                     } catch {}
-                    const registration = await navigator.serviceWorker.register('./sw.js?v=501', { updateViaCache: 'none' });
+                    const registration = await navigator.serviceWorker.register('./sw.js?v=504', { updateViaCache: 'none' });
                     if (!registration) return;
                     await registration.update?.();
                     // Never auto-activate a waiting worker here. Quiet registration only discovers
@@ -1579,7 +1582,7 @@
                                 return null;
                             }
                         })();
-                        const alreadyCurrent = controllerUrl && controllerUrl.searchParams.get('v') === '501';
+                        const alreadyCurrent = controllerUrl && controllerUrl.searchParams.get('v') === '504';
                         // Bare controllers are normal for legacy installs until the user applies.
                         // Only suppress the banner when the controller scriptURL is already versioned.
                         if (!alreadyCurrent) {
@@ -1651,7 +1654,7 @@
             const p = new Promise((res, rej) => {
                 const link = document.createElement('link');
                 link.rel = 'stylesheet';
-                link.href = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(`css-src/${name}.css?v=501`) : `css-src/${name}.css?v=501`);
+                link.href = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(`css-src/${name}.css?v=504`) : `css-src/${name}.css?v=504`);
                 link.dataset.appCss = name;
                 link.onload = () => {
                     link.dataset.loaded = 'true';
@@ -1734,7 +1737,7 @@
                 };
                 if (MODULE_SCRIPTS.has(name)) s.type = 'module';
                 const ext = MJS_SCRIPTS.has(name) ? '.mjs' : '.js';
-                let href = `${name}${ext}?v=501`;
+                let href = `${name}${ext}?v=504`;
                 if (forceReload) href += `&_rl=${Date.now()}`;
                 s.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(href) : href);
                 s.onload = () => settle();
@@ -1960,8 +1963,8 @@
             ui.syncSwitchAria(document.getElementById('isAlt'));
             try {
                 const resolvedEntry = typeof window.resolveAssetUrl === 'function'
-                    ? window.resolveAssetUrl('src/app/bootstrap.js?v=501')
-                    : 'src/app/bootstrap.js?v=501';
+                    ? window.resolveAssetUrl('src/app/bootstrap.js?v=504')
+                    : 'src/app/bootstrap.js?v=504';
                 const entry = new URL(resolvedEntry, document.baseURI).href;
                 const v7 = await import(entry);
                 await v7.bootstrapV7?.({ host: window, documentRef: document });

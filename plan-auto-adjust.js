@@ -263,20 +263,68 @@
         const next = clone(item);
         delete next.id;
         delete next.nextProgressionSuggestion;
+        delete next.prescriptionDose;
+        delete next.confirmedPrescriptionDose;
+        delete next.aiProposedSpec;
+        delete next.userConfirmedAt;
+        delete next.actualSets;
+        delete next.isPartial;
+        // A target-day copy is a new execution record, never a copy of source-day facts.
         next.status = 'todo';
         next.doneSets = 0;
         next.feedback = null;
+        delete next.manualStop;
+        delete next.rpe;
+        delete next.pain;
+        delete next.painLevel;
+        delete next.painScore;
+        delete next.noIncrease;
+        delete next.keepNextTime;
+        delete next.unsuitable;
+        if (next.policy && typeof next.policy === 'object') {
+            next.policy = { ...next.policy };
+            delete next.policy.userConfirmed;
+            delete next.policy.userConfirmedAt;
+            delete next.policy.riskConfirmRequired;
+            delete next.policy.requiresUserConfirm;
+            delete next.policy.missingDose;
+            delete next.policy.prescriptionStatus;
+            delete next.policy.executionPolicy;
+            delete next.policy.blocked;
+            delete next.policy.doseSource;
+            delete next.policy.mustKeep;
+        }
+        next.requiresUserConfirm = false;
+        next.userConfirmed = false;
         if (item.userOverride === true) {
             next.userOverride = true;
             next.aiReasoning = '用户锁定动作：保留原设定与锁定状态，跳过自动调整。';
             return next;
         }
         if (item.status === 'skipped') {
+            next.userOverride = false;
             next.aiReasoning = '本地保守调整：该动作今日已跳过，明天按原剂量保留，不自动加量。';
             return next;
         }
         next.userOverride = false;
         const category = taskCategory(item);
+        const policy = options.policy || options.prescriptionAction || null;
+        // Effective prescriptions own their dose.  Local RPE/pain inference must not
+        // overwrite a valid prescription dose or apply a progression suggestion.
+        const isPrescription = Boolean(
+            options.prescriptionAction
+            || policy?.source === 'prescription'
+            || policy?.prescriptionActionId
+            || item.prescriptionActionId
+            || item.policy?.source === 'prescription'
+        );
+        if (isPrescription) {
+            next.spec = item.spec && typeof item.spec === 'object' ? clone(item.spec) : item.spec || null;
+            next.aiReasoning = policy?.executionPolicy === 'keep_no_progression' || policy?.prescriptionStatus === 'watch'
+                ? '本地保守调整：观察处方按有效处方剂量沿用，不自动进阶，执行前核对条件。'
+                : '本地保守调整：有效处方按处方剂量沿用，不使用本地推断剂量或进阶覆盖。';
+            return next;
+        }
         if (category !== 'main') {
             next.aiReasoning = category === 'warmup'
                 ? '本地保守调整：热身动作仅沿用，不根据 RPE 自动加量。'
@@ -293,7 +341,6 @@
         const keepNextTime = Boolean(item.feedback?.keepNextTime || item.keepNextTime);
         const unsuitable = Boolean(item.feedback?.unsuitable || item.unsuitable);
         const wantsContinue = item.feedback?.wantsContinue !== false && item.wantsContinue !== false;
-        const policy = options.policy || null;
         const canAutoProgress = category === 'main' && policy?.canAutoProgress !== false && !options.preventProgression;
 
         if (painScore >= 4) {
@@ -306,13 +353,11 @@
             next.aiReasoning = `本地保守调整：今日仅完成部分组数(${completedSets}/${plannedSets}组)，明天按原计划重试，不自动加量。`;
         } else if (unsuitable || wantsContinue === false) {
             next.aiReasoning = `本地保守调整：用户反馈${unsuitable ? '该动作不适合' : '不希望继续'}，明天不自动进阶，等待用户确认。`;
-        } else if (policy?.safetyLevel === 'cautious') {
-            next.aiReasoning = `本地保守调整：${policy.reason || '处方待确认'}，仅按原剂量沿用，不自动加量。`;
         } else if (noIncrease || keepNextTime) {
             next.aiReasoning = '本地保守调整：用户选择保持/不再加量，明天按原剂量保留。';
         } else if (rpe === 1 && canAutoProgress) {
             next.spec = raiseSpec(next.spec || {});
-            next.aiReasoning = '自动小幅加量：今日反馈太轻(RPE 1)，且不属于待确认处方动作。';
+            next.aiReasoning = '自动小幅加量：今日反馈太轻(RPE 1)，且不属于处方动作。';
         } else if (rpe === 4) {
             next.aiReasoning = '本地保守调整：今日反馈偏吃力(RPE 4)，明天先保持剂量并观察。';
         } else {

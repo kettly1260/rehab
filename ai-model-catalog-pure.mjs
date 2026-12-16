@@ -1,5 +1,11 @@
 // @ts-nocheck
 
+function reasoningPure() {
+    return (typeof window !== 'undefined' && window.aiReasoningPure)
+        || (typeof globalThis !== 'undefined' && globalThis.aiReasoningPure)
+        || null;
+}
+
 function normalizeProvider(provider = '') {
     return String(provider || '').trim() || 'openai';
 }
@@ -64,7 +70,7 @@ function inferSizeTier(modelId = '') {
 
 function inferReasoning(modelId = '', provider = '') {
     const value = `${provider} ${modelId}`.toLowerCase();
-    return /(^|[\/_-])(o[134]|gpt-5|deepseek-r1|qwq)([\/_-]|$)|claude-(3-7|4|opus-4|sonnet-4)|gemini-(2\.5|3)/.test(value);
+    return /(^|[\/_-])(o[134]|gpt-5|deepseek-r1|deepseek-v3\.2|qwq|qwen3|glm-(4\.[567]|5)|grok-3-mini|doubao-seed|hunyuan-t1|ernie-x1)([\/_-]|$)|claude-(3-7|3\.7|4|opus-4|sonnet-4|haiku-4\.5)|gemini-(2\.5|3)/.test(value);
 }
 
 export function normalizeCatalogModel(model = {}, context = {}) {
@@ -86,6 +92,12 @@ export function normalizeCatalogModel(model = {}, context = {}) {
     const nativeWebSearchChat = upstreamCapabilities.nativeWebSearchChat === true || model.nativeWebSearchChat === true
         ? true
         : (upstreamCapabilities.nativeWebSearchChat === false || model.nativeWebSearchChat === false ? false : undefined);
+    const upstreamReasoning = reasoningPure()?.extractUpstreamReasoningMeta?.(model, provider) || {};
+    const explicitReasoningFalse = upstreamCapabilities.reasoning === false || model.reasoning === false || upstreamReasoning.reasoning === false;
+    const explicitReasoningTrue = upstreamCapabilities.reasoning === true || model.reasoning === true || upstreamReasoning.reasoning === true;
+    const reasoningCapability = explicitReasoningFalse
+        ? false
+        : (explicitReasoningTrue || inferReasoning(id, provider) ? true : undefined);
     return {
         ...model,
         id,
@@ -104,9 +116,12 @@ export function normalizeCatalogModel(model = {}, context = {}) {
             json: upstreamCapabilities.json === true || upstreamCapabilities.json_mode === true || model.json === true,
             webSearch: webSearchCapability,
             nativeWebSearchChat,
-            reasoning: upstreamCapabilities.reasoning === false || model.reasoning === false
-                ? false
-                : (upstreamCapabilities.reasoning === true || model.reasoning === true || inferReasoning(id, provider) ? true : undefined)
+            reasoning: reasoningCapability,
+            ...(upstreamReasoning.reasoningLevels ? { reasoningLevels: upstreamReasoning.reasoningLevels } : {}),
+            ...(upstreamReasoning.reasoningModes ? { reasoningModes: upstreamReasoning.reasoningModes } : {}),
+            ...(upstreamReasoning.reasoningParam ? { reasoningParam: upstreamReasoning.reasoningParam } : {}),
+            ...(upstreamReasoning.reasoningSource ? { reasoningSource: upstreamReasoning.reasoningSource } : {}),
+            ...(upstreamReasoning.defaultReasoningDepth ? { defaultReasoningDepth: upstreamReasoning.defaultReasoningDepth } : {})
         },
         sizeTier: String(model.sizeTier || inferSizeTier(id)),
         source: normalizeSource(context.source || model.source),

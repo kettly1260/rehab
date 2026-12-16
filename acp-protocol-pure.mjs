@@ -201,6 +201,28 @@ function flattenConfigOptions(options = []) {
     return items;
 }
 
+function extractThoughtMeta(configOptions = []) {
+    const thoughtOpt = configOptions.find(opt =>
+        opt && (opt.category === 'thought_level' || /^(thought_level|reasoning|thinking)/i.test(String(opt.id || '')))
+    );
+    const thoughtLevels = [];
+    const seen = new Set();
+    if (thoughtOpt) {
+        for (const item of flattenConfigOptions(thoughtOpt.options)) {
+            const value = String(item.value ?? item.id ?? '').trim();
+            if (!value || seen.has(value)) continue;
+            seen.add(value);
+            thoughtLevels.push({
+                value,
+                label: String(item.name ?? item.label ?? item.title ?? value).trim() || value,
+                description: String(item.description || '').trim(),
+                mappedDepth: mapAcpThoughtToReasoningDepth(value)
+            });
+        }
+    }
+    return { thoughtOpt, thoughtLevels };
+}
+
 export function extractDiscoveredAcpModels(initResult = {}, sessionResult = {}) {
     const promptCaps = initResult?.agentCapabilities?.promptCapabilities
         || initResult?.capabilities?.promptCapabilities
@@ -209,6 +231,15 @@ export function extractDiscoveredAcpModels(initResult = {}, sessionResult = {}) 
     const agentName = String(initResult?.agentInfo?.title || initResult?.agentInfo?.name || 'Antigravity ACP').trim();
     const collected = [];
     const seen = new Set();
+
+    const configOptions = Array.isArray(sessionResult?.configOptions) ? sessionResult.configOptions : [];
+    const { thoughtLevels } = extractThoughtMeta(configOptions);
+    const levelCaps = thoughtLevels.length
+        ? {
+            reasoningLevels: thoughtLevels.map(({ value, label, description }) => ({ value, label, description })),
+            reasoningSource: 'upstream'
+        }
+        : null;
 
     const addEntry = (id, name, description = '') => {
         const cleanId = String(id || '').trim();
@@ -224,12 +255,12 @@ export function extractDiscoveredAcpModels(initResult = {}, sessionResult = {}) 
                 vision: supportsVision,
                 streaming: true,
                 json: false,
-                reasoning: true
+                reasoning: true,
+                ...(levelCaps || {})
             }
         });
     };
 
-    const configOptions = Array.isArray(sessionResult?.configOptions) ? sessionResult.configOptions : [];
     for (const opt of configOptions) {
         if (!opt || typeof opt !== 'object') continue;
         if (opt.category === 'model' || opt.id === 'model' || opt.id === 'model_id') {
@@ -268,9 +299,7 @@ export function extractAcpRemoteState(initResult = {}, sessionResult = {}) {
     const modelOpt = configOptions.find(opt =>
         opt && (opt.category === 'model' || opt.id === 'model' || opt.id === 'model_id')
     );
-    const thoughtOpt = configOptions.find(opt =>
-        opt && (opt.category === 'thought_level' || /^(thought_level|reasoning|thinking)/i.test(String(opt.id || '')))
-    );
+    const { thoughtOpt, thoughtLevels } = extractThoughtMeta(configOptions);
 
     const hasModelInfo = Boolean(modelOpt || Array.isArray(sessionResult?.models?.availableModels));
     const currentModelId = String(
@@ -283,21 +312,6 @@ export function extractAcpRemoteState(initResult = {}, sessionResult = {}) {
     const currentModelName = matchedModel?.displayName || currentModelId;
 
     const thoughtConfigId = String(thoughtOpt?.id || '').trim();
-    const thoughtLevels = [];
-    const seenThought = new Set();
-    if (thoughtOpt) {
-        for (const item of flattenConfigOptions(thoughtOpt.options)) {
-            const value = String(item.value ?? item.id ?? '').trim();
-            if (!value || seenThought.has(value)) continue;
-            seenThought.add(value);
-            thoughtLevels.push({
-                value,
-                label: String(item.name ?? item.label ?? item.title ?? value).trim() || value,
-                description: String(item.description || '').trim(),
-                mappedDepth: mapAcpThoughtToReasoningDepth(value)
-            });
-        }
-    }
     const currentThoughtLevel = String(thoughtOpt?.currentValue ?? thoughtOpt?.value ?? '').trim();
     const matchedThought = thoughtLevels.find(item => item.value === currentThoughtLevel);
     const currentThoughtLabel = matchedThought?.label || currentThoughtLevel;
@@ -346,15 +360,15 @@ export function resolveAcpModelSwitchCalls(sessionResult = {}, targetModelId = '
         }
     }
 
-    const depth = String(reasoningDepth || 'auto').trim().toLowerCase();
-    if (depth && depth !== 'auto') {
+    const rawDepth = String(reasoningDepth || 'auto').trim().toLowerCase().replace(/^custom:/, '');
+    if (rawDepth && rawDepth !== 'auto') {
         const thoughtOpt = configOptions.find(opt =>
             opt && (opt.category === 'thought_level' || /^(thought_level|reasoning|thinking)/i.test(String(opt.id || '')))
         );
         if (thoughtOpt) {
             const items = flattenConfigOptions(thoughtOpt.options);
-            const matched = items.find(item => String(item.value ?? item.id ?? '').toLowerCase() === depth)
-                || items.find(item => mapAcpThoughtToReasoningDepth(item.value ?? item.id ?? '') === depth);
+            const matched = items.find(item => String(item.value ?? item.id ?? '').trim().toLowerCase() === rawDepth)
+                || items.find(item => mapAcpThoughtToReasoningDepth(item.value ?? item.id ?? '') === rawDepth);
             if (matched) {
                 const nextValue = matched.value ?? matched.id;
                 if ((thoughtOpt.currentValue ?? thoughtOpt.value) !== nextValue) {

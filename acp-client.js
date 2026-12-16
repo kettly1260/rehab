@@ -650,16 +650,25 @@
         return merged;
     }
 
-    async function mergeRemoteModelsIntoCatalog(profileId, baseUrl, models = []) {
+    async function mergeRemoteModelsIntoCatalog(profileId, baseUrl, models = [], thoughtLevels = []) {
         const ai = root.ai;
         if (!profileId || !ai || !Array.isArray(models) || !models.length) return false;
         const list = Array.isArray(ai.models) ? [...ai.models] : [];
+        const normalizedLevels = Array.isArray(thoughtLevels) && thoughtLevels.length
+            ? thoughtLevels.map(item => ({
+                value: String(item?.value || '').trim(),
+                label: String(item?.label || item?.value || '').trim(),
+                description: String(item?.description || '').trim()
+            })).filter(item => item.value)
+            : null;
+        const levelsSig = normalizedLevels ? JSON.stringify(normalizedLevels) : '';
         let changed = false;
         for (const item of models) {
             const id = String(item?.id || '').trim();
             if (!id) continue;
             const idx = list.findIndex(m => String(m?.profileId || '') === profileId && String(m?.id || '') === id);
             if (idx < 0) {
+                const baseCaps = item.capabilities || { text: true, vision: true, streaming: true, reasoning: true };
                 list.push({
                     profileId,
                     provider: 'acp',
@@ -668,14 +677,26 @@
                     displayName: item.displayName || id,
                     description: item.description || '',
                     vendor: item.vendor || 'Google',
-                    capabilities: item.capabilities || { text: true, vision: true, streaming: true, reasoning: true },
+                    capabilities: normalizedLevels
+                        ? { ...baseCaps, reasoning: true, reasoningSource: 'upstream', reasoningLevels: normalizedLevels }
+                        : baseCaps,
                     enabled: true,
                     source: 'discovered'
                 });
                 changed = true;
-            } else if (item.displayName && list[idx].displayName !== item.displayName) {
-                list[idx] = { ...list[idx], displayName: item.displayName };
-                changed = true;
+            } else {
+                const existing = list[idx];
+                const existingCaps = existing.capabilities && typeof existing.capabilities === 'object' ? existing.capabilities : {};
+                const needName = Boolean(item.displayName && existing.displayName !== item.displayName);
+                const needLevels = Boolean(normalizedLevels && JSON.stringify(existingCaps.reasoningLevels || []) !== levelsSig);
+                if (needName || needLevels) {
+                    list[idx] = {
+                        ...existing,
+                        ...(needName ? { displayName: item.displayName } : {}),
+                        ...(needLevels ? { capabilities: { ...existingCaps, reasoning: true, reasoningSource: 'upstream', reasoningLevels: normalizedLevels } } : {})
+                    };
+                    changed = true;
+                }
             }
         }
         if (changed) {
@@ -699,8 +720,11 @@
             if (state.profileId && state.currentModelId) {
                 next.primary = { profileId: state.profileId, modelId: state.currentModelId };
             }
-            if (state.mappedReasoningDepth) {
-                next.reasoningDepth = state.mappedReasoningDepth;
+            const exactDepth = state.currentThoughtLevel
+                ? (root.aiReasoningPure?.toRouteDepthToken?.(state.currentThoughtLevel, '') || state.mappedReasoningDepth)
+                : state.mappedReasoningDepth;
+            if (exactDepth) {
+                next.reasoningDepth = exactDepth;
             }
             await root.ai.setTaskRoute(taskId, next);
             root.data?.refreshAdviceModelChip?.();
@@ -748,7 +772,7 @@
                     mcpServers: []
                 }, reqSignal);
                 const state = recordRemoteState(pid, conn.initResult, sessionResult, conn.transport);
-                const modelsChanged = await mergeRemoteModelsIntoCatalog(pid, resolvedBaseUrl, state.models);
+                const modelsChanged = await mergeRemoteModelsIntoCatalog(pid, resolvedBaseUrl, state.models, state.thoughtLevels);
                 if (syncToLocal && pid) {
                     await this.applyRemoteStateToRoute(state, taskId);
                 }
@@ -848,8 +872,13 @@
                     }
                 } else if (kind === 'reasoning') {
                     content.querySelectorAll('[data-acp-remote-tag]').forEach(node => node.remove());
-                    if (state?.mappedReasoningDepth) {
-                        const targetBtn = content.querySelector(`.ai-reasoning-menu-item.is-${state.mappedReasoningDepth}`);
+                    const exactToken = state?.currentThoughtLevel
+                        ? (root.aiReasoningPure?.toRouteDepthToken?.(state.currentThoughtLevel, '') || state.mappedReasoningDepth)
+                        : state?.mappedReasoningDepth;
+                    if (exactToken || state?.mappedReasoningDepth) {
+                        const buttons = Array.from(content.querySelectorAll('.ai-reasoning-menu-item'));
+                        const targetBtn = buttons.find(btn => btn.dataset?.reasoningValue === exactToken)
+                            || (state?.mappedReasoningDepth ? content.querySelector(`.ai-reasoning-menu-item.is-${state.mappedReasoningDepth}`) : null);
                         if (targetBtn) {
                             const tag = makeModalEl('span', '', '远端当前');
                             tag.dataset.acpRemoteTag = '1';

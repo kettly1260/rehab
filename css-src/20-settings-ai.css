@@ -992,3 +992,16 @@
 }
 .ai-task-overrides-summary::-webkit-details-marker { display: none; }
 .ai-task-overrides-fold[open] .ai-task-overrides-summary .material-symbols-rounded { transform: rotate(180deg); }
+.ai-reasoning-menu-slot { display: flex; flex-direction: column; min-width: 0; }
+.ai-reasoning-source-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px 8px; border-bottom: 1px solid var(--md-sys-outline-variant); font-size: 12px; color: var(--md-sys-on-surface-variant); min-width: 0; }
+.ai-reasoning-source-bar strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.ai-reasoning-source-badge { flex: none; padding: 2px 7px; border-radius: var(--md-sys-shape-full); background: var(--md-sys-tertiary-container); color: var(--md-sys-on-tertiary-container); font-size: 10px; font-weight: 700; white-space: nowrap; }
+.ai-reasoning-custom-box { margin-top: 8px; border-top: 1px solid var(--md-sys-outline-variant); padding-top: 6px; }
+.ai-reasoning-custom-summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--md-sys-on-surface-variant); cursor: pointer; list-style: none; }
+.ai-reasoning-custom-summary > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-reasoning-custom-summary::-webkit-details-marker { display: none; }
+.ai-reasoning-custom-box[open] .ai-reasoning-custom-summary > .material-symbols-rounded:last-child { transform: rotate(180deg); }
+.ai-reasoning-custom-form { display: grid; gap: 10px; padding: 6px 4px 10px; }
+.ai-reasoning-custom-field { display: grid; gap: 5px; font-size: 12px; color: var(--md-sys-on-surface-variant); }
+.ai-reasoning-custom-select, .ai-reasoning-custom-input { width: 100%; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid var(--md-sys-outline); border-radius: 8px; background: var(--md-sys-surface); color: var(--md-sys-on-surface); font: inherit; font-size: 13px; box-sizing: border-box; }
+.ai-reasoning-custom-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }

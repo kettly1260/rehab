@@ -98,10 +98,11 @@ function syncCoachReasoningChip(reasoningBtn, doc, data, host) {
     const taskId = data?.advicePickerTaskId?.() || 'advice.chat';
     const route = aiInstance?.getTaskRoute?.(taskId) || {};
     const depth = String(route.reasoningDepth || 'auto');
-    const visual = host?.aiTaskSettings?.reasoningMeta?.(depth)
-        || { value: depth, label: depth === 'off' ? '直接回答' : '自动', icon: depth === 'off' ? 'block' : 'auto_awesome' };
-    const shortLabel = depth === 'off' ? '直答' : (visual.label || '自动');
-    const nextClass = `v7-coach-reasoning-entry advice-reasoning-chip is-${depth} v7-coach-selected-control`;
+    const visual = host?.aiTaskSettings?.reasoningMeta?.(depth, route)
+        || { value: depth, label: depth === 'off' ? '直接回答' : '自动', shortLabel: depth === 'off' ? '直答' : '自动', icon: depth === 'off' ? 'block' : 'auto_awesome', cssTier: depth === 'off' ? 'off' : 'auto' };
+    const shortLabel = depth === 'off' ? '直答' : (visual.shortLabel || visual.title || visual.label || '自动');
+    const tier = String(visual.cssTier || depth).replace(/[^a-z0-9_-]/gi, '-') || 'auto';
+    const nextClass = `v7-coach-reasoning-entry advice-reasoning-chip is-${tier} v7-coach-selected-control`;
     if (reasoningBtn.className !== nextClass) reasoningBtn.className = nextClass;
     reasoningBtn.type = 'button';
     reasoningBtn.removeAttribute('role');

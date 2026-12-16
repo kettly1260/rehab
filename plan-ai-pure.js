@@ -407,6 +407,28 @@ function resolvePayloadOptions(options = {}) {
     };
 }
 
+// Keep only dosage fields the AI actually supplied; proposals are for review, not execution.
+function readAiProposedSpec(item) {
+    const spec = item.spec || {};
+    const fields = {
+        sets: spec.sets ?? item.sets,
+        reps: spec.reps ?? item.reps ?? item.repsPerSet ?? item.count ?? item.times ?? item.perSet,
+        work: spec.work ?? item.work ?? item.seconds ?? item.duration,
+        mode: spec.mode ?? item.mode,
+        isAlt: spec.isAlt ?? item.isAlt ?? item.alternating ?? item.bilateral ?? item.sideMode,
+        repRest: spec.repRest ?? item.repRest ?? item.restBetweenReps,
+        actionRest: spec.actionRest ?? item.actionRest ?? item.restBetweenSets,
+        groupRest: spec.groupRest ?? item.groupRest,
+        weight: spec.weight ?? spec.targetWeight ?? item.weight ?? item.targetWeight,
+        weightUnit: spec.weightUnit ?? item.weightUnit,
+        targetRpe: spec.targetRpe ?? item.targetRpe
+    };
+    const entries = Object.entries(fields).filter(([, value]) => (
+        typeof value === 'string' ? Boolean(value.trim()) : typeof value === 'boolean' || Number.isFinite(value)
+    ));
+    return entries.length ? Object.fromEntries(entries) : null;
+}
+
 function parsePlanAiPayload(rawText = '', options = {}) {
     const resolved = resolvePayloadOptions(options);
     const parsedResult = parsePlanAiJson(rawText, { repairJson: resolved.repairJson });
@@ -439,38 +461,12 @@ function parsePlanAiPayload(rawText = '', options = {}) {
                 preferredChoiceId: item.choiceId || item.prescriptionActionId || '',
                 planType
             }) || null;
-            const rawS = item.spec && typeof item.spec === 'object' ? item.spec : {};
-            const rSets = rawS.sets ?? item.sets;
-            const rReps = rawS.reps ?? item.reps ?? item.repsPerSet;
-            const rWork = rawS.work ?? item.work ?? item.seconds ?? item.duration;
-            const rMode = String(rawS.mode ?? item.mode ?? '').trim();
-            const rHold = /hold$/.test(rMode);
-            const aiHasCompleteDose = rSets != null && Number(rSets) >= 1
-                && (rHold ? (rWork != null && Number(rWork) > 0) : ((rReps != null && Number(rReps) > 0) || (rWork != null && Number(rWork) > 0)));
-            const rxMissing = choice?.source === 'prescription' && (choice.missingDose || !choice.spec);
-            const keepMissingRx = rxMissing && !aiHasCompleteDose;
-            const coerced = keepMissingRx
-                ? null
-                : coerceAiSpec(
-                    choice?.source === 'prescription' && !choice.missingDose && choice.spec && !aiHasCompleteDose
-                        ? { ...item, category, spec: { ...choice.spec, ...rawS } }
-                        : { ...item, category },
-                    { planType, preserveUserValues: !aiHasCompleteDose && choice?.source === 'prescription' && !choice.missingDose }
-                );
-            const wInfo = readOptionalWeight(rawS, item);
-            const rpeVal = readOptionalTargetRpe(rawS, item);
-            const partialSpec = keepMissingRx ? {
-                ...(choice.partialSpec || {}),
-                ...(rSets != null && Number(rSets) >= 1 ? { sets: Math.round(Number(rSets)) } : {}),
-                ...(rReps != null && Number(rReps) > 0 ? { reps: Math.round(Number(rReps)) } : {}),
-                ...(rWork != null && Number(rWork) > 0 ? { work: Math.round(Number(rWork)) } : {}),
-                ...(wInfo || {}),
-                ...(rpeVal != null ? { targetRpe: rpeVal } : {})
-            } : null;
-            const cleanPolicy = item.policy && typeof item.policy === 'object'
-                ? (({ userConfirmed: _uc, userConfirmedAt: _uca, ...rest }) => rest)(item.policy)
-                : null;
-            const riskConfirmRequired = Boolean(rxMissing && aiHasCompleteDose);
+            const isPrescription = choice?.source === 'prescription';
+            const missingDose = isPrescription && (choice.missingDose || !choice.spec);
+            const aiProposedSpec = isPrescription ? readAiProposedSpec(item) : null;
+            const partialSpec = missingDose ? choice.partialSpec : null;
+            const coerced = isPrescription ? null : coerceAiSpec({ ...item, category }, { planType });
+            const spec = isPrescription ? (missingDose ? null : choice.spec) : coerced.spec;
             return {
                 name,
                 category,

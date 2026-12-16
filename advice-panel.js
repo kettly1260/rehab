@@ -1287,9 +1287,13 @@ const advicePanel = {
     renderAdviceReasoningChip() {
         if (typeof ai === 'undefined') return '';
         const taskId = this.advicePickerTaskId?.() || 'advice.chat';
-        const depth = ai.getTaskRoute?.(taskId)?.reasoningDepth || 'auto';
-        const visual = window.aiTaskSettings?.reasoningMeta?.(depth) || { icon: 'psychology', label: '\u63a8\u7406' };
-        return `<button class="advice-reasoning-chip is-${this.escapeHtml(depth)}" onclick="window.advicePanel?.openAdviceReasoningPicker?.call(data)" type="button" aria-label="\u63a8\u7406\u5f3a\u5ea6\uff1a${visual.label}" title="\u63a8\u7406\u5f3a\u5ea6\uff1a${visual.label}"><span class="material-symbols-rounded">${visual.icon}</span></button>`;
+        const route = ai.getTaskRoute?.(taskId) || {};
+        const depth = route.reasoningDepth || 'auto';
+        const visual = window.aiTaskSettings?.reasoningMeta?.(depth, route) || { icon: 'psychology', label: '\u63a8\u7406', cssTier: 'auto' };
+        const tier = this.escapeHtml(String(visual.cssTier || depth || 'auto').replace(/[^a-z0-9_-]/gi, '-') || 'auto');
+        const label = this.escapeHtml(visual.label || '\u63a8\u7406');
+        const glyph = this.escapeHtml(visual.icon || 'psychology');
+        return `<button class="advice-reasoning-chip is-${tier}" onclick="window.advicePanel?.openAdviceReasoningPicker?.call(data)" type="button" aria-label="\u63a8\u7406\u5f3a\u5ea6\uff1a${label}" title="\u63a8\u7406\u5f3a\u5ea6\uff1a${label}"><span class="material-symbols-rounded">${glyph}</span></button>`;
     },
 
     advicePickerTaskId() {
@@ -1525,8 +1529,15 @@ const advicePanel = {
     },
 
     openAdviceReasoningPicker() {
-        const route = ai.getTaskRoute?.(this.advicePickerTaskId()) || {};
-        window.aiTaskSettings?.openReasoningMenu?.(route, [], next => this.setAdviceReasoningDepth(next.reasoningDepth));
+        const taskId = this.advicePickerTaskId();
+        const route = ai.getTaskRoute?.(taskId) || {};
+        const effective = ai.resolveTaskConfig?.(taskId) || {};
+        const menuRoute = {
+            ...route,
+            primary: route.primary || (effective.profileId && effective.model ? { profileId: effective.profileId, modelId: effective.model } : null)
+        };
+        const models = (typeof ai.listSelectableModels === 'function' ? ai.listSelectableModels(taskId) : null) || ai.models || [];
+        window.aiTaskSettings?.openReasoningMenu?.(menuRoute, models, next => this.setAdviceReasoningDepth(next.reasoningDepth));
         if (window.data?.isAcpPluginEnabled?.()) ai._acp?.().then?.(c => c?.enhancePicker?.('reasoning', document.getElementById('aiModelPickerContent'), this));
     },
 

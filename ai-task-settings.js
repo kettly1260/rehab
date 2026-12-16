@@ -3,11 +3,23 @@
     'use strict';
 
     const DEPTHS = [
-        { value: 'auto', label: '\u81ea\u52a8', title: '\u81ea\u52a8', icon: 'auto_awesome' },
-        { value: 'off', label: '\u76f4\u63a5\u56de\u7b54', title: '\u5173\u95ed', icon: 'block' },
-        { value: 'low', label: '\u8f7b\u91cf\u601d\u8003', title: '\u4f4e', icon: 'self_improvement' },
-        { value: 'medium', label: '\u6807\u51c6\u601d\u8003', title: '\u4e2d', icon: 'psychology' },
-        { value: 'high', label: '\u6df1\u5165\u601d\u8003', title: '\u9ad8', icon: 'tips_and_updates' }
+        { value: 'auto', label: '\u81ea\u52a8', title: '\u81ea\u52a8', shortLabel: '\u81ea\u52a8', icon: 'auto_awesome', cssTier: 'auto' },
+        { value: 'off', label: '\u76f4\u63a5\u56de\u7b54', title: '\u5173\u95ed', shortLabel: '\u76f4\u7b54', icon: 'block', cssTier: 'off' },
+        { value: 'low', label: '\u8f7b\u91cf\u601d\u8003', title: '\u4f4e', shortLabel: '\u8f7b\u91cf', icon: 'self_improvement', cssTier: 'low' },
+        { value: 'medium', label: '\u6807\u51c6\u601d\u8003', title: '\u4e2d', shortLabel: '\u6807\u51c6', icon: 'psychology', cssTier: 'medium' },
+        { value: 'high', label: '\u6df1\u5165\u601d\u8003', title: '\u9ad8', shortLabel: '\u6df1\u5165', icon: 'tips_and_updates', cssTier: 'high' }
+    ];
+    const EXTRA_FALLBACK_TOKENS = new Set(['none', 'on', 'minimal', 'xhigh', 'max', 'adaptive']);
+    const PARAM_STYLE_OPTIONS = [
+        ['auto', '\u81ea\u52a8\u8bc6\u522b\u534f\u8bae'],
+        ['effort', 'Effort \u679a\u4e3e (reasoning_effort / effort)'],
+        ['openrouter-reasoning', 'OpenRouter reasoning \u5bf9\u8c61'],
+        ['enable-thinking', '\u5f00\u5173\u578b (enable_thinking)'],
+        ['thinking-type', '\u5f00\u5173\u578b (thinking.type)'],
+        ['gemini-level', 'Gemini \u7b49\u7ea7 (thinkingLevel)'],
+        ['gemini-budget', 'Gemini \u9884\u7b97 (thinkingBudget)'],
+        ['claude-budget', 'Claude \u9884\u7b97 (budget_tokens)'],
+        ['none', '\u4e0d\u652f\u6301\u601d\u8003 (\u4ec5\u76f4\u7b54)']
     ];
     const FAVORITES_KEY = 'rehab.ai.modelFavorites.v2';
     const RECENTS_KEY = 'rehab.ai.modelRecents.v1';
@@ -17,9 +29,20 @@
         return String(value == null ? '' : value);
     }
 
+    function safeStorage() {
+        try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (_) { return null; }
+    }
+
     function normalizeReasoningDepth(value) {
+        if (root.aiReasoningPure?.normalizeReasoningToken) {
+            return root.aiReasoningPure.normalizeReasoningToken(value, 'auto');
+        }
         const depth = text(value).trim().toLowerCase();
-        return DEPTHS.some(item => item.value === depth) ? depth : 'auto';
+        if (DEPTHS.some(item => item.value === depth) || EXTRA_FALLBACK_TOKENS.has(depth)) {
+            return depth;
+        }
+        if (/^budget:\d{3,6}$/.test(depth) || /^custom:[a-z0-9._-]{1,36}$/.test(depth)) return depth;
+        return 'auto';
     }
 
     function normalizeTaskDefinitions(input) {
@@ -257,6 +280,12 @@
         });
     }
 
+    function selectedModel(models, route) {
+        const primary = routePrimary(route);
+        const key = primary ? modelKey(primary) : '';
+        return models.find(model => modelKey(model) === key) || primary;
+    }
+
     function createCompactModelControl(taskId, models, route, save) {
         const selected = selectedModel(models, route);
         const button = el('button', 'ai-compact-model');
@@ -476,38 +505,192 @@
         });
     }
 
-    function selectedModel(models, route) {
-        const primary = routePrimary(route);
-        const key = primary ? modelKey(primary) : '';
-        return models.find(model => modelKey(model) === key) || primary;
+    function resolveTargetContext(route, models = []) {
+        const allModels = (Array.isArray(models) && models.length)
+            ? models
+            : (Array.isArray(root.ai?.models) ? root.ai.models : []);
+        const primary = routePrimary(route) || (root.ai?.cfg?.activeProfileId && root.ai?.cfg?.model
+            ? { profileId: root.ai.cfg.activeProfileId, modelId: root.ai.cfg.model }
+            : null);
+        const primaryKey = primary ? modelKey(primary) : '';
+        const target = allModels.find(item => modelKey(item) === primaryKey) || primary || null;
+        const pid = modelProfileId(target);
+        const mid = modelId(target) || text(root.ai?.cfg?.model).trim();
+        const profiles = Array.isArray(root.ai?.cfg?.profiles) ? root.ai.cfg.profiles : [];
+        const profileCfg = profiles.find(item => item && item.id === pid) || root.ai?.findProfile?.(pid) || null;
+        const provider = text(target?.provider || profileCfg?.provider || root.ai?.cfg?.provider || 'openai').trim() || 'openai';
+        const baseUrl = text(profileCfg?.baseUrl || target?.baseUrl || root.ai?.cfg?.baseUrl || '').trim();
+        const acpState = provider === 'acp' && pid ? root.acpClient?.getCachedRemoteState?.(pid) : null;
+        const pure = root.aiReasoningPure;
+        const customOverride = pure?.readModelReasoningOverride?.(safeStorage(), pid, mid) || null;
+        const resolved = pure?.resolveModelReasoningProfile?.({
+            provider,
+            protocol: provider,
+            baseUrl,
+            modelId: mid,
+            capabilities: target?.capabilities || {},
+            acpThoughtLevels: acpState?.thoughtLevels || null,
+            customOverride
+        }) || {
+            supported: true,
+            source: 'fallback',
+            sourceLabel: '\u901a\u7528\u6863\u4f4d',
+            paramStyle: 'effort',
+            options: DEPTHS
+        };
+        return {
+            profileId: pid,
+            modelId: mid,
+            model: target,
+            provider,
+            customOverride,
+            profile: resolved
+        };
     }
 
-    function reasoningMeta(value) {
-        return DEPTHS.find(item => item.value === normalizeReasoningDepth(value)) || DEPTHS[0];
+    function reasoningMeta(value, route = null, models = []) {
+        const current = normalizeReasoningDepth(value);
+        const pure = root.aiReasoningPure;
+        if (pure?.describeReasoningDepth) {
+            const profile = route ? resolveTargetContext(route, models).profile : null;
+            return pure.describeReasoningDepth(current, profile);
+        }
+        return DEPTHS.find(item => item.value === current)
+            || (EXTRA_FALLBACK_TOKENS.has(current)
+                ? { value: current, label: current, title: current, shortLabel: current, icon: 'psychology', cssTier: 'medium' }
+                : DEPTHS[0]);
+    }
+
+    function reasoningTriggerBadgeText(selected) {
+        const title = text(selected?.title || selected?.shortLabel || selected?.label).trim();
+        if (title === '\u5173\u95ed') return '\u4e0d\u63a8\u7406';
+        if (title.length <= 2) return `\u63a8\u7406${title}`;
+        return title.slice(0, 4);
+    }
+
+    function safeCssTier(selected, depth) {
+        const raw = text(selected?.cssTier || depth || 'auto').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+        return raw || 'auto';
     }
 
     function openReasoningMenu(route, models, save) {
-        const current = normalizeReasoningDepth(route?.reasoningDepth);
-        openQuickSheet('\u63a8\u7406\u5f3a\u5ea6', body => DEPTHS.forEach(depth => {
-            const option = el('button', `ai-reasoning-menu-item is-${depth.value}`);
-            option.type = 'button';
-            option.append(icon(depth.icon));
-            const labels = el('span', 'ai-task-model-labels');
-            labels.append(el('strong', '', depth.label), el('small', '', depth.title));
-            option.append(labels);
-            if (depth.value === current) option.append(icon('check'));
-            option.addEventListener('click', () => { closeQuickSheet(); save({ ...route, reasoningDepth: depth.value }); });
-            body.append(option);
-        }));
+        const activeRoute = route && typeof route === 'object' ? route : {};
+        const current = normalizeReasoningDepth(activeRoute.reasoningDepth);
+        let slot = null;
+        const renderSlot = () => {
+            if (!slot) return;
+            const ctx = resolveTargetContext(activeRoute, models);
+            const profile = ctx.profile;
+            const options = Array.isArray(profile?.options) && profile.options.length ? [...profile.options] : [...DEPTHS];
+            if (!options.some(item => item.value === current)) {
+                const extra = reasoningMeta(current, activeRoute, models);
+                options.push({
+                    ...extra,
+                    hint: '\u5f53\u524d\u5df2\u9009\uff08\u8be5\u6a21\u578b\u672a\u58f0\u660e\u6b64\u6863\u4f4d\uff0c\u5efa\u8bae\u5207\u6362\uff09'
+                });
+            }
+            const nodes = [];
+            const sourceBar = el('div', 'ai-reasoning-source-bar');
+            const modelTag = ctx.modelId ? `${compactModelName(ctx.model || { modelId: ctx.modelId })} \u00b7 ` : '';
+            sourceBar.append(
+                el('strong', '', `${modelTag}${profile.sourceLabel || '\u901a\u7528\u6863\u4f4d'}`),
+                ...(ctx.customOverride ? [el('span', 'ai-reasoning-source-badge', '\u5df2\u8986\u76d6')] : [])
+            );
+            nodes.push(sourceBar);
+
+            options.forEach(depth => {
+                const tier = safeCssTier(depth, depth.value);
+                const option = el('button', `ai-reasoning-menu-item is-${tier}`);
+                option.type = 'button';
+                option.dataset.reasoningValue = depth.value;
+                option.append(icon(depth.icon || 'psychology'));
+                const labels = el('span', 'ai-task-model-labels');
+                const subText = depth.description || depth.hint || depth.title || '';
+                labels.append(el('strong', '', depth.label), el('small', '', subText));
+                option.append(labels);
+                if (depth.value === current) option.append(icon('check'));
+                option.addEventListener('click', () => { closeQuickSheet(); save({ ...activeRoute, reasoningDepth: depth.value }); });
+                nodes.push(option);
+            });
+
+            const pure = root.aiReasoningPure;
+            if (pure && ctx.modelId) {
+                const customBox = el('details', 'ai-reasoning-custom-box');
+                if (ctx.customOverride) customBox.open = true;
+                const summary = el('summary', 'ai-reasoning-custom-summary');
+                summary.append(icon('tune'), el('span', '', '\u81ea\u5b9a\u4e49\u6b64\u6a21\u578b\u601d\u8003\u534f\u8bae\u4e0e\u6863\u4f4d'), icon('expand_more'));
+                const form = el('div', 'ai-reasoning-custom-form');
+
+                const styleField = el('label', 'ai-reasoning-custom-field');
+                styleField.append(el('span', '', '\u53c2\u6570\u534f\u8bae'));
+                const styleSelect = el('select', 'ai-reasoning-custom-select');
+                PARAM_STYLE_OPTIONS.forEach(([val, lbl]) => {
+                    const opt = el('option', '', lbl);
+                    opt.value = val;
+                    styleSelect.append(opt);
+                });
+                styleSelect.value = ctx.customOverride?.paramStyle || 'auto';
+                styleField.append(styleSelect);
+
+                const levelsField = el('label', 'ai-reasoning-custom-field');
+                levelsField.append(el('span', '', '\u53ef\u7528\u6863\u4f4d\uff08\u9017\u53f7\u5206\u9694\uff0c\u5982 minimal, low, medium, high, xhigh \u6216 4096, 16384\uff09'));
+                const levelsInput = el('input', 'ai-reasoning-custom-input');
+                levelsInput.type = 'text';
+                levelsInput.placeholder = 'minimal, low, medium, high, xhigh';
+                levelsInput.value = pure.formatCustomLevelsInput?.(ctx.customOverride?.levels || []) || '';
+                levelsField.append(levelsInput);
+
+                const actions = el('div', 'ai-reasoning-custom-actions');
+                const resetBtn = el('button', 'md-btn md-btn-text', '\u6062\u590d\u9ed8\u8ba4');
+                resetBtn.type = 'button';
+                resetBtn.addEventListener('click', () => {
+                    pure.writeModelReasoningOverride?.(safeStorage(), ctx.profileId, ctx.modelId, null);
+                    renderSlot();
+                    render();
+                });
+                const saveBtn = el('button', 'md-btn md-btn-tonal', '\u4fdd\u5b58\u8986\u76d6');
+                saveBtn.type = 'button';
+                saveBtn.addEventListener('click', () => {
+                    pure.writeModelReasoningOverride?.(safeStorage(), ctx.profileId, ctx.modelId, {
+                        paramStyle: styleSelect.value,
+                        levels: levelsInput.value
+                    });
+                    renderSlot();
+                    render();
+                });
+                actions.append(resetBtn, saveBtn);
+                form.append(styleField, levelsField, actions);
+                customBox.append(summary, form);
+                nodes.push(customBox);
+            }
+            slot.replaceChildren(...nodes);
+        };
+
+        openQuickSheet('\u63a8\u7406\u5f3a\u5ea6', body => {
+            slot = el('div', 'ai-reasoning-menu-slot');
+            body.append(slot);
+            renderSlot();
+            if (typeof root.addEventListener === 'function') {
+                const onAcpRemote = () => {
+                    if (slot && slot.isConnected === false) {
+                        root.removeEventListener?.('acp:remote-state', onAcpRemote);
+                        return;
+                    }
+                    renderSlot();
+                };
+                root.addEventListener('acp:remote-state', onAcpRemote);
+            }
+        });
     }
 
     function createReasoningControl(route, models, save) {
         const current = normalizeReasoningDepth(route?.reasoningDepth);
-        const selected = reasoningMeta(current);
-        const button = el('button', `ai-reasoning-trigger is-${current}`);
+        const selected = reasoningMeta(current, route, models);
+        const tier = safeCssTier(selected, current);
+        const button = el('button', `ai-reasoning-trigger is-${tier}`);
         button.type = 'button';
-        button.dataset.label = selected.title === '\u5173\u95ed' ? '\u4e0d\u63a8\u7406' : `\u63a8\u7406${selected.title}`;
-        button.append(icon(selected.icon));
+        button.dataset.label = reasoningTriggerBadgeText(selected);
+        button.append(icon(selected.icon || 'psychology'));
         button.setAttribute('aria-label', `\u63a8\u7406\u5f3a\u5ea6\uff1a${selected.label}`);
         button.addEventListener('click', () => openReasoningMenu(route, models, save));
         return button;

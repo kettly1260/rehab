@@ -80,7 +80,8 @@ module.exports = [
   // 2) R6 actualSets extraction (reps/weight/RPE), R7 priority scoring for pain feedback, R9 late-night logical date support, and R10 dynamic range parsing;
   // 3) R4-02 legacy record actualSets distinction (计划N组 vs 3/3组), R4-03 folded action constraints preservation (stopReason/discomfort) in truncations, R4-06 all-history prompt scope parsing, and R4-08 pre-send evidence alignment;
   // 4) Optional remote Antigravity ACP provider routing/discovery/form hooks in ai-* and advice-panel (heavy ACP runtime stays lazy in acp-bundle).
-  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '152.5 KB' },
+  // 5) 3-layer adaptive reasoning levels (ai-reasoning-pure.mjs: upstream ACP/OpenRouter/Gemini level extraction, protocol/family inference, and per-model custom override UI/plumbing).
+  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '163 KB' },
   // Rehab policy: parsePrescriptionDose partial-dose & rest-clause parsing, conditional precaution distinction, fromAiPayload confirmation guard, and mustKeep/routine uncapped retention.
   { name: 'rehab-policy', path: 'rehab-policy.js', limit: '13 KB' },
   { name: 'rehab-progression-pure', path: 'rehab-progression-pure.js', limit: '4 KB' },
@@ -130,5 +131,6 @@ module.exports = [
   { name: 'sync-bundle', path: ['backup.js', 'backup-import-pure.js', 'backup-ring-pure.js', 'sync.js', 'sync-pure.js', 'sync-ui.js', 'sync-adapters.js'], limit: '30 KB' },
   { name: 'voice-bundle', path: 'voice-*.js', limit: '12 KB' },
   { name: 'device-bundle', path: 'mi-scale-*.js', limit: '8 KB' },
-  { name: 'acp-bundle', path: ['acp-*.js', 'acp-*.mjs'], limit: '14 KB' }
+  // ACP bundle: lazy remote ACP protocol/client runtime, including native thought_level discovery, catalog persistence, and custom level switching.
+  { name: 'acp-bundle', path: ['acp-*.js', 'acp-*.mjs'], limit: '15 KB' }
 ];

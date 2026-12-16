@@ -20,7 +20,9 @@ Object.assign(ai, {
         return helper.buildReasoningOptions({
             provider: effective.provider,
             model: effective.model,
+            baseUrl: effective.baseUrl || '',
             capabilities: effective.capabilities || {},
+            customOverride: effective.customReasoningOverride || null,
             reasoningDepth: effective.reasoningDepth || 'auto',
             maxOutputTokens: maxTokens
         });
