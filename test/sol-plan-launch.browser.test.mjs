@@ -12,6 +12,23 @@ const origin = 'http://127.0.0.1:38273';
 const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.mjs': 'application/javascript',
     '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
+async function newSolContext(browser, unexpected = []) {
+    const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
+    await context.route('**/*', async (route) => {
+        const url = new URL(route.request().url());
+        const file = path.resolve(root, '.' + url.pathname);
+        if (url.origin !== origin || path.relative(root, file).startsWith('..')) {
+            if (['fetch', 'xhr'].includes(route.request().resourceType())) unexpected.push(url.origin);
+            return route.abort();
+        }
+        try {
+            const body = await readFile(file);
+            await route.fulfill({ body, contentType: mime[path.extname(file)] || 'application/octet-stream' });
+        } catch { await route.fulfill({ status: 404 }); }
+    });
+    return context;
+}
+
 async function openWorkout(context) {
     const p = await context.newPage();
     p.setDefaultTimeout(30000);
@@ -49,17 +66,7 @@ const snapshot = (p) => p.evaluate(() => ({
 test('Sol: real plan launch rechecks prescription after the lease; rejects stale actions without taking or losing a session', { timeout: 40000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {
-        const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
-        // Serve only local assets in the isolated context. Neither a listening server nor actual user storage is needed.
-        await context.route('**/*', async (route) => {
-            const url = new URL(route.request().url());
-            const file = path.resolve(root, '.' + url.pathname);
-            if (url.origin !== origin || !file.startsWith(root)) return route.abort();
-            try {
-                const body = await readFile(file);
-                await route.fulfill({ body, contentType: mime[path.extname(file)] || 'application/octet-stream' });
-            } catch { await route.fulfill({ status: 404 }); }
-        });
+        const context = await newSolContext(browser);
         const a = await openWorkout(context);
         await a.evaluate(async () => {
             const data = window.data;
@@ -224,6 +231,95 @@ test('Sol: real plan launch rechecks prescription after the lease; rejects stale
         assert.equal(clock.phase, 10);
         assert.ok([9, 10].includes(clock.left), JSON.stringify(clock));
         assert.equal(clock.display, String(clock.left));
+        await context.close();
+    } finally {
+        await browser.close();
+    }
+});
+
+test('Sol: local form value gates the real confirmation button and preserves the existing prescription', { timeout: 30000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const unexpected = [];
+        const context = await newSolContext(browser, unexpected);
+        const page = await context.newPage();
+        page.setDefaultTimeout(6000);
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.goto(origin + '/index.html');
+        await page.waitForFunction(() => window.data?._readyState === 'ready' && window.rehabV7 &&
+            typeof window.data.openPlanTodayAiSheet === 'function');
+        await page.evaluate(() => window.data.openPlanTodayAiSheet());
+        await page.waitForFunction(() => typeof window.dataPlanAi?.confirmPlanAiPlans === 'function' &&
+            window.data?._storageMode === 'idb', null, { timeout: 15000 });
+        await page.evaluate(async () => {
+            const { assessSchedule, readScheduleForm } = await import('/test/fixtures/sol-local-schedule.mjs');
+            const data = window.data;
+            const day = data.logicalDateKey();
+            data.closePlanAiSheet();
+            const spec = { mode: 'hold', sets: 1, reps: 1, work: 60, actionRest: 0, repRest: 0 };
+            data.db.dailyPlans = [
+                { id: 'fixture-rx-plan', date: day, type: 'rehab', source: 'manual', items: [
+                    { id: 'fixture-rx-task', name: '处方验收动作', prescriptionActionId: 'fixture-rx', status: 'todo', spec }
+                ] }
+            ];
+            await data.saveAndBackup();
+            data.previewPlanAiPlans([{ date: day, type: 'custom', items: [
+                { name: '多目标验收动作', category: 'main', spec, requiresUserConfirm: true }
+            ] }]);
+            const form = document.createElement('form');
+            form.id = 'sol-fixture-form';
+            form.innerHTML = `<label>可用分钟<input type="number" min="0" name="minutes:${day}"></label>
+                <input type="hidden" name="goal:strength" value="active">
+                <input type="hidden" name="goal:cardio" value="active">`;
+            document.querySelector('.plan-ai-preview').prepend(form);
+            // Only the fixture wires the form/goal assignments; the shipped preview renderer,
+            // collector, confirmation button, validation, and database writes are unchanged.
+            data.confirmPlanAiPlans = (force) => window.dataPlanAi.confirmPlanAiPlans.call(data, {
+                forceUserPlanOverwrite: force,
+                checkLocalSchedule(change) {
+                    const settings = readScheduleForm(new FormData(form));
+                    const planned = change.planned.map((plan) => plan.type !== 'custom' ? plan : ({
+                        ...plan, items: plan.items.map((item) => ({ ...item, goalIds: ['strength', 'cardio'] }))
+                    }));
+                    window.__solAssessment = assessSchedule({ ...change, planned }, settings);
+                    return window.__solAssessment;
+                }
+            });
+        });
+        const formMinutes = page.locator('#sol-fixture-form input[type="number"]');
+        const confirm = page.locator('[data-plan-ai-confirm-save]');
+        const risk = page.locator('[data-plan-ai-confirm-all]');
+        if (await risk.count()) await risk.check();
+        const plans = () => page.evaluate(async () => ({
+            inMemory: JSON.stringify(window.data.db.dailyPlans),
+            persisted: JSON.stringify((await window.storageIdb.get(window.data.DB_KEY))?.dailyPlans)
+        }));
+        const before = await plans();
+        assert.match(before.persisted, /fixture-rx-task/);
+        await formMinutes.fill('0');
+        await confirm.click();
+        const issue = page.locator('[data-plan-ai-preview-error]');
+        assert.equal(await issue.isVisible(), true);
+        assert.match(await issue.innerText(), /本批计划未保存/);
+        assert.deepEqual(await plans(), before, 'rejection cannot mutate memory or IndexedDB');
+        const denied = await page.evaluate(() => window.__solAssessment);
+        assert.deepEqual(denied.issues.map(({ code }) => code), ['zero_budget']);
+        assert.equal(Object.values(denied.daily)[0].exactSec, 120, JSON.stringify(denied));
+        await formMinutes.fill('2');
+        await confirm.click();
+        await page.waitForFunction(async () => {
+            const { data, storageIdb } = window;
+            return (await storageIdb.get(data.DB_KEY))?.dailyPlans.some((p) => !p.deleted && p.id !== 'fixture-rx-plan');
+        });
+        const passed = await page.evaluate(() => window.__solAssessment);
+        assert.equal(passed.ok, true);
+        assert.deepEqual(passed.goalSessions, { strength: 1, cardio: 1 });
+        assert.equal(Object.values(passed.daily)[0].exactSec, 120);
+        assert.deepEqual(JSON.parse((await plans()).persisted).find((p) => p.id === 'fixture-rx-plan'),
+            JSON.parse(before.persisted).find((p) => p.id === 'fixture-rx-plan'));
+        assert.deepEqual(errors, []);
+        assert.deepEqual(unexpected, []);
         await context.close();
     } finally {
         await browser.close();
