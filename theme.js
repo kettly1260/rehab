@@ -142,7 +142,10 @@ const theme = {
             try { data?.applyPickerThemeFromCache?.(); } catch {}
         };
         if (document.startViewTransition) {
-            document.startViewTransition(run);
+            const transition = document.startViewTransition(run);
+            // Rotation can cancel the animation without cancelling the theme
+            // update. Leave callback failures on updateCallbackDone/finished.
+            void transition?.ready?.catch(() => {});
         } else {
             run();
         }

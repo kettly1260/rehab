@@ -86,14 +86,15 @@ async function snapshot(page) {
     });
 }
 
-test('V7 semantic accent follows preset, custom seed, color mode and persistence', async () => {
+test('V7 semantic accent follows preset, custom seed, color mode and persistence', { timeout: 65000 }, async () => {
     const http = await startServer();
     const pw = loadPlaywright();
     const { browser } = await launchAuditBrowser(pw.chromium);
     try {
-        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', isMobile: true, hasTouch: true });
         const page = await context.newPage();
         const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
         page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
         await page.goto(`${http.base}/index.html#/today`, { waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'today', null, { timeout: 45000 });
@@ -137,6 +138,43 @@ test('V7 semantic accent follows preset, custom seed, color mode and persistence
         assert.equal(reloaded.v7Primary, reloaded.mdPrimary);
         assert.match(reloaded.stored, /d04a7a/i);
         assert.match(reloaded.stored, /"colorMode":"auto"/);
+
+        await page.setViewportSize({ width: 820, height: 1180 });
+        let arm = () => {};
+        const armed = new Promise((resolve) => { arm = () => resolve(undefined); });
+        await page.exposeFunction('__solThemeCallbackEntered', () => arm());
+        await page.evaluate(() => {
+            const state = /** @type {Window & { __solThemeCallbackEntered?: () => Promise<void>, __solReleaseTheme?: () => void, __solThemeFinished?: Promise<void> }} */ (window);
+            const nativeTransition = document.startViewTransition.bind(document);
+            document.startViewTransition = (callback) => {
+                if (typeof callback !== 'function') return nativeTransition(callback);
+                const transition = nativeTransition(async () => {
+                    await callback();
+                    await new Promise((resolve) => {
+                        state.__solReleaseTheme = () => resolve(undefined);
+                        void state.__solThemeCallbackEntered?.();
+                    });
+                });
+                state.__solThemeFinished = transition.finished;
+                return transition;
+            };
+            try {
+                theme.setPreset('blue');
+            } finally {
+                Reflect.deleteProperty(document, 'startViewTransition');
+            }
+        });
+        await armed;
+        await page.setViewportSize({ width: 1180, height: 820 });
+        await page.evaluate(async () => {
+            const state = /** @type {Window & { __solReleaseTheme?: () => void, __solThemeFinished?: Promise<void> }} */ (window);
+            if (!state.__solReleaseTheme || !state.__solThemeFinished) throw new Error('No native theme transition running');
+            state.__solReleaseTheme();
+            await state.__solThemeFinished;
+        });
+        const afterSkip = await snapshot(page);
+        assert.equal(afterSkip.v7Primary, afterSkip.mdPrimary);
+        assert.equal(afterSkip.v7Primary, blue.v7Primary);
         assert.deepEqual(errors, []);
 
         await context.close();
