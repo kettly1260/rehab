@@ -325,3 +325,39 @@ test('Sol: local form value gates the real confirmation button and preserves the
         await browser.close();
     }
 });
+
+test('Sol: real tabs serialize device settings without touching the legacy snapshot', { timeout: 15000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const context = await newSolContext(browser);
+        await context.route(origin + '/sol-settings-fixture', (route) => route.fulfill({
+            body: '<!doctype html><meta charset="utf-8"><title>Isolated storage</title>', contentType: 'text/html'
+        }));
+        const a = await context.newPage();
+        const b = await context.newPage();
+        await Promise.all([a.goto(origin + '/sol-settings-fixture'), b.goto(origin + '/sol-settings-fixture')]);
+        const importPath = '/src/features/profile/training-schedule-settings.js';
+        await a.evaluate(() => localStorage.setItem('legacy-sync-fixture', '{"weeklyGoalSessions":5}'));
+        const saveInTab = (page, minutes) => page.evaluate(async ({ importPath, minutes }) => {
+            const { saveTrainingScheduleSettings } = await import(importPath);
+            return saveTrainingScheduleSettings(localStorage, navigator.locks, 0, {
+                goals: [{ id: 'strength', state: 'active' }],
+                availability: [{ date: '2026-12-16', minutes }]
+            });
+        }, { importPath, minutes });
+        const results = await Promise.all([saveInTab(a, 0), saveInTab(b, 20)]);
+        assert.equal(results.filter((result) => result.ok).length, 1);
+        assert.equal(results.find((result) => !result.ok).reason, 'stale_revision');
+        await b.reload();
+        const output = await b.evaluate(async (importPath) => {
+            const { readTrainingScheduleSettings } = await import(importPath);
+            return { snapshot: readTrainingScheduleSettings(localStorage), legacy: JSON.parse(localStorage.getItem('legacy-sync-fixture')) };
+        }, importPath);
+        assert.equal(output.snapshot.state, 'ready');
+        assert.deepEqual(output.snapshot.settings, results.find((result) => result.ok).settings);
+        assert.deepEqual(output.legacy, { weeklyGoalSessions: 5 });
+        await context.close();
+    } finally {
+        await browser.close();
+    }
+});

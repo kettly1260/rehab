@@ -48,17 +48,20 @@ function runLocalSchedule(form, settings = {}) {
   ctx.setPlanAiPreviewIssue = (message) => { ctx.scheduleIssue = message; };
   ctx.previewPlanAiPlans = (_plans, options) => { ctx.scheduleIssue = options.issue?.message; };
   ctx.save = () => { ctx.saveCount = (ctx.saveCount || 0) + 1; };
-  let assessment;
+  /** @type {ReturnType<typeof assessSchedule>[]} */
+  const assessments = [];
   const input = readScheduleForm(new URLSearchParams(form));
   api.confirmPlanAiPlans.call(ctx, {
     checkLocalSchedule(schedule) {
-      assessment = assessSchedule(schedule, input);
+      const assessment = assessSchedule(schedule, input);
+      assessments.push(assessment);
       return assessment;
     }
   });
   assert.equal(ctx.db.health.weeklyGoalSessions, 5);
   assert.ok(!Object.hasOwn(ctx.db.health, 'availability') && !Object.hasOwn(ctx.db.health, 'trainingGoals'));
-  assert.ok(assessment, ctx.scheduleIssue || 'the actual confirmation path reaches preflight');
+  const assessment = assessments[0];
+  assert.equal(assessments.length, 1, ctx.scheduleIssue || 'the actual confirmation path reaches preflight once');
   if (!assessment.ok) {
     assert.equal(ctx.saveCount, undefined);
     assert.equal(JSON.stringify(ctx.db), prior, 'no partial application');

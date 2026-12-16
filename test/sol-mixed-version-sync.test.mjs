@@ -12,7 +12,7 @@ const SETTINGS = 'settings-v1/events/';
 const copy = value => structuredClone(value);
 const NOW = Date.UTC(2026, 11, 16, 13);
 class FixtureDate extends Date {
-    constructor(...args) { super(...(args.length ? args : [NOW])); }
+    constructor(...args) { super(NOW); if (args.length) return Reflect.construct(Date, args, new.target); }
     static now() { return NOW; }
 }
 
@@ -87,6 +87,7 @@ const event = (device, id, field, value, parents = []) => ({
 });
 
 test('pre-Sol full backup drops pointer to a new shared-manifest entity but leaves isolated objects untouched', async () => {
+    /** @type {Map<string, any>} */
     const remote = new Map([['manifest.json', {
         schemaVersion: 4, entities: { trainingGoals: { lastTs: 10000, count: 1, windows: [10000] } }
     }]]);

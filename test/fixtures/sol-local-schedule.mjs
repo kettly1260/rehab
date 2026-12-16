@@ -64,6 +64,7 @@ export function assessSchedule({ dates, planned, before }, { goals, availability
       }
     }
     let lowerBoundSec = 0;
+    /** @type {number | null} */
     let exactSec = 0;
     for (const session of sessions.values()) {
       for (const id of session.goals) goalSessions[id] += 1;
