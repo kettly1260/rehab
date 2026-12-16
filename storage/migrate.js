@@ -473,6 +473,7 @@
                 return { ok: true, reason: '' };
             }
 
+            if (hasBackupAuthority(await readBackupState(dbKey))) return { ok: true, reason: '' };
             if (!window.migrateLegacyLocalRecords) await window.loadAppScript('storage/legacy-local-migration');
             return window.migrateLegacyLocalRecords(options, localAdapter, {
                 safeSet, largeKeys, stripInternalStorageFields, splitLargeCollections, hydrateLargeCollections,

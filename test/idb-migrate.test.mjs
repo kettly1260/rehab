@@ -194,6 +194,22 @@ test('lazy migration does not replay local data after another tab finishes durin
     assert.equal(localStorage.getItem('migration.failed'), null);
 });
 
+test('sealed recovery bypasses the optional legacy loader even on an old version', async () => {
+    const { appWindow, localStorage, storageIdb, storageMigrate } = loadStorageMigrate();
+    let loads = 0;
+    appWindow.loadAppScript = async () => { loads++; throw new Error('offline'); };
+    const saved = { __backupRecoveryRevision: 3 };
+    await storageIdb.set('rehab.db', saved);
+    localStorage.setItem('rehab.db', '{old malformed data');
+    const result = await storageMigrate.createAdapter({
+        dbKey: 'rehab.db', cfgKey: 'rehab.cfg', storageVersionKey: 'storageVersion',
+        migrationFailedKey: 'migration.failed', targetVersion: 4
+    });
+    assert.equal(result.mode, 'idb');
+    assert.equal(loads, 0);
+    assert.deepEqual(await storageIdb.get('rehab.db'), saved);
+});
+
 test('idb adapter persists advice chat when advice collection store is unavailable', async () => {
     const { localStorage, storageIdb, storageMigrate } = loadStorageMigrate();
     const initial = {
