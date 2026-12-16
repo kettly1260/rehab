@@ -365,6 +365,20 @@ test('AI advice prompt builds weight context before the lazy weight feature load
     assert.match(userContent, /72\.10 kg/);
 });
 
+test('AI advice sends mirrored body plans once and keeps distinct legacy plans', () => {
+    const { data } = loadCoachContextHarness({
+        adviceContexts: { diet: false, training: false, weight: true, goal: true }
+    });
+    data.db.health.bodyPlan = { desiredDurationDays: 5 };
+    data.db.health.weightPlan = { desiredDurationDays: 5 };
+    const prompt = () => data.buildAdviceMessages('请分析我的体重目标计划', 'test-model').find(message => message.role === 'user')?.content || '';
+    const shared = prompt();
+    assert.match(shared, /身体目标计划:{"desiredDurationDays":5}/);
+    assert.doesNotMatch(shared, /体重目标计划:/);
+    data.db.health.weightPlan = { desiredDurationDays: 14 };
+    assert.match(prompt(), /体重目标计划:{"desiredDurationDays":14}/);
+});
+
 test('AI advice auto context keeps plain weight questions focused', () => {
     const { data } = loadCoachContextHarness({
         adviceRange: 'month',

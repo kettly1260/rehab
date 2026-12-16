@@ -687,8 +687,10 @@ Object.assign(advicePanel, {
             const formatGoalPlans = () => {
                 const lines = [];
                 if (dietGoal && Object.keys(dietGoal).length) lines.push(`饮食目标:${JSON.stringify(dietGoal)}`);
-                if (bodyPlan && Object.keys(bodyPlan).length) lines.push(`身体目标计划:${JSON.stringify(bodyPlan)}`);
-                if (weightPlan && Object.keys(weightPlan).length) lines.push(`体重目标计划:${JSON.stringify(weightPlan)}`);
+                const body = bodyPlan && Object.keys(bodyPlan).length ? JSON.stringify(bodyPlan) : '';
+                const legacy = weightPlan && weightPlan !== bodyPlan && Object.keys(weightPlan).length ? JSON.stringify(weightPlan) : '';
+                if (body) lines.push(`身体目标计划:${body}`);
+                if (legacy && legacy !== body) lines.push(`体重目标计划:${legacy}`);
                 if (this.db?.health?.weeklyGoalSessions) lines.push(`每周训练目标:${this.db.health.weeklyGoalSessions}次`);
                 return lines.join('\n');
             };
