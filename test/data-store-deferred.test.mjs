@@ -47,7 +47,29 @@ test('deferred migration loads collection adapters and promotes storage after su
     assert.equal(result.ok, true);
     assert.deepEqual(harness.loaded, ['storage/idb-collections', 'storage/idb-advice-collections']);
     assert.equal(host._storageMode, 'idb');
-    assert.equal(harness.writes.length, 2);
+    assert.equal(harness.writes.length, 0, 'A clean tab must not replay its database or configuration after migration');
+});
+
+test('deferred migration does not replay a dirty snapshot over a newer tab', async () => {
+    const harness = loadDeferred();
+    harness.context.window.storageIdb = { get: async () => ({ lastModified: 10 }) };
+    harness.context.window.localStorage = { getItem: () => JSON.stringify({ lastModified: 12 }) };
+    const host = { DB_KEY: 'db', _dbDirty: true, db: { lastModified: 11 } };
+    await harness.api.runStorageMigration.call(host, { dbKey: 'db', targetVersion: 4 });
+    assert.equal(host._storageMode, 'idb');
+    assert.equal(host._dbWriteBlocked, true);
+    host._storage.flushSync('db', host.db);
+    await assert.rejects(host._storage.write('db', host.db), /请刷新/);
+    assert.equal(harness.writes.length, 0);
+});
+
+test('deferred migration still persists strictly newer in-memory edits', async () => {
+    const harness = loadDeferred();
+    harness.context.window.storageIdb = { get: async () => ({ lastModified: 10 }) };
+    harness.context.window.localStorage = { getItem: () => JSON.stringify({ lastModified: 11 }) };
+    const host = { DB_KEY: 'db', _dbDirty: true, db: { lastModified: 12 } };
+    await harness.api.runStorageMigration.call(host, { dbKey: 'db', targetVersion: 4 });
+    assert.deepEqual(harness.writes, [['db', host.db]]);
 });
 
 test('advice cold start merges recent records and initializes search lazily', async () => {

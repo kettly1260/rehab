@@ -472,7 +472,6 @@
             }
 
             const sourceDbRaw = localStorage.getItem(dbKey);
-            const sourceCfgRaw = localStorage.getItem(cfgKey);
             const sourceDb = stripInternalStorageFields(localAdapter.read(dbKey));
             const sourceCfg = localAdapter.read(cfgKey);
 
@@ -520,11 +519,7 @@
                 return { ok: true, reason: '' };
             } catch (e) {
                 const reason = e && e.message ? e.message : '未知迁移错误';
-                localStorage.setItem(migrationFailedKey, reason);
-                localStorage.removeItem(storageVersionKey);
-                try { await window.storageIdb.destroy(); } catch (_) {}
-                if (sourceDbRaw != null) try { localStorage.setItem(dbKey, sourceDbRaw); } catch {}
-                if (sourceCfgRaw != null) try { localStorage.setItem(cfgKey, sourceCfgRaw); } catch {}
+                if (Number(localStorage.getItem(storageVersionKey) || 0) < targetVersion) safeSet(migrationFailedKey, reason);
                 return { ok: false, reason: reason };
             }
         }

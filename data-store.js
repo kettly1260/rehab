@@ -716,9 +716,10 @@
         bindFlushHooks() {
             if (this._flushHooksBound || typeof window === 'undefined') return;
             this._flushHooksBound = true;
-            window.addEventListener('pagehide', () => this.flushSync());
+            const flushDirty = () => this._dbDirty && this.flushSync();
+            window.addEventListener('pagehide', flushDirty);
             document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'hidden') this.flushSync();
+                if (document.visibilityState === 'hidden') flushDirty();
             });
         },
 
@@ -749,6 +750,7 @@
         },
 
         save(options = {}) {
+            if (this._dbWriteBlocked) return;
             // Block empty-default writes while init is still pending or has failed (FIND-12).
             if (this._readyState === 'pending') {
                 window.errorBus?.event?.('storage', 'save:blocked-pending');

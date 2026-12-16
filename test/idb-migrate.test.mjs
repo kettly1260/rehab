@@ -117,6 +117,27 @@ test('local to idb migration validates split collection storage without extra fi
     assert.deepEqual(await storageIdb.get('rehab.db:advice'), db.health.aiAdviceChat);
 });
 
+test('a failing migration never erases IndexedDB or replays the original local snapshot', async () => {
+    const { localStorage, storageIdb, storageMigrate } = loadStorageMigrate();
+    const dbKey = 'rehab.db';
+    localStorage.setItem(dbKey, JSON.stringify({ lastModified: 10 }));
+    await storageIdb.set('existing', { id: 'already-saved' });
+    storageIdb.open = async () => {
+        localStorage.setItem(dbKey, JSON.stringify({ lastModified: 12 }));
+        localStorage.setItem('storageVersion', '4');
+        throw new Error('simulated concurrent migration failure');
+    };
+    const result = await storageMigrate.migrateLocalToIdb({
+        dbKey, cfgKey: 'rehab.cfg', storageVersionKey: 'storageVersion',
+        migrationFailedKey: 'migration.failed', targetVersion: 4
+    }, storageMigrate.createLocalAdapter({ dbKey }));
+    assert.equal(result.ok, false);
+    assert.equal(JSON.parse(localStorage.getItem(dbKey)).lastModified, 12);
+    assert.equal(localStorage.getItem('storageVersion'), '4');
+    assert.equal(localStorage.getItem('migration.failed'), null);
+    assert.deepEqual(await storageIdb.get('existing'), { id: 'already-saved' });
+});
+
 test('idb adapter persists advice chat when advice collection store is unavailable', async () => {
     const { localStorage, storageIdb, storageMigrate } = loadStorageMigrate();
     const initial = {
