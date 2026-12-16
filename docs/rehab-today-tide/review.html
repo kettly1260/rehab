@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>主题预览 · Rehab V3.x</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="today.css">
+  <link rel="stylesheet" href="appearance.css">
+  <script src="palette.js"></script>
+  <script src="appearance.js"></script>
+  <style>
+    body{padding:26px 3vw 40px;background:linear-gradient(135deg,var(--sky),var(--base) 52%,var(--sea)) fixed}
+    .reviewShell{max-width:1740px;margin:auto;display:grid;gap:clamp(18px,2.5vw,42px);grid-template-columns:355px minmax(0,1fr);align-items:start}
+    .studioPanel{position:sticky;top:22px;border-radius:25px;max-height:calc(100dvh - 44px);display:flex;flex-direction:column}
+    .samples{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:24px}
+    .reviewTitle{margin:3px 0 21px}
+    .reviewTitle h1{font-size:26px}
+    .reviewTitle p{font-size:13px;color:var(--dim);margin-top:6px}
+    figure{margin:0 auto;max-width:430px;width:100%;min-width:0}
+    figcaption{font-size:15px;font-weight:620;margin:0 0 9px 8px}
+    iframe{display:block;width:100%;height:720px;background:var(--base);border-radius:25px;border:1px solid var(--rim);box-shadow:0 10px 30px var(--shade)}
+    @media(max-width:860px){.reviewShell{display:block}.studioPanel{max-width:480px;margin:0 auto 26px;position:static;max-height:none}.reviewTitle{max-width:480px;margin-inline:auto}body{padding-top:12px}}
+  </style>
+</head>
+<body>
+  <div class="reviewShell">
+    <aside class="glass"></aside>
+    <div>
+      <div class="reviewTitle"><h1>Rehab · 主题预览</h1><p>同一套配色，六个使用场景。首页与五个组件样本均可操作，演示记录彼此独立。</p></div>
+      <div class="samples">
+        <figure><figcaption>今日</figcaption><iframe src="index.html" title="今日"></iframe></figure>
+        <figure><figcaption>训练执行</figcaption><iframe src="modules.html?view=workout" title="训练执行"></iframe></figure>
+        <figure><figcaption>记录图表</figcaption><iframe src="modules.html?view=records" title="记录图表"></iframe></figure>
+        <figure><figcaption>AI 教练</figcaption><iframe src="modules.html?view=ai-coach" title="AI 教练"></iframe></figure>
+        <figure><figcaption>我的</figcaption><iframe src="modules.html?view=profile" title="我的"></iframe></figure>
+        <figure><figcaption>Plan Studio</figcaption><iframe src="modules.html?view=studio" title="Plan Studio"></iframe></figure>
+      </div>
+    </div>
+  </div>
+  <script>window.TideStyle.initReview(document.querySelector('aside'));</script>
+</body>
+</html>

@@ -1,0 +1,3030 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rehab Plan Studio V3.0 — 林间晨露 · 个人健康与康复协同伴侣</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Rehab V3.0 Token Architecture: Organic Editorial (Light) & Nocturnal Botanical (Dark) */
+    .rehab-v3-proto {
+      --v3-bg: #f6f4ef;
+      --v3-surface: #fdfcfa;
+      --v3-subtle: #edeae2;
+      --v3-subtle-hover: #e5e1d7;
+      --v3-text: #1d2420;
+      --v3-muted: #646f68;
+      --v3-faint: #8e9891;
+      --v3-divider: rgba(29, 36, 32, 0.075);
+
+      --v3-rehab: #3a664d;
+      --v3-rehab-on: #ffffff;
+      --v3-rehab-soft: #dce8e0;
+      --v3-rehab-strong: #234231;
+
+      --v3-strength: #b56343;
+      --v3-strength-soft: #f3e2da;
+
+      --v3-fatloss: #4b6e84;
+      --v3-fatloss-soft: #dfeaee;
+
+      --v3-amber: #9e6b3b;
+      --v3-amber-soft: #f4e9d8;
+
+      --v3-danger: #a54e4e;
+      --v3-danger-soft: #f4e2e2;
+
+      --v3-shadow-card: 0 4px 20px rgba(29, 36, 32, 0.045);
+      --v3-shadow-float: 0 12px 32px rgba(29, 36, 32, 0.11);
+      --v3-focus: rgba(58, 102, 77, 0.35);
+
+      --v3-font-sans: Inter, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      --v3-font-serif: Georgia, "Songti SC", "Noto Serif SC", "STSong", serif;
+
+      font-family: var(--v3-font-sans);
+      background: var(--v3-bg);
+      color: var(--v3-text);
+      font-size: 14px;
+      line-height: 1.5;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .rehab-v3-proto[data-v3-theme="dark"] {
+      --v3-bg: #111513;
+      --v3-surface: #191f1b;
+      --v3-subtle: #232a25;
+      --v3-subtle-hover: #2b332d;
+      --v3-text: #edf1ee;
+      --v3-muted: #9faaa3;
+      --v3-faint: #758079;
+      --v3-divider: rgba(237, 241, 238, 0.08);
+
+      --v3-rehab: #7bc49b;
+      --v3-rehab-on: #0e2418;
+      --v3-rehab-soft: #1d392a;
+      --v3-rehab-strong: #cdebd9;
+
+      --v3-strength: #e08f6e;
+      --v3-strength-soft: #3a231a;
+
+      --v3-fatloss: #84b2ce;
+      --v3-fatloss-soft: #1e313d;
+
+      --v3-amber: #dfb17a;
+      --v3-amber-soft: #3b2d1d;
+
+      --v3-danger: #e19191;
+      --v3-danger-soft: #3f2121;
+
+      --v3-shadow-card: 0 6px 24px rgba(0, 0, 0, 0.24);
+      --v3-shadow-float: 0 14px 34px rgba(0, 0, 0, 0.42);
+      --v3-focus: rgba(123, 196, 155, 0.36);
+    }
+
+    .v3-serif {
+      font-family: var(--v3-font-serif);
+      letter-spacing: -0.015em;
+    }
+
+    .v3-card {
+      background: var(--v3-surface);
+      border-radius: 24px;
+      box-shadow: var(--v3-shadow-card);
+    }
+
+    .v3-tonal {
+      background: var(--v3-subtle);
+      border-radius: 18px;
+    }
+
+    .v3-pill-btn {
+      min-height: 44px;
+      padding: 0 18px;
+      border-radius: 999px;
+      border: 0;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 140ms ease, background-color 140ms ease;
+    }
+    .v3-pill-btn:active { transform: scale(0.97); }
+    .v3-pill-primary { background: var(--v3-rehab); color: var(--v3-rehab-on); }
+    .v3-pill-subtle { background: var(--v3-subtle); color: var(--v3-text); }
+    .v3-pill-soft { background: var(--v3-rehab-soft); color: var(--v3-rehab-strong); }
+
+    .v3-chip {
+      min-height: 34px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 0;
+      background: var(--v3-subtle);
+      color: var(--v3-muted);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+    .v3-chip.is-active {
+      background: var(--v3-rehab);
+      color: var(--v3-rehab-on);
+    }
+
+    .v3-seg {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      padding: 4px;
+      border-radius: 999px;
+      background: var(--v3-subtle);
+      gap: 4px;
+    }
+    .v3-seg-btn {
+      min-height: 36px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--v3-muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: all 140ms ease;
+    }
+    .v3-seg-btn.is-active {
+      background: var(--v3-surface);
+      color: var(--v3-text);
+      box-shadow: 0 2px 8px rgba(29, 36, 32, 0.06);
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    select:focus-visible {
+      outline: 3px solid var(--v3-focus);
+      outline-offset: 2px;
+    }
+
+    /* Responsive Viewport Frames */
+    .v3-vp-320 {
+      width: 320px;
+      height: min(650px, calc(100vh - 114px));
+      min-height: 520px;
+      max-width: 100%;
+      margin-inline: auto;
+      border-radius: 28px;
+      box-shadow: 0 24px 60px rgba(29, 36, 32, 0.16);
+      border: 5px solid rgba(29, 36, 32, 0.14);
+    }
+    .v3-vp-320 .v3-main-pad { padding: 14px 14px 86px 14px; }
+    .v3-vp-320 .v3-header-pad { padding: 14px 14px 6px 14px; }
+
+    .v3-vp-360 {
+      width: 360px;
+      height: min(690px, calc(100vh - 114px));
+      min-height: 540px;
+      max-width: 100%;
+      margin-inline: auto;
+      border-radius: 32px;
+      box-shadow: 0 24px 60px rgba(29, 36, 32, 0.16);
+      border: 6px solid rgba(29, 36, 32, 0.14);
+    }
+
+    .v3-vp-390 {
+      width: 390px;
+      height: min(740px, calc(100vh - 114px));
+      min-height: 560px;
+      max-width: 100%;
+      margin-inline: auto;
+      border-radius: 34px;
+      box-shadow: 0 24px 60px rgba(29, 36, 32, 0.16);
+      border: 6px solid rgba(29, 36, 32, 0.14);
+    }
+
+    .v3-vp-1280 {
+      width: 1280px;
+      max-width: 100%;
+      height: min(760px, calc(100vh - 114px));
+      min-height: 580px;
+      margin-inline: auto;
+      border-radius: 24px;
+      box-shadow: 0 20px 56px rgba(29, 36, 32, 0.14);
+      border: 1px solid var(--v3-divider);
+    }
+
+    .v3-main-pad { padding: 16px 20px 92px 20px; }
+    .v3-header-pad { padding: 16px 20px 8px 20px; }
+    .v3-vp-1280 .v3-main-pad { padding: 26px 34px 36px 34px; }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { scrollbar-width: none; }
+
+    @keyframes v3SheetIn {
+      from { transform: translateY(18px); opacity: 0.72; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .v3-sheet-anim { animation: v3SheetIn 200ms cubic-bezier(0.2, 0.85, 0.2, 1); }
+  </style>
+</head>
+<body class="bg-[var(--background,#ebe8df)] text-[var(--foreground,#1d2420)] antialiased m-0 p-0">
+  <!-- Minimalist Reviewer Toolbar -->
+  <div class="sticky top-0 z-40 border-b border-[var(--border,rgba(29,36,32,0.12))] bg-[var(--card,#f9f7f2)]/95 backdrop-blur px-3 py-2">
+    <div class="max-w-[1320px] mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="inline-flex items-center justify-center px-2.5 h-7 rounded-full bg-[var(--primary,#3a664d)] text-[var(--primary-foreground,#ffffff)] text-xs font-bold shrink-0">V3.0</span>
+        <div class="min-w-0">
+          <div class="text-sm font-semibold truncate">Rehab V3.0 · 林间晨露 Organic Editorial（消费级健康体验重塑）</div>
+          <div class="text-xs text-[var(--muted-foreground,#646f68)] truncate">无框线呼吸感 · 4 问答首屏 · 真实时长核算 · 8 状态处方保护 · 教练式 AI 审阅</div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 text-xs">
+        <a href="./visual_directions_exploration.html" class="px-2.5 py-1.5 rounded-full border border-[var(--border,rgba(29,36,32,0.16))] bg-[var(--background,#ffffff)] font-semibold hover:opacity-85" style="text-decoration:none; color:inherit;">3 套视觉方向对比</a>
+        <div class="inline-flex rounded-full border border-[var(--border,rgba(29,36,32,0.16))] bg-[var(--background,#ffffff)] p-0.5" role="group" aria-label="视口宽度切换">
+          <button type="button" data-vp="320" class="vp-btn px-2 py-1 rounded-full font-medium transition">320px</button>
+          <button type="button" data-vp="360" class="vp-btn px-2 py-1 rounded-full font-medium transition">360px</button>
+          <button type="button" data-vp="390" class="vp-btn px-2 py-1 rounded-full font-medium transition">390px</button>
+          <button type="button" data-vp="1280" class="vp-btn px-2 py-1 rounded-full font-medium transition">1280px</button>
+        </div>
+        <button type="button" id="btnToggleTheme" class="px-2.5 py-1.5 rounded-full border border-[var(--border,rgba(29,36,32,0.16))] bg-[var(--background,#ffffff)] font-medium">深林暗色：关</button>
+        <select id="simStateSelect" class="px-2.5 py-1.5 rounded-full border border-[var(--border,rgba(29,36,32,0.16))] bg-[var(--background,#ffffff)] font-medium outline-none cursor-pointer" aria-label="状态模拟">
+          <option value="normal">正常健康态</option>
+          <option value="rx_over_budget">处方本身超预算</option>
+          <option value="loading">智能编排加载中</option>
+          <option value="offline">离线 / 校验拦截</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Device Frame -->
+  <div class="py-3 px-1 sm:px-4">
+    <div id="v3Frame" class="rehab-v3-proto v3-vp-360 transition-all duration-200" data-v3-theme="light">
+      <div id="v3Shell" class="flex-1 flex min-h-0 relative">
+        <!-- Desktop Left Sidebar (1280px only) -->
+        <aside id="v3DesktopRail" class="hidden shrink-0 w-56 p-5 flex-col justify-between" style="border-right: 1px solid var(--v3-divider); background: var(--v3-surface);"></aside>
+
+        <!-- Main Column -->
+        <div class="flex-1 flex flex-col min-w-0 min-h-0 relative">
+          <!-- Serene Top Header -->
+          <header id="v3TopHeader" class="v3-header-pad flex items-center justify-between gap-2 shrink-0"></header>
+
+          <!-- Main Scrollable Canvas -->
+          <main id="v3Main" class="flex-1 overflow-y-auto v3-main-pad no-scrollbar"></main>
+
+          <!-- Floating Consumer Bottom Tab Bar (Mobile / Tablet) -->
+          <nav id="v3BottomNav" class="absolute bottom-3 left-3 right-3 z-20 rounded-full px-2 py-1.5 grid grid-cols-4 gap-1" style="background: color-mix(in srgb, var(--v3-surface) 90%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: var(--v3-shadow-float);" aria-label="主导航"></nav>
+        </div>
+      </div>
+
+      <!-- Bottom Sheet Drawer -->
+      <div id="v3SheetBackdrop" class="hidden absolute inset-0 z-40 flex items-end justify-center" style="background: rgba(18, 24, 21, 0.48);" role="dialog" aria-modal="true">
+        <div id="v3SheetCard" class="v3-sheet-anim w-full max-w-[540px] rounded-t-3xl p-5 max-h-[86%] overflow-y-auto no-scrollbar" style="background: var(--v3-surface); color: var(--v3-text); box-shadow: 0 -10px 40px rgba(0,0,0,0.18);"></div>
+      </div>
+
+      <!-- Quiet Floating Toast -->
+      <div id="v3Toast" class="hidden absolute bottom-20 left-4 right-4 max-w-[420px] mx-auto z-50 rounded-full px-4 py-2.5 flex items-center justify-between gap-3" style="background: #1d2420; color: #f6f4ef; box-shadow: var(--v3-shadow-float);" role="status" aria-live="polite">
+        <span id="v3ToastMsg" class="text-xs font-medium leading-snug"></span>
+        <button type="button" id="v3ToastUndoBtn" class="hidden text-xs font-bold shrink-0 px-3 py-1 rounded-full" style="background: #f6f4ef; color: #1d2420;">撤销</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      function escapeHtml(value) {
+        return String(value ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function svgIcon(name, cls = 'w-4 h-4') {
+        const paths = {
+          sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+          calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/>',
+          target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+          sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/>',
+          play: '<polygon points="7 4 19 12 7 20 7 4"/>',
+          check: '<path d="M20 6 9 17l-5-5"/>',
+          chevronRight: '<path d="m9 18 6-6-6-6"/>',
+          chevronDown: '<path d="m6 9 6 6 6-6"/>',
+          x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+          plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+          shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+          eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+          lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+          trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>',
+          restore: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+          edit: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+          sliders: '<line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/>'
+        };
+        return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="${escapeHtml(cls)} shrink-0" aria-hidden="true">${paths[name] || paths.sparkles}</svg>`;
+      }
+
+      // Bespoke Minimalist Line-Art Movement Illustrations for Action Detail Sheet
+      function renderMovementSketch(item) {
+        const n = item?.name || '';
+        const strokeColor = item?.goals?.includes('strength') && !item?.goals?.includes('rehab') ? 'var(--v3-strength)' : 'var(--v3-rehab)';
+        let figure = '';
+        if (/臀桥/.test(n)) {
+          figure = `
+            <line x1="24" y1="76" x2="216" y2="76" stroke="var(--v3-faint)" stroke-width="1.5" stroke-dasharray="3 4"/>
+            <path d="M52 74 Q82 74 114 48 Q138 34 156 54 L168 74" fill="none" stroke="${strokeColor}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="46" cy="68" r="7" fill="none" stroke="${strokeColor}" stroke-width="2.5"/>
+            <path d="M150 48 L184 32" fill="none" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round" opacity="0.6"/>
+          `;
+        } else if (/内收|腿屈伸|TKE|螃蟹/.test(n)) {
+          figure = `
+            <line x1="24" y1="76" x2="216" y2="76" stroke="var(--v3-faint)" stroke-width="1.5" stroke-dasharray="3 4"/>
+            <circle cx="52" cy="54" r="7" fill="none" stroke="${strokeColor}" stroke-width="2.5"/>
+            <path d="M62 58 L128 60 L182 40" fill="none" stroke="${strokeColor}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M128 60 L176 72" fill="none" stroke="${strokeColor}" stroke-width="2.5" stroke-linecap="round" opacity="0.55"/>
+          `;
+        } else if (/划船|推举|俯卧撑/.test(n)) {
+          figure = `
+            <line x1="24" y1="76" x2="216" y2="76" stroke="var(--v3-faint)" stroke-width="1.5" stroke-dasharray="3 4"/>
+            <circle cx="104" cy="30" r="7" fill="none" stroke="${strokeColor}" stroke-width="2.5"/>
+            <path d="M106 38 L106 60 L82 74 M106 60 L132 74 M106 46 L142 36" fill="none" stroke="${strokeColor}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="138" y="31" width="12" height="10" rx="3" fill="none" stroke="${strokeColor}" stroke-width="2.2"/>
+          `;
+        } else {
+          figure = `
+            <line x1="24" y1="76" x2="216" y2="76" stroke="var(--v3-faint)" stroke-width="1.5" stroke-dasharray="3 4"/>
+            <circle cx="120" cy="24" r="7" fill="none" stroke="${strokeColor}" stroke-width="2.5"/>
+            <path d="M120 33 L120 54 L96 74 M120 54 L144 74 M96 42 Q120 34 144 42" fill="none" stroke="${strokeColor}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          `;
+        }
+        return `
+          <div class="v3-tonal p-3 flex items-center justify-center">
+            <svg viewBox="0 0 240 90" class="w-full max-w-[240px] h-[78px]" aria-hidden="true">${figure}</svg>
+          </div>
+        `;
+      }
+
+      const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+      function buildFutureSevenDays(baseDate = new Date()) {
+        const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+        const startMonOffset = (start.getDay() + 6) % 7;
+        const startMonday = new Date(start);
+        startMonday.setDate(start.getDate() - startMonOffset);
+
+        const list = [];
+        for (let i = 0; i < 7; i += 1) {
+          const dt = new Date(start);
+          dt.setDate(start.getDate() + i);
+          const y = dt.getFullYear();
+          const m = String(dt.getMonth() + 1).padStart(2, '0');
+          const d = String(dt.getDate()).padStart(2, '0');
+          const dow = dt.getDay();
+          const curMonOffset = (dow + 6) % 7;
+          const curMonday = new Date(dt);
+          curMonday.setDate(dt.getDate() - curMonOffset);
+          const isNextWeek = curMonday.getTime() > startMonday.getTime();
+          const baseWeekLabel = WEEKDAY_NAMES[dow];
+          list.push({
+            offset: i,
+            key: `${y}-${m}-${d}`,
+            label: isNextWeek ? `下${baseWeekLabel}` : baseWeekLabel,
+            shortLabel: baseWeekLabel.replace('周', ''),
+            dateText: `${m}/${d}`,
+            dow,
+            isWeekend: dow === 0 || dow === 6,
+            isToday: i === 0
+          });
+        }
+        return list;
+      }
+
+      const GOAL_META_COLORS = {
+        rehab: { color: 'var(--v3-rehab)', soft: 'var(--v3-rehab-soft)', name: '运动康复' },
+        strength: { color: 'var(--v3-strength)', soft: 'var(--v3-strength-soft)', name: '力量训练' },
+        fat_loss: { color: 'var(--v3-fatloss)', soft: 'var(--v3-fatloss-soft)', name: '减脂管理' },
+        cardio: { color: 'var(--v3-fatloss)', soft: 'var(--v3-fatloss-soft)', name: '有氧心肺' },
+        mobility: { color: 'var(--v3-rehab)', soft: 'var(--v3-rehab-soft)', name: '柔韧活动' },
+        core_posture: { color: 'var(--v3-strength)', soft: 'var(--v3-strength-soft)', name: '核心稳定' }
+      };
+
+      const GOAL_PRESET_CATALOG = [
+        { id: 'rehab', name: '运动康复', shortLabel: '康复', phase: '髌股关节稳定与髋控制', constraint: '按康复师当前有效处方执行；watch 动作保留观察不加量', sessionMinutes: 20, weeklySessions: 4, preferredOffsets: [0, 1, 3, 5] },
+        { id: 'strength', name: '力量训练', shortLabel: '力量', phase: '基础肌力与上下肢平衡', constraint: '优先复用康复期臀髋动作，不连续两天安排高负荷下肢', sessionMinutes: 15, weeklySessions: 3, preferredOffsets: [0, 1, 3] },
+        { id: 'fat_loss', name: '减脂管理', shortLabel: '减脂', phase: '温和消耗与饮食配合', constraint: '以低冲击有氧配合 1850 kcal 营养目标，不机械叠加高冲击训练', sessionMinutes: 15, weeklySessions: 2, preferredOffsets: [2, 4] },
+        { id: 'cardio', name: '有氧心肺', shortLabel: '有氧', phase: '低冲击心肺耐力', constraint: '可选椭圆机、快走或固定单车，与减脂共享真实有氧时长', sessionMinutes: 25, weeklySessions: 2, preferredOffsets: [4, 6] },
+        { id: 'mobility', name: '关节活动度', shortLabel: '活动度', phase: '胸椎与髋关节柔韧', constraint: '融入热身与练后放松，保持无痛角度范围', sessionMinutes: 10, weeklySessions: 3, preferredOffsets: [0, 2, 5] },
+        { id: 'core_posture', name: '核心与体态', shortLabel: '核心', phase: '骨盆与躯干稳定性', constraint: '与臀桥及骨盆控制动作协同计入贡献', sessionMinutes: 10, weeklySessions: 3, preferredOffsets: [1, 3, 5] }
+      ];
+
+      const RX_STATUS_META = {
+        active: { label: '有效处方', short: '康复师处方', desc: '当前有效处方，正常纳入日程编排', tone: 'rehab' },
+        new: { label: '康复师新排', short: '康复师新排', desc: '复诊新加入的动作，作为有效处方正常执行', tone: 'rehab' },
+        continued: { label: '继续执行', short: '延续处方', desc: '康复师要求继续保留，保护来源与原剂量', tone: 'rehab' },
+        progressed: { label: '已调进阶', short: '处方进阶', desc: '康复师已提升阶段目标剂量', tone: 'rehab' },
+        watch: { label: '观察执行', short: '观察可执行', desc: '可以正常执行！遵守观察提示，AI 不自动进阶加量', tone: 'fatloss' },
+        paused: { label: '当前暂停', short: '当前暂停', desc: '等待最新指令（非永久禁用，可随时随复诊恢复）', tone: 'muted' },
+        stopped: { label: '明确停做', short: '当前停做', desc: '康复师当前停做，AI 不自动安排；复诊恢复可更新版本', tone: 'danger' },
+        dropped: { label: '已移出处方', short: '已移出', desc: '已从当前有效处方移出，保留历史记录', tone: 'muted' }
+      };
+
+      const SET_REST_PRESETS = [5, 10, 15, 20, 30, 45, 60, 90];
+      const ACTION_REST_PRESETS = [0, 10, 15, 20, 30, 45, 60, 90];
+
+      function createInitialState() {
+        const futureDays = buildFutureSevenDays();
+        const [d0, d1, d2, d3, d4, d5, d6] = futureDays;
+
+        const mapGoalOffsets = (goal) => ({
+          ...goal,
+          enabled: true,
+          preferredDays: (goal.preferredOffsets || [0, 2, 4]).map((off) => futureDays[off].dow)
+        });
+
+        const prescriptions = [
+          { rxId: 'rx-1', name: '晨间刷子轻抚阔筋膜张肌', status: 'active', version: 'v2.2', originDoseText: '双侧 2 组 × 45 秒', latestDoseText: '双侧 2 组 × 45 秒', note: '晨间轻抚脱敏，今日已完成' },
+          { rxId: 'rx-2', name: '按压腹股沟同时腿屈伸', status: 'active', version: 'v2.2', missingDose: true, originDoseText: '处方单仅登记动作名，缺组数与次数', latestDoseText: '等待按医嘱手动补齐', note: 'AI 绝不编造推荐次数' },
+          { rxId: 'rx-3', name: '骨盆内收夹砖臀桥', status: 'new', version: 'v2.2', originDoseText: '3 组 × 10 次 · 保持 5 秒', latestDoseText: '3 组 × 10 次 · 保持 5 秒', note: '最新复诊新增，同时服务康复与力量' },
+          { rxId: 'rx-4', name: '侧卧髋伸直曲腿内收活动', status: 'continued', version: 'v2.1', originDoseText: '双侧 3 组 × 12 次 · 节奏 4 秒', latestDoseText: '双侧 3 组 × 12 次 · 节奏 4 秒', note: '延续处方，您已锁定练内顺位' },
+          { rxId: 'rx-5', name: '单腿臀桥（慢速控制）', status: 'watch', version: 'v2.1', originDoseText: '双侧 2 组 × 8 次', latestDoseText: '双侧 2 组 × 8 次（观察不加量）', watchCondition: '若左膝前侧有牵扯感，立即退回双腿臀桥', note: 'watch 状态仍可执行' },
+          { rxId: 'rx-6', name: '弹力带终端伸膝（TKE）', status: 'new', prevStatus: 'paused', version: 'v2.2', originDoseText: '曾为暂停 (v2.0)', latestDoseText: '双侧 3 组 × 12 次 · 保持 2 秒', note: '康复师复诊已恢复此动作，不被旧 paused 阻挡' },
+          {
+            rxId: 'rx-7',
+            name: '靠墙静蹲（角度进阶观察）',
+            status: 'progressed',
+            version: 'v2.2',
+            hasVersionConflict: true,
+            resolvedVersion: null,
+            conflictVersions: [
+              { id: 'v2.1', label: '上周三口头嘱咐 (v2.1)', doseText: '3 组 × 30 秒 · 微屈 30°（观察）', doseSets: 3, setSec: 30, rxStatus: 'watch' },
+              { id: 'v2.2', label: '昨日复诊纸质单 (v2.2)', doseText: '3 组 × 40 秒 · 微屈 35°（进阶）', doseSets: 3, setSec: 40, rxStatus: 'progressed' }
+            ],
+            originDoseText: '3 组 × 30 秒 · 微屈 30° (v2.1)',
+            latestDoseText: '检测到 v2.1 与 v2.2 冲突，请确认当前版本',
+            watchCondition: '保持膝盖不超过脚尖，无痛区间内执行',
+            note: '存在两条时间不同的康复师指令，由您确认生效版本'
+          },
+          { rxId: 'rx-8', name: '侧向弹力带螃蟹步', status: 'paused', version: 'v2.1', originDoseText: '双侧 2 组 × 10 步', latestDoseText: '当前暂停（可随复诊新处方恢复）', note: '非永久禁用标记' },
+          { rxId: 'rx-9', name: '跳跃弓步蹲', status: 'stopped', version: 'v2.2', originDoseText: '高冲击跳跃', latestDoseText: '康复师明确停做', note: '不可通过普通确认绕过' },
+          { rxId: 'rx-10', name: '旧版深度弓箭步蹲', status: 'dropped', version: 'v1.8', originDoseText: '3 组 × 10 次', latestDoseText: '已移出当前有效处方', note: '仅保留追溯记录' }
+        ];
+
+        const rxHistory = [
+          { version: 'v2.2', dateText: d0.dateText, summary: '新增骨盆内收夹砖臀桥；恢复 TKE 终端伸膝；靠墙静蹲提交进阶版本待核对' },
+          { version: 'v2.1', dateText: '7 天前', summary: '延续侧卧髋内收；单腿臀桥设为观察；暂停侧向螃蟹步' },
+          { version: 'v1.8', dateText: '14 天前', summary: '移出旧版深度弓箭步蹲；停做高冲击跳跃弓步蹲' }
+        ];
+
+        return {
+          tab: 'today', // 'today' | 'week' | 'goals' | 'review'
+          viewport: '360',
+          theme: 'light',
+          simState: 'normal',
+          bodyStatus: 'easy', // 'easy' | 'tired' | 'discomfort'
+          discomfortCatalog: ['左膝', '右膝', '左髋', '右髋', '腰背', '肩颈', '手腕', '脚踝'],
+          discomfortParts: ['左膝'],
+          discomfortFeeling: '轻微酸胀',
+          discomfortNote: '',
+          selectedDayKey: d0.key,
+          reviewMode: 'paged', // 'paged' | 'overview'
+          reviewIdx: 0,
+          reviewShowDoneCard: false,
+          coachPrompt: `${d0.label}控制在 30 分钟内，保留全部有效康复师处方，其他日期不动。`,
+          coachScope: 'day_only',
+          coachNotice: '',
+          createDraft: {
+            scope: 'week',
+            restMode: 'active_recovery',
+            prompt: `${d0.label}晚上只有 30 分钟，力量训练不要连续两天安排下肢，康复师安排的动作正常保留。`
+          },
+          activeSheet: null, // { type, payload }
+          showAdvancedDose: false,
+          restDraft: null,
+          purgeConfirmId: null,
+          undoSnapshot: null,
+          toastTimer: null,
+          toastUndo: null,
+          profileRev: 5,
+          goals: [
+            mapGoalOffsets(GOAL_PRESET_CATALOG[0]),
+            mapGoalOffsets(GOAL_PRESET_CATALOG[1]),
+            mapGoalOffsets(GOAL_PRESET_CATALOG[2])
+          ],
+          customGoalLibrary: [],
+          timeConfig: { weekdayCapMinutes: 40, weekendCapMinutes: 55 },
+          prescriptions,
+          rxHistory,
+          rules: [
+            { id: 'r1', ruleCategory: 'long_term', text: '工作日单日训练尽量不超过 40 分钟，周末不超过 55 分钟', enabled: true },
+            { id: 'r2', ruleCategory: 'long_term', text: '未经请求不新增高难度或高冲击非处方下肢动作', enabled: true },
+            { id: 'r3', ruleCategory: 'stage', text: `${d0.label}晚上时间紧，控制在 30 分钟以内`, enabled: true },
+            { id: 'r4', ruleCategory: 'temporary', text: '本周力量训练不连续两天安排下肢动作', enabled: true }
+          ],
+          ruleTrash: [
+            { id: 'r-old-1', ruleCategory: 'stage', text: '周末早晨只安排轻度拉伸（2 天前移除）', enabled: true, deletedAtLabel: '2 天前移除', daysLeft: 5 }
+          ],
+          weekDays: [
+            {
+              ...d0,
+              isRest: false,
+              budgetMin: 30,
+              goals: ['rehab', 'strength'],
+              items: [
+                {
+                  id: 'd0-done-0',
+                  rxId: 'rx-1',
+                  name: '晨间刷子轻抚阔筋膜张肌',
+                  phase: 'warmup',
+                  sourceKind: 'prescription',
+                  rxStatus: 'active',
+                  rxVersion: 'v2.2',
+                  rxOriginDose: '双侧 2 组 × 45 秒',
+                  doseSource: 'therapist',
+                  goals: ['rehab'],
+                  locked: false,
+                  done: true,
+                  dose: { mode: 'timed-set', sets: 2, setDurationSec: 45, sideMode: 'both-sequential', restBetweenSidesSec: 5, restAfterSetSec: 15, actionRestSec: 20 },
+                  reason: '今早已完成，计入已完成时长并受保护不被覆盖'
+                },
+                {
+                  id: 'd0-1',
+                  rxId: 'rx-2',
+                  name: '按压腹股沟同时腿屈伸',
+                  phase: 'warmup',
+                  sourceKind: 'prescription',
+                  rxStatus: 'active',
+                  rxVersion: 'v2.2',
+                  rxOriginDose: '处方单缺组数与次数',
+                  doseSource: 'pending_confirm',
+                  missingDose: true,
+                  goals: ['rehab'],
+                  locked: false,
+                  done: false,
+                  dose: { mode: 'manual-reps', sets: null, reps: null, sideMode: 'both-sequential', restBetweenSidesSec: 5, restAfterSetSec: 20, actionRestSec: 25 },
+                  reason: '处方缺次数，保留动作身份待按医嘱补充'
+                },
+                {
+                  id: 'd0-2',
+                  rxId: 'rx-3',
+                  name: '骨盆内收夹砖臀桥',
+                  phase: 'main',
+                  sourceKind: 'prescription',
+                  rxStatus: 'new',
+                  rxVersion: 'v2.2',
+                  rxOriginDose: '3 组 × 10 次 · 保持 5 秒',
+                  doseSource: 'therapist',
+                  goals: ['rehab', 'strength'],
+                  locked: false,
+                  done: false,
+                  dose: { mode: 'repeated-hold', sets: 3, reps: 10, holdSec: 5, sideMode: 'none', restBetweenRepsSec: 2, restAfterSetSec: 45, actionRestSec: 30 },
+                  reason: '康复师新排 · 同步助力力量，只执行 1 次'
+                },
+                {
+                  id: 'd0-3',
+                  rxId: 'rx-4',
+                  name: '侧卧髋伸直曲腿内收活动',
+                  phase: 'main',
+                  sourceKind: 'prescription',
+                  rxStatus: 'continued',
+                  rxVersion: 'v2.1',
+                  rxOriginDose: '双侧 3 组 × 12 次',
+                  doseSource: 'therapist',
+                  goals: ['rehab'],
+                  locked: true,
+                  done: false,
+                  dose: { mode: 'paced-reps', sets: 3, reps: 12, repDurationSec: 4, sideMode: 'both-sequential', restBetweenSidesSec: 10, restAfterSetSec: 45, actionRestSec: 30 },
+                  reason: '延续处方 · 您已锁定练内顺位'
+                },
+                {
+                  id: 'd0-4',
+                  rxId: 'rx-5',
+                  name: '单腿臀桥（慢速控制）',
+                  phase: 'main',
+                  sourceKind: 'prescription',
+                  rxStatus: 'watch',
+                  rxVersion: 'v2.1',
+                  rxOriginDose: '双侧 2 组 × 8 次',
+                  doseSource: 'therapist',
+                  goals: ['rehab'],
+                  locked: false,
+                  done: false,
+                  watchCondition: '观察提示：若左膝前侧有牵扯感，立即退回双腿臀桥',
+                  dose: { mode: 'manual-reps', sets: 2, reps: 8, sideMode: 'both-sequential', restBetweenSidesSec: 10, restAfterSetSec: 45, actionRestSec: 30 },
+                  reason: '观察执行 · 不自动进阶加量'
+                },
+                {
+                  id: 'd0-5',
+                  name: '单臂哑铃划船（支撑位）',
+                  phase: 'main',
+                  sourceKind: 'ai',
+                  rxStatus: 'none',
+                  doseSource: 'ai',
+                  goals: ['strength'],
+                  locked: false,
+                  done: false,
+                  dose: { mode: 'manual-reps', sets: 4, reps: 10, sideMode: 'both-sequential', restBetweenSidesSec: 15, restAfterSetSec: 60, actionRestSec: 30, load: { value: 10, unit: 'kg' } },
+                  reason: 'AI 建议的上肢拉力补充'
+                },
+                {
+                  id: 'd0-6',
+                  name: '泡沫轴放松大腿内侧与臀中肌',
+                  phase: 'cooldown',
+                  sourceKind: 'ai',
+                  rxStatus: 'none',
+                  doseSource: 'ai',
+                  goals: ['rehab'],
+                  locked: false,
+                  done: false,
+                  dose: { mode: 'timed-set', sets: 1, setDurationSec: 120, sideMode: 'both-sequential', restBetweenSidesSec: 10, restAfterSetSec: 15, actionRestSec: 20 },
+                  reason: 'AI 建议：练后肌筋膜放松'
+                }
+              ]
+            },
+            {
+              ...d1,
+              isRest: false,
+              budgetMin: 35,
+              goals: ['strength', 'rehab'],
+              overloadConflict: `与${d0.label}连续包含髋臀与下肢负荷`,
+              items: [
+                {
+                  id: 'd1-1',
+                  name: '弹力带髋外展（站姿微屈髋）',
+                  phase: 'main',
+                  sourceKind: 'ai',
+                  rxStatus: 'none',
+                  doseSource: 'ai',
+                  goals: ['strength', 'rehab'],
+                  locked: false,
+                  done: false,
+                  dose: { mode: 'paced-reps', sets: 3, reps: 15, repDurationSec: 3, sideMode: 'both-sequential', restBetweenSidesSec: 10, restAfterSetSec: 45, actionRestSec: 30 },
+                  reason: 'AI 建议 · 同时助力力量与康复'
+                },
+                {
+                  id: 'd1-2',
+                  name: '上斜哑铃推举（坐姿稳定核心）',
+                  phase: 'main',
+                  sourceKind: 'user',
+                  rxStatus: 'none',
+                  doseSource: 'user',
+                  goals: ['strength'],
+                  locked: true,
+                  done: false,
+                  dose: { mode: 'manual-reps', sets: 3, reps: 10, sideMode: 'none', restAfterSetSec: 75, actionRestSec: 30, load: { value: 12, unit: 'kg' } },
+                  reason: '您手动加入并锁定的上肢推力动作'
+                }
+              ]
+            },
+            {
+              ...d2,
+              isRest: false,
+              budgetMin: 30,
+              goals: ['fat_loss'],
+              items: [
+                {
+                  id: 'd2-1',
+                  name: '坡度快走（零膝冲击稳态）',
+                  phase: 'main',
+                  sourceKind: 'ai',
+                  rxStatus: 'none',
+                  doseSource: 'ai',
+                  goals: ['fat_loss'],
+                  locked: false,
+                  done: false,
+                  dose: { mode: 'timed-set', sets: 1, setDurationSec: 900, sideMode: 'none', restAfterSetSec: 0, actionRestSec: 0 },
+                  reason: '按您的减脂单次 15 分钟预算安排'
+                }
+              ]
+            },
+            {
+              ...d3,
+              isRest: false,
+              budgetMin: 40,
+              goals: ['rehab', 'strength'],
+              items: [
+                {
+                  id: 'd3-1',
+                  rxId: 'rx-6',
+                  name: '弹力带终端伸膝（TKE）',
+                  phase: 'main',
+                  sourceKind: 'prescription',
+                  rxStatus: 'new',
+                  rxVersion: 'v2.2',
+                  rxOriginDose: '双侧 3 组 × 12 次 · 保持 2 秒',
+                  doseSource: 'therapist',
+                  goals: ['rehab', 'strength'],
+                  locked: false,
+                  done: false,
+                  dose: { mode: 'repeated-hold', sets: 3, reps: 12, holdSec: 2, sideMode: 'both-sequential', restBetweenSidesSec: 10, restAfterSetSec: 45, actionRestSec: 30 },
+                  reason: '由原暂停状态经康复师 v2.2 新指令恢复'
+                },
+                {
+                  id: 'd3-2',
+                  name: '俯卧撑（双手撑高台防腰塌）',
+                  phase: 'main',
+                  sourceKind: 'ai',
+                  rxStatus: 'none',
+                  doseSource: 'ai',
+                  goals: ['strength'],
+                  locked: false,
+                  done: false,
+                  dose: { mode: 'manual-reps', sets: 3, reps: 12, sideMode: 'none', restAfterSetSec: 60, actionRestSec: 30 },
+                  reason: 'AI 建议的上肢推力补充'
+                }
+              ]
+            },
+            {
+              ...d4,
+              isRest: false,
+              budgetMin: 35,
+              goals: ['rehab', 'fat_loss'],
+              items: [
+                {
+                  id: 'd4-1',
+                  rxId: 'rx-7',
+                  name: '靠墙静蹲（角度进阶观察）',
+                  phase: 'main',
+                  sourceKind: 'prescription',
+                  rxStatus: 'progressed',
+                  rxVersion: 'v2.1 vs v2.2 待确认',
+                  rxOriginDose: '3 组 × 30 秒 · 微屈 30°',
+                  doseSource: 'therapist',
+                  hasVersionConflict: true,
+                  goals: ['rehab'],
+                  locked: false,
+                  done: false,
+                  watchCondition: '存在 v2.1 (30秒) 与 v2.2 (40秒) 冲突，请确认生效版本',
+                  dose: { mode: 'timed-set', sets: 3, setDurationSec: 30, sideMode: 'none', restAfterSetSec: 45, actionRestSec: 30 },
+                  reason: '检测到两条不同时间指令，待您选定'
+                },
+                {
+                  id: 'd4-2',
+                  name: '椭圆机低阻力稳态骑行（心率 125-135）',
+                  phase: 'main',
+                  sourceKind: 'ai',
+                  rxStatus: 'none',
+                  doseSource: 'ai',
+                  goals: ['fat_loss'],
+                  locked: false,
+                  done: false,
+                  dose: { mode: 'timed-set', sets: 1, setDurationSec: 900, sideMode: 'none', restAfterSetSec: 0, actionRestSec: 0 },
+                  reason: '按您的减脂 15 分钟预算安排'
+                }
+              ]
+            },
+            {
+              ...d5,
+              isRest: false,
+              budgetMin: 45,
+              goals: ['rehab'],
+              items: [
+                {
+                  id: 'd5-1',
+                  rxId: 'rx-3',
+                  name: '骨盆内收夹砖臀桥',
+                  phase: 'main',
+                  sourceKind: 'prescription',
+                  rxStatus: 'continued',
+                  rxVersion: 'v2.2',
+                  rxOriginDose: '3 组 × 10 次 · 保持 5 秒',
+                  doseSource: 'therapist',
+                  goals: ['rehab', 'strength'],
+                  locked: false,
+                  done: false,
+                  dose: { mode: 'repeated-hold', sets: 3, reps: 10, holdSec: 5, sideMode: 'none', restBetweenRepsSec: 2, restAfterSetSec: 45, actionRestSec: 30 },
+                  reason: '本周第 2 次巩固，同时助力康复与力量'
+                }
+              ]
+            },
+            {
+              ...d6,
+              isRest: true,
+              budgetMin: 0,
+              goals: [],
+              items: []
+            }
+          ],
+          changeSet: {
+            affectedDays: [`${d0.label} ${d0.dateText}`, `${d1.label} ${d1.dateText}`, `${d3.label} ${d3.dateText}`],
+            untouchedDays: [`${d2.label}`, `${d4.label}`, `${d5.label}`, `${d6.label}`],
+            items: [
+              {
+                changeId: 'chg-1',
+                op: 'dose-change',
+                opLabel: '调轻组数',
+                dayKey: d0.key,
+                dayLabel: `${d0.label} ${d0.dateText}`,
+                targetName: '单臂哑铃划船（支撑位）',
+                sourceKind: 'ai',
+                isPrescription: false,
+                isLocked: false,
+                isDone: false,
+                hasClinicalRestriction: false,
+                riskLevel: 'low',
+                coachSentence: `我保留了你${d0.label}的全部有效康复师处方。为了把总训练控制在 30 分钟以内，我建议先将非处方的「单臂哑铃划船」从 4 组调轻到 2 组。`,
+                beforeText: '双侧 4 组 × 10 次 · 组休 60s（约 10m）',
+                afterText: '双侧 2 组 × 10 次 · 组休 45s（约 5m）',
+                deltaMin: -5,
+                affectedGoals: ['strength'],
+                editableDose: { sets: 2, reps: 10 },
+                decision: 'pending',
+                prefScope: 'once'
+              },
+              {
+                changeId: 'chg-2',
+                op: 'remove',
+                opLabel: '改为可选',
+                dayKey: d0.key,
+                dayLabel: `${d0.label} ${d0.dateText}`,
+                targetName: '泡沫轴放松大腿内侧与臀中肌',
+                sourceKind: 'ai',
+                isPrescription: false,
+                isLocked: false,
+                isDone: false,
+                hasClinicalRestriction: false,
+                riskLevel: 'low',
+                coachSentence: `为了让你${d0.label}不赶时间，我建议把非处方的练后泡沫轴松解移出正式计时，你可以改为睡前轻松滚动几分钟。`,
+                beforeText: `${d0.label}练后泡沫轴松解（约 4m）`,
+                afterText: `移出${d0.label}正式必做计时，改为练后自由拉伸`,
+                deltaMin: -4,
+                affectedGoals: ['rehab'],
+                editableDose: null,
+                decision: 'pending',
+                prefScope: 'once'
+              },
+              {
+                changeId: 'chg-3',
+                op: 'reorder',
+                opLabel: '顺位优化',
+                dayKey: d0.key,
+                dayLabel: `${d0.label} ${d0.dateText}`,
+                targetName: '侧卧髋伸直曲腿内收活动',
+                sourceKind: 'prescription',
+                isPrescription: true,
+                rxVersion: 'v2.1',
+                isLocked: true,
+                isDone: false,
+                hasClinicalRestriction: false,
+                riskLevel: 'review',
+                coachSentence: '这项是康复师延续处方且你此前锁定过位置。我完全保留双侧 3 组 × 12 次原剂量，只是想征求你同意把它放到热身后第 1 个主训动作。',
+                beforeText: '主训第 2 顺位（排在夹砖臀桥之后）',
+                afterText: '调至热身后第 1 顺位，处方剂量保持双侧 3×12 不变',
+                deltaMin: 0,
+                affectedGoals: ['rehab'],
+                editableDose: null,
+                decision: 'pending',
+                prefScope: 'once'
+              },
+              {
+                changeId: 'chg-4',
+                op: 'move',
+                opLabel: '换日恢复',
+                dayKey: d1.key,
+                dayLabel: `${d1.label} → ${d3.label}`,
+                targetName: '弹力带髋外展（站姿微屈髋）',
+                sourceKind: 'ai',
+                isPrescription: false,
+                isLocked: false,
+                isDone: false,
+                hasClinicalRestriction: false,
+                riskLevel: 'low',
+                coachSentence: `考虑到${d0.label}已经有三项臀髋训练，我建议把非处方的「弹力带髋外展」从${d1.label}挪到${d3.label}，给下肢留出恢复窗口。`,
+                beforeText: `${d1.label} ${d1.dateText}（紧接${d0.label}下肢训练）`,
+                afterText: `移至 ${d3.label} ${d3.dateText}，仍同时助力力量与康复`,
+                deltaMin: 0,
+                affectedGoals: ['strength', 'rehab'],
+                editableDose: { sets: 3, reps: 15, targetDayKey: d3.key },
+                decision: 'pending',
+                prefScope: 'once'
+              },
+              {
+                changeId: 'chg-5',
+                op: 'add',
+                opLabel: '温和小补充',
+                dayKey: d3.key,
+                dayLabel: `${d3.label} ${d3.dateText}`,
+                targetName: '胸椎灵活性旋转伸展（非处方）',
+                sourceKind: 'ai',
+                isPrescription: false,
+                isLocked: false,
+                isDone: false,
+                hasClinicalRestriction: false,
+                riskLevel: 'review',
+                coachSentence: `${d3.label}的安排还有一点余量，我想轻轻补充一个无负荷的胸椎旋转热身。因为你设定了不随意新增动作，我特地先问过你再决定。`,
+                beforeText: `${d3.label}热身尚有时间余量`,
+                afterText: '新增 2 组 × 每侧 6 次（约 3m）',
+                deltaMin: 3,
+                affectedGoals: ['rehab'],
+                editableDose: { sets: 2, reps: 6, targetDayKey: d3.key },
+                decision: 'pending',
+                prefScope: 'once'
+              }
+            ]
+          },
+          appliedCount: 0
+        };
+      }
+
+      let state = createInitialState();
+
+      function findDayMeta(dayKey) {
+        return state.weekDays.find((d) => d.key === dayKey) || state.weekDays[0];
+      }
+
+      function estimateItemDuration(item) {
+        if (!item || item.missingDose) return { minSec: 0, maxSec: 0, exact: false, missing: true };
+        if (item.optionalFree) return { minSec: 0, maxSec: 0, exact: true, missing: false };
+        const d = item.dose || {};
+        const sets = Math.max(1, Number(d.sets || 1));
+        const sides = d.sideMode === 'both-sequential' ? 2 : 1;
+        const sideRest = sides === 2 ? Number(d.restBetweenSidesSec ?? 0) : 0;
+        const setRest = sets > 1 ? (sets - 1) * Number(d.restAfterSetSec ?? 0) : 0;
+        if (d.mode === 'timed-set') {
+          const sec = sets * sides * Number(d.setDurationSec || 30) + sets * sideRest + setRest;
+          return { minSec: sec, maxSec: sec, exact: true, missing: false };
+        }
+        const reps = Math.max(1, Number(d.reps || 10));
+        if (d.mode === 'repeated-hold') {
+          const sec = sets * sides * (reps * Number(d.holdSec || 5) + Math.max(0, reps - 1) * Number(d.restBetweenRepsSec ?? 0)) + sets * sideRest + setRest;
+          return { minSec: sec, maxSec: sec, exact: true, missing: false };
+        }
+        if (d.mode === 'paced-reps') {
+          const sec = sets * sides * reps * Number(d.repDurationSec || 4) + sets * sideRest + setRest;
+          return { minSec: sec, maxSec: sec, exact: true, missing: false };
+        }
+        const baseRest = sets * sideRest + setRest;
+        return { minSec: Math.round(sets * sides * reps * 2.5 + baseRest), maxSec: Math.round(sets * sides * reps * 4.0 + baseRest), exact: false, missing: false };
+      }
+
+      function estimateDayDuration(day) {
+        if (!day || !day.items || !day.items.length) {
+          return { minMin: 0, maxMin: 0, doneMinMin: 0, doneMaxMin: 0, remMinMin: 0, remMaxMin: 0, doneCount: 0, remCount: 0, exact: true, missingCount: 0, rxMinMin: 0, rxMaxMin: 0 };
+        }
+        let doneMinSec = 0, doneMaxSec = 0, remMinSec = 0, remMaxSec = 0;
+        let rxMinSec = 0, rxMaxSec = 0, missingCount = 0, exact = true, doneCount = 0, remCount = 0;
+        day.items.forEach((it) => {
+          const est = estimateItemDuration(it);
+          if (est.missing) {
+            missingCount += 1; exact = false;
+            if (it.done) doneCount += 1; else remCount += 1;
+            return;
+          }
+          if (!est.exact) exact = false;
+          if (it.done) { doneCount += 1; doneMinSec += est.minSec; doneMaxSec += est.maxSec; }
+          else { remCount += 1; remMinSec += est.minSec; remMaxSec += est.maxSec; }
+          if (it.sourceKind === 'prescription') { rxMinSec += est.minSec; rxMaxSec += est.maxSec; }
+        });
+        const doneTimed = day.items.filter((it) => it.done && !it.optionalFree && !it.missingDose);
+        const remTimed = day.items.filter((it) => !it.done && !it.optionalFree && !it.missingDose);
+        for (let i = 0; i < doneTimed.length - 1; i += 1) {
+          const tr = Math.max(0, Number(doneTimed[i].dose?.actionRestSec ?? 30));
+          doneMinSec += tr; doneMaxSec += tr;
+        }
+        for (let i = 0; i < remTimed.length - 1; i += 1) {
+          const tr = Math.max(0, Number(remTimed[i].dose?.actionRestSec ?? 30));
+          remMinSec += tr; remMaxSec += tr;
+        }
+        if (doneTimed.length > 0 && remTimed.length > 0) {
+          const bTr = Math.max(0, Number(doneTimed[doneTimed.length - 1].dose?.actionRestSec ?? 30));
+          remMinSec += bTr; remMaxSec += bTr;
+        }
+        return {
+          minMin: Math.round((doneMinSec + remMinSec) / 60),
+          maxMin: Math.round((doneMaxSec + remMaxSec) / 60),
+          doneMinMin: Math.round(doneMinSec / 60),
+          doneMaxMin: Math.round(doneMaxSec / 60),
+          remMinMin: Math.round(remMinSec / 60),
+          remMaxMin: Math.round(remMaxSec / 60),
+          doneCount, remCount,
+          exact: exact && missingCount === 0,
+          missingCount,
+          rxMinMin: Math.round(rxMinSec / 60),
+          rxMaxMin: Math.round(rxMaxSec / 60)
+        };
+      }
+
+      function formatDurationText(minMin, maxMin, exact, missingCount = 0) {
+        let base;
+        if (minMin === 0 && maxMin === 0) base = missingCount > 0 ? '待补' : '0 分钟';
+        else if (exact || minMin === maxMin) base = `${minMin} 分钟`;
+        else base = `${minMin}–${maxMin} 分钟`;
+        if (missingCount > 0 && (minMin > 0 || maxMin > 0)) return `${base} (+${missingCount}项待补)`;
+        if (missingCount > 0 && minMin === 0 && maxMin === 0) return `待补 (${missingCount}项)`;
+        return base;
+      }
+
+      function formatDoseSummary(item) {
+        if (item.missingDose) return '缺组数与次数（请按医嘱填写）';
+        if (item.optionalFree) return '可选自由放松 · 不计入必做时长';
+        const d = item.dose || {};
+        const sideText = d.sideMode === 'both-sequential' ? '双侧 · ' : '';
+        if (d.mode === 'timed-set') {
+          const sec = Number(d.setDurationSec || 0);
+          return `${sideText}${d.sets} 组 × ${sec >= 60 ? `${Math.round(sec / 60)} 分钟` : `${sec} 秒`}`;
+        }
+        if (d.mode === 'repeated-hold') return `${sideText}${d.sets} 组 × ${d.reps} 次 · 保持 ${d.holdSec} 秒`;
+        if (d.mode === 'paced-reps') return `${sideText}${d.sets} 组 × ${d.reps} 次 · 节奏 ${d.repDurationSec} 秒`;
+        const loadStr = d.load?.value ? ` · ${d.load.value}${d.load.unit}` : '';
+        return `${sideText}${d.sets} 组 × ${d.reps} 次${loadStr}`;
+      }
+
+      function formatTaskDurationText(item) {
+        if (item.missingDose) return '待补剂量（不计入虚拟时长）';
+        if (item.optionalFree) return '可选自由放松（不计入必做时长）';
+        const est = estimateItemDuration(item);
+        const base = est.exact ? `${Math.max(1, Math.round(est.minSec / 60))} 分钟 (${est.minSec}s)` : `${Math.max(1, Math.round(est.minSec / 60))}–${Math.max(1, Math.round(est.maxSec / 60))} 分钟`;
+        const actRest = Math.max(0, Number(item?.dose?.actionRestSec ?? 30));
+        return `${base} · 换动作休 ${actRest}s`;
+      }
+
+      // Real time accounting: Actual Time (once per physical item) vs Goal Contribution Time
+      function computeScheduleTimeAccounting() {
+        const enabledGoals = state.goals.filter((g) => g.enabled);
+        const enabledIds = new Set(enabledGoals.map((g) => g.id));
+        let actualMin = 0, actualMax = 0, doneActualMin = 0, remActualMin = 0, remActualMax = 0, missingTotal = 0;
+
+        const goalAccum = {};
+        enabledGoals.forEach((g) => {
+          goalAccum[g.id] = {
+            id: g.id, name: g.name, shortLabel: g.shortLabel || g.name.slice(0, 4),
+            sessionMinutes: g.sessionMinutes || 0, weeklySessions: g.weeklySessions || 0,
+            budgetWeeklyMin: (g.sessionMinutes || 0) * (g.weeklySessions || 0),
+            contribMinSec: 0, contribMaxSec: 0, sharedSec: 0, scheduledDays: new Set()
+          };
+        });
+
+        const sharedActions = [];
+
+        state.weekDays.forEach((day) => {
+          const est = estimateDayDuration(day);
+          actualMin += est.minMin; actualMax += est.maxMin;
+          doneActualMin += est.doneMinMin;
+          remActualMin += est.remMinMin; remActualMax += est.remMaxMin;
+          missingTotal += est.missingCount;
+
+          day.items.forEach((it) => {
+            if (it.optionalFree) return;
+            const activeItemGoals = (it.goals || []).filter((gid) => enabledIds.has(gid));
+            if (!activeItemGoals.length) return;
+            const itemEst = estimateItemDuration(it);
+            const isShared = activeItemGoals.length >= 2;
+            if (isShared && !itemEst.missing) {
+              sharedActions.push({
+                dayLabel: day.label, dateText: day.dateText, name: it.name,
+                goals: activeItemGoals,
+                actualMin: Math.max(1, Math.round((itemEst.minSec + itemEst.maxSec) / 120))
+              });
+            }
+            activeItemGoals.forEach((gid) => {
+              const acc = goalAccum[gid];
+              if (!acc) return;
+              acc.scheduledDays.add(day.key);
+              if (!itemEst.missing) {
+                acc.contribMinSec += itemEst.minSec;
+                acc.contribMaxSec += itemEst.maxSec;
+                if (isShared) acc.sharedSec += Math.round((itemEst.minSec + itemEst.maxSec) / 2);
+              }
+            });
+          });
+        });
+
+        let sumGoalContribMid = 0;
+        const perGoal = enabledGoals.map((g) => {
+          const acc = goalAccum[g.id];
+          const contribMin = Math.round(acc.contribMinSec / 60);
+          const contribMax = Math.round(acc.contribMaxSec / 60);
+          const contribMid = Math.round((contribMin + contribMax) / 2);
+          sumGoalContribMid += contribMid;
+          const sharedMin = Math.round(acc.sharedSec / 60);
+          const gapMin = Math.max(0, acc.budgetWeeklyMin - contribMax);
+          const pct = acc.budgetWeeklyMin > 0 ? Math.min(100, Math.round((contribMax / acc.budgetWeeklyMin) * 100)) : 100;
+          return { ...acc, contribMin, contribMax, contribMid, sharedMin, scheduledSessions: acc.scheduledDays.size, gapMin, pct };
+        });
+
+        const trainDays = state.weekDays.filter((d) => !d.isRest);
+        const actualMid = Math.round((actualMin + actualMax) / 2);
+        const realSharedOverlapMin = Math.max(0, sumGoalContribMid - actualMid);
+
+        return {
+          perGoal, sharedActions, actualMin, actualMax, actualMid,
+          doneActualMin, remActualMin, remActualMax, missingTotal,
+          sumGoalContribMid, realSharedOverlapMin, trainDayCount: trainDays.length
+        };
+      }
+
+      function syncGoalAssociations() {
+        const enabledGoals = state.goals.filter((g) => g.enabled);
+        const enabledIds = new Set(enabledGoals.map((g) => g.id));
+        state.weekDays.forEach((day) => {
+          if (day.isRest) { day.goals = []; return; }
+          const goalSet = new Set();
+          enabledGoals.forEach((g) => {
+            if ((g.preferredDays || []).includes(day.dow)) goalSet.add(g.id);
+          });
+          day.items.forEach((it) => {
+            (it.goals || []).forEach((gid) => { if (enabledIds.has(gid)) goalSet.add(gid); });
+          });
+          if (!goalSet.size && enabledGoals.length) enabledGoals.forEach((g) => goalSet.add(g.id));
+          day.goals = Array.from(goalSet);
+        });
+      }
+
+      function goalColor(goalId) {
+        return GOAL_META_COLORS[goalId] || { color: 'var(--v3-rehab)', soft: 'var(--v3-rehab-soft)', name: goalId };
+      }
+
+      function goalDotHtml(goalId) {
+        const meta = goalColor(goalId);
+        const g = state.goals.find((x) => x.id === goalId) || GOAL_PRESET_CATALOG.find((x) => x.id === goalId);
+        const label = g?.shortLabel || meta.name;
+        return `<span class="inline-flex items-center gap-1.5 text-xs font-medium" style="color: var(--v3-muted);"><span class="w-2 h-2 rounded-full shrink-0" style="background:${meta.color};"></span>${escapeHtml(label)}</span>`;
+      }
+
+      function isEligibleForLowRiskBatch(chg) {
+        return Boolean(
+          chg && chg.decision === 'pending' && chg.riskLevel === 'low' && chg.sourceKind === 'ai' &&
+          !chg.isPrescription && !chg.isLocked && !chg.isDone && !chg.hasClinicalRestriction
+        );
+      }
+
+      function showToast(msg, actionLabel = '', onAction = null) {
+        const toast = document.getElementById('v3Toast');
+        const msgEl = document.getElementById('v3ToastMsg');
+        const btn = document.getElementById('v3ToastUndoBtn');
+        if (!toast || !msgEl || !btn) return;
+        msgEl.textContent = msg;
+        state.toastUndo = typeof onAction === 'function' ? onAction : null;
+        if (actionLabel && state.toastUndo) {
+          btn.textContent = actionLabel;
+          btn.classList.remove('hidden');
+        } else {
+          btn.classList.add('hidden');
+        }
+        toast.classList.remove('hidden');
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => toast.classList.add('hidden'), 5500);
+      }
+
+      function openSheet(type, payload = null) {
+        const toast = document.getElementById('v3Toast');
+        if (toast) toast.classList.add('hidden');
+        if (type === 'diff_edit' && payload) {
+          const idx = state.changeSet.items.findIndex((c) => c.changeId === payload);
+          if (idx >= 0) {
+            state.reviewIdx = idx;
+            state.reviewShowDoneCard = false;
+            ensureDiffEditState(state.changeSet.items[idx]);
+          }
+        }
+        if (type === 'rest_days_picker') {
+          const currentRestKeys = state.weekDays.filter((d) => d.isRest).map((d) => d.key);
+          const firstTrain = state.weekDays.find((d) => !d.isRest) || state.weekDays[0];
+          state.restDraft = { restKeys: currentRestKeys, carrierDayKey: firstTrain.key };
+        }
+        state.activeSheet = { type, payload };
+        state.purgeConfirmId = null;
+        render();
+      }
+
+      function closeSheet() {
+        state.activeSheet = null;
+        state.restDraft = null;
+        state.purgeConfirmId = null;
+        render();
+      }
+
+      function computeRestChangeImpact(draftRestKeys) {
+        const draftSet = new Set(draftRestKeys);
+        const newlyRested = state.weekDays.filter((d) => !d.isRest && draftSet.has(d.key));
+        const newlyTrained = state.weekDays.filter((d) => d.isRest && !draftSet.has(d.key));
+        const activeTrainDays = state.weekDays.filter((d) => !draftSet.has(d.key));
+        const carryRxItems = [];
+        const carryOtherItems = [];
+        newlyRested.forEach((d) => {
+          d.items.filter((it) => !it.done).forEach((it) => {
+            if (it.sourceKind === 'prescription') carryRxItems.push({ fromKey: d.key, fromLabel: d.label, item: it });
+            else carryOtherItems.push({ fromKey: d.key, fromLabel: d.label, item: it });
+          });
+        });
+        return { newlyRested, newlyTrained, activeTrainDays, carryRxItems, carryOtherItems };
+      }
+
+      function applyRestDraft(mode = 'direct') {
+        const rd = state.restDraft;
+        if (!rd) return;
+        const impact = computeRestChangeImpact(rd.restKeys);
+        if (impact.activeTrainDays.length < 1) { showToast('至少需保留 1 个训练日'); return; }
+        const carrierDay = impact.activeTrainDays.find((d) => d.key === rd.carrierDayKey) || impact.activeTrainDays[0];
+
+        if (mode === 'changeset' && (impact.carryRxItems.length || impact.carryOtherItems.length)) {
+          let added = 0;
+          const allCarry = [...impact.carryRxItems, ...impact.carryOtherItems];
+          allCarry.forEach((entry) => {
+            if (!state.changeSet.items.some((c) => c.targetName === entry.item.name && c.op === 'move' && c.dayKey === entry.fromKey)) {
+              added += 1;
+              state.changeSet.items.unshift({
+                changeId: `chg-rest-${Date.now()}-${added}`,
+                op: 'move',
+                opLabel: '休息日顺延',
+                dayKey: entry.fromKey,
+                dayLabel: `${entry.fromLabel} → ${carrierDay.label}`,
+                targetName: entry.item.name,
+                sourceKind: entry.item.sourceKind,
+                isPrescription: entry.item.sourceKind === 'prescription',
+                rxVersion: entry.item.rxVersion || null,
+                isLocked: Boolean(entry.item.locked),
+                isDone: Boolean(entry.item.done),
+                hasClinicalRestriction: false,
+                riskLevel: entry.item.sourceKind === 'prescription' ? 'review' : 'low',
+                coachSentence: `你希望把 ${entry.fromLabel} 改为休息日，我已先把「${entry.item.name}」顺延到 ${carrierDay.label} 待你确认，原有日程尚未改动。`,
+                beforeText: `${entry.fromLabel} 原日程`,
+                afterText: `顺延至 ${carrierDay.label} ${carrierDay.dateText}`,
+                deltaMin: 0,
+                affectedGoals: entry.item.goals || ['rehab'],
+                editableDose: { sets: entry.item.dose?.sets || 2, reps: entry.item.dose?.reps || 10, targetDayKey: carrierDay.key },
+                decision: 'pending',
+                prefScope: 'once'
+              });
+            }
+          });
+          state.reviewIdx = 0;
+          state.reviewShowDoneCard = false;
+          closeSheet();
+          state.tab = 'review';
+          render();
+          showToast(`已生成 ${allCarry.length} 条休息日顺延建议`);
+          return;
+        }
+
+        state.undoSnapshot = JSON.stringify({ weekDays: state.weekDays, changeSet: state.changeSet });
+        const draftSet = new Set(rd.restKeys);
+        state.weekDays.forEach((d) => {
+          const wantRest = draftSet.has(d.key);
+          if (wantRest && !d.isRest) {
+            const doneHistory = d.items.filter((it) => it.done);
+            const carryItems = d.items.filter((it) => !it.done && (it.sourceKind === 'prescription' || it.locked));
+            carryItems.forEach((it) => {
+              if (!carrierDay.items.some((ex) => ex.name === it.name && !ex.done)) carrierDay.items.push(it);
+            });
+            d.isRest = true;
+            d.budgetMin = 0;
+            d.overloadConflict = '';
+            d.items = doneHistory;
+            d.goals = [];
+          } else if (!wantRest && d.isRest) {
+            d.isRest = false;
+            d.budgetMin = d.isWeekend ? state.timeConfig.weekendCapMinutes : state.timeConfig.weekdayCapMinutes;
+          }
+        });
+        syncGoalAssociations();
+        closeSheet();
+        showToast('已更新未来 7 天休息日', '撤销', () => {
+          if (!state.undoSnapshot) return;
+          const snap = JSON.parse(state.undoSnapshot);
+          state.weekDays = snap.weekDays;
+          state.changeSet = snap.changeSet;
+          state.undoSnapshot = null;
+          syncGoalAssociations();
+          render();
+        });
+      }
+
+      function ensureDiffEditState(chg) {
+        if (!chg) return null;
+        chg.origDayLabel = chg.origDayLabel || chg.dayLabel;
+        chg.origTargetName = chg.origTargetName || chg.targetName;
+        if (chg.editState) return chg.editState;
+        const d3 = state.weekDays[3]?.key || state.weekDays[0].key;
+        const d5 = state.weekDays[5]?.key || state.weekDays[0].key;
+        if (chg.op === 'remove') chg.editState = { strategy: 'shorten_keep', sets: 1, durationSec: 60, restSec: 15, actionRestSec: 30, targetDayKey: d5, userNote: '' };
+        else if (chg.op === 'reorder') chg.editState = { slot: 'main_1', restSec: 45, actionRestSec: 30, keepLocked: true, userNote: '' };
+        else if (chg.op === 'dose-change') chg.editState = { strategy: 'tune_dose', sets: chg.editableDose?.sets ?? 3, reps: chg.editableDose?.reps ?? 10, restSec: 45, actionRestSec: 30, loadKg: 10, targetDayKey: d5, userNote: '' };
+        else if (chg.op === 'move') chg.editState = { targetDayKey: chg.editableDose?.targetDayKey || d3, phase: 'main', sets: chg.editableDose?.sets ?? 3, reps: chg.editableDose?.reps ?? 15, restSec: 45, actionRestSec: 30, userNote: '' };
+        else if (chg.op === 'add') chg.editState = { altName: chg.origTargetName, targetDayKey: chg.editableDose?.targetDayKey || d3, phase: 'warmup', sets: chg.editableDose?.sets ?? 2, reps: chg.editableDose?.reps ?? 6, restSec: 20, actionRestSec: 30, userNote: '' };
+        else chg.editState = { strategy: 'tune_dose', sets: 2, reps: 10, restSec: 45, actionRestSec: 30, targetDayKey: chg.dayKey, userNote: '' };
+        return chg.editState;
+      }
+
+      function previewDiffEditOutcome(chg) {
+        const es = ensureDiffEditState(chg);
+        const noteSuffix = es.userNote && es.userNote.trim() ? ` · ${es.userNote.trim()}` : '';
+        const restSec = Math.max(0, Number(es.restSec ?? 45));
+        const actionRestSec = Math.max(0, Number(es.actionRestSec ?? 30));
+        const origDay = findDayMeta(chg.dayKey);
+
+        if (chg.op === 'remove') {
+          if (es.strategy === 'shorten_keep') {
+            const totalMin = Math.max(1, Math.round((es.sets * 2 * es.durationSec + es.sets * 10 + Math.max(0, es.sets - 1) * restSec + (actionRestSec - 30)) / 60));
+            return { dayLabel: chg.origDayLabel, deltaMin: totalMin - 4, afterText: `不移出，缩短为${origDay.label}练后 ${es.sets} 组 × ${es.durationSec} 秒 · 组休 ${restSec}s · 动作间休 ${actionRestSec}s（约 ${totalMin}m）${noteSuffix}`, targetNameOverride: null };
+          }
+          if (es.strategy === 'move_day') {
+            const dm = findDayMeta(es.targetDayKey);
+            return { dayLabel: `${origDay.label} → ${dm.label}`, deltaMin: -4, afterText: `不删除，完整移至 ${dm.label} ${dm.dateText} 练后松解${noteSuffix}`, targetNameOverride: null };
+          }
+          return { dayLabel: chg.origDayLabel, deltaMin: -4, afterText: `留在${origDay.label}作为可选自由放松（不计入必做时长）${noteSuffix}`, targetNameOverride: null };
+        }
+        if (chg.op === 'reorder') {
+          const map = { main_1: '主训第 1 顺位（热身后立即执行）', main_2: '主训第 2 顺位（夹砖臀桥之后）', warmup_end: '热身阶段末尾', main_last: '主训阶段末尾' };
+          return { dayLabel: chg.origDayLabel, deltaMin: 0, afterText: `${map[es.slot] || map.main_1} · 处方剂量不变（双侧3×12）· 组休 ${restSec}s · 动作间休 ${actionRestSec}s${noteSuffix}`, targetNameOverride: null };
+        }
+        if (chg.op === 'dose-change') {
+          if (es.strategy === 'move_keep_dose') {
+            const dm = findDayMeta(es.targetDayKey);
+            return { dayLabel: `${origDay.label} → ${dm.label}`, deltaMin: -10, afterText: `${origDay.label}释放 10m；移至 ${dm.label} ${dm.dateText} 保留原 4 组 × 10 次${noteSuffix}`, targetNameOverride: null };
+          }
+          const estMin = Math.max(2, Math.round((es.sets * 2 * (es.reps * 3 + 15) + Math.max(0, es.sets - 1) * restSec + (actionRestSec - 30)) / 60));
+          return { dayLabel: chg.origDayLabel, deltaMin: estMin - 10, afterText: `留在${origDay.label}：双侧 ${es.sets} 组 × ${es.reps} 次 · 组休 ${restSec}s · 动作间休 ${actionRestSec}s（约 ${estMin}m）${noteSuffix}`, targetNameOverride: null };
+        }
+        if (chg.op === 'move') {
+          const dm = findDayMeta(es.targetDayKey);
+          return { dayLabel: `${origDay.label} → ${dm.label}`, deltaMin: 0, afterText: `移至 ${dm.label} ${dm.dateText} · ${es.sets} 组 × ${es.reps} 次 · 组休 ${restSec}s · 动作间休 ${actionRestSec}s${noteSuffix}`, targetNameOverride: null };
+        }
+        if (chg.op === 'add') {
+          const dm = findDayMeta(es.targetDayKey);
+          const estMin = Math.max(2, Math.round((es.sets * 2 * (es.reps * 4 + 5) + Math.max(0, es.sets - 1) * restSec + actionRestSec) / 60));
+          return { dayLabel: `${dm.label} ${dm.dateText}`, deltaMin: estMin, afterText: `${chg.isPrescription ? `保留处方「${chg.origTargetName}」` : `改为「${es.altName}」`}排入 ${dm.label} ${dm.dateText} · ${es.sets} 组 × ${es.reps} 次 · 组休 ${restSec}s · 动作间休 ${actionRestSec}s${noteSuffix}`, targetNameOverride: chg.isPrescription ? null : es.altName };
+        }
+        return { dayLabel: chg.dayLabel, deltaMin: chg.deltaMin, afterText: `${es.sets} 组 × ${es.reps} 次 · 组休 ${restSec}s · 动作间休 ${actionRestSec}s${noteSuffix}`, targetNameOverride: null };
+      }
+
+      function renderSecondsPicker({ scope, targetId, field, label, presets, value, hint = '' }) {
+        const curVal = Math.max(0, Number(value ?? 0));
+        const safeId = escapeHtml(targetId);
+        const btnAttr = scope === 'diff'
+          ? `data-diff-edit-set="1" data-chg-id="${safeId}"`
+          : `data-task-dose-set="1" data-task-id="${safeId}"`;
+        return `
+          <div class="v3-tonal p-3 space-y-2" data-sec-picker-for="${escapeHtml(`${scope}:${targetId}:${field}`)}">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-semibold">${escapeHtml(label)}${hint ? ` <span class="font-normal" style="color: var(--v3-muted);">${escapeHtml(hint)}</span>` : ''}</div>
+              <label class="inline-flex items-center gap-1.5 text-xs shrink-0" style="color: var(--v3-muted);">
+                <span>手填</span>
+                <input type="number" inputmode="numeric" min="0" max="600" step="1"
+                  value="${curVal}"
+                  data-sec-manual="${escapeHtml(scope)}" data-target-id="${safeId}" data-field="${escapeHtml(field)}"
+                  class="w-14 min-h-[30px] rounded-xl px-2 text-center text-xs font-bold outline-none"
+                  style="background: var(--v3-surface); color: var(--v3-text);"
+                  aria-label="${escapeHtml(label)}（手动输入秒数）" />
+                <span>秒</span>
+              </label>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${presets.map((sec) => `
+                <button type="button" ${btnAttr} data-field="${escapeHtml(field)}" data-val="${sec}" class="v3-chip ${curVal === sec ? 'is-active' : ''}" style="min-height: 30px; padding: 0 9px; background: ${curVal === sec ? 'var(--v3-rehab)' : 'var(--v3-surface)'}; color: ${curVal === sec ? 'var(--v3-rehab-on)' : 'var(--v3-muted)'};">
+                  ${sec}秒
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      function advanceReview() {
+        const nextPending = state.changeSet.items.findIndex((it) => it.decision === 'pending');
+        if (nextPending >= 0) { state.reviewIdx = nextPending; state.reviewShowDoneCard = false; }
+        else { state.reviewShowDoneCard = true; }
+      }
+
+      // Scenario 1: 今日首页 (Only 4 questions on 1st screen + clean borderless timeline)
+      function renderTodayView() {
+        const d0 = state.weekDays[0];
+        const est = estimateDayDuration(d0);
+        const rxOver = state.simState === 'rx_over_budget';
+        const budget = rxOver ? 15 : d0.budgetMin;
+        const rxExceeds = budget > 0 && est.rxMaxMin > budget;
+
+        const missingRx = state.prescriptions.find((p) => p.missingDose);
+        const conflictRx = state.prescriptions.find((p) => p.hasVersionConflict && !p.resolvedVersion);
+
+        const statusOptions = [
+          { id: 'easy', label: '状态轻松' },
+          { id: 'tired', label: '略有疲劳' },
+          { id: 'discomfort', label: '有新不适' }
+        ];
+
+        const remMid = Math.round((est.remMinMin + est.remMaxMin) / 2);
+        const totalMid = Math.max(1, Math.round((est.minMin + est.maxMin) / 2));
+        const ratio = Math.min(1, Math.max(0.18, remMid / totalMid));
+        const strokeDashoffset = Math.round(176 * (1 - ratio));
+
+        const phaseLabelMap = { warmup: '热身唤醒', main: '核心训练', cooldown: '练后放松' };
+        const phaseOrder = ['warmup', 'main', 'cooldown'];
+
+        return `
+          <div class="space-y-6">
+            <!-- Q1: How does your body feel today? -->
+            <section class="space-y-3">
+              <div class="space-y-1">
+                <div class="text-xs font-medium" style="color: var(--v3-muted);">${escapeHtml(d0.label)} ${escapeHtml(d0.dateText)} · 今日状态</div>
+                <h2 class="v3-serif text-2xl font-medium m-0 leading-snug">早安，先感受一下今天的身体状态</h2>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                ${statusOptions.map((st) => `
+                  <button type="button" data-body-status="${st.id}" class="v3-chip ${state.bodyStatus === st.id ? 'is-active' : ''}">
+                    ${escapeHtml(st.label)}
+                  </button>
+                `).join('')}
+                ${state.bodyStatus === 'discomfort' ? `
+                  <button type="button" data-open-sheet="discomfort_picker" class="text-xs font-semibold underline ml-1" style="color: var(--v3-amber);">
+                    已标：${escapeHtml(state.discomfortParts.join('、') || '点此选部位')}
+                  </button>
+                ` : ''}
+              </div>
+            </section>
+
+            <!-- Q2 & Q3 & Q4: Single Editorial Hero Focus Card -->
+            <section class="v3-card p-5 space-y-4">
+              <div class="flex items-start justify-between gap-4">
+                <div class="space-y-1 min-w-0">
+                  <div class="text-xs font-semibold" style="color: var(--v3-rehab);">今日优先重点 · 髋控制与无痛激活</div>
+                  <div class="v3-serif text-3xl font-semibold tabular-nums leading-tight">
+                    ${d0.isRest ? '休息恢复日' : formatDurationText(est.remMinMin, est.remMaxMin, est.exact, 0)}${(!d0.isRest && est.missingCount > 0) ? `<span class="text-xs font-sans font-semibold align-middle ml-1.5" style="color: var(--v3-amber);">+${est.missingCount}项待补</span>` : ''}
+                  </div>
+                  <div class="text-xs" style="color: var(--v3-muted);">
+                    ${est.doneCount > 0 ? `今早已完成 ${est.doneMinMin}m（${est.doneCount}项） · 待练 ${est.remCount} 项` : `今日共安排 ${d0.items.length} 项训练`}
+                  </div>
+                </div>
+
+                <svg viewBox="0 0 68 68" class="w-16 h-16 shrink-0" aria-hidden="true">
+                  <circle cx="34" cy="34" r="28" fill="none" stroke="var(--v3-subtle)" stroke-width="5.5" />
+                  <circle cx="34" cy="34" r="28" fill="none" stroke="var(--v3-rehab)" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="176" stroke-dashoffset="${strokeDashoffset}" transform="rotate(-90 34 34)" />
+                  <circle cx="34" cy="34" r="20" fill="none" stroke="var(--v3-strength)" stroke-width="4" stroke-linecap="round" stroke-dasharray="126" stroke-dashoffset="48" transform="rotate(-90 34 34)" />
+                </svg>
+              </div>
+
+              ${rxExceeds ? `
+                <div class="p-3 rounded-2xl text-xs" style="background: var(--v3-danger-soft); color: var(--v3-danger);">
+                  <strong>仅有效康复处方本身已超出 ${budget}m 预算</strong>（实估 ${est.rxMinMin}–${est.rxMaxMin}m），我们完整保留了医嘱不删减，建议今天顺延非处方项目。
+                </div>
+              ` : ''}
+
+              ${(missingRx || conflictRx) ? `
+                <div class="space-y-1.5 pt-1">
+                  ${missingRx ? `
+                    <button type="button" data-open-sheet="fill_missing_dose" data-sheet-id="${escapeHtml(missingRx.rxId)}" class="w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-left text-xs" style="background: var(--v3-amber-soft); color: var(--v3-amber);">
+                      <span class="font-medium truncate">「${escapeHtml(missingRx.name)}」缺组次，请按医嘱填写</span>
+                      <span class="font-bold shrink-0">去填写 →</span>
+                    </button>
+                  ` : ''}
+                  ${conflictRx ? `
+                    <button type="button" data-open-sheet="rx_conflict" data-sheet-id="${escapeHtml(conflictRx.rxId)}" class="w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-left text-xs" style="background: var(--v3-amber-soft); color: var(--v3-amber);">
+                      <span class="font-medium truncate">「${escapeHtml(conflictRx.name)}」存在新旧版本差异</span>
+                      <span class="font-bold shrink-0">选版本 →</span>
+                    </button>
+                  ` : ''}
+                </div>
+              ` : ''}
+
+              <div class="flex flex-wrap items-center justify-between gap-3 pt-2" style="border-top: 1px solid var(--v3-divider);">
+                <div class="flex items-center gap-3">
+                  ${d0.goals.map(goalDotHtml).join('')}
+                </div>
+                <div class="flex items-center gap-2 ml-auto">
+                  <button type="button" data-nav-tab="review" class="v3-pill-btn v3-pill-subtle" style="min-height: 40px; padding: 0 14px;">微调今天</button>
+                  <button type="button" data-open-sheet="start_workout" class="v3-pill-btn v3-pill-primary" style="min-height: 42px;">
+                    ${svgIcon('play', 'w-3.5 h-3.5')}<span>开始今日训练</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <!-- Borderless Editorial Timeline directly on Warm Linen Canvas -->
+            <section class="space-y-4">
+              <div class="flex items-baseline justify-between px-1">
+                <h3 class="v3-serif text-lg font-medium m-0">今日训练节奏</h3>
+                <span class="text-xs" style="color: var(--v3-muted);">点击任意动作调剂或看图示</span>
+              </div>
+
+              ${phaseOrder.map((ph) => {
+                const phItems = d0.items.filter((i) => i.phase === ph);
+                if (!phItems.length) return '';
+                return `
+                  <div class="space-y-1">
+                    <div class="text-xs font-semibold px-1 pb-1" style="color: var(--v3-faint);">${phaseLabelMap[ph]}</div>
+                    <div class="v3-card overflow-hidden">
+                      ${phItems.map((it, idx) => {
+                        const iEst = estimateItemDuration(it);
+                        const durText = it.missingDose ? '待补' : it.optionalFree ? '可选' : (iEst.exact ? `${Math.max(1, Math.round(iEst.minSec / 60))}m` : `${Math.max(1, Math.round(iEst.minSec / 60))}–${Math.max(1, Math.round(iEst.maxSec / 60))}m`);
+                        const rxMeta = it.sourceKind === 'prescription' ? (RX_STATUS_META[it.rxStatus] || RX_STATUS_META.active) : null;
+                        const dotColor = it.done ? 'var(--v3-faint)' : (it.missingDose || it.hasVersionConflict ? 'var(--v3-amber)' : (rxMeta ? (rxMeta.tone === 'fatloss' ? 'var(--v3-fatloss)' : 'var(--v3-rehab)') : (it.goals?.includes('strength') ? 'var(--v3-strength)' : 'var(--v3-muted)')));
+                        const subLine = it.done
+                          ? `已完成 · ${formatDoseSummary(it)}`
+                          : it.watchCondition
+                            ? `${rxMeta.short} · ${it.watchCondition}`
+                            : it.sourceKind === 'prescription'
+                              ? `${rxMeta.short} (${escapeHtml(it.rxVersion || 'v2.2')}) · ${formatDoseSummary(it)}`
+                              : `${it.sourceKind === 'user' ? '个人自选锁定' : 'AI 协同建议'} · ${formatDoseSummary(it)}`;
+
+                        const sheetTarget = it.hasVersionConflict ? 'rx_conflict' : (it.missingDose ? 'fill_missing_dose' : 'action_detail');
+                        const sheetPayload = it.hasVersionConflict || it.missingDose ? it.rxId : it.id;
+
+                        return `
+                          <button type="button" data-open-sheet="${sheetTarget}" data-sheet-id="${escapeHtml(sheetPayload)}" class="w-full px-4 py-3.5 text-left flex items-center justify-between gap-3 transition hover:opacity-85 ${it.done ? 'opacity-60' : ''}" style="${idx > 0 ? 'border-top: 1px solid var(--v3-divider);' : ''}">
+                            <div class="flex items-start gap-3 min-w-0">
+                              <span class="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0" style="background: ${dotColor};"></span>
+                              <div class="min-w-0 space-y-0.5">
+                                <div class="text-sm font-semibold leading-snug break-words">${escapeHtml(it.name)}</div>
+                                <div class="text-xs leading-relaxed break-words" style="color: ${it.watchCondition ? 'var(--v3-fatloss)' : 'var(--v3-muted)'};">${escapeHtml(subLine)}</div>
+                              </div>
+                            </div>
+                            <span class="text-xs font-semibold tabular-nums shrink-0" style="color: ${it.missingDose ? 'var(--v3-amber)' : 'var(--v3-muted)'};">${escapeHtml(durText)}</span>
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </section>
+          </div>
+        `;
+      }
+
+      // Scenario 2: 统一周计划 (Organic Visual Rhythm + Clean Rest Breathing Space + Selected Day Agenda)
+      function renderWeekView() {
+        const acct = computeScheduleTimeAccounting();
+        const selDay = findDayMeta(state.selectedDayKey);
+        const selEst = estimateDayDuration(selDay);
+        const isDesktop = state.viewport === '1280';
+
+        const rhythmStrip = `
+          <section class="v3-card p-4 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-semibold" style="color: var(--v3-muted);">未来 7 天训练韵律</div>
+              <button type="button" data-open-sheet="rest_days_picker" class="text-xs font-semibold underline" style="color: var(--v3-rehab);">调整休息日</button>
+            </div>
+
+            <div class="grid grid-cols-7 gap-1.5 items-end pt-1">
+              ${state.weekDays.map((d) => {
+                const dEst = estimateDayDuration(d);
+                const selected = d.key === selDay.key;
+                const enabledDayGoals = (d.goals || []).filter((gid) => state.goals.some((g) => g.id === gid && g.enabled));
+                const barH = d.isRest ? 14 : Math.max(22, Math.min(54, Math.round((dEst.minMin + dEst.maxMin) / 2) * 1.35));
+                return `
+                  <button type="button" data-select-week-day="${d.key}" class="flex flex-col items-center gap-1.5 py-2 rounded-2xl transition" style="background: ${selected ? 'var(--v3-subtle)' : 'transparent'};">
+                    <div class="h-14 w-full flex items-end justify-center">
+                      ${d.isRest ? `
+                        <div class="w-4 h-4 rounded-full flex items-center justify-center text-xs font-medium" style="color: var(--v3-faint); border: 1.5px dashed var(--v3-faint);">休</div>
+                      ` : `
+                        <div class="w-3 rounded-full overflow-hidden flex flex-col justify-end" style="height: ${barH}px; background: var(--v3-subtle);">
+                          ${enabledDayGoals.map((gid) => `<div class="w-full flex-1" style="background: ${goalColor(gid).color};"></div>`).join('')}
+                        </div>
+                      `}
+                    </div>
+                    <div class="text-center leading-tight">
+                      <div class="text-xs font-bold" style="color: ${d.isToday ? 'var(--v3-rehab)' : (selected ? 'var(--v3-text)' : 'var(--v3-muted)')};">${escapeHtml(d.shortLabel)}</div>
+                      <div class="text-xs tabular-nums" style="color: var(--v3-faint);">${d.isRest ? '休' : `${dEst.maxMin || '待'}m`}</div>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="pt-3 flex flex-wrap items-center justify-between gap-2 text-xs" style="border-top: 1px solid var(--v3-divider); color: var(--v3-muted);">
+              <span>周实际 <strong>${acct.actualMin}–${acct.actualMax}m</strong>（已${acct.doneActualMin}m · 剩${acct.remActualMin}–${acct.remActualMax}m${acct.missingTotal ? ` +${acct.missingTotal}待补` : ''}）</span>
+              <button type="button" data-open-sheet="shared_action" class="font-semibold underline" style="color: var(--v3-rehab);">贡献 ${acct.sumGoalContribMid}m (省${acct.realSharedOverlapMin}m)</button>
+            </div>
+          </section>
+        `;
+
+        const selectedAgenda = `
+          <section class="space-y-3">
+            <div class="flex items-baseline justify-between px-1">
+              <div>
+                <h3 class="v3-serif text-xl font-medium m-0">${escapeHtml(selDay.label)} · ${escapeHtml(selDay.dateText)}${selDay.isToday ? '（今天）' : ''}</h3>
+                <div class="text-xs mt-0.5" style="color: var(--v3-muted);">
+                  ${selDay.isRest ? '今日为你留白的休息恢复日，没有安排强制训练任务' : `实际预计 ${formatDurationText(selEst.minMin, selEst.maxMin, selEst.exact, selEst.missingCount)} · 预算上限 ${selDay.budgetMin}m`}
+                </div>
+              </div>
+              ${!selDay.isRest ? `<button type="button" data-nav-tab="review" class="text-xs font-semibold underline shrink-0" style="color: var(--v3-rehab);">局部调整</button>` : ''}
+            </div>
+
+            ${selDay.overloadConflict ? `
+              <div class="px-4 py-3 rounded-2xl text-xs" style="background: var(--v3-amber-soft); color: var(--v3-amber);">
+                柔和提醒：${escapeHtml(selDay.overloadConflict)}（可在 AI 审阅中一键顺延）。
+              </div>
+            ` : ''}
+
+            ${selDay.items.length ? `
+              <div class="v3-card overflow-hidden">
+                ${selDay.items.map((it, idx) => {
+                  const iEst = estimateItemDuration(it);
+                  const durText = it.missingDose ? '待补' : it.optionalFree ? '可选' : (iEst.exact ? `${Math.max(1, Math.round(iEst.minSec / 60))}m` : `${Math.max(1, Math.round(iEst.minSec / 60))}–${Math.max(1, Math.round(iEst.maxSec / 60))}m`);
+                  const enabledGoals = (it.goals || []).filter((gid) => state.goals.some((g) => g.id === gid && g.enabled));
+                  const sheetTarget = it.hasVersionConflict ? 'rx_conflict' : (it.missingDose ? 'fill_missing_dose' : 'action_detail');
+                  const sheetId = it.hasVersionConflict || it.missingDose ? it.rxId : it.id;
+                  return `
+                    <button type="button" data-open-sheet="${sheetTarget}" data-sheet-id="${escapeHtml(sheetId)}" class="w-full px-4 py-3.5 text-left flex items-center justify-between gap-3 ${it.done ? 'opacity-60' : ''}" style="${idx > 0 ? 'border-top: 1px solid var(--v3-divider);' : ''}">
+                      <div class="min-w-0 space-y-1">
+                        <div class="text-sm font-semibold leading-snug break-words">${escapeHtml(it.name)}</div>
+                        <div class="flex flex-wrap items-center gap-2 text-xs" style="color: var(--v3-muted);">
+                          <span>${escapeHtml(formatDoseSummary(it))}</span>
+                          ${enabledGoals.map(goalDotHtml).join('')}
+                        </div>
+                      </div>
+                      <span class="text-xs font-semibold tabular-nums shrink-0" style="color: ${it.missingDose ? 'var(--v3-amber)' : 'var(--v3-rehab)'};">${escapeHtml(durText)}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            ` : `
+              <div class="v3-tonal p-6 text-center space-y-2">
+                <div class="v3-serif text-base font-medium">留白休息日</div>
+                <div class="text-xs" style="color: var(--v3-muted);">散步或轻柔呼吸即可，身体修复同样是康复与力量增长的一部分。</div>
+              </div>
+            `}
+          </section>
+        `;
+
+        if (isDesktop) {
+          return `
+            <div class="space-y-5">
+              <div>
+                <div class="text-xs font-medium" style="color: var(--v3-muted);">未来 7 天协调日程</div>
+                <h2 class="v3-serif text-2xl font-medium m-0">统一周计划时间轴</h2>
+              </div>
+              <div class="grid grid-cols-12 gap-6 items-start">
+                <div class="col-span-5">${rhythmStrip}</div>
+                <div class="col-span-7">${selectedAgenda}</div>
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="space-y-5">
+            <div>
+              <div class="text-xs font-medium" style="color: var(--v3-muted);">未来 7 天协调日程</div>
+              <h2 class="v3-serif text-2xl font-medium m-0">统一周计划</h2>
+            </div>
+            ${rhythmStrip}
+            ${selectedAgenda}
+          </div>
+        `;
+      }
+
+      // Scenario 3: 多目标管理 (Signature Rings + Independent Per-Goal Controls + Separate Prescription Archive)
+      function renderGoalsView() {
+        const acct = computeScheduleTimeAccounting();
+        const conflictCount = state.prescriptions.filter((p) => p.hasVersionConflict && !p.resolvedVersion).length;
+        const missingCount = state.prescriptions.filter((p) => p.missingDose).length;
+
+        return `
+          <div class="space-y-6">
+            <div class="flex items-end justify-between gap-2">
+              <div class="space-y-1">
+                <div class="text-xs font-medium" style="color: var(--v3-rehab);">目标预算由你决定，Rehab 负责协同安排</div>
+                <h2 class="v3-serif text-2xl font-medium m-0">多目标与处方档案</h2>
+              </div>
+              <button type="button" data-open-sheet="goal_add" class="v3-chip is-active shrink-0">
+                ${svgIcon('plus', 'w-3.5 h-3.5')}<span>添加目标</span>
+              </button>
+            </div>
+
+            <!-- Signature Goal Cards with Organic Rings -->
+            <section class="space-y-3">
+              ${state.goals.map((g) => {
+                const gm = goalColor(g.id);
+                const pg = acct.perGoal.find((x) => x.id === g.id);
+                const pct = pg ? pg.pct : 0;
+                const dashOffset = Math.round(138 * (1 - pct / 100));
+                const weeklyTarget = (g.sessionMinutes || 0) * (g.weeklySessions || 0);
+                return `
+                  <div class="v3-card p-4 flex items-center justify-between gap-3">
+                    <button type="button" data-open-sheet="goal_detail" data-sheet-id="${escapeHtml(g.id)}" class="flex items-center gap-3.5 flex-1 min-w-0 text-left">
+                      <svg viewBox="0 0 52 52" class="w-12 h-12 shrink-0" aria-hidden="true">
+                        <circle cx="26" cy="26" r="22" fill="none" stroke="var(--v3-subtle)" stroke-width="5" />
+                        <circle cx="26" cy="26" r="22" fill="none" stroke="${g.enabled ? gm.color : 'var(--v3-faint)'}" stroke-width="5" stroke-linecap="round" stroke-dasharray="138" stroke-dashoffset="${g.enabled ? dashOffset : 138}" transform="rotate(-90 26 26)" />
+                        <text x="26" y="30" text-anchor="middle" font-size="11" font-weight="700" fill="var(--v3-text)">${g.enabled ? `${pct}%` : '休'}</text>
+                      </svg>
+                      <div class="min-w-0 space-y-0.5">
+                        <div class="text-sm font-bold">${escapeHtml(g.name)}</div>
+                        <div class="text-xs" style="color: var(--v3-muted);">每次 ${g.sessionMinutes} 分钟 · 每周 ${g.weeklySessions} 次（目标 ${weeklyTarget}m）</div>
+                        <div class="text-xs font-medium" style="color: ${!g.enabled ? 'var(--v3-faint)' : (pg?.gapMin > 0 ? 'var(--v3-amber)' : gm.color)};">
+                          ${!g.enabled ? '已暂停，暂不参与本次周计划' : (pg?.gapMin > 0 ? `已安排 ${pg.contribMin}–${pg.contribMax}m · 尚缺 ${pg.gapMin}m（点击调细节）` : `本周已达 ${weeklyTarget}m 预算 · 点击看贡献`)}
+                        </div>
+                      </div>
+                    </button>
+                    <button type="button" data-toggle-goal="${escapeHtml(g.id)}" class="v3-chip shrink-0" style="background: ${g.enabled ? gm.soft : 'var(--v3-subtle)'}; color: ${g.enabled ? gm.color : 'var(--v3-muted)'};">
+                      ${g.enabled ? '参与中' : '已暂停'}
+                    </button>
+                  </div>
+                `;
+              }).join('')}
+            </section>
+
+            <!-- Quiet Editorial Archive Rows (Progressive Disclosure) -->
+            <section class="v3-card overflow-hidden">
+              <button type="button" data-open-sheet="rx_registry" class="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left">
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold">康复师处方档案（${state.prescriptions.length} 项）</div>
+                  <div class="text-xs" style="color: ${conflictCount || missingCount ? 'var(--v3-amber)' : 'var(--v3-muted)'};">
+                    独立受保护（与偏好规则分离）${conflictCount || missingCount ? ` · ${conflictCount} 项冲突 / ${missingCount} 项缺次数` : ' · 查看 8 种处方状态与历史'}
+                  </div>
+                </div>
+                <span style="color: var(--v3-faint);">${svgIcon('chevronRight', 'w-4 h-4')}</span>
+              </button>
+
+              <button type="button" data-open-sheet="pref_rules" class="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left" style="border-top: 1px solid var(--v3-divider);">
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold">我的训练偏好与规则（${state.rules.length} 条）</div>
+                  <div class="text-xs" style="color: var(--v3-muted);">长期偏好 · 阶段偏好 · 7 天规则回收站 (rev ${state.profileRev})</div>
+                </div>
+                <span style="color: var(--v3-faint);">${svgIcon('chevronRight', 'w-4 h-4')}</span>
+              </button>
+
+              <button type="button" data-open-sheet="create_brief" class="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left" style="border-top: 1px solid var(--v3-divider);">
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold">重新规划未来 7 天 · Plan Brief</div>
+                  <div class="text-xs" style="color: var(--v3-muted);">按 3 个独立目标预算确认 AI 理解与编排原则</div>
+                </div>
+                <span style="color: var(--v3-faint);">${svgIcon('chevronRight', 'w-4 h-4')}</span>
+              </button>
+            </section>
+          </div>
+        `;
+      }
+
+      // Scenario 4: AI 计划审阅 (Conversational Coach Experience + Strict Low-Risk Batch + Natural Language)
+      function renderReviewView() {
+        const items = state.changeSet.items;
+        const pending = items.filter((i) => i.decision === 'pending');
+        const accepted = items.filter((i) => i.decision === 'accepted' || i.decision === 'modified');
+        const eligibleLowCount = items.filter(isEligibleForLowRiskBatch).length;
+        const curIdx = Math.max(0, Math.min(items.length - 1, state.reviewIdx));
+        const cur = items[curIdx];
+        const isDesktop = state.viewport === '1280';
+
+        const coachIntro = `
+          <div class="v3-tonal p-4 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold" style="color: var(--v3-rehab);">你的训练编排助手</span>
+              <div class="flex items-center gap-2 text-xs">
+                <button type="button" data-action="accept-low-risk" class="font-semibold underline" style="color: var(--v3-rehab);">采纳纯AI建议(${eligibleLowCount})</button>
+                <button type="button" data-review-mode="${state.reviewMode === 'paged' ? 'overview' : 'paged'}" class="font-semibold" style="color: var(--v3-muted);">${state.reviewMode === 'paged' ? '全部清单' : '逐张卡片'}</button>
+              </div>
+            </div>
+            <p class="text-xs m-0 leading-relaxed" style="color: var(--v3-text);">
+              「我保留了本周全部有效康复师处方与已完成训练，只针对 <strong>${escapeHtml(state.changeSet.affectedDays.join('、'))}</strong> 提出了 ${items.length} 条可逐项决定的微调建议，其余 ${state.changeSet.untouchedDays.length} 天保持原样。」
+            </p>
+          </div>
+        `;
+
+        const deckContent = state.reviewMode === 'overview' ? `
+          <div class="v3-card overflow-hidden">
+            ${items.map((it, idx) => {
+              const stLabel = it.decision === 'accepted' ? '已采纳' : it.decision === 'modified' ? '已按你的想法改' : it.decision === 'rejected' ? '已暂不采纳' : '待你决定';
+              return `
+                <div class="px-4 py-3.5 flex items-center justify-between gap-3" style="${idx > 0 ? 'border-top: 1px solid var(--v3-divider);' : ''}">
+                  <button type="button" data-jump-review="${idx}" class="min-w-0 flex-1 text-left space-y-0.5">
+                    <div class="text-xs" style="color: var(--v3-muted);">${escapeHtml(it.opLabel)} · ${escapeHtml(it.dayLabel)}${it.isPrescription ? ` · 处方 ${escapeHtml(it.rxVersion || '')}` : ''}</div>
+                    <div class="text-sm font-semibold truncate">${escapeHtml(it.targetName)}</div>
+                  </button>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" data-open-sheet="diff_edit" data-sheet-id="${escapeHtml(it.changeId)}" class="v3-chip" style="min-height: 30px; padding: 0 9px;">修改</button>
+                    <button type="button" data-jump-review="${idx}" class="text-xs font-semibold px-2.5 py-1 rounded-full" style="background: ${it.decision === 'accepted' || it.decision === 'modified' ? 'var(--v3-rehab-soft)' : 'var(--v3-subtle)'}; color: ${it.decision === 'accepted' || it.decision === 'modified' ? 'var(--v3-rehab-strong)' : 'var(--v3-muted)'};">${stLabel}</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : (state.reviewShowDoneCard || !cur ? `
+          <div class="v3-card p-5 space-y-4 text-center">
+            <div class="w-12 h-12 rounded-full mx-auto flex items-center justify-center" style="background: var(--v3-rehab-soft); color: var(--v3-rehab);">${svgIcon('check', 'w-5 h-5')}</div>
+            <div class="space-y-1">
+              <div class="v3-serif text-xl font-medium">${pending.length === 0 ? '全部建议已沟通完毕' : `已确认 ${accepted.length} 项建议`}</div>
+              <div class="text-xs" style="color: var(--v3-muted);">有效康复师处方与用户锁定未受绕过；保存后支持随时撤销。</div>
+            </div>
+            <button type="button" data-action="apply-changeset" class="v3-pill-btn v3-pill-primary w-full">
+              ${accepted.length > 0 ? `确认并更新周计划 (${accepted.length} 项)` : '保留原周计划返回'}
+            </button>
+          </div>
+        ` : `
+          <div class="v3-card p-5 space-y-4">
+            <div class="flex items-center justify-between gap-2 text-xs" style="color: var(--v3-muted);">
+              <span>${escapeHtml(cur.opLabel)} · ${escapeHtml(cur.dayLabel)}${cur.isPrescription ? ` · 康复师处方 ${escapeHtml(cur.rxVersion || '')}` : ''}</span>
+              <span class="tabular-nums">${curIdx + 1} / ${items.length}</span>
+            </div>
+
+            <div class="space-y-1.5">
+              <h3 class="v3-serif text-xl font-medium m-0 leading-snug">${escapeHtml(cur.targetName)}</h3>
+              <p class="text-xs m-0 leading-relaxed" style="color: var(--v3-muted);">「${escapeHtml(cur.coachSentence)}」</p>
+            </div>
+
+            <div class="${isDesktop ? 'grid grid-cols-2 gap-3' : 'space-y-2'} text-xs">
+              <div class="v3-tonal p-3">
+                <div class="font-semibold mb-0.5" style="color: var(--v3-faint);">原来安排</div>
+                <div>${escapeHtml(cur.beforeText)}</div>
+              </div>
+              <div class="p-3 rounded-2xl" style="background: var(--v3-rehab-soft); color: var(--v3-rehab-strong);">
+                <div class="font-semibold mb-0.5">调整建议${cur.decision === 'modified' ? '（已按你的想法修改）' : ''}</div>
+                <div class="font-medium">${escapeHtml(cur.afterText)}</div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 pt-1">
+              <button type="button" data-diff-reject="${escapeHtml(cur.changeId)}" class="v3-pill-btn v3-pill-subtle" style="min-height: 40px; padding: 0 8px;">暂不采纳</button>
+              <button type="button" data-open-sheet="diff_edit" data-sheet-id="${escapeHtml(cur.changeId)}" class="v3-pill-btn v3-pill-subtle" style="min-height: 40px; padding: 0 8px;">按我想法改</button>
+              <button type="button" data-diff-accept="${escapeHtml(cur.changeId)}" class="v3-pill-btn v3-pill-primary" style="min-height: 40px; padding: 0 8px;">${cur.decision === 'accepted' || cur.decision === 'modified' ? '已采纳 ✓' : '采纳建议'}</button>
+            </div>
+          </div>
+        `);
+
+        const chatSection = `
+          <div class="v3-card p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <label for="coachChatInput" class="text-xs font-bold">告诉我你想怎么局部微调</label>
+              <button type="button" data-open-sheet="coach_presets" class="text-xs font-semibold underline" style="color: var(--v3-rehab);">常用说法</button>
+            </div>
+            <textarea id="coachChatInput" rows="2" class="w-full rounded-2xl p-3 text-xs outline-none resize-none" style="background: var(--v3-subtle); color: var(--v3-text);">${escapeHtml(state.coachPrompt)}</textarea>
+            ${state.coachNotice ? `
+              <div class="p-3 rounded-2xl text-xs space-y-1.5" style="background: var(--v3-danger-soft); color: var(--v3-danger);">
+                <div>${escapeHtml(state.coachNotice)}</div>
+                <button type="button" data-open-sheet="rx_registry" class="font-bold underline">前往康复师处方档案更新版本 →</button>
+              </div>
+            ` : ''}
+            <button type="button" data-action="submit-coach-chat" class="v3-pill-btn v3-pill-soft w-full" style="min-height: 40px;">生成局部对比建议（不直接覆盖）</button>
+          </div>
+        `;
+
+        return `
+          <div class="space-y-4">
+            <div class="flex items-baseline justify-between">
+              <h2 class="v3-serif text-2xl font-medium m-0">教练式变更审阅</h2>
+              ${pending.length === 0 && !state.reviewShowDoneCard ? `<button type="button" data-action="apply-changeset" class="text-xs font-bold underline" style="color: var(--v3-rehab);">保存已确认项</button>` : ''}
+            </div>
+            ${coachIntro}
+            ${isDesktop ? `<div class="grid grid-cols-12 gap-5 items-start"><div class="col-span-7">${deckContent}</div><div class="col-span-5">${chatSection}</div></div>` : `${deckContent}${chatSection}`}
+          </div>
+        `;
+      }
+
+      // Bottom Sheets (Scenario 5 Action Detail + Multi-Goal Detail + Prescriptions + Rest Picker + Diff Edit)
+      function renderActiveSheet() {
+        const backdrop = document.getElementById('v3SheetBackdrop');
+        const card = document.getElementById('v3SheetCard');
+        if (!backdrop || !card) return;
+        if (!state.activeSheet) { backdrop.classList.add('hidden'); return; }
+
+        const { type, payload } = state.activeSheet;
+        backdrop.classList.remove('hidden');
+
+        const header = (title, sub = '') => `
+          <div class="flex items-start justify-between gap-3 pb-3 mb-4" style="border-bottom: 1px solid var(--v3-divider);">
+            <div class="min-w-0">
+              ${sub ? `<div class="text-xs font-semibold mb-0.5" style="color: var(--v3-rehab);">${escapeHtml(sub)}</div>` : ''}
+              <h3 class="v3-serif text-xl font-medium m-0 leading-snug break-words">${escapeHtml(title)}</h3>
+            </div>
+            <button type="button" data-action="close-sheet" class="w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0" style="background: var(--v3-subtle); color: var(--v3-text);" aria-label="关闭弹窗">${svgIcon('x', 'w-4 h-4')}</button>
+          </div>
+        `;
+
+        // Scenario 5: Action Detail & Progressive Dose Edit
+        if (type === 'action_detail') {
+          let item = null;
+          for (const d of state.weekDays) {
+            const f = d.items.find((x) => x.id === payload);
+            if (f) { item = f; break; }
+          }
+          if (!item) { closeSheet(); return; }
+          const dose = item.dose || {};
+          const isTimed = dose.mode === 'timed-set';
+          const secondVal = isTimed ? (dose.setDurationSec || 30) : (dose.reps || 10);
+          const sourceTextMap = {
+            therapist: '当前按康复师处方剂量执行',
+            user_adjusted: '当前为你自己的临时调整（康复师原处方仍完整保留）',
+            user: '个人自选添加动作',
+            ai: 'AI 协同建议剂量'
+          };
+
+          card.innerHTML = `
+            ${header(item.name, item.sourceKind === 'prescription' ? `康复师处方 · 版本 ${item.rxVersion || 'v2.2'}` : '协同训练动作')}
+            <div class="space-y-4 text-xs">
+              ${renderMovementSketch(item)}
+
+              <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div class="flex items-center gap-3">${(item.goals || []).filter((gid) => state.goals.some((g) => g.id === gid && g.enabled)).map(goalDotHtml).join('')}</div>
+                <span class="font-semibold" style="color: var(--v3-rehab);">${item.goals?.length >= 2 ? '共享动作 · 只执行 1 次' : '专项动作'}</span>
+              </div>
+
+              <div class="v3-tonal p-3 space-y-1">
+                <div><strong>剂量来源：</strong>${escapeHtml(sourceTextMap[item.doseSource] || '当前计划')}</div>
+                ${item.rxOriginDose ? `<div><strong>康复师原始记录：</strong>${escapeHtml(item.rxOriginDose)}</div>` : ''}
+                ${item.watchCondition ? `<div style="color: var(--v3-fatloss);">${escapeHtml(item.watchCondition)}</div>` : ''}
+              </div>
+
+              ${item.done ? `
+                <div class="p-3 rounded-2xl text-center font-semibold" style="background: var(--v3-rehab-soft); color: var(--v3-rehab-strong);">
+                  今日已完成并受保护 · 不可被 AI 修改覆盖
+                </div>
+                <button type="button" data-action="close-sheet" class="v3-pill-btn v3-pill-primary w-full">关闭</button>
+              ` : `
+                ${item.sourceKind === 'prescription' ? `
+                  <div class="v3-seg" role="tablist">
+                    <button type="button" data-task-dose-mode="${escapeHtml(item.id)}:user_adjusted" class="v3-seg-btn ${item.doseSource === 'user_adjusted' ? 'is-active' : ''}">记为用户暂调(保原处方)</button>
+                    <button type="button" data-task-dose-mode="${escapeHtml(item.id)}:therapist" class="v3-seg-btn ${item.doseSource === 'therapist' ? 'is-active' : ''}">按康复师最新医嘱更新</button>
+                  </div>
+                ` : ''}
+
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="v3-tonal p-3 space-y-1.5">
+                    <div style="color: var(--v3-muted);">组数</div>
+                    <div class="flex items-center justify-between">
+                      <button type="button" data-dose-step="${escapeHtml(item.id)}:sets:-1" class="w-8 h-8 rounded-full font-bold" style="background: var(--v3-surface);">-</button>
+                      <strong class="text-base tabular-nums">${Number(dose.sets || 1)}</strong>
+                      <button type="button" data-dose-step="${escapeHtml(item.id)}:sets:1" class="w-8 h-8 rounded-full font-bold" style="background: var(--v3-surface);">+</button>
+                    </div>
+                  </div>
+                  <div class="v3-tonal p-3 space-y-1.5">
+                    <div style="color: var(--v3-muted);">${isTimed ? '秒数' : '次数'}</div>
+                    <div class="flex items-center justify-between">
+                      <button type="button" data-dose-step="${escapeHtml(item.id)}:${isTimed ? 'setDurationSec:-5' : 'reps:-1'}" class="w-8 h-8 rounded-full font-bold" style="background: var(--v3-surface);">-</button>
+                      <strong class="text-base tabular-nums">${secondVal}</strong>
+                      <button type="button" data-dose-step="${escapeHtml(item.id)}:${isTimed ? 'setDurationSec:5' : 'reps:1'}" class="w-8 h-8 rounded-full font-bold" style="background: var(--v3-surface);">+</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between px-1">
+                  <span style="color: var(--v3-muted);">实时编译耗时</span>
+                  <strong id="v3TaskDuration" style="color: var(--v3-rehab);">${escapeHtml(formatTaskDurationText(item))}</strong>
+                </div>
+
+                <button type="button" data-action="toggle-adv-dose" class="w-full flex items-center justify-between py-2 font-semibold" style="color: var(--v3-rehab);">
+                  <span>${state.showAdvancedDose ? '收起休息节奏与专业参数' : '展开休息节奏与专业参数'}</span>
+                  ${svgIcon('chevronDown', 'w-4 h-4')}
+                </button>
+
+                ${state.showAdvancedDose ? `
+                  <div class="space-y-2.5">
+                    ${renderSecondsPicker({ scope: 'task', targetId: item.id, field: 'restAfterSetSec', label: '组间休息', presets: SET_REST_PRESETS, value: Number(dose.restAfterSetSec ?? 45) })}
+                    ${renderSecondsPicker({ scope: 'task', targetId: item.id, field: 'actionRestSec', label: '动作间休息', hint: '(切下一动作前)', presets: ACTION_REST_PRESETS, value: Number(dose.actionRestSec ?? 30) })}
+                    <button type="button" data-toggle-lock="${escapeHtml(item.id)}" class="v3-pill-btn v3-pill-subtle w-full" style="min-height: 38px;">
+                      ${svgIcon('lock', 'w-3.5 h-3.5')}<span>${item.locked ? '已锁定顺位（点击解锁）' : '锁定练内顺位'}</span>
+                    </button>
+                  </div>
+                ` : ''}
+
+                <button type="button" data-action="close-sheet" class="v3-pill-btn v3-pill-primary w-full">完成</button>
+              `}
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'start_workout') {
+          const d0 = state.weekDays[0];
+          const firstRem = d0.items.find((i) => !i.done && !i.missingDose) || d0.items[0];
+          card.innerHTML = `
+            ${header('准备开始今日训练', `${d0.label} ${d0.dateText}`)}
+            <div class="space-y-4 text-xs">
+              ${renderMovementSketch(firstRem)}
+              <div class="v3-tonal p-3.5 space-y-1">
+                <div class="font-bold text-sm">首个待练动作：${escapeHtml(firstRem?.name || '开始热身')}</div>
+                <div style="color: var(--v3-muted);">${escapeHtml(formatDoseSummary(firstRem || {}))} · 保持柔和呼吸与无痛幅度</div>
+              </div>
+              <button type="button" data-action="close-sheet" class="v3-pill-btn v3-pill-primary w-full">确认专注开始（保持当前运行时不变）</button>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'goal_detail') {
+          const g = state.goals.find((x) => x.id === payload) || state.goals[0];
+          if (!g) { closeSheet(); return; }
+          const acct = computeScheduleTimeAccounting();
+          const pg = acct.perGoal.find((x) => x.id === g.id);
+          const weeklyBudget = (g.sessionMinutes || 0) * (g.weeklySessions || 0);
+          card.innerHTML = `
+            ${header(g.name, '目标时长与频率由你自主决定')}
+            <div class="space-y-4 text-xs">
+              <div class="grid grid-cols-2 gap-3">
+                <div class="v3-tonal p-3 space-y-1.5">
+                  <div style="color: var(--v3-muted);">每次分钟</div>
+                  <div class="flex items-center justify-between">
+                    <button type="button" data-goal-time-step="${escapeHtml(g.id)}:sessionMinutes:-5" class="w-8 h-8 rounded-full font-bold" style="background: var(--v3-surface);">-</button>
+                    <strong class="text-base tabular-nums">${g.sessionMinutes}m</strong>
+                    <button type="button" data-goal-time-step="${escapeHtml(g.id)}:sessionMinutes:5" class="w-8 h-8 rounded-full font-bold" style="background: var(--v3-surface);">+</button>
+                  </div>
+                </div>
+                <div class="v3-tonal p-3 space-y-1.5">
+                  <div style="color: var(--v3-muted);">每周次数</div>
+                  <div class="flex items-center justify-between">
+                    <button type="button" data-goal-time-step="${escapeHtml(g.id)}:weeklySessions:-1" class="w-8 h-8 rounded-full font-bold" style="background: var(--v3-surface);">-</button>
+                    <strong class="text-base tabular-nums">${g.weeklySessions}次</strong>
+                    <button type="button" data-goal-time-step="${escapeHtml(g.id)}:weeklySessions:1" class="w-8 h-8 rounded-full font-bold" style="background: var(--v3-surface);">+</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <div class="font-semibold">偏好训练日</div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${state.weekDays.map((wd) => {
+                    const active = (g.preferredDays || []).includes(wd.dow);
+                    return `<button type="button" data-toggle-goal-day="${escapeHtml(g.id)}:${wd.dow}" class="v3-chip ${active ? 'is-active' : ''}" style="min-height: 32px; padding: 0 10px;">${escapeHtml(wd.label)}</button>`;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div class="v3-tonal p-3.5 space-y-1">
+                <div><strong>周目标预算：</strong>${weeklyBudget} 分钟</div>
+                ${pg ? `<div><strong>当前实际贡献：</strong>${pg.contribMin === pg.contribMax ? `${pg.contribMin}m` : `${pg.contribMin}–${pg.contribMax}m`}（含共享贡献 ${pg.sharedMin}m）· <span style="color:${pg.gapMin > 0 ? 'var(--v3-amber)' : 'var(--v3-rehab)'};">${pg.gapMin > 0 ? `还差 ${pg.gapMin}m` : '已满足预算'}</span></div>` : ''}
+                <div style="color: var(--v3-muted);">${escapeHtml(g.constraint)}</div>
+              </div>
+
+              <div class="flex gap-2">
+                <button type="button" data-toggle-goal="${escapeHtml(g.id)}" class="v3-pill-btn v3-pill-primary flex-1">${g.enabled ? '暂停目标' : '恢复目标'}</button>
+                <button type="button" data-del-goal="${escapeHtml(g.id)}" class="v3-pill-btn v3-pill-subtle" style="color: var(--v3-danger);">移除回库</button>
+              </div>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'goal_add') {
+          const existingIds = new Set(state.goals.map((g) => g.id));
+          card.innerHTML = `
+            ${header('目标添加库', '可随时添加或取消放回')}
+            <div class="space-y-2.5 text-xs">
+              ${GOAL_PRESET_CATALOG.map((p) => {
+                const added = existingIds.has(p.id);
+                return `
+                  <div class="v3-tonal p-3 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-bold text-sm">${escapeHtml(p.name)}</div>
+                      <div style="color: var(--v3-muted);">${escapeHtml(p.phase)}</div>
+                    </div>
+                    ${added
+                      ? `<button type="button" data-del-goal="${escapeHtml(p.id)}" class="v3-chip shrink-0" style="background: var(--v3-surface); color: var(--v3-danger);">取消添加</button>`
+                      : `<button type="button" data-add-goal-preset="${escapeHtml(p.id)}" class="v3-chip is-active shrink-0">+ 添加</button>`}
+                  </div>
+                `;
+              }).join('')}
+              <div class="pt-2 space-y-2">
+                <input id="v3CustomGoalName" type="text" maxlength="20" class="w-full min-h-[40px] rounded-2xl px-3 text-xs outline-none" style="background: var(--v3-subtle); color: var(--v3-text);" placeholder="自定义新目标，如：5公里无痛慢跑" />
+                <button type="button" data-action="add-custom-goal" class="v3-pill-btn v3-pill-primary w-full">添加自定义目标</button>
+              </div>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'shared_action') {
+          const acct = computeScheduleTimeAccounting();
+          card.innerHTML = `
+            ${header('实际时间 vs 目标贡献', '共享动作只执行 1 次、不虚构固定抵扣')}
+            <div class="space-y-3 text-xs">
+              <div class="grid grid-cols-2 gap-2.5">
+                <div class="v3-tonal p-3 text-center">
+                  <div style="color: var(--v3-muted);">周实际训练时间</div>
+                  <div class="v3-serif text-xl font-semibold mt-0.5">${acct.actualMin}–${acct.actualMax}m</div>
+                  <div style="color: var(--v3-faint);">已完 ${acct.doneActualMin}m · 剩 ${acct.remActualMin}–${acct.remActualMax}m</div>
+                </div>
+                <div class="p-3 rounded-2xl text-center" style="background: var(--v3-rehab-soft); color: var(--v3-rehab-strong);">
+                  <div>目标累计贡献</div>
+                  <div class="v3-serif text-xl font-semibold mt-0.5">${acct.sumGoalContribMid}m</div>
+                  <div>共享省下 ${acct.realSharedOverlapMin}m</div>
+                </div>
+              </div>
+              ${acct.sharedActions.map((sa) => `
+                <div class="v3-tonal p-3 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="font-semibold">${escapeHtml(sa.dayLabel)} · ${escapeHtml(sa.name)}</div>
+                    <div class="flex gap-2 mt-1">${sa.goals.map(goalDotHtml).join('')}</div>
+                  </div>
+                  <span class="font-bold shrink-0">实占 ${sa.actualMin}m</span>
+                </div>
+              `).join('')}
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'rx_registry') {
+          card.innerHTML = `
+            ${header('康复师处方档案', '保护来源、剂量与版本；新指令可覆盖旧 paused/stopped')}
+            <div class="space-y-3 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" data-open-sheet="rx_therapist_update" class="v3-pill-btn v3-pill-soft flex-1" style="min-height: 38px;">录入复诊新处方 / 恢复暂停</button>
+              </div>
+              <div class="space-y-2">
+                ${state.prescriptions.map((rx) => {
+                  const meta = RX_STATUS_META[rx.status] || RX_STATUS_META.active;
+                  const needConflict = rx.hasVersionConflict && !rx.resolvedVersion;
+                  const target = needConflict ? 'rx_conflict' : (rx.missingDose ? 'fill_missing_dose' : null);
+                  return `
+                    <div class="v3-tonal p-3 space-y-1">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-sm">${escapeHtml(rx.name)}</span>
+                        <span class="font-semibold" style="color: ${needConflict || rx.missingDose ? 'var(--v3-amber)' : meta.tone === 'rehab' ? 'var(--v3-rehab)' : meta.tone === 'danger' ? 'var(--v3-danger)' : 'var(--v3-fatloss)'};">${needConflict ? '版本冲突待确认' : meta.label}</span>
+                      </div>
+                      <div style="color: var(--v3-muted);">${escapeHtml(rx.version)}${rx.prevStatus ? `（由 ${escapeHtml(rx.prevStatus)} 恢复）` : ''} · ${escapeHtml(rx.latestDoseText)}</div>
+                      ${target ? `<button type="button" data-open-sheet="${target}" data-sheet-id="${escapeHtml(rx.rxId)}" class="font-bold underline" style="color: var(--v3-amber);">立即处理 →</button>` : ''}
+                      ${['paused', 'stopped'].includes(rx.status) ? `<button type="button" data-therapist-restore="${escapeHtml(rx.rxId)}" class="font-bold underline" style="color: var(--v3-rehab);">复诊恢复此动作 →</button>` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'rx_therapist_update') {
+          const inactive = state.prescriptions.filter((p) => ['paused', 'stopped'].includes(p.status));
+          card.innerHTML = `
+            ${header('录入康复师新指令', '新版本处方不受旧限制阻挡')}
+            <div class="space-y-3 text-xs">
+              ${inactive.map((rx) => `
+                <button type="button" data-therapist-restore="${escapeHtml(rx.rxId)}" class="w-full v3-tonal p-3 flex items-center justify-between gap-2 text-left">
+                  <div><div class="font-bold">${escapeHtml(rx.name)}</div><div style="color: var(--v3-muted);">当前：${escapeHtml(RX_STATUS_META[rx.status]?.label || rx.status)}</div></div>
+                  <span class="v3-chip is-active">复诊恢复</span>
+                </button>
+              `).join('')}
+              <input id="newRxNameInput" type="text" maxlength="24" class="w-full min-h-[40px] rounded-2xl px-3 text-xs outline-none" style="background: var(--v3-subtle); color: var(--v3-text);" placeholder="康复师新开动作名称" />
+              <div class="grid grid-cols-2 gap-2">
+                <input id="newRxSetsInput" type="number" min="1" max="8" value="3" class="w-full min-h-[40px] rounded-2xl px-3 text-xs outline-none" style="background: var(--v3-subtle); color: var(--v3-text);" />
+                <input id="newRxRepsInput" type="number" min="1" max="50" value="12" class="w-full min-h-[40px] rounded-2xl px-3 text-xs outline-none" style="background: var(--v3-subtle); color: var(--v3-text);" />
+              </div>
+              <button type="button" data-action="confirm-new-therapist-rx" class="v3-pill-btn v3-pill-primary w-full">存为有效康复师新处方 (v2.3)</button>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'rx_conflict') {
+          const rx = state.prescriptions.find((p) => p.rxId === (payload || 'rx-7')) || state.prescriptions.find((p) => p.hasVersionConflict);
+          if (!rx) { closeSheet(); return; }
+          card.innerHTML = `
+            ${header(`确认有效处方版本 · ${rx.name}`, '检测到两条不同时间指令')}
+            <div class="space-y-2.5 text-xs">
+              ${(rx.conflictVersions || []).map((cv) => `
+                <button type="button" data-resolve-rx-conflict="${escapeHtml(rx.rxId)}:${escapeHtml(cv.id)}" class="w-full v3-tonal p-3.5 text-left space-y-1">
+                  <div class="font-bold text-sm" style="color: var(--v3-rehab);">${escapeHtml(cv.label)}</div>
+                  <div>${escapeHtml(cv.doseText)}</div>
+                </button>
+              `).join('')}
+              <button type="button" data-action="close-sheet" class="v3-pill-btn v3-pill-subtle w-full">稍后确认</button>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'fill_missing_dose') {
+          const rx = state.prescriptions.find((p) => p.rxId === (payload || 'rx-2')) || state.prescriptions.find((p) => p.missingDose);
+          card.innerHTML = `
+            ${header(`按医嘱补充次数 · ${rx ? rx.name : ''}`, 'AI 绝不编造默认组数与次数')}
+            <div class="space-y-3 text-xs">
+              <div class="p-3 rounded-2xl" style="background: var(--v3-amber-soft); color: var(--v3-amber);">处方单目前缺失组数与每组次数/秒数，未填前系统不计入虚假分钟数。</div>
+              <div class="v3-seg" role="tablist">
+                <button type="button" data-missing-mode="reps" id="btnMissingReps" class="v3-seg-btn is-active">按次数</button>
+                <button type="button" data-missing-mode="sec" id="btnMissingSec" class="v3-seg-btn">按秒保持</button>
+              </div>
+              <input type="hidden" id="missingModeVal" value="reps" />
+              <div class="grid grid-cols-2 gap-2.5">
+                <input id="missingSetsInput" type="number" min="1" max="10" value="" placeholder="请输入组数" class="w-full min-h-[42px] rounded-2xl px-3 text-xs outline-none" style="background: var(--v3-subtle); color: var(--v3-text);" />
+                <input id="missingValInput" type="number" min="1" max="300" value="" placeholder="请输入次数" class="w-full min-h-[42px] rounded-2xl px-3 text-xs outline-none" style="background: var(--v3-subtle); color: var(--v3-text);" />
+              </div>
+              <select id="missingSourceSelect" class="w-full min-h-[40px] rounded-2xl px-3 text-xs font-semibold outline-none" style="background: var(--v3-subtle); color: var(--v3-text);">
+                <option value="therapist">康复师口头 / 纸质医嘱确认</option>
+                <option value="user">用户暂定试做（不伪装为医嘱）</option>
+              </select>
+              <button type="button" data-action="save-missing-dose" data-sheet-id="${escapeHtml(rx ? rx.rxId : 'rx-2')}" class="v3-pill-btn v3-pill-primary w-full">确认保存</button>
+              <button type="button" data-action="close-sheet" class="v3-pill-btn v3-pill-subtle w-full">保留身份，复诊时再确认</button>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'rest_days_picker') {
+          if (!state.restDraft) {
+            const firstTrain = state.weekDays.find((d) => !d.isRest) || state.weekDays[0];
+            state.restDraft = { restKeys: state.weekDays.filter((d) => d.isRest).map((d) => d.key), carrierDayKey: firstTrain.key };
+          }
+          const rd = state.restDraft;
+          const draftSet = new Set(rd.restKeys);
+          const impact = computeRestChangeImpact(rd.restKeys);
+          const hasCarry = impact.carryRxItems.length > 0 || impact.carryOtherItems.length > 0;
+          card.innerHTML = `
+            ${header('调整未来 7 天休息日', '先预览影响，由您决定顺延方式')}
+            <div class="space-y-3 text-xs">
+              <div class="grid grid-cols-4 gap-1.5">
+                ${state.weekDays.map((d) => {
+                  const isR = draftSet.has(d.key);
+                  return `
+                    <button type="button" data-draft-rest-day="${d.key}" class="p-2 rounded-2xl text-center min-h-[54px]" style="background: ${isR ? 'var(--v3-subtle)' : 'var(--v3-rehab-soft)'}; color: ${isR ? 'var(--v3-muted)' : 'var(--v3-rehab-strong)'};">
+                      <div class="font-bold">${escapeHtml(d.label)}</div>
+                      <div>${escapeHtml(d.dateText)}</div>
+                      <div class="font-semibold">${isR ? '休息' : '训练'}</div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              <div class="v3-tonal p-3">
+                ${impact.newlyRested.length ? `将 ${impact.newlyRested.map((d) => d.label).join('、')} 设为休息日：共 ${impact.carryRxItems.length} 项待练处方与 ${impact.carryOtherItems.length} 项普通动作受影响。` : '点击上方日期即可预览调整影响。'}
+              </div>
+              ${hasCarry && impact.activeTrainDays.length ? `
+                <div class="space-y-1.5">
+                  <div class="font-semibold">若直接应用，指定承接训练日：</div>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${impact.activeTrainDays.map((td) => `<button type="button" data-rest-carrier="${td.key}" class="v3-chip ${rd.carrierDayKey === td.key ? 'is-active' : ''}">${escapeHtml(td.label)}</button>`).join('')}
+                  </div>
+                </div>
+              ` : ''}
+              ${hasCarry ? `
+                <button type="button" data-action="rest-to-changeset" class="v3-pill-btn v3-pill-primary w-full">生成调整方案 (ChangeSet) 去审阅</button>
+                <button type="button" data-action="rest-apply-direct" class="v3-pill-btn v3-pill-subtle w-full">确认直接应用到指定承接日</button>
+              ` : `<button type="button" data-action="rest-apply-direct" class="v3-pill-btn v3-pill-primary w-full">确认应用休息日设置</button>`}
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'diff_edit') {
+          const chg = state.changeSet.items.find((c) => c.changeId === payload);
+          if (!chg) { closeSheet(); return; }
+          const es = ensureDiffEditState(chg);
+          const preview = previewDiffEditOutcome(chg);
+          const cid = escapeHtml(chg.changeId);
+          const otherDays = state.weekDays.filter((d) => d.key !== chg.dayKey);
+
+          card.innerHTML = `
+            ${header(`按我的想法调整 · ${chg.targetName}`, chg.opLabel)}
+            <div class="space-y-3 text-xs">
+              ${chg.op === 'remove' ? `
+                <div class="space-y-1.5">
+                  ${[{ id: 'shorten_keep', t: '缩短时长留在当天' }, { id: 'move_day', t: '改排到其他日期' }, { id: 'optional_tag', t: '标为可选自由放松（不计预算）' }].map((st) => `
+                    <button type="button" data-diff-edit-set="1" data-chg-id="${cid}" data-field="strategy" data-val="${st.id}" class="w-full p-2.5 rounded-2xl text-left font-semibold" style="background: ${es.strategy === st.id ? 'var(--v3-rehab-soft)' : 'var(--v3-subtle)'}; color: ${es.strategy === st.id ? 'var(--v3-rehab-strong)' : 'var(--v3-text)'};">${st.t}</button>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              ${chg.op === 'reorder' ? `
+                <div class="p-2.5 rounded-2xl" style="background: var(--v3-rehab-soft); color: var(--v3-rehab-strong);">处方剂量双侧 3×12 不变，仅调顺位与休息</div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  ${[{ id: 'main_1', t: '主训第 1 顺位' }, { id: 'main_2', t: '主训第 2 顺位' }, { id: 'warmup_end', t: '热身阶段末尾' }, { id: 'main_last', t: '主训阶段末尾' }].map((sl) => `
+                    <button type="button" data-diff-edit-set="1" data-chg-id="${cid}" data-field="slot" data-val="${sl.id}" class="p-2.5 rounded-2xl text-center font-semibold" style="background: ${es.slot === sl.id ? 'var(--v3-rehab)' : 'var(--v3-subtle)'}; color: ${es.slot === sl.id ? 'var(--v3-rehab-on)' : 'var(--v3-text)'};">${sl.t}</button>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              ${(chg.op === 'move' || chg.op === 'add' || (chg.op === 'remove' && es.strategy === 'move_day')) ? `
+                <div class="flex flex-wrap gap-1.5">
+                  ${(chg.op === 'add' ? state.weekDays : otherDays).map((td) => `
+                    <button type="button" data-diff-edit-set="1" data-chg-id="${cid}" data-field="targetDayKey" data-val="${escapeHtml(td.key)}" class="v3-chip ${es.targetDayKey === td.key ? 'is-active' : ''}">${escapeHtml(td.label)}${td.isRest ? '(休)' : ''}</button>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              ${renderSecondsPicker({ scope: 'diff', targetId: chg.changeId, field: 'restSec', label: '组间休息', presets: SET_REST_PRESETS, value: es.restSec })}
+              ${renderSecondsPicker({ scope: 'diff', targetId: chg.changeId, field: 'actionRestSec', label: '动作间休息', presets: ACTION_REST_PRESETS, value: es.actionRestSec })}
+
+              <div class="p-3 rounded-2xl space-y-0.5" style="background: var(--v3-rehab-soft); color: var(--v3-rehab-strong);">
+                <div class="font-bold">调整后预览（${preview.deltaMin > 0 ? `+${preview.deltaMin}` : preview.deltaMin}m）</div>
+                <div id="v3DiffLivePreview">${escapeHtml(preview.afterText)}</div>
+              </div>
+
+              <button type="button" data-action="confirm-diff-edit" data-sheet-id="${cid}" class="v3-pill-btn v3-pill-primary w-full">按此修改采纳并继续</button>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'reject_scope') {
+          card.innerHTML = `
+            ${header('是否让 AI 记住这次偏好？', '不会静默把单次拒绝变成永久限制')}
+            <div class="space-y-2 text-xs">
+              <button type="button" data-confirm-reject-scope="${escapeHtml(payload)}:once" class="w-full p-3 rounded-2xl text-left font-semibold" style="background: var(--v3-rehab-soft); color: var(--v3-rehab-strong);">1. 仅本次暂不采纳</button>
+              <button type="button" data-confirm-reject-scope="${escapeHtml(payload)}:stage" class="w-full v3-tonal p-3 text-left font-semibold">2. 设为近期阶段偏好</button>
+              <button type="button" data-confirm-reject-scope="${escapeHtml(payload)}:long_term" class="w-full v3-tonal p-3 text-left font-semibold">3. 存为我的长期偏好</button>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'pref_rules') {
+          card.innerHTML = `
+            ${header('我的训练偏好与回收站', `与康复师处方独立管理 · rev ${state.profileRev}`)}
+            <div class="space-y-2.5 text-xs">
+              ${state.rules.map((r) => `
+                <div class="v3-tonal p-3 flex items-center justify-between gap-2">
+                  <span class="${r.enabled ? '' : 'line-through opacity-50'}">${escapeHtml(r.text)}</span>
+                  <button type="button" data-del-rule="${escapeHtml(r.id)}" class="v3-chip shrink-0" style="color: var(--v3-danger);">移除</button>
+                </div>
+              `).join('')}
+              ${state.ruleTrash.length ? `
+                <div class="pt-2 space-y-1.5">
+                  <div class="font-semibold" style="color: var(--v3-muted);">规则回收站 (${state.ruleTrash.length})</div>
+                  ${state.ruleTrash.map((t) => `
+                    <div class="v3-tonal p-2.5 flex items-center justify-between gap-2">
+                      <span class="truncate">${escapeHtml(t.text)}</span>
+                      <button type="button" data-restore-rule="${escapeHtml(t.id)}" class="v3-chip is-active shrink-0">恢复</button>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'create_brief') {
+          const acct = computeScheduleTimeAccounting();
+          card.innerHTML = `
+            ${header('未来 7 天规划 · Plan Brief', '各自独立预算，不合并为单一上限')}
+            <div class="space-y-3 text-xs">
+              ${acct.perGoal.map((pg) => `
+                <div class="v3-tonal p-3 flex items-center justify-between gap-2">
+                  <span class="font-bold">${escapeHtml(pg.name)}（${pg.sessionMinutes}m × ${pg.weeklySessions}次）</span>
+                  <span style="color: ${pg.gapMin > 0 ? 'var(--v3-amber)' : 'var(--v3-rehab)'};">${pg.gapMin > 0 ? `还差 ${pg.gapMin}m` : '已满足'}</span>
+                </div>
+              `).join('')}
+              <div class="v3-tonal p-3 space-y-1">
+                <div class="font-bold">AI 将严格遵守</div>
+                <div style="color: var(--v3-muted);">1. 有效康复师处方优先保留，watch 可正常执行</div>
+                <div style="color: var(--v3-muted);">2. 共享动作只执行 1 次、仅计 1 次物理时长</div>
+                <div style="color: var(--v3-muted);">3. 减脂不强加高冲击训练，先确认再改动日程</div>
+              </div>
+              <button type="button" data-action="close-sheet" class="v3-pill-btn v3-pill-primary w-full">确认并保持协同</button>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'discomfort_picker') {
+          card.innerHTML = `
+            ${header('标记今日新不适部位', '可随时添加自定义部位')}
+            <div class="space-y-3 text-xs">
+              <div class="flex flex-wrap gap-1.5">
+                ${state.discomfortCatalog.map((part) => `<button type="button" data-toggle-part="${escapeHtml(part)}" class="v3-chip ${state.discomfortParts.includes(part) ? 'is-active' : ''}">${escapeHtml(part)}</button>`).join('')}
+              </div>
+              <div class="flex gap-1.5">
+                <input id="customDiscomfortInput" type="text" maxlength="16" class="flex-1 min-h-[40px] rounded-2xl px-3 text-xs outline-none" style="background: var(--v3-subtle); color: var(--v3-text);" placeholder="自定义部位，如：右跟腱" />
+                <button type="button" data-action="add-custom-discomfort" class="v3-pill-btn v3-pill-soft" style="min-height: 40px;">添加</button>
+              </div>
+              <button type="button" data-action="close-sheet" class="v3-pill-btn v3-pill-primary w-full">完成标记</button>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === 'coach_presets') {
+          const d0 = state.weekDays[0];
+          const presets = [
+            { text: `${d0.label}控制在 30 分钟内，康复师安排的动作全部保留`, scope: 'day_only' },
+            { text: `${d0.label}只调整力量训练，其他日期不动`, scope: 'move_strength' },
+            { text: '不要增加新动作，保持康复动作不变，只调整力量训练安排', scope: 'no_add' },
+            { text: '康复师刚刚增加了一个新动作，请把它加入当前计划', scope: 'therapist_add' },
+            { text: '把跳跃弓步蹲加回今天训练中', scope: 'day_only' }
+          ];
+          card.innerHTML = `
+            ${header('选择自然语言说法', '点击填入并切换意图')}
+            <div class="space-y-2 text-xs">
+              ${presets.map((p) => `<button type="button" data-coach-preset="${escapeHtml(p.text)}" data-coach-scope="${p.scope}" class="w-full v3-tonal p-3 text-left font-medium">“${escapeHtml(p.text)}”</button>`).join('')}
+            </div>
+          `;
+        }
+      }
+
+      function render() {
+        document.querySelectorAll('.vp-btn').forEach((b) => {
+          const active = b.dataset.vp === state.viewport;
+          b.style.background = active ? 'var(--primary, #3a664d)' : 'transparent';
+          b.style.color = active ? 'var(--primary-foreground, #ffffff)' : 'inherit';
+        });
+
+        const frame = document.getElementById('v3Frame');
+        frame.className = `rehab-v3-proto transition-all duration-200 v3-vp-${state.viewport}`;
+        frame.dataset.v3Theme = state.theme;
+
+        const isDesktop = state.viewport === '1280';
+        const rail = document.getElementById('v3DesktopRail');
+        const bottomNav = document.getElementById('v3BottomNav');
+        const topHeader = document.getElementById('v3TopHeader');
+
+        const navItems = [
+          { id: 'today', label: '今日', icon: 'sun' },
+          { id: 'week', label: '周计划', icon: 'calendar' },
+          { id: 'goals', label: '目标', icon: 'target' },
+          { id: 'review', label: '审阅', icon: 'sparkles' }
+        ];
+
+        rail.classList.toggle('hidden', !isDesktop);
+        rail.classList.toggle('flex', isDesktop);
+        bottomNav.classList.toggle('hidden', isDesktop);
+        topHeader.classList.toggle('hidden', isDesktop);
+
+        if (isDesktop) {
+          rail.innerHTML = `
+            <div class="space-y-6">
+              <div class="space-y-0.5 px-2">
+                <div class="v3-serif text-xl font-semibold">Rehab</div>
+                <div class="text-xs" style="color: var(--v3-muted);">个人健康与康复伴侣</div>
+              </div>
+              <div class="space-y-1">
+                ${navItems.map((n) => `
+                  <button type="button" data-nav-tab="${n.id}" class="w-full px-3.5 py-2.5 rounded-2xl flex items-center gap-2.5 text-sm font-medium transition" style="background: ${state.tab === n.id ? 'var(--v3-rehab-soft)' : 'transparent'}; color: ${state.tab === n.id ? 'var(--v3-rehab-strong)' : 'var(--v3-muted)'};">
+                    ${svgIcon(n.icon, 'w-4 h-4')}<span>${n.label}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+            <div class="v3-tonal p-3.5 text-xs space-y-1">
+              <div class="font-semibold" style="color: var(--v3-rehab);">目标独立预算</div>
+              <div style="color: var(--v3-muted);">${state.goals.filter(g => g.enabled).map(g => `${g.shortLabel} ${g.sessionMinutes}m`).join(' · ')}</div>
+            </div>
+          `;
+        } else {
+          topHeader.innerHTML = `
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full" style="background: var(--v3-rehab);"></span>
+              <span class="v3-serif text-lg font-semibold">Rehab</span>
+            </div>
+            <button type="button" data-open-sheet="create_brief" class="v3-chip" style="min-height: 32px;">Plan Brief</button>
+          `;
+          bottomNav.innerHTML = navItems.map((n) => {
+            const active = state.tab === n.id;
+            return `
+              <button type="button" data-nav-tab="${n.id}" class="py-1.5 rounded-full flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition" style="background: ${active ? 'var(--v3-rehab-soft)' : 'transparent'}; color: ${active ? 'var(--v3-rehab-strong)' : 'var(--v3-muted)'}; min-height: 44px;">
+                ${svgIcon(n.icon, 'w-4 h-4')}
+                <span>${n.label}</span>
+              </button>
+            `;
+          }).join('');
+        }
+
+        const main = document.getElementById('v3Main');
+        if (state.simState === 'loading') {
+          main.innerHTML = `<div class="v3-card p-6 text-center space-y-3"><div class="w-10 h-10 rounded-full mx-auto flex items-center justify-center animate-pulse" style="background: var(--v3-rehab-soft); color: var(--v3-rehab);">${svgIcon('sparkles', 'w-5 h-5')}</div><div class="v3-serif text-lg">正在协调多目标与康复处方…</div><div class="text-xs" style="color: var(--v3-muted);">不会擅自覆盖既有正式日程与康复师医嘱</div></div>`;
+        } else if (state.simState === 'offline') {
+          main.innerHTML = `<div class="v3-card p-6 space-y-3"><div class="v3-serif text-lg">当前处于离线或校验拦截态</div><div class="text-xs" style="color: var(--v3-muted);">您仍可浏览未来 7 天日程、调整本地动作参数；AI 生成草案未写入正式计划。</div><button type="button" data-action="reset-sim" class="v3-pill-btn v3-pill-primary">恢复正常态</button></div>`;
+        } else if (state.tab === 'today') {
+          main.innerHTML = renderTodayView();
+        } else if (state.tab === 'week') {
+          main.innerHTML = renderWeekView();
+        } else if (state.tab === 'goals') {
+          main.innerHTML = renderGoalsView();
+        } else {
+          main.innerHTML = renderReviewView();
+        }
+
+        renderActiveSheet();
+      }
+
+      document.addEventListener('click', (e) => {
+        if (e.target.id === 'v3SheetBackdrop') { closeSheet(); return; }
+
+        const vpBtn = e.target.closest('[data-vp]');
+        if (vpBtn) { state.viewport = vpBtn.dataset.vp; render(); const m = document.getElementById('v3Main'); if (m) m.scrollTop = 0; return; }
+
+        const navBtn = e.target.closest('[data-nav-tab]');
+        if (navBtn) { state.tab = navBtn.dataset.navTab; state.activeSheet = null; render(); const m = document.getElementById('v3Main'); if (m) m.scrollTop = 0; return; }
+
+        const openSheetBtn = e.target.closest('[data-open-sheet]');
+        if (openSheetBtn) { openSheet(openSheetBtn.dataset.openSheet, openSheetBtn.dataset.sheetId || null); return; }
+
+        const bodyBtn = e.target.closest('[data-body-status]');
+        if (bodyBtn) {
+          state.bodyStatus = bodyBtn.dataset.bodyStatus;
+          if (state.bodyStatus === 'discomfort') openSheet('discomfort_picker');
+          else render();
+          return;
+        }
+
+        const selWeekDay = e.target.closest('[data-select-week-day]');
+        if (selWeekDay) { state.selectedDayKey = selWeekDay.dataset.selectWeekDay; render(); return; }
+
+        const toggleGoal = e.target.closest('[data-toggle-goal]');
+        if (toggleGoal) {
+          const g = state.goals.find((x) => x.id === toggleGoal.dataset.toggleGoal);
+          if (g) { g.enabled = !g.enabled; syncGoalAssociations(); showToast(`${g.name}已${g.enabled ? '启用' : '暂停'}`); render(); }
+          return;
+        }
+
+        const goalStep = e.target.closest('[data-goal-time-step]');
+        if (goalStep) {
+          const [gid, field, delta] = goalStep.dataset.goalTimeStep.split(':');
+          const g = state.goals.find((x) => x.id === gid);
+          if (g) {
+            const min = field === 'sessionMinutes' ? 5 : 1;
+            const max = field === 'sessionMinutes' ? 90 : 7;
+            g[field] = Math.max(min, Math.min(max, Number(g[field] || min) + Number(delta)));
+            render();
+          }
+          return;
+        }
+
+        const toggleGoalDay = e.target.closest('[data-toggle-goal-day]');
+        if (toggleGoalDay) {
+          const [gid, dowStr] = toggleGoalDay.dataset.toggleGoalDay.split(':');
+          const dow = Number(dowStr);
+          const g = state.goals.find((x) => x.id === gid);
+          if (g) {
+            g.preferredDays = g.preferredDays || [];
+            const idx = g.preferredDays.indexOf(dow);
+            if (idx >= 0) g.preferredDays.splice(idx, 1); else g.preferredDays.push(dow);
+            syncGoalAssociations();
+            render();
+          }
+          return;
+        }
+
+        const addGoalBtn = e.target.closest('[data-add-goal-preset]');
+        if (addGoalBtn) {
+          const p = GOAL_PRESET_CATALOG.find((x) => x.id === addGoalBtn.dataset.addGoalPreset);
+          if (p && !state.goals.some((x) => x.id === p.id)) {
+            state.goals.push({ ...p, enabled: true, preferredDays: (p.preferredOffsets || [0, 2, 4]).map((o) => state.weekDays[o]?.dow ?? 1) });
+            syncGoalAssociations();
+            showToast(`已添加「${p.name}」`);
+            render();
+          }
+          return;
+        }
+
+        const delGoalBtn = e.target.closest('[data-del-goal]');
+        if (delGoalBtn) {
+          const idx = state.goals.findIndex((x) => x.id === delGoalBtn.dataset.delGoal);
+          if (idx >= 0) {
+            const [rem] = state.goals.splice(idx, 1);
+            if (state.activeSheet?.type === 'goal_detail') state.activeSheet = null;
+            syncGoalAssociations();
+            render();
+            showToast(`已移除「${rem.name}」`, '撤销', () => {
+              if (!state.goals.some((x) => x.id === rem.id)) {
+                state.goals.splice(Math.min(idx, state.goals.length), 0, rem);
+                syncGoalAssociations();
+                render();
+              }
+            });
+          }
+          return;
+        }
+
+        const draftRestBtn = e.target.closest('[data-draft-rest-day]');
+        if (draftRestBtn && state.restDraft) {
+          const k = draftRestBtn.dataset.draftRestDay;
+          const idx = state.restDraft.restKeys.indexOf(k);
+          if (idx >= 0) state.restDraft.restKeys.splice(idx, 1); else state.restDraft.restKeys.push(k);
+          render();
+          return;
+        }
+
+        const carrierBtn = e.target.closest('[data-rest-carrier]');
+        if (carrierBtn && state.restDraft) { state.restDraft.carrierDayKey = carrierBtn.dataset.restCarrier; render(); return; }
+
+        const taskDoseModeBtn = e.target.closest('[data-task-dose-mode]');
+        if (taskDoseModeBtn) {
+          const [id, srcMode] = taskDoseModeBtn.dataset.taskDoseMode.split(':');
+          for (const d of state.weekDays) {
+            const it = d.items.find((x) => x.id === id);
+            if (it) { it.doseSource = srcMode; if (srcMode === 'therapist') it.rxVersion = 'v2.3 (医嘱更新)'; break; }
+          }
+          render();
+          return;
+        }
+
+        const doseStep = e.target.closest('[data-dose-step]');
+        if (doseStep) {
+          const [id, field, delta] = doseStep.dataset.doseStep.split(':');
+          for (const d of state.weekDays) {
+            const it = d.items.find((x) => x.id === id);
+            if (it) {
+              const minVal = field === 'setDurationSec' ? 10 : 1;
+              it.dose[field] = Math.max(minVal, Number(it.dose[field] || minVal) + Number(delta));
+              if (it.sourceKind === 'prescription' && it.doseSource === 'therapist') it.doseSource = 'user_adjusted';
+              break;
+            }
+          }
+          render();
+          return;
+        }
+
+        const taskSetBtn = e.target.closest('[data-task-dose-set]');
+        if (taskSetBtn) {
+          const { taskId, field, val } = taskSetBtn.dataset;
+          for (const d of state.weekDays) {
+            const it = d.items.find((x) => x.id === taskId);
+            if (it) { it.dose = it.dose || {}; it.dose[field] = Math.max(0, Number(val)); break; }
+          }
+          render();
+          return;
+        }
+
+        const toggleLock = e.target.closest('[data-toggle-lock]');
+        if (toggleLock) {
+          for (const d of state.weekDays) {
+            const it = d.items.find((x) => x.id === toggleLock.dataset.toggleLock);
+            if (it) { it.locked = !it.locked; showToast(it.locked ? '已锁定练内顺位' : '已解除顺位锁定'); break; }
+          }
+          render();
+          return;
+        }
+
+        const missingModeBtn = e.target.closest('[data-missing-mode]');
+        if (missingModeBtn) {
+          const mode = missingModeBtn.dataset.missingMode;
+          const hidden = document.getElementById('missingModeVal');
+          const inp = document.getElementById('missingValInput');
+          if (hidden) hidden.value = mode;
+          if (inp) inp.placeholder = mode === 'sec' ? '请输入秒数' : '请输入次数';
+          document.getElementById('btnMissingReps')?.classList.toggle('is-active', mode === 'reps');
+          document.getElementById('btnMissingSec')?.classList.toggle('is-active', mode === 'sec');
+          return;
+        }
+
+        const resolveConflict = e.target.closest('[data-resolve-rx-conflict]');
+        if (resolveConflict) {
+          const [rxId, verId] = resolveConflict.dataset.resolveRxConflict.split(':');
+          const rx = state.prescriptions.find((p) => p.rxId === rxId);
+          const chosen = rx?.conflictVersions?.find((cv) => cv.id === verId);
+          if (rx && chosen) {
+            rx.resolvedVersion = chosen.id; rx.version = chosen.id; rx.status = chosen.rxStatus;
+            rx.hasVersionConflict = false; rx.latestDoseText = chosen.doseText;
+            state.weekDays.forEach((d) => d.items.forEach((it) => {
+              if (it.rxId === rxId) {
+                it.hasVersionConflict = false; it.rxVersion = chosen.id; it.rxStatus = chosen.rxStatus;
+                it.dose.sets = chosen.doseSets; it.dose.setDurationSec = chosen.setSec;
+                it.watchCondition = chosen.rxStatus === 'watch' ? '保持无痛角度观察执行' : '';
+              }
+            }));
+            closeSheet();
+            showToast(`已确认使用康复师 ${chosen.id} 版本`);
+          }
+          return;
+        }
+
+        const restoreRxBtn = e.target.closest('[data-therapist-restore]');
+        if (restoreRxBtn) {
+          const rx = state.prescriptions.find((p) => p.rxId === restoreRxBtn.dataset.therapistRestore);
+          if (rx) {
+            const old = rx.status;
+            rx.prevStatus = old; rx.status = 'new'; rx.version = 'v2.3';
+            rx.latestDoseText = `双侧 2 组 × 10 步（复诊恢复，替代原 ${old}）`;
+            const d0 = state.weekDays[0];
+            if (!d0.items.some((x) => x.rxId === rx.rxId)) {
+              d0.items.push({
+                id: `rx-res-${Date.now()}`, rxId: rx.rxId, name: rx.name, phase: 'main',
+                sourceKind: 'prescription', rxStatus: 'new', rxVersion: 'v2.3', rxOriginDose: rx.originDoseText,
+                doseSource: 'therapist', goals: ['rehab'], locked: false, done: false,
+                dose: { mode: 'manual-reps', sets: 2, reps: 10, sideMode: 'both-sequential', restBetweenSidesSec: 10, restAfterSetSec: 30, actionRestSec: 30 },
+                reason: `经康复师最新指令恢复（原 ${old}）`
+              });
+            }
+            closeSheet();
+            showToast(`已恢复处方：${rx.name} (${old} → new)`);
+          }
+          return;
+        }
+
+        const reviewModeBtn = e.target.closest('[data-review-mode]');
+        if (reviewModeBtn) { state.reviewMode = reviewModeBtn.dataset.reviewMode; render(); return; }
+
+        const jumpReviewBtn = e.target.closest('[data-jump-review]');
+        if (jumpReviewBtn) { state.reviewIdx = Number(jumpReviewBtn.dataset.jumpReview); state.reviewMode = 'paged'; state.reviewShowDoneCard = false; render(); return; }
+
+        const diffAccBtn = e.target.closest('[data-diff-accept]');
+        if (diffAccBtn) {
+          const chg = state.changeSet.items.find((c) => c.changeId === diffAccBtn.dataset.diffAccept);
+          if (chg) { chg.decision = 'accepted'; advanceReview(); render(); }
+          return;
+        }
+
+        const diffRejBtn = e.target.closest('[data-diff-reject]');
+        if (diffRejBtn) { openSheet('reject_scope', diffRejBtn.dataset.diffReject); return; }
+
+        const diffEditSet = e.target.closest('[data-diff-edit-set]');
+        if (diffEditSet) {
+          const { chgId, field, val } = diffEditSet.dataset;
+          const chg = state.changeSet.items.find((c) => c.changeId === chgId);
+          if (chg && field) {
+            const es = ensureDiffEditState(chg);
+            const nums = new Set(['restSec', 'actionRestSec', 'durationSec', 'sets', 'reps']);
+            es[field] = nums.has(field) ? Number(val) : val;
+            render();
+          }
+          return;
+        }
+
+        const rejScopeBtn = e.target.closest('[data-confirm-reject-scope]');
+        if (rejScopeBtn) {
+          const [cid, scope] = rejScopeBtn.dataset.confirmRejectScope.split(':');
+          const chg = state.changeSet.items.find((c) => c.changeId === cid);
+          if (chg) {
+            chg.decision = 'rejected'; chg.prefScope = scope;
+            if (scope === 'long_term' || scope === 'stage') {
+              state.rules.unshift({ id: `rule-${cid}`, ruleCategory: scope, text: `用户偏好：不采纳「${chg.targetName}」${chg.opLabel}`, enabled: true });
+              state.profileRev += 1;
+            }
+            advanceReview(); closeSheet();
+            if (scope !== 'once') showToast(`已记录至你的偏好档案（rev ${state.profileRev}）`);
+          }
+          return;
+        }
+
+        const delRuleBtn = e.target.closest('[data-del-rule]');
+        if (delRuleBtn) {
+          const idx = state.rules.findIndex((r) => r.id === delRuleBtn.dataset.delRule);
+          if (idx >= 0) {
+            const [rem] = state.rules.splice(idx, 1);
+            state.ruleTrash.unshift({ ...rem, deletedAtLabel: '刚刚移除', daysLeft: 7 });
+            state.profileRev += 1;
+            render();
+            showToast('已移入规则回收站');
+          }
+          return;
+        }
+
+        const restoreRuleBtn = e.target.closest('[data-restore-rule]');
+        if (restoreRuleBtn) {
+          const idx = state.ruleTrash.findIndex((t) => t.id === restoreRuleBtn.dataset.restoreRule);
+          if (idx >= 0) {
+            const [res] = state.ruleTrash.splice(idx, 1);
+            state.rules.unshift({ id: res.id, ruleCategory: res.ruleCategory, text: res.text, enabled: true });
+            state.profileRev += 1;
+            render();
+          }
+          return;
+        }
+
+        const togglePartBtn = e.target.closest('[data-toggle-part]');
+        if (togglePartBtn) {
+          const part = togglePartBtn.dataset.togglePart;
+          const idx = state.discomfortParts.indexOf(part);
+          if (idx >= 0) state.discomfortParts.splice(idx, 1); else state.discomfortParts.push(part);
+          render();
+          return;
+        }
+
+        const coachPresetBtn = e.target.closest('[data-coach-preset]');
+        if (coachPresetBtn) {
+          state.coachPrompt = coachPresetBtn.dataset.coachPreset;
+          state.coachScope = coachPresetBtn.dataset.coachScope || 'day_only';
+          state.coachNotice = '';
+          closeSheet();
+          return;
+        }
+
+        const actEl = e.target.closest('[data-action]');
+        const act = actEl?.dataset.action;
+        if (act === 'close-sheet') closeSheet();
+        else if (act === 'toggle-adv-dose') { state.showAdvancedDose = !state.showAdvancedDose; render(); }
+        else if (act === 'rest-apply-direct') applyRestDraft('direct');
+        else if (act === 'rest-to-changeset') applyRestDraft('changeset');
+        else if (act === 'reset-sim') { state.simState = 'normal'; document.getElementById('simStateSelect').value = 'normal'; render(); }
+        else if (act === 'add-custom-discomfort') {
+          const val = document.getElementById('customDiscomfortInput')?.value?.trim();
+          if (val) {
+            if (!state.discomfortCatalog.includes(val)) state.discomfortCatalog.push(val);
+            if (!state.discomfortParts.includes(val)) state.discomfortParts.push(val);
+            render();
+          }
+        } else if (act === 'add-custom-goal') {
+          const name = document.getElementById('v3CustomGoalName')?.value?.trim();
+          if (!name) { showToast('请输入新目标名称'); return; }
+          state.goals.push({ id: `custom_${Date.now()}`, name, shortLabel: name.slice(0, 4), enabled: true, phase: '自定义协作目标', constraint: '与有效康复师处方协调共排', sessionMinutes: 20, weeklySessions: 2, preferredDays: [state.weekDays[0].dow, state.weekDays[3].dow] });
+          syncGoalAssociations();
+          closeSheet();
+          showToast(`已添加「${name}」`);
+        } else if (act === 'save-missing-dose') {
+          const rxId = actEl.dataset.sheetId || 'rx-2';
+          const mode = document.getElementById('missingModeVal')?.value || 'reps';
+          const sets = Number(document.getElementById('missingSetsInput')?.value);
+          const second = Number(document.getElementById('missingValInput')?.value);
+          const src = document.getElementById('missingSourceSelect')?.value || 'therapist';
+          if (!sets || sets < 1 || !second || second < 1) { showToast('请先输入实际的组数与次数/秒数（不猜测默认值）'); return; }
+          const rx = state.prescriptions.find((p) => p.rxId === rxId);
+          if (rx) { rx.missingDose = false; rx.latestDoseText = `${sets} 组 × ${second} ${mode === 'sec' ? '秒' : '次'}`; }
+          state.weekDays.forEach((d) => d.items.forEach((it) => {
+            if (it.rxId === rxId || (it.missingDose && it.name === rx?.name)) {
+              it.missingDose = false;
+              it.dose.mode = mode === 'sec' ? 'timed-set' : 'manual-reps';
+              it.dose.sets = sets;
+              if (mode === 'sec') it.dose.setDurationSec = second; else it.dose.reps = second;
+              it.doseSource = src === 'therapist' ? 'therapist' : 'user_adjusted';
+              it.rxOriginDose = `${sets} 组 × ${second} ${mode === 'sec' ? '秒' : '次'}`;
+            }
+          }));
+          closeSheet();
+          showToast(`已记录剂量：${sets} 组 × ${second} ${mode === 'sec' ? '秒' : '次'}`);
+        } else if (act === 'confirm-new-therapist-rx') {
+          const name = document.getElementById('newRxNameInput')?.value?.trim();
+          const sets = Math.max(1, Number(document.getElementById('newRxSetsInput')?.value || 3));
+          const reps = Math.max(1, Number(document.getElementById('newRxRepsInput')?.value || 12));
+          if (!name) { showToast('请输入动作名称'); return; }
+          const newRx = { rxId: `rx-${Date.now()}`, name, status: 'new', version: 'v2.3', originDoseText: `${sets} 组 × ${reps} 次`, latestDoseText: `${sets} 组 × ${reps} 次`, note: '新录入康复师处方' };
+          state.prescriptions.unshift(newRx);
+          state.weekDays[0].items.push({ id: `rx-add-${Date.now()}`, rxId: newRx.rxId, name, phase: 'main', sourceKind: 'prescription', rxStatus: 'new', rxVersion: 'v2.3', rxOriginDose: newRx.originDoseText, doseSource: 'therapist', goals: ['rehab'], locked: false, done: false, dose: { mode: 'manual-reps', sets, reps, sideMode: 'none', restAfterSetSec: 30, actionRestSec: 30 }, reason: '康复师最新开具 (v2.3)' });
+          closeSheet();
+          showToast(`已纳入康复师新处方「${name}」`);
+        } else if (act === 'accept-low-risk') {
+          let cnt = 0;
+          state.changeSet.items.forEach((c) => { if (isEligibleForLowRiskBatch(c)) { c.decision = 'accepted'; cnt += 1; } });
+          advanceReview();
+          showToast(`已采纳 ${cnt} 条纯 AI 低风险建议（处方/锁定项保持逐项确认）`);
+          render();
+        } else if (act === 'confirm-diff-edit') {
+          const chg = state.changeSet.items.find((c) => c.changeId === actEl.dataset.sheetId);
+          if (chg) {
+            const out = previewDiffEditOutcome(chg);
+            chg.decision = 'modified'; chg.afterText = out.afterText; chg.dayLabel = out.dayLabel; chg.deltaMin = out.deltaMin;
+            advanceReview(); closeSheet();
+            showToast('已按你的想法采纳并进入下一项');
+          }
+        } else if (act === 'apply-changeset') {
+          const acc = state.changeSet.items.filter((i) => i.decision === 'accepted' || i.decision === 'modified');
+          if (!acc.length) { state.tab = 'week'; render(); showToast('已保留原有周计划'); return; }
+          state.undoSnapshot = JSON.stringify({ weekDays: state.weekDays, changeSet: state.changeSet });
+          const d0 = state.weekDays[0], d1 = state.weekDays[1];
+          acc.forEach((c) => {
+            const es = c.decision === 'modified' ? ensureDiffEditState(c) : null;
+            if (c.changeId === 'chg-1' && d0) {
+              const r = d0.items.find((x) => x.id === 'd0-5');
+              if (r) { r.dose.sets = 2; r.dose.restAfterSetSec = es ? es.restSec : 45; if (es) r.dose.actionRestSec = es.actionRestSec; }
+            }
+            if (c.changeId === 'chg-2' && d0) {
+              const idx = d0.items.findIndex((x) => x.id === 'd0-6');
+              if (idx >= 0) {
+                if (!es || es.strategy === 'optional_tag') d0.items[idx].optionalFree = true;
+                else if (es.strategy === 'move_day') {
+                  const td = findDayMeta(es.targetDayKey);
+                  const [mv] = d0.items.splice(idx, 1); td.isRest = false; td.items.push(mv);
+                }
+              }
+            }
+            if (c.changeId === 'chg-3' && d0) {
+              const idx = d0.items.findIndex((x) => x.id === 'd0-3');
+              if (idx >= 0) {
+                const [it] = d0.items.splice(idx, 1);
+                if (es) { it.dose.restAfterSetSec = es.restSec; it.dose.actionRestSec = es.actionRestSec; }
+                const fm = d0.items.findIndex((x) => x.phase === 'main');
+                d0.items.splice(fm >= 0 ? fm : 1, 0, it);
+              }
+            }
+            if (c.changeId === 'chg-4' && d1) {
+              const td = findDayMeta(es?.targetDayKey || c.editableDose?.targetDayKey || state.weekDays[3].key);
+              const idx = d1.items.findIndex((x) => x.id === 'd1-1');
+              if (idx >= 0) { const [mv] = d1.items.splice(idx, 1); d1.overloadConflict = ''; td.isRest = false; td.items.push(mv); }
+            }
+            if (c.changeId === 'chg-5' || c.isPrescriptionNewChat) {
+              const td = findDayMeta(es?.targetDayKey || c.editableDose?.targetDayKey || d0.key);
+              td.isRest = false;
+              td.items.push({ id: `add-${c.changeId}`, name: c.targetName, phase: 'main', sourceKind: c.isPrescription ? 'prescription' : 'ai', rxStatus: c.isPrescription ? 'new' : 'none', rxVersion: c.rxVersion, doseSource: c.isPrescription ? 'therapist' : 'ai', goals: c.affectedGoals || ['rehab'], locked: false, done: false, dose: { mode: 'manual-reps', sets: 3, reps: 12, sideMode: 'none', restAfterSetSec: es ? es.restSec : 30, actionRestSec: es ? es.actionRestSec : 30 }, reason: c.coachSentence });
+            }
+          });
+          syncGoalAssociations();
+          state.reviewShowDoneCard = false;
+          state.tab = 'week';
+          render();
+          showToast(`已更新周计划 (${acc.length} 项)`, '撤销', () => {
+            if (!state.undoSnapshot) return;
+            const snap = JSON.parse(state.undoSnapshot);
+            state.weekDays = snap.weekDays; state.changeSet = snap.changeSet;
+            state.undoSnapshot = null; syncGoalAssociations(); render();
+          });
+        } else if (act === 'submit-coach-chat') {
+          const val = document.getElementById('coachChatInput')?.value || state.coachPrompt || '';
+          state.coachPrompt = val;
+          if (/跳跃|弓步蹲/.test(val)) {
+            state.coachNotice = '当前处方版本 (v2.2) 中「跳跃弓步蹲」为康复师明确停做，我不会自动为你排入。如果复诊医生已恢复该动作，请在处方档案更新版本。';
+            render();
+            return;
+          }
+          if (state.coachScope === 'therapist_add' || /康复师.*新|增加了一个新动作/.test(val)) {
+            const d0 = state.weekDays[0];
+            if (!state.changeSet.items.some((c) => c.changeId === 'chg-rx-new')) {
+              state.changeSet.items.unshift({
+                changeId: 'chg-rx-new', op: 'add', opLabel: '康复师新开处方', dayKey: d0.key, dayLabel: `${d0.label} ${d0.dateText}`,
+                targetName: '坐姿弹力带踝背屈（康复师新增）', sourceKind: 'prescription', isPrescription: true, isPrescriptionNewChat: true,
+                rxVersion: 'v2.3', isLocked: false, isDone: false, hasClinicalRestriction: false, riskLevel: 'review',
+                coachSentence: `收到！我已把康复师新开的「坐姿弹力带踝背屈」识别为有效处方 (v2.3) 排入${d0.label}，完整保留现有其他处方不变。`,
+                beforeText: `${d0.label}尚未包含此新开处方`, afterText: `按康复师处方 (v2.3) 排入 ${d0.label}：3 组 × 12 次（约 3m）`,
+                deltaMin: 3, affectedGoals: ['rehab'], editableDose: { sets: 3, reps: 12, targetDayKey: d0.key }, decision: 'pending', prefScope: 'once'
+              });
+            }
+            state.reviewIdx = 0; state.reviewMode = 'paged'; state.reviewShowDoneCard = false; state.coachNotice = '';
+            render();
+            showToast('已生成「康复师新开处方」审阅卡片');
+            return;
+          }
+          state.coachNotice = ''; state.reviewMode = 'paged'; state.reviewShowDoneCard = false;
+          render();
+          showToast('已按你的约束更新对比草案');
+        }
+      });
+
+      document.addEventListener('input', (e) => {
+        if (e.target.id === 'coachChatInput') state.coachPrompt = e.target.value;
+        if (e.target.matches('[data-sec-manual]')) {
+          const raw = e.target.value.trim();
+          if (raw === '') return;
+          const parsed = Number(raw);
+          if (Number.isNaN(parsed)) return;
+          const sec = Math.max(0, Math.min(600, Math.round(parsed)));
+          const { secManual: scope, targetId, field } = e.target.dataset;
+          const container = e.target.closest('[data-sec-picker-for]');
+          if (container) {
+            container.querySelectorAll('button[data-val]').forEach((btn) => {
+              const active = Number(btn.dataset.val) === sec;
+              btn.classList.toggle('is-active', active);
+              btn.style.background = active ? 'var(--v3-rehab)' : 'var(--v3-surface)';
+              btn.style.color = active ? 'var(--v3-rehab-on)' : 'var(--v3-muted)';
+            });
+          }
+          if (scope === 'diff') {
+            const chg = state.changeSet.items.find((c) => c.changeId === targetId);
+            if (chg && field) {
+              ensureDiffEditState(chg)[field] = sec;
+              const el = document.getElementById('v3DiffLivePreview');
+              if (el) el.textContent = previewDiffEditOutcome(chg).afterText;
+            }
+          } else if (scope === 'task') {
+            for (const d of state.weekDays) {
+              const it = d.items.find((x) => x.id === targetId);
+              if (it && field) {
+                it.dose = it.dose || {}; it.dose[field] = sec;
+                const dur = document.getElementById('v3TaskDuration');
+                if (dur) dur.textContent = formatTaskDurationText(it);
+                break;
+              }
+            }
+          }
+        }
+      });
+
+      document.addEventListener('change', (e) => {
+        if (!e.target.matches('[data-sec-manual]')) return;
+        const parsed = Number(e.target.value.trim());
+        const sec = Number.isNaN(parsed) ? 0 : Math.max(0, Math.min(600, Math.round(parsed)));
+        e.target.value = String(sec);
+        const { secManual: scope, targetId, field } = e.target.dataset;
+        const container = e.target.closest('[data-sec-picker-for]');
+        if (container) {
+          container.querySelectorAll('button[data-val]').forEach((btn) => {
+            const active = Number(btn.dataset.val) === sec;
+            btn.classList.toggle('is-active', active);
+            btn.style.background = active ? 'var(--v3-rehab)' : 'var(--v3-surface)';
+            btn.style.color = active ? 'var(--v3-rehab-on)' : 'var(--v3-muted)';
+          });
+        }
+        if (scope === 'diff') {
+          const chg = state.changeSet.items.find((c) => c.changeId === targetId);
+          if (chg && field) {
+            ensureDiffEditState(chg)[field] = sec;
+            const el = document.getElementById('v3DiffLivePreview');
+            if (el) el.textContent = previewDiffEditOutcome(chg).afterText;
+          }
+        } else if (scope === 'task') {
+          for (const d of state.weekDays) {
+            const it = d.items.find((x) => x.id === targetId);
+            if (it && field) {
+              it.dose = it.dose || {};
+              it.dose[field] = sec;
+              const dur = document.getElementById('v3TaskDuration');
+              if (dur) dur.textContent = formatTaskDurationText(it);
+              break;
+            }
+          }
+        }
+      });
+
+      document.getElementById('btnToggleTheme').addEventListener('click', (e) => {
+        state.theme = state.theme === 'light' ? 'dark' : 'light';
+        e.currentTarget.textContent = `深林暗色：${state.theme === 'dark' ? '开' : '关'}`;
+        render();
+      });
+
+      document.getElementById('simStateSelect').addEventListener('change', (e) => {
+        state.simState = e.target.value;
+        render();
+      });
+
+      document.getElementById('v3ToastUndoBtn').addEventListener('click', () => {
+        if (typeof state.toastUndo === 'function') {
+          const fn = state.toastUndo; state.toastUndo = null;
+          document.getElementById('v3Toast').classList.add('hidden');
+          fn();
+        }
+      });
+
+      syncGoalAssociations();
+      render();
+    })();
+  </script>
+</body>
+</html>

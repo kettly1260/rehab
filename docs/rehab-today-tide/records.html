@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-module="records">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>记录 · Rehab V3.x 潮汐</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="today.css">
+  <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="tide-shell.css">
+  <link rel="stylesheet" href="records.css">
+  <script src="tide-preview.js"></script>
+  <script src="palette.js"></script>
+  <script src="appearance.js"></script>
+  <script defer src="tide.js"></script>
+  <script defer src="tide-shell.js"></script>
+  <script defer src="records-fixtures.js"></script>
+  <script defer src="records-charts.js"></script>
+  <script defer src="records-diet.js"></script>
+  <script defer src="records-weight.js"></script>
+  <script defer src="records-training.js"></script>
+  <script defer src="records-calendar.js"></script>
+  <script defer src="records-reports.js"></script>
+  <script defer src="records.js"></script>
+</head>
+<body>
+  <header id="bar">
+    <div class="wrap top">
+      <button class="brand" type="button" aria-label="Rehab 今日">
+        <svg viewBox="0 0 38 36" width="36" height="36" fill="currentColor" aria-hidden="true">
+          <path d="M1 26 11 7C13 3 16 2 20 2h11a5 5 0 0 1 4.4 7.4L32 16H21l3.3-6h-4.4L9.6 29A5 5 0 0 1 1 26Z"/>
+          <path d="M13 28c4-8 7-10 13-10h5l-1.9 3.6c-1 2-3 3-5.6 3H23l6.4 9.2H22c-2 0-3.3-.9-4.4-2.4l-2.5-3.6-3.3 6H10Z" opacity=".7"/>
+        </svg>Rehab
+      </button>
+      <nav aria-label="主导航">
+        <i id="navLens"></i>
+        <button type="button" data-nav="today"><i data-icon="home"></i>今日</button>
+        <button type="button" data-nav="workout"><i data-icon="dumbbell"></i>训练</button>
+        <button type="button" data-nav="records" aria-current="page"><i data-icon="bars"></i>记录</button>
+        <button type="button" data-nav="ai-coach"><i data-icon="spark"></i>AI 教练</button>
+        <button type="button" data-nav="profile"><i data-icon="user"></i>我的</button>
+      </nav>
+      <div class="tools">
+        <button id="appearance" class="cloud" type="button" aria-label="主题与材质" title="主题与材质"><i data-icon="palette"></i></button>
+        <button id="theme" class="circle" type="button" aria-label="切换深色主题"><i data-icon="moon"></i></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="intro rcIntro">
+      <div class="field" aria-hidden="true">
+        <canvas id="wave"></canvas>
+      </div>
+      <div class="wrap">
+        <div class="salute rcSalute">
+          <span>记录</span><b></b>
+          <div class="rcSaluteRight">
+            <button class="mood frost rcGoalPill" id="goalPrefsBtn" type="button" aria-label="调整健康目标偏好">
+              <i data-icon="user"></i><span id="goalProfileLabel">多目标</span><i data-icon="down"></i>
+            </button>
+            <button class="mood frost rcReportPill" id="reportPillBtn" type="button" aria-label="打开周报与月报">
+              <i data-icon="note"></i><span id="reportPillLabel">阶段报告</span><i data-icon="right"></i>
+            </button>
+            <button class="mood frost rcDemoIconBtn" id="demoSettingsBtn" type="button" aria-label="演示设置与情景预设" title="演示设置与情景预设">
+              <i data-icon="info"></i><span>演示</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="rcSubNavRow">
+          <div class="segment rcLensSeg" id="rcLensSeg" role="tablist" aria-label="记录功能域">
+            <button type="button" role="tab" data-lens="overview" aria-pressed="true">总览</button>
+            <button type="button" role="tab" data-lens="diet" aria-pressed="false">饮食</button>
+            <button type="button" role="tab" data-lens="weight" aria-pressed="false">体重</button>
+            <button type="button" role="tab" data-lens="training" aria-pressed="false">训练</button>
+            <button type="button" role="tab" data-lens="calendar" aria-pressed="false">日历</button>
+          </div>
+          <div class="rcDateStrip glass" id="rcDateStrip" role="group" aria-label="记录日期切换">
+            <button type="button" class="rcDateStep" id="datePrevBtn" aria-label="前一天"><i data-icon="left"></i></button>
+            <button type="button" class="rcDateMain" id="datePickBtn" aria-label="选择记录日期"><i data-icon="calendar"></i><span id="dateLabel">今天 · 12/14</span></button>
+            <button type="button" class="rcDateStep" id="dateNextBtn" aria-label="后一天"><i data-icon="right"></i></button>
+            <button type="button" class="rcDateToday" id="dateTodayBtn" hidden>回今天</button>
+          </div>
+        </div>
+
+        <section class="rcHero" id="rcHero" aria-label="当前记录焦点摘要"></section>
+      </div>
+    </div>
+
+    <div class="wrap content rcContent" id="rcContent">
+      <div class="rcMainCol" id="rcMainCol"></div>
+      <div class="rcSideCol" id="rcSideCol"></div>
+    </div>
+
+    <button class="fab primary" id="recordsFab" type="button" aria-label="快速记录" title="快速记录" aria-haspopup="dialog" aria-controls="quickSheet">
+      <i data-icon="plus"></i>
+    </button>
+  </main>
+
+  <div class="rcUndoBar" id="rcUndoBar" hidden role="status" aria-live="polite"></div>
+
+  <dialog id="quickSheet" aria-labelledby="sheetTitle">
+    <div id="handle"><span></span></div>
+    <div class="sheetHead">
+      <button id="back" type="button" aria-label="返回"><i data-icon="left"></i></button>
+      <h2 id="sheetTitle"></h2>
+      <button id="close" type="button" aria-label="关闭"><i data-icon="close"></i></button>
+    </div>
+    <div id="sheet"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="designer" aria-labelledby="designTitle"></dialog>
+</body>
+</html>

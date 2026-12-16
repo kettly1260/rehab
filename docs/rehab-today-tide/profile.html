@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-module="profile">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>我的 · Rehab V3.x 潮汐</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="today.css">
+  <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="tide-shell.css">
+  <link rel="stylesheet" href="profile.css">
+  <script src="tide-preview.js"></script>
+  <script src="palette.js"></script>
+  <script src="appearance.js"></script>
+  <script defer src="tide.js"></script>
+  <script defer src="tide-shell.js"></script>
+  <script defer src="profile-fixtures.js"></script>
+  <script defer src="profile-health.js"></script>
+  <script defer src="profile-prescriptions.js"></script>
+  <script defer src="profile-library.js"></script>
+  <script defer src="profile-ai.js"></script>
+  <script defer src="profile-preferences.js"></script>
+  <script defer src="profile-data.js"></script>
+  <script defer src="profile.js"></script>
+</head>
+<body>
+  <header id="bar">
+    <div class="wrap top">
+      <button class="brand" type="button" aria-label="Rehab 今日">
+        <svg viewBox="0 0 38 36" width="36" height="36" fill="currentColor" aria-hidden="true">
+          <path d="M1 26 11 7C13 3 16 2 20 2h11a5 5 0 0 1 4.4 7.4L32 16H21l3.3-6h-4.4L9.6 29A5 5 0 0 1 1 26Z"/>
+          <path d="M13 28c4-8 7-10 13-10h5l-1.9 3.6c-1 2-3 3-5.6 3H23l6.4 9.2H22c-2 0-3.3-.9-4.4-2.4l-2.5-3.6-3.3 6H10Z" opacity=".7"/>
+        </svg>Rehab
+      </button>
+      <nav aria-label="主导航">
+        <i id="navLens"></i>
+        <button type="button" data-nav="today"><i data-icon="home"></i>今日</button>
+        <button type="button" data-nav="workout"><i data-icon="dumbbell"></i>训练</button>
+        <button type="button" data-nav="records"><i data-icon="bars"></i>记录</button>
+        <button type="button" data-nav="ai-coach"><i data-icon="spark"></i>AI 教练</button>
+        <button type="button" data-nav="profile" aria-current="page"><i data-icon="user"></i>我的</button>
+      </nav>
+      <div class="tools">
+        <button id="appearance" class="cloud" type="button" aria-label="主题与材质" title="主题与材质"><i data-icon="palette"></i></button>
+        <button id="theme" class="circle" type="button" aria-label="切换深色主题"><i data-icon="moon"></i></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="pfMain">
+    <div class="pfAmbientField" aria-hidden="true">
+      <canvas id="wave"></canvas>
+    </div>
+
+    <div class="pfShell" id="pfShell">
+      <!-- 桌面端左侧栏：紧凑健康身份、统一设置搜索与 A–F 分类目录 -->
+      <aside class="pfLeftRail" id="pfLeftRail" aria-label="设置分类导航">
+        <div class="pfRailTop">
+          <div class="pfRailTitle">
+            <strong>我的</strong>
+            <span class="tideDemoTag">演示</span>
+          </div>
+          <button type="button" class="tideMiniBtn" id="pfDemoBtn" aria-label="演示情景与跨模块状态">
+            <i data-icon="sliders"></i><span>演示</span>
+          </button>
+        </div>
+
+        <div class="pfSearchBox">
+          <i data-icon="search"></i>
+          <input id="pfDesktopSearch" type="search" placeholder="搜索设置项（新增设计）" aria-label="搜索全部设置项">
+          <button type="button" class="pfSearchClear" id="pfDesktopSearchClear" hidden aria-label="清空搜索">
+            <i data-icon="close"></i>
+          </button>
+        </div>
+
+        <div id="pfLeftIdentity" class="pfLeftIdentity"></div>
+        <nav class="pfLeftNav" id="pfLeftNav" aria-label="我的设置目录"></nav>
+      </aside>
+
+      <!-- 中央核心内容区 -->
+      <section class="pfCenter" id="pfCenter" aria-label="个人健康档案与设置中心">
+        <header class="pfStickyHeader glass" id="pfStickyHeader">
+          <div class="pfHeadLeft">
+            <button type="button" class="pfIconBtn" id="pfBackBtn" hidden aria-label="返回上一级设置">
+              <i data-icon="left"></i>
+            </button>
+            <div class="pfHeadTitle">
+              <h1 id="pfPageTitle">我的</h1>
+              <small id="pfPageSub">个人健康档案与设置中心</small>
+            </div>
+          </div>
+          <div class="pfHeadActions">
+            <button type="button" class="pfTopPill" id="pfMobileSearchBtn" aria-label="搜索设置" title="搜索设置">
+              <i data-icon="search"></i><span class="pfHideNarrow">搜设置</span>
+            </button>
+            <button type="button" class="pfTopPill" id="pfStudioExportBtn" aria-label="查看训练计划配置快照" title="查看训练计划配置快照">
+              <i data-icon="layers"></i><span class="pfHideNarrow">配置快照</span>
+            </button>
+            <button type="button" class="pfIconBtn" id="pfMobileDemoBtn" aria-label="演示情景设置" title="演示情景">
+              <i data-icon="info"></i>
+            </button>
+            <button type="button" class="pfIconBtn pfDesktopOnly" id="pfToggleRightBtn" aria-label="收起或展开辅助说明栏" aria-pressed="true" title="辅助说明栏">
+              <i data-icon="panelRight"></i>
+            </button>
+          </div>
+        </header>
+
+        <!-- 移动端统一设置搜索折叠区（标记新增设计） -->
+        <div class="pfMobileSearch glass" id="pfMobileSearchPanel" hidden>
+          <div class="pfMobileSearchHead">
+            <span class="pfTagBadge">新增设计 · 统一设置搜索</span>
+            <small>支持拼音缩写/关键词快速直达任意子设置</small>
+          </div>
+          <div class="pfSearchBox">
+            <i data-icon="search"></i>
+            <input id="pfMobileSearch" type="search" placeholder="输入关键词：如 R8、WebDAV、o3、主题、语音…" aria-label="搜索全部设置项">
+            <button type="button" class="pfSearchClear" id="pfMobileSearchClear" hidden aria-label="清空搜索">
+              <i data-icon="close"></i>
+            </button>
+          </div>
+          <div class="pfSearchResults" id="pfMobileSearchResults"></div>
+        </div>
+
+        <div id="pfHandoffBanner" hidden></div>
+        <div id="pfSearchBanner" hidden></div>
+
+        <div class="pfContent" id="pfContent" tabindex="-1"></div>
+      </section>
+
+      <!-- 桌面端右侧栏：当前项上下文摘要、跨模块一致语义说明与主题/处方速览 -->
+      <aside class="pfRightRail" id="pfRightRail" aria-label="状态摘要与跨模块说明">
+        <div class="pfRightHead">
+          <strong>当前语境与边界</strong>
+          <button type="button" class="pfIconBtn" id="pfRightDemoBtn" aria-label="演示情景" title="演示情景">
+            <i data-icon="info"></i>
+          </button>
+        </div>
+        <div class="pfRightBody" id="pfRightBody"></div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- 底部浮动未保存更改提示条（Liquid Glass） -->
+  <div class="pfStickySaveBar glass" id="pfDirtyBar" hidden role="region" aria-label="未保存设置操作">
+    <div class="pfDirtyCopy">
+      <strong id="pfDirtyTitle">有未保存更改</strong>
+      <small id="pfDirtySummary">离开前请确认保存或放弃</small>
+    </div>
+    <div class="pfDirtyBtns">
+      <button type="button" class="tideMiniBtn" id="pfDirtyDiscardBtn">放弃修改</button>
+      <button type="button" class="tideMiniBtn solid" id="pfDirtySaveBtn">保存更改</button>
+    </div>
+  </div>
+
+  <!-- 局部不可逆或重要操作撤销条 -->
+  <div class="pfUndoBar glass" id="pfUndoBar" hidden role="status" aria-live="polite"></div>
+
+  <dialog id="quickSheet" aria-labelledby="sheetTitle">
+    <div id="handle"><span></span></div>
+    <div class="sheetHead">
+      <button id="back" type="button" aria-label="返回"><i data-icon="left"></i></button>
+      <h2 id="sheetTitle"></h2>
+      <button id="close" type="button" aria-label="关闭"><i data-icon="close"></i></button>
+    </div>
+    <div id="sheet"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="designer" aria-labelledby="designTitle"></dialog>
+</body>
+</html>

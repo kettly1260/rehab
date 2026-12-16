@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>今日首页对照 · Rehab V3.x</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme:light;
+      --bg:#f3f7fa; --mist:#d9eef1; --ink:#132f40; --muted:#566f7e; --accent:#076e73;
+      --edge:rgb(23 70 89 / 11%); --glass:rgb(243 249 251 / 66%); --selected:#fff;
+      --shadow:rgb(26 59 78 / 10%); --gap:clamp(12px,3.2vw,40px);
+      font:14px/1.5 Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    }
+    :root[data-mode=dark] {
+      color-scheme:dark;
+      --bg:#0b151f; --mist:#143441; --ink:#eaf5fa; --muted:#afc5d1; --accent:#89dfd5;
+      --edge:rgb(188 223 236 / 15%); --glass:rgb(23 43 57 / 66%); --selected:#2a4656;
+      --shadow:rgb(0 0 0 / 23%);
+    }
+    * {box-sizing:border-box}
+    body {
+      margin:0; min-height:100svh; color:var(--ink); background:var(--bg);
+      background-image:radial-gradient(ellipse at 50% 0%,var(--mist),transparent 78%);
+      padding:clamp(14px,2.5svh,36px) clamp(12px,4vw,64px) 30px;
+    }
+    a {display:inline-flex; align-items:center; gap:6px; color:inherit; text-decoration:none}
+    a:hover {color:var(--accent)}
+    a:focus-visible,input:focus-visible+span {outline:3px solid var(--accent); outline-offset:3px}
+    svg {width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:1.8;
+      stroke-linecap:round; stroke-linejoin:round; flex-shrink:0}
+    header,main {margin:auto; width:min(100%,calc(clamp(294px,50svh - 91px,390px)*2 + var(--gap)))}
+    [data-mode=desktop] :is(header,main) {width:min(100%,calc(2560px + var(--gap)))}
+    header,figcaption {display:flex; align-items:center; justify-content:space-between; gap:8px}
+    header {flex-wrap:wrap; margin-bottom:12px}
+    .heading {display:flex; align-items:center; gap:14px}
+    .back {min-height:40px; color:var(--accent); font-weight:650; letter-spacing:-.03em; font-size:16px}
+    h1 {font-size:16px; font-weight:600; line-height:1.1; padding-left:14px; border-left:1px solid var(--edge); margin:0}
+    .switch {
+      display:flex; padding:4px; border:1px solid var(--edge); background:var(--glass);
+      box-shadow:inset 0 1px 2px var(--edge); border-radius:30px; color:var(--muted);
+    }
+    label {flex:1; position:relative; cursor:pointer}
+    label input {position:absolute; opacity:0; width:100%; height:100%; inset:0; margin:0; cursor:pointer}
+    label span {display:block; text-align:center; white-space:nowrap; padding:8px 15px; font-weight:550;
+      font-size:13px; border-radius:25px; transition:color .2s,background-color .2s,box-shadow .2s}
+    label:hover span {color:var(--ink)}
+    input:checked+span {color:var(--accent); background:var(--selected); box-shadow:0 2px 8px var(--shadow)}
+    main {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap)}
+    figure {margin:0}
+    figcaption {font-weight:600; line-height:1.35; font-size:15px}
+    figcaption a {color:var(--muted); font-size:12px; font-weight:500; min-height:42px; white-space:nowrap}
+    figcaption svg {width:14px; height:14px}
+    .shot {
+      display:block; border-radius:8.65% / 4.33%; overflow:hidden;
+      box-shadow:0 0 0 1px var(--edge),0 14px 36px var(--shadow); cursor:zoom-in;
+    }
+    img {display:block; width:100%; height:auto; aspect-ratio:390 / 780}
+    [data-mode=desktop] .shot {border-radius:1.72% / 2.82%}
+    [data-mode=desktop] img {aspect-ratio:1280 / 780}
+    footer {text-align:center; color:var(--muted); font-size:12px; margin:21px auto 0}
+    footer nav {display:flex;justify-content:center;gap:20px;flex-wrap:wrap;margin-top:9px;color:var(--accent);font-weight:550}
+    @media (max-width:640px) {
+      .heading {justify-content:space-between; width:100%}
+      h1 {border:none}
+      .switch {width:100%}
+      label span {padding-inline:4px}
+      figcaption {font-size:clamp(12px,3.2vw,15px)}
+      figcaption a {min-width:24px; justify-content:flex-end}
+      figcaption a span {display:none}
+      [data-mode=desktop] main {grid-template-columns:1fr}
+    }
+    @media (prefers-reduced-motion:reduce) {label span {transition:none}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="heading">
+      <a class="back" href="index.html" aria-label="返回 Rehab 今日首页">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Rehab
+      </a>
+      <h1>今日首页对照</h1>
+    </div>
+    <div class="switch" role="radiogroup" aria-label="对照场景">
+      <label><input type="radio" name="mode" value="light" checked><span>手机浅色</span></label>
+      <label><input type="radio" name="mode" value="dark"><span>手机深色</span></label>
+      <label><input type="radio" name="mode" value="desktop"><span>宽屏</span></label>
+    </div>
+  </header>
+  <main>
+    <figure data-key="gemini">
+      <figcaption>Gemini V3.1
+        <a href="views/gemini-light.png" target="_blank" rel="noopener" aria-label="打开 Gemini V3.1 原图">
+          <span>原图</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
+        </a>
+      </figcaption>
+      <a class="shot" href="views/gemini-light.png" target="_blank" rel="noopener">
+        <img src="views/gemini-light.png" alt="Gemini V3.1 今日首页">
+      </a>
+    </figure>
+    <figure data-key="tide">
+      <figcaption>Rehab V3.x · 潮汐
+        <a href="views/tide-light.png" target="_blank" rel="noopener" aria-label="打开 Rehab V3.x 潮汐原图">
+          <span>原图</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
+        </a>
+      </figcaption>
+      <a class="shot" href="views/tide-light.png" target="_blank" rel="noopener">
+        <img src="views/tide-light.png" alt="Rehab V3.x 潮汐今日首页">
+      </a>
+    </figure>
+  </main>
+  <footer><span aria-live="polite">390 × 780</span> 视口 · 点击截图查看原图
+    <nav aria-label="主题对照">
+      <a href="views/themes-light.png">六套浅色</a>
+      <a href="views/themes-dark.png">六套深色</a>
+      <a href="review.html">交互调色 ↗</a>
+    </nav>
+  </footer>
+  <script>
+    (() => {
+      function showMode() {
+        const mode = document.querySelector('input:checked').value;
+        document.documentElement.dataset.mode = mode;
+        document.querySelectorAll('figure').forEach(figure => {
+          const path = `views/${figure.dataset.key}-${mode}.png`;
+          figure.querySelector('img').src = path;
+          figure.querySelectorAll('a').forEach(link => { link.href = path; });
+        });
+        document.querySelector('footer span').textContent = mode === 'desktop' ? '1280 × 780' : '390 × 780';
+      }
+      document.querySelector('.switch').addEventListener('change', showMode);
+      window.addEventListener('pageshow', showMode);
+    })();
+  </script>
+</body>
+</html>

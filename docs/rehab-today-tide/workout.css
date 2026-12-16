@@ -1,0 +1,459 @@
+/* Workout 专属样式（定向修订版）：紧凑首页节奏、待完成优先、渐进式 DoseV2 与高对比圆盘执行态。 */
+
+.salute { flex-wrap: wrap; gap: 8px 10px; }
+.mood { font-size: 13px; max-width: 100%; }
+
+/* 模式分段紧贴状态行，取消今日多余概览卡，把主计划与待完成列表提到首屏 */
+.wkModeSeg {
+  margin-top: 6px;
+  border-bottom: 1px solid var(--line);
+  gap: clamp(12px, 3vw, 22px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.wkModeSeg::-webkit-scrollbar { display: none; }
+
+.wkProject {
+  padding: 18px 0 8px;
+}
+.wkProject .actions { margin-top: 20px; }
+.wkSourceBtn {
+  color: var(--accent);
+  font-weight: 560;
+  font-size: 14px;
+  min-height: 32px;
+}
+
+.wkMainCol { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.wkMainCol > *, #modeWorkArea, #modeWorkArea > * { min-width: 0; max-width: 100%; }
+.wkMainCol .row > span:not(.trail) { min-width: 0; flex: 1 1 0; }
+.wkHeadTools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wkHeadTools .link { min-height: 34px; font-size: 13.5px; }
+
+/* 紧凑未完成会话恢复条：单行紧凑展示，详情点击展开 */
+.wkResumeSlim {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border-radius: 15px;
+  background: var(--inlay);
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.wkResumeSlim > i[data-icon] { width: 17px; height: 17px; color: var(--accent); }
+.wkResumeText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-weight: 540;
+}
+.wkResumeSlim .tideMiniBtn { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.wkResumeMore { font-size: 12.5px; color: var(--dim); padding: 4px 6px; min-height: 30px; }
+
+.wkContextBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 6px;
+}
+
+.wkRowBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.row strong.wkRowTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+}
+.row.wkDone strong { color: var(--dim); }
+.row .end.warn {
+  background: color-mix(in srgb, var(--warning) 16%, var(--inlay));
+  color: var(--warning);
+}
+
+/* 已完成独立折叠区 */
+.wkDoneFold {
+  margin-top: 8px;
+  border-radius: 18px;
+  background: var(--inlay);
+  padding: 2px 14px;
+}
+.wkDoneFold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 13.5px;
+  font-weight: 580;
+  color: var(--dim);
+  cursor: pointer;
+  list-style: none;
+}
+.wkDoneFold summary::-webkit-details-marker { display: none; }
+.wkDoneFold summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid var(--dim);
+  border-width: 1.6px 1.6px 0 0;
+  transform: rotate(45deg);
+  transition: transform .2s var(--ease);
+}
+.wkDoneFold[open] summary::after { transform: rotate(135deg); }
+.wkDoneFold .row { min-height: 64px; padding: 10px 0; }
+.wkDoneFold .row + .row::before { left: 50px; }
+
+/* DoseV2 步进器与来源对比 */
+.wkStepper {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.wkStepper button {
+  width: 34px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--inlay);
+  color: var(--ink);
+  justify-self: center;
+}
+.wkStepper button:disabled { opacity: .35; pointer-events: none; }
+.wkStepper button i[data-icon] { width: 15px; height: 15px; }
+.wkStepInp {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 580;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.wkStepInp::placeholder { font-size: 12px; font-weight: 450; color: var(--mute); }
+
+.wkAdvFold {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.wkAdvFold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  font-size: 13.5px;
+  font-weight: 580;
+  color: var(--accent);
+  cursor: pointer;
+  list-style: none;
+}
+.wkAdvFold summary::-webkit-details-marker { display: none; }
+.wkAdvFold summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid var(--accent);
+  border-width: 1.6px 1.6px 0 0;
+  transform: rotate(45deg);
+  transition: transform .2s var(--ease);
+}
+.wkAdvFold[open] summary::after { transform: rotate(135deg); }
+.wkAdvBody { display: grid; gap: 12px; padding-top: 10px; }
+
+.wkProvenance {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--inlay);
+  font-size: 12.5px;
+}
+.wkProvRow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.wkProvRow span { color: var(--dim); }
+.wkProvRow strong { color: var(--ink); font-weight: 600; text-align: right; }
+
+/* 有氧面板 */
+.wkCardioBox { display: grid; gap: 14px; }
+.wkCardioMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 13px 16px;
+  border-radius: 18px;
+  background: var(--inlay);
+}
+.wkCardioMetrics div { display: grid; gap: 2px; min-width: 0; }
+.wkCardioMetrics span { font-size: 12px; color: var(--dim); }
+.wkCardioMetrics strong { font-size: 17px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* 右栏 */
+.wkLibCol, .wkHistCol { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.wkSubSeg { border-bottom: 1px solid var(--line); gap: 16px; }
+.wkSubSeg button { min-height: 38px; font-size: 13.5px; }
+.wkSearchBox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  min-height: 42px;
+  border-radius: 14px;
+  background: var(--inlay);
+  border: 1px solid var(--line);
+}
+.wkSearchBox i[data-icon] { width: 17px; height: 17px; color: var(--mute); }
+.wkSearchInput { border: 0; background: none; width: 100%; min-width: 0; font-size: 14px; color: var(--ink); outline: none; }
+.wkHistLines { display: grid; margin-top: 6px; }
+.wkPrinciple { width: 100%; }
+
+@media (min-width: 861px) {
+  .wkLibCol { grid-column: 2; grid-row: 1; }
+  .wkHistCol { grid-column: 2; grid-row: 2; }
+  .wkPrinciple { grid-column: 1 / -1; grid-row: auto; }
+}
+
+/* ---------- 全屏专注训练空间（高对比按钮 + 明确阶段 + 休息预告） ---------- */
+.wkLive {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow-y: auto;
+  color: var(--ink);
+  background:
+    radial-gradient(ellipse at 95% -15%, var(--sea), transparent 56%),
+    linear-gradient(163deg, var(--light), var(--sky) 36%, var(--base) 74%);
+}
+.wkLiveWrap {
+  margin: auto;
+  width: min(100%, 490px);
+  min-height: 100dvh;
+  padding: max(16px, env(safe-area-inset-top)) clamp(16px, 5vw, 24px) max(22px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  align-content: start;
+}
+.wkLiveHead { display: flex; align-items: center; gap: 10px; min-height: 42px; }
+.wkIconCircle {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  box-shadow: 0 4px 12px var(--shade);
+}
+.wkIconCircle i[data-icon] { width: 18px; height: 18px; }
+.wkIconCircle.sm { width: 28px; height: 28px; }
+.wkIconCircle.sm i[data-icon] { width: 14px; height: 14px; }
+.wkIconCircle[aria-pressed="true"] { background: var(--nav-active); color: var(--accent); border-color: var(--accent); }
+
+.wkLiveCat { font-size: 14px; font-weight: 650; }
+.wkLiveCat.rehab { color: var(--rehab); }
+.wkLiveCat.strength { color: var(--strength); }
+.wkLiveCat.cardio { color: var(--cardio); }
+.wkLiveCat.stretch { color: var(--success); }
+
+.wkLiveStep { font-size: 13px; color: var(--dim); margin-left: auto; font-variant-numeric: tabular-nums; }
+.wkLiveTools { display: flex; align-items: center; gap: 6px; }
+
+.wkRail {
+  height: 5px;
+  border-radius: 4px;
+  background: var(--line);
+  margin: 10px 0 clamp(12px, 2.5vh, 22px);
+  overflow: hidden;
+}
+.wkRail i {
+  display: block;
+  height: 100%;
+  width: 20%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width .3s var(--ease);
+}
+
+.wkLiveCenter {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: 5px;
+}
+.wkPhaseRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wkPhasePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 11px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 640;
+  background: var(--nav-active);
+  color: var(--accent);
+}
+.wkPhasePill.is-rest {
+  background: color-mix(in srgb, var(--success) 15%, var(--surface));
+  color: var(--success);
+}
+.wkPhasePill.is-paused {
+  background: color-mix(in srgb, var(--warning) 16%, var(--surface));
+  color: var(--warning);
+}
+.wkLivePlanLine { font-size: 12px; color: var(--dim); }
+
+.wkLiveCenter h2 {
+  font-size: clamp(24px, 6.5vw, 31px);
+  font-weight: 640;
+  letter-spacing: -.03em;
+  line-height: 1.25;
+}
+.wkLiveSub { font-size: 14px; color: var(--dim); }
+
+.wkClock {
+  width: min(100%, 64vw, 31vh, 240px);
+  min-width: 168px;
+  aspect-ratio: 1;
+  margin: clamp(10px, 2vh, 18px) auto;
+  position: relative;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 13px 44px var(--shade), inset 0 1px 4px var(--rim);
+}
+.wkClock svg { width: 100%; height: 100%; fill: none; stroke-width: 8; stroke-linecap: round; }
+.wkClock div { position: absolute; inset: 0; display: grid; place-content: center; gap: 2px; padding: 14px; }
+.wkClock small { font-size: 12.5px; color: var(--dim); font-weight: 560; }
+.wkClock output {
+  font-size: clamp(36px, min(12vw, 8vh), 54px);
+  line-height: 1.15;
+  font-weight: 440;
+  letter-spacing: -.055em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.wkClock output.is-rest { color: var(--accent); }
+.wkClockElapsed { font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+
+/* 休息期间下一组/下一动作预告卡 */
+.wkNextCard {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  box-shadow: 0 6px 20px var(--shade);
+  text-align: left;
+  margin-bottom: 4px;
+}
+.wkNextCard div { min-width: 0; display: grid; gap: 2px; }
+.wkNextCard small { font-size: 11.5px; font-weight: 600; color: var(--accent); }
+.wkNextCard strong { font-size: 13.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.wkTweakRow { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 4px; }
+
+/* 修正主播放/暂停钮对比度：非主按钮用 --ink，主按钮严格使用 --cta-ink */
+.wkControls {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 13%;
+  padding: 10px 0;
+  border-radius: 60px;
+  margin: 4px 0 10px;
+}
+.wkControls button:not(.primary) {
+  padding: 0;
+  width: 45px;
+  height: 45px;
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.wkControls button:disabled { opacity: .38; pointer-events: none; }
+.wkControls .primary {
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  color: var(--cta-ink);
+}
+.wkControls i[data-icon] { width: 21px; height: 21px; }
+
+.wkPrimaryBtn { width: 100%; min-height: 48px; }
+.wkLiveFoot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.wkEndBtn {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 99px;
+  font-size: 14px;
+  font-weight: 580;
+  color: var(--stop);
+  background: var(--surface);
+  box-shadow: 0 4px 14px var(--shade);
+}
+.wkTextLink { min-height: 38px; padding: 0 8px; font-size: 13.5px; font-weight: 540; color: var(--ink); }
+
+.wkPip {
+  position: fixed;
+  right: 16px;
+  top: 66px;
+  z-index: 36;
+  width: min(220px, calc(100vw - 32px));
+  padding: 11px 14px;
+  border-radius: 20px;
+  display: grid;
+  gap: 4px;
+  text-align: left;
+}
+.wkPipHead { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.wkPip strong { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wkPip output { font-size: 22px; font-weight: 620; color: var(--accent); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 640px) {
+  .wkProject { padding: 14px 0 4px; }
+  .wkProject .actions { margin-top: 14px; }
+  .wkCardioMetrics { padding: 11px 12px; gap: 8px; }
+  .wkCardioMetrics strong { font-size: 15.5px; }
+}
+
+@media (max-width: 360px) {
+  .wkClock { width: 162px; min-width: 154px; }
+  .wkLiveStep { font-size: 12px; }
+  .wkControls { gap: 10%; }
+  .mood { font-size: 11.5px; padding: 5px 9px; }
+}

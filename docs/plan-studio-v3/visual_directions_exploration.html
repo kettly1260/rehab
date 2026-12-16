@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rehab V3.0 视觉方向探索 · 三个消费级健康美学提案</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .v3-explore-shell {
+      --exp-bg: #f6f4ef;
+      --exp-surface: #fdfcfa;
+      --exp-subtle: #edeae2;
+      --exp-text: #1d2420;
+      --exp-muted: #5d6861;
+      --exp-border: rgba(29, 36, 32, 0.08);
+      font-family: Inter, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      background: var(--exp-bg);
+      color: var(--exp-text);
+      min-height: 100vh;
+    }
+
+    .v3-serif {
+      font-family: Georgia, "Songti SC", "Noto Serif SC", "STSong", serif;
+      letter-spacing: -0.015em;
+    }
+
+    /* Direction A: 林间晨露 Organic Editorial */
+    .dir-a-card {
+      background: #f6f4ef;
+      color: #1d2420;
+      border-radius: 30px;
+      box-shadow: 0 18px 42px rgba(29, 36, 32, 0.08);
+      border: 1px solid rgba(58, 102, 77, 0.14);
+    }
+    .dir-a-hero {
+      background: #fdfcfa;
+      border-radius: 22px;
+      box-shadow: 0 4px 20px rgba(29, 36, 32, 0.045);
+    }
+
+    /* Direction B: 静谧夜光 Nocturnal Biometric */
+    .dir-b-card {
+      background: radial-gradient(circle at 80% 0%, rgba(124, 212, 178, 0.14), transparent 52%), #0b0d12;
+      color: #eef3f0;
+      border-radius: 30px;
+      box-shadow: 0 22px 50px rgba(6, 8, 12, 0.42);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    .dir-b-hero {
+      background: rgba(255, 255, 255, 0.055);
+      backdrop-filter: blur(16px);
+      border-radius: 22px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    /* Direction C: 晴空律动 Kinetic Studio */
+    .dir-c-card {
+      background: #fafafa;
+      color: #111418;
+      border-radius: 30px;
+      box-shadow: 0 18px 40px rgba(17, 20, 24, 0.08);
+      border: 1px solid #e4e6ea;
+    }
+    .dir-c-hero {
+      background: #ffffff;
+      border-radius: 18px;
+      border: 1px solid #e6e8ec;
+      box-shadow: 0 1px 3px rgba(17, 20, 24, 0.04);
+    }
+  </style>
+</head>
+<body class="m-0 p-0 antialiased">
+  <div class="v3-explore-shell py-8 px-4 sm:px-8">
+    <div class="max-w-[1220px] mx-auto space-y-8">
+      <!-- Header -->
+      <header class="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b" style="border-color: var(--exp-border);">
+        <div class="space-y-2 max-w-4xl">
+          <div class="text-xs font-semibold tracking-widest uppercase" style="color: #3a664d;">Rehab V3.0 Art Direction · 视觉重塑探索</div>
+          <h1 class="v3-serif text-3xl sm:text-4xl font-semibold m-0 leading-tight" style="text-wrap: balance;">从“康复管理后台”走向“消费级个人健康伴侣”</h1>
+          <p class="text-sm m-0 leading-relaxed" style="color: var(--exp-muted);">以同一组业务数据（今日身体状态、32–36m 核心训练与 1 项待补处方、康复/力量/减脂三目标、温和处方提示）横向对比三个截然不同的视觉方向，并选定最契合 Rehab 气质的主方向进入高保真原型深化。</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <a href="./plan_studio_v3_0_prototype.html" class="inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs font-semibold text-white transition hover:opacity-90" style="background: #3a664d; text-decoration: none;">
+            <span>进入已深化 V3.0 可交互原型</span>
+            <span>→</span>
+          </a>
+        </div>
+      </header>
+
+      <!-- Three Directions Grid -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+        <!-- Direction A -->
+        <article class="flex flex-col justify-between space-y-4">
+          <div class="space-y-1 px-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold tracking-wider uppercase" style="color: #3a664d;">方向 A · 已选定主方向</span>
+              <span class="text-xs px-2.5 py-0.5 rounded-full font-semibold" style="background: #dce8e0; color: #264835;">最终采用</span>
+            </div>
+            <h2 class="v3-serif text-xl font-semibold m-0">林间晨露 · Organic Editorial</h2>
+            <p class="text-xs m-0 leading-relaxed" style="color: var(--exp-muted);">参考 Headspace 的亲和治愈感 + Apple Health 渐进披露 + 杂志级留白。以亚麻暖白 `#F6F4EF` 替代冷白与框线，去医疗感而不失专业可信赖。</p>
+          </div>
+
+          <div class="dir-a-card p-5 space-y-5 flex-1">
+            <div class="flex items-center justify-between text-xs" style="color: #6b766f;">
+              <span>周五 · 晨间训练</span>
+              <span class="inline-flex items-center gap-1.5 font-medium" style="color: #3a664d;"><span class="w-2 h-2 rounded-full" style="background:#3a664d;"></span>状态轻松</span>
+            </div>
+
+            <div class="space-y-1">
+              <div class="v3-serif text-2xl font-medium leading-snug">早安，今日优先稳定髋部与无痛激活</div>
+              <div class="text-xs" style="color: #6b766f;">已保留全部 4 项康复师有效处方，只安排真正需要的那几步。</div>
+            </div>
+
+            <div class="dir-a-hero p-4 space-y-4">
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <div class="text-xs font-medium" style="color: #6b766f;">待练剩余时长</div>
+                  <div class="v3-serif text-3xl font-semibold mt-0.5 tabular-nums">32–36 <span class="text-sm font-sans font-normal" style="color:#6b766f;">分钟</span></div>
+                  <div class="text-xs mt-1" style="color: #9e6b3b;">另有 1 项处方需按医嘱补填次数</div>
+                </div>
+                <svg viewBox="0 0 64 64" class="w-14 h-14 shrink-0" aria-hidden="true">
+                  <circle cx="32" cy="32" r="26" fill="none" stroke="#ebe6dc" stroke-width="6" />
+                  <circle cx="32" cy="32" r="26" fill="none" stroke="#3a664d" stroke-width="6" stroke-linecap="round" stroke-dasharray="163" stroke-dashoffset="72" transform="rotate(-90 32 32)" />
+                  <circle cx="32" cy="32" r="19" fill="none" stroke="#b56343" stroke-width="4" stroke-linecap="round" stroke-dasharray="119" stroke-dashoffset="42" transform="rotate(-90 32 32)" />
+                </svg>
+              </div>
+              <div class="flex items-center justify-between pt-2" style="border-top: 1px solid rgba(29,36,32,0.06);">
+                <div class="flex items-center gap-3 text-xs font-medium">
+                  <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background:#3a664d;"></span>康复 20m</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background:#b56343;"></span>力量 15m</span>
+                </div>
+                <span class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-white" style="background:#3a664d;">开始训练</span>
+              </div>
+            </div>
+
+            <div class="space-y-3 pt-1 px-1 text-xs">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-semibold text-sm">骨盆内收夹砖臀桥</div>
+                  <div style="color: #6b766f;">康复师新排 · 同时助力力量</div>
+                </div>
+                <span class="font-semibold tabular-nums">4m</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-semibold text-sm">单腿臀桥（慢速控制）</div>
+                  <div style="color: #4b6e84;">观察执行 · 若膝前牵扯立即降回双腿</div>
+                </div>
+                <span class="font-semibold tabular-nums">3m</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-2xl text-xs space-y-1" style="background: #fdfcfa;">
+            <div class="font-bold" style="color: #3a664d;">为什么选它作为 V3.0 主方向？</div>
+            <div style="color: var(--exp-muted);">去掉了卡片套边框与徽章海，柔和鼠尾草绿 + 陶土暖棕让人每天早晨打开都感到安心，完美平衡专业医嘱与温和日常感。</div>
+          </div>
+        </article>
+
+        <!-- Direction B -->
+        <article class="flex flex-col justify-between space-y-4">
+          <div class="space-y-1 px-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold tracking-wider uppercase" style="color: #5d6861;">方向 B · 备选对比</span>
+              <span class="text-xs px-2.5 py-0.5 rounded-full font-semibold" style="background: #edeae2; color: #5d6861;">吸收为暗色模式</span>
+            </div>
+            <h2 class="v3-serif text-xl font-semibold m-0">静谧夜光 · Nocturnal Biometric</h2>
+            <p class="text-xs m-0 leading-relaxed" style="color: var(--exp-muted);">参考 Oura 的沉静微光与夜间生理监测质感。深邃墨黑底色配合柔和发光圆环，专注情绪极强，但纯白日高频训练场景偏暗沉。</p>
+          </div>
+
+          <div class="dir-b-card p-5 space-y-5 flex-1">
+            <div class="flex items-center justify-between text-xs" style="color: rgba(238,243,240,0.62);">
+              <span>FRI · SESSION READINESS</span>
+              <span style="color:#7cd4b2;">READY 88</span>
+            </div>
+
+            <div class="space-y-1">
+              <div class="text-2xl font-light tracking-tight leading-snug">无痛激活 · 稳态建立</div>
+              <div class="text-xs" style="color: rgba(238,243,240,0.58);">今日 4 项有效康复处方受版本保护</div>
+            </div>
+
+            <div class="dir-b-hero p-4 space-y-4">
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <div class="text-xs" style="color: rgba(238,243,240,0.58);">REMAINING WINDOW</div>
+                  <div class="text-3xl font-light mt-0.5 tabular-nums">32–36 <span class="text-xs opacity-60">min</span></div>
+                  <div class="text-xs mt-1" style="color: #e3c28d;">1 项待按医嘱补齐次数</div>
+                </div>
+                <svg viewBox="0 0 64 64" class="w-14 h-14 shrink-0" aria-hidden="true">
+                  <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="5" />
+                  <circle cx="32" cy="32" r="26" fill="none" stroke="#7cd4b2" stroke-width="5" stroke-linecap="round" stroke-dasharray="163" stroke-dashoffset="68" transform="rotate(-90 32 32)" />
+                </svg>
+              </div>
+              <div class="flex items-center justify-between pt-2" style="border-top: 1px solid rgba(255,255,255,0.08);">
+                <div class="flex items-center gap-3 text-xs" style="color: rgba(238,243,240,0.78);">
+                  <span style="color:#7cd4b2;">● 康复</span>
+                  <span style="color:#e3c28d;">● 力量</span>
+                  <span style="color:#7ca8e8;">● 减脂</span>
+                </div>
+                <span class="px-3.5 py-1.5 rounded-full text-xs font-semibold" style="background:#7cd4b2; color:#0b0d12;">Begin</span>
+              </div>
+            </div>
+
+            <div class="space-y-3 pt-1 px-1 text-xs">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-medium text-sm">骨盆内收夹砖臀桥</div>
+                  <div style="color: rgba(238,243,240,0.56);">Prescribed New · 共享助力力量</div>
+                </div>
+                <span class="tabular-nums opacity-80">4m</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-medium text-sm">单腿臀桥（慢速控制）</div>
+                  <div style="color: #7ca8e8;">Watch · 观察膝前牵扯</div>
+                </div>
+                <span class="tabular-nums opacity-80">3m</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-2xl text-xs space-y-1" style="background: #fdfcfa;">
+            <div class="font-bold" style="color: #1d2420;">方向取舍说明</div>
+            <div style="color: var(--exp-muted);">夜光氛围高级且沉浸，但默认全黑对早晨或户外运动偏压抑；我们在 V3.0 中将其吸收为<strong>暗色模式（深林夜色主题）</strong>。</div>
+          </div>
+        </article>
+
+        <!-- Direction C -->
+        <article class="flex flex-col justify-between space-y-4">
+          <div class="space-y-1 px-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold tracking-wider uppercase" style="color: #5d6861;">方向 C · 备选对比</span>
+              <span class="text-xs px-2.5 py-0.5 rounded-full font-semibold" style="background: #edeae2; color: #5d6861;">吸收等宽排版</span>
+            </div>
+            <h2 class="v3-serif text-xl font-semibold m-0">晴空律动 · Kinetic Studio</h2>
+            <p class="text-xs m-0 leading-relaxed" style="color: var(--exp-muted);">参考 Linear 极简几何线框与 Apple Fitness 活力色调。高对比度瓷白底色、利落紧凑、数据密度效率高，但仍偏工具与竞技健身房感。</p>
+          </div>
+
+          <div class="dir-c-card p-5 space-y-5 flex-1">
+            <div class="flex items-center justify-between text-xs" style="color: #69727d;">
+              <span class="font-semibold text-black">今天 · 32–36m 剩余</span>
+              <span>4 RX ACTIVE</span>
+            </div>
+
+            <div class="space-y-1">
+              <div class="text-2xl font-bold tracking-tight leading-snug">今日协同训练计划</div>
+              <div class="text-xs" style="color: #69727d;">康复 20m / 力量 15m · 共享动作仅计时 1 次</div>
+            </div>
+
+            <div class="dir-c-hero p-4 space-y-3.5">
+              <div class="flex items-baseline justify-between">
+                <div class="text-3xl font-bold tracking-tight tabular-nums">32–36m</div>
+                <span class="text-xs font-semibold" style="color: #d97706;">1 项待补次数</span>
+              </div>
+              <div class="h-2 rounded-full overflow-hidden flex gap-0.5" style="background: #f1f3f5;">
+                <div class="h-full rounded-l-full" style="width: 58%; background: #1d8348;"></div>
+                <div class="h-full rounded-r-full" style="width: 28%; background: #2563eb;"></div>
+              </div>
+              <div class="flex items-center justify-between pt-1">
+                <span class="text-xs" style="color: #69727d;">已完 3m · 剩余 7 项</span>
+                <span class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white" style="background:#111418;">开始执行</span>
+              </div>
+            </div>
+
+            <div class="divide-y text-xs" style="border-color: #eef0f3;">
+              <div class="py-2.5 flex items-center justify-between">
+                <div>
+                  <div class="font-semibold text-sm">骨盆内收夹砖臀桥</div>
+                  <div style="color: #69727d;">处方新排 · 康复 / 力量</div>
+                </div>
+                <span class="font-mono font-semibold">04:00</span>
+              </div>
+              <div class="py-2.5 flex items-center justify-between">
+                <div>
+                  <div class="font-semibold text-sm">单腿臀桥（慢速控制）</div>
+                  <div style="color: #2563eb;">观察中 · 不加量</div>
+                </div>
+                <span class="font-mono font-semibold">03:00</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-2xl text-xs space-y-1" style="background: #fdfcfa;">
+            <div class="font-bold" style="color: #1d2420;">方向取舍说明</div>
+            <div style="color: var(--exp-muted);">几何精准度一流，但在伤病恢复与情绪安抚上稍显冷硬；我们在 V3.0 中吸收了它的等宽计时精度与清晰分栏结构。</div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Decision Comparison Table -->
+      <section class="p-6 rounded-3xl space-y-4" style="background: #fdfcfa; box-shadow: 0 4px 24px rgba(29,36,32,0.045);">
+        <h3 class="v3-serif text-lg font-semibold m-0">三套视觉方向评估矩阵</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr style="color: var(--exp-muted); border-bottom: 1px solid var(--exp-border);">
+                <th class="py-2.5 pr-4 font-semibold">评估维度</th>
+                <th class="py-2.5 px-4 font-semibold" style="color: #3a664d;">方向 A · 林间晨露（选定）</th>
+                <th class="py-2.5 px-4 font-semibold">方向 B · 静谧夜光</th>
+                <th class="py-2.5 pl-4 font-semibold">方向 C · 晴空律动</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y" style="border-color: var(--exp-border);">
+              <tr>
+                <td class="py-2.5 pr-4 font-semibold">去后台化 & 呼吸感</td>
+                <td class="py-2.5 px-4">极佳：无框线色阶堆叠 + 大面积亚麻留白</td>
+                <td class="py-2.5 px-4">好：沉浸光晕，暗色边界柔和</td>
+                <td class="py-2.5 pl-4">中：极简线框偏工具效率感</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-4 font-semibold">伤病恢复情绪安抚</td>
+                <td class="py-2.5 px-4">极佳：自然植物与陶土暖色降低医疗焦虑</td>
+                <td class="py-2.5 px-4">较好：适合夜间静思与复盘</td>
+                <td class="py-2.5 pl-4">一般：偏强竞技与打卡压迫感</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-4 font-semibold">三目标语义辨识度</td>
+                <td class="py-2.5 px-4">高：鼠尾草绿(康复) / 陶土(力量) / 灰蓝(减脂)</td>
+                <td class="py-2.5 px-4">高：发光霓虹色在暗底鲜明</td>
+                <td class="py-2.5 pl-4">高：纯度高但多色略显刺眼</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-4 font-semibold">最终融合策略</td>
+                <td class="py-2.5 px-4 font-bold" style="color: #3a664d;">作为 V3.0 亮色主设计语言</td>
+                <td class="py-2.5 px-4">融入 V3.0 深林暗色模式</td>
+                <td class="py-2.5 pl-4">融入计时数字与桌面双栏对齐</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+</body>
+</html>

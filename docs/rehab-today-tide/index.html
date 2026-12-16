@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>今日 · Rehab V3.x 潮汐</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="today.css">
+  <link rel="stylesheet" href="appearance.css">
+  <script src="palette.js"></script>
+  <script src="appearance.js"></script>
+  <script defer src="tide.js"></script>
+  <script defer src="today.js"></script>
+</head>
+<body>
+  <header id="bar">
+    <div class="wrap top">
+      <button class="brand" data-action="today" aria-label="Rehab 今日">
+        <svg viewBox="0 0 38 36" width="36" height="36" fill="currentColor" aria-hidden="true">
+          <path d="M1 26 11 7C13 3 16 2 20 2h11a5 5 0 0 1 4.4 7.4L32 16H21l3.3-6h-4.4L9.6 29A5 5 0 0 1 1 26Z"/>
+          <path d="M13 28c4-8 7-10 13-10h5l-1.9 3.6c-1 2-3 3-5.6 3H23l6.4 9.2H22c-2 0-3.3-.9-4.4-2.4l-2.5-3.6-3.3 6H10Z" opacity=".7"/>
+        </svg>Rehab
+      </button>
+      <nav aria-label="主导航">
+        <i id="navLens"></i>
+        <button data-nav="today" aria-current="page"><i data-icon="home"></i>今日</button>
+        <button data-nav="workout"><i data-icon="dumbbell"></i>训练</button>
+        <button data-nav="records"><i data-icon="bars"></i>记录</button>
+        <button data-nav="ai-coach"><i data-icon="spark"></i>AI 教练</button>
+        <button data-nav="profile"><i data-icon="user"></i>我的</button>
+      </nav>
+      <div class="tools">
+        <button id="appearance" class="cloud" aria-label="主题与材质" title="主题与材质"><i data-icon="palette"></i></button>
+        <button id="theme" class="circle" aria-label="切换深色主题"><i data-icon="moon"></i></button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <div class="field" aria-hidden="true">
+        <canvas id="wave"></canvas>
+      </div>
+      <div class="wrap">
+        <div class="salute">
+          <span id="greeting"></span><b></b>
+          <button data-action="week" id="date"></button>
+          <button class="mood frost" data-action="mood"><i data-icon="smile"></i><span id="feeling">状态轻松</span><i data-icon="down"></i></button>
+        </div>
+        <section class="summary" aria-label="今日概览">
+          <div class="segment" role="group" aria-label="切换概览">
+            <button type="button" data-overview="status" aria-pressed="true" aria-controls="overview">今日状态</button>
+            <button type="button" data-overview="recovery" aria-pressed="false" aria-controls="overview">今日恢复</button>
+          </div>
+          <div id="overview"></div>
+        </section>
+        <section class="project" aria-labelledby="headline">
+          <h1><button data-action="switch"><span id="headline"></span><i data-icon="down"></i></button></h1>
+          <div class="meta">
+            <span><i data-icon="clock"></i><span id="duration"></span></span>
+            <b></b><button data-action="all" id="progress"></button>
+          </div>
+          <div class="actions">
+            <button class="primary" data-action="start" id="start"></button>
+            <button class="frost" data-action="adjust"><i data-icon="spark"></i>AI 调整</button>
+          </div>
+        </section>
+      </div>
+    </div>
+    <div class="wrap content">
+      <section class="training">
+        <div class="sectionHead">
+          <h2>今日计划</h2>
+          <button class="link" data-action="week"><i data-icon="calendar"></i>近期计划</button>
+        </div>
+        <div id="tasks"></div>
+        <button id="all" class="more" data-action="all"></button>
+      </section>
+      <section class="trend">
+        <div class="sectionHead"><h2>训练完成趋势</h2><button class="link" data-route="records/calendar">近 7 天<i data-icon="right"></i></button></div>
+        <button class="chart" id="chart" aria-label="查看近七天完成率" data-route="records/calendar"></button>
+      </section>
+      <section class="log">
+        <div class="sectionHead"><h2>今日时间线</h2><button class="link" data-route="records">全部记录<i data-icon="right"></i></button></div>
+        <div id="timeline"></div>
+      </section>
+      <button class="insight glass" data-action="ask">
+        <span class="insightHead"><i data-icon="spark"></i>AI 今日洞察<i data-icon="arrow"></i></span>
+        <span id="insight"></span>
+      </button>
+    </div>
+    <button class="fab primary" data-action="quick" aria-label="快捷记录" title="快捷记录" aria-haspopup="dialog" aria-controls="quickSheet"><i data-icon="plus"></i></button>
+  </main>
+  <dialog id="quickSheet" aria-labelledby="sheetTitle">
+    <div id="handle"><span></span></div>
+    <div class="sheetHead">
+      <button id="back" aria-label="返回"><i data-icon="left"></i></button>
+      <h2 id="sheetTitle"></h2>
+      <button id="close" aria-label="关闭"><i data-icon="close"></i></button>
+    </div>
+    <div id="sheet"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="designer" aria-labelledby="designTitle"></dialog>
+</body>
+</html>

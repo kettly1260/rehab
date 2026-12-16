@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Rehab · 主题预览</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="modules.css">
+  <script src="palette.js"></script>
+  <script src="appearance.js"></script>
+  <script defer src="modules.js"></script>
+</head>
+<body>
+  <svg aria-hidden="true" width="0" height="0" class="symbols">
+    <defs>
+      <symbol id="spark" viewBox="0 0 24 24"><path d="M10 3Q11 11 18 12Q11 13 10 21Q9 13 2 12Q9 11 10 3Z M19 2v6M16 5h6"/></symbol>
+      <symbol id="check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+      <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l14-8Z" fill="currentColor"/></symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+      <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+      <symbol id="target" viewBox="0 0 24 24"><path d="M19 12a8 8 0 1 1-8-8M15 12a4 4 0 1 1-4-4m0 4 9-9m-3 3V2m0 4h4"/></symbol>
+      <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z M8 12l3 3 5-6"/></symbol>
+    </defs>
+  </svg>
+  <main></main>
+  <!-- Theme samples & standalone module hub. Shares the theme engine only. -->
+  <template id="hub">
+    <header class="hubTop">
+      <div>
+        <small>Rehab V3.x · 潮汐设计系统</small>
+        <h1>全模块入口</h1>
+      </div>
+      <a class="hubPill" href="review.html">六场景调色</a>
+    </header>
+    <p class="hubIntro">所有模块共用同一套 <code>RehabPalette.tokens()</code> 色彩引擎与 6 套预设主题。第一阶段已完成「训练」完整交互页，其余模块将在验收后分阶段补齐。</p>
+    <div class="hubGrid">
+      <a class="hubCard glass" href="index.html">
+        <div class="hubRow"><strong>今日 Today</strong><span class="hubTag active">已验收</span></div>
+        <p>今日概览、多计划切换、快速记录与动态潮汐背景</p>
+      </a>
+      <a class="hubCard glass" href="workout.html">
+        <div class="hubRow"><strong>训练 Workout</strong><span class="hubTag active">阶段 1 已完成</span></div>
+        <p>训练准备、DoseV2 校验、专注圆盘执行、有氧/拉伸、动作库与结算</p>
+      </a>
+      <a class="hubCard glass" href="records.html">
+        <div class="hubRow"><strong>记录 Records</strong><span class="hubTag active">阶段 2 已完成</span></div>
+        <p>体重趋势、营养统计、训练历史、康复反馈、日历与周月报</p>
+      </a>
+      <a class="hubCard glass" href="?view=ai-coach">
+        <div class="hubRow"><strong>AI 教练 Coach</strong><span class="hubTag">主题样本 · 阶段 3</span></div>
+        <p>长期个人语境、多模型选择、联网证据与回答版本</p>
+      </a>
+      <a class="hubCard glass" href="?view=profile">
+        <div class="hubRow"><strong>我的 Profile</strong><span class="hubTag">主题样本 · 阶段 4</span></div>
+        <p>健康档案、长期目标、康复处方、AI 配置与备份</p>
+      </a>
+      <a class="hubCard glass" href="?view=studio">
+        <div class="hubRow"><strong>Plan Studio</strong><span class="hubTag">主题样本 · 阶段 5</span></div>
+        <p>多目标预算、共享去重、ChangeSet 审阅与版本保护</p>
+      </a>
+    </div>
+  </template>
+
+  <template id="workout">
+    <header><strong class="category rehab">康复</strong><span id="step"></span></header>
+    <div class="rail"><i></i></div>
+    <div class="center">
+      <h1>侧卧抬腿</h1>
+      <p id="side"></p>
+      <div class="clock">
+        <svg viewBox="0 0 240 240" aria-hidden="true">
+          <defs><linearGradient id="timer" x2="0.8" y2="1">
+            <stop stop-color="var(--chart-1)"/><stop offset=".47" stop-color="var(--chart-3)"/>
+            <stop offset="1" stop-color="var(--chart-4)"/>
+          </linearGradient></defs>
+          <circle cx="120" cy="120" r="110" stroke="var(--line)"/>
+          <circle id="arc" cx="120" cy="120" r="110" pathLength="100" stroke="url(#timer)" stroke-dasharray="100" transform="rotate(-90 120 120)"/>
+        </svg>
+        <div><small id="state"></small><output id="time" aria-live="off"></output></div>
+      </div>
+      <div class="controls glass">
+        <button id="prev" aria-label="上一侧"><svg class="icon"><use href="#next"/></svg></button>
+        <button class="primary" id="toggle"><svg class="icon"><use href="#play"/></svg></button>
+        <button id="advance" aria-label="下一侧"><svg class="icon"><use href="#next"/></svg></button>
+      </div>
+      <button id="complete" class="primary"><svg class="icon"><use href="#check"/></svg>完成本侧</button>
+      <button id="end">结束训练</button>
+    </div>
+  </template>
+
+  <template id="records">
+    <header><h1>体重趋势</h1><span>目标 61 kg</span></header>
+    <div class="weight">
+      <div><strong id="kg"></strong> kg</div>
+      <div class="period glass" aria-label="显示时段">
+        <button aria-pressed="true">7 天</button><button aria-pressed="false">14 天</button>
+      </div>
+    </div>
+    <section class="plot glass">
+      <header><small id="dates"></small><strong id="delta"></strong></header>
+      <svg id="chart" viewBox="0 0 320 170" role="img">
+        <defs><linearGradient id="shade" x2="0" y2="1">
+          <stop stop-color="var(--chart-3)" stop-opacity=".32"/><stop offset="1" stop-color="var(--chart-2)" stop-opacity=".01"/>
+        </linearGradient></defs>
+        <g id="grid"></g><path id="area" fill="url(#shade)"/><path id="curve" stroke="var(--chart-4)" stroke-width="2.8" fill="none"/><g id="points"></g>
+      </svg>
+    </section>
+    <h2>训练历史</h2>
+    <ul>
+      <li><i class="dot rehab" role="img" aria-label="康复"></i>关节唤醒<small>8 分钟 · 今天</small></li>
+      <li><i class="dot rehab" role="img" aria-label="康复"></i>膝关节稳定训练<small>18 分钟 · 昨天</small></li>
+      <li><i class="dot strength" role="img" aria-label="力量"></i>上肢力量<small>20 分钟 · 12/10</small></li>
+      <li><i class="dot cardio" role="img" aria-label="有氧"></i>轻快步行<small>30 分钟 · 12/9</small></li>
+    </ul>
+  </template>
+
+  <template id="ai-coach">
+    <header><h1><svg class="icon"><use href="#spark"/></svg>AI 教练</h1><span>今日对话</span></header>
+    <small>本地模拟 · 近 7 天</small>
+    <div class="greeting">
+      <h2>林夏，今天想聊些什么？</h2>
+      <p>右膝康复 · 稳定性训练 · 目标 61 kg</p>
+    </div>
+    <div class="topics">
+      <button class="glass">本周训练怎么样？<svg class="icon"><use href="#next"/></svg></button>
+      <button class="glass">看一下饮食和体重趋势<svg class="icon"><use href="#next"/></svg></button>
+      <button class="glass">回顾最近的康复处方<svg class="icon"><use href="#next"/></svg></button>
+    </div>
+    <section id="answer" aria-live="polite">
+      <strong><svg class="icon"><use href="#spark"/></svg>记录摘要</strong>
+      <p>近 7 天共训练 6 次，累计 109 分钟。最近一次是关节唤醒。</p>
+    </section>
+  </template>
+
+  <template id="profile">
+    <header><h1>我的</h1><span>健康档案</span></header>
+    <section class="identity glass">
+      <div>林</div><div><h2>林夏</h2><p>149 次训练 · 64.2 kg</p></div>
+    </section>
+    <h2>健康与计划</h2>
+    <section class="profile-group">
+      <details>
+        <summary><svg class="icon"><use href="#target"/></svg>长期目标</summary>
+        <p>目标体重 61 kg · 每天 1,800 kcal</p>
+      </details>
+      <details>
+        <summary><svg class="icon"><use href="#pulse"/></svg>训练计划与预算</summary>
+        <ul>
+          <li><i class="dot rehab"></i>康复<small>20 分钟 × 4 天</small></li>
+          <li><i class="dot strength"></i>力量<small>15 分钟 × 3 天</small></li>
+          <li><i class="dot fatloss"></i>减脂<small>15 分钟 × 2 天</small></li>
+        </ul>
+      </details>
+      <details open>
+        <summary><svg class="icon"><use href="#shield"/></svg>康复处方</summary>
+        <ul>
+          <li>坐姿伸膝<small class="active">生效中</small></li>
+          <li>侧卧抬腿<small class="watch">观察中</small></li>
+          <li>台阶控制<small class="invalid">缺少剂量</small></li>
+          <li>单脚跳<small class="halt">已停做</small></li>
+        </ul>
+      </details>
+    </section>
+    <h2>训练偏好</h2>
+    <label>语音播报<input type="checkbox" role="switch" checked></label>
+    <label>屏幕常亮<input type="checkbox" role="switch" checked></label>
+  </template>
+
+  <template id="studio">
+    <header><h1>周计划</h1><span>Plan Studio</span></header>
+    <p class="plan-name">综合训练计划</p>
+    <section class="week glass">
+      <header><div><strong>74.5</strong> 分钟</div><small>未来 7 天</small></header>
+      <p>已完成 8 分钟 · 剩余 66.5 分钟</p>
+      <div class="days" aria-label="选择日期"></div>
+    </section>
+    <header class="agenda"><h2 id="date"></h2><small id="count"></small></header>
+    <ul id="tasks" aria-live="polite"></ul>
+  </template>
+</body>
+</html>

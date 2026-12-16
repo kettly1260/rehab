@@ -1,0 +1,780 @@
+/* Rehab Tide Phase 05 — Plan Studio 训练计划工作台样式
+   定位：Tide × Adaptive Training Planner × Personal Intelligence
+   规则：全部颜色严格源自 RehabPalette.tokens()（零硬编码十六进制色值）；
+         Liquid Glass 仅用于主导航、粘性顶栏、底部撤销浮条与抽屉；正文使用稳定实底表面。 */
+
+html[data-module="plan-studio"] {
+  --ps-surface: var(--surface);
+  --ps-inlay: var(--inlay);
+  --ps-elevated: var(--elevated);
+  --ps-border: var(--line);
+  --ps-hover: var(--hover);
+  --ps-pressed: var(--pressed);
+  --ps-active-bg: var(--nav-active);
+  --ps-glass-bar: var(--sheet);
+  --ps-ok-bg: color-mix(in srgb, var(--success) 12%, var(--surface));
+  --ps-warn-bg: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  --ps-danger-bg: color-mix(in srgb, var(--stop) 11%, var(--surface));
+  --ps-rehab-bg: color-mix(in srgb, var(--rehab) 11%, var(--surface));
+  --ps-strength-bg: color-mix(in srgb, var(--strength) 11%, var(--surface));
+  --ps-fatloss-bg: color-mix(in srgb, var(--fatloss) 11%, var(--surface));
+  --ps-stretch-bg: color-mix(in srgb, var(--stretch) 11%, var(--surface));
+  --ps-accent-soft: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  --ps-bottom-pad: calc(116px + env(safe-area-inset-bottom));
+  scroll-padding-top: 120px;
+  scroll-padding-bottom: var(--ps-bottom-pad);
+}
+
+body {
+  padding-bottom: 0;
+  background: var(--base);
+}
+
+.psMain {
+  position: relative;
+  min-height: 100dvh;
+  isolation: isolate;
+}
+
+/* 克制的顶部潮汐呼吸感，避免复制 Today 大面积 Hero */
+.psAmbientField {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 190px;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .22;
+  background:
+    radial-gradient(ellipse at 22% 20%, var(--light), transparent 64%),
+    radial-gradient(ellipse at 82% 35%, var(--sea), transparent 58%),
+    linear-gradient(175deg, var(--sky), var(--base) 92%);
+  mask-image: linear-gradient(#000 45%, transparent);
+  -webkit-mask-image: linear-gradient(#000 45%, transparent);
+}
+.psAmbientField #wave {
+  width: 100%;
+  height: 100%;
+  opacity: .52;
+}
+
+.psShell {
+  width: min(1340px, 100%);
+  margin-inline: auto;
+  padding: calc(var(--header) + 10px) clamp(14px, 3vw, 28px) var(--ps-bottom-pad);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 316px;
+  gap: 20px;
+  align-items: start;
+}
+.psShell.is-rail-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.psShell.is-rail-collapsed .psSideRail {
+  display: none;
+}
+
+.psMainCol {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+
+/* 粘性玻璃顶栏 + 二级分段视图导航 */
+.psStickyHeader {
+  position: sticky;
+  top: calc(var(--header) + 8px);
+  z-index: 9;
+  background: var(--ps-glass-bar);
+  border: 1px solid var(--ps-border);
+  border-radius: 22px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shade) 45%, transparent);
+}
+.psHeadTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.psHeadLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.psTitleBox {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.psTitleLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.psTitleLine h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 660;
+  color: var(--ink);
+  letter-spacing: -.01em;
+}
+.psTitleBox small {
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.psHeadActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.psIconBtn {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-inlay);
+  color: var(--ink);
+  flex: none;
+}
+.psIconBtn:hover { background: var(--ps-hover); }
+.psIconBtn > i[data-icon] { width: 17px; height: 17px; }
+
+.psTopPill {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-inlay);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 580;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.psTopPill.accent {
+  background: var(--ps-active-bg);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--ps-border));
+  color: var(--accent);
+}
+.psTopPill > i[data-icon] { width: 15px; height: 15px; }
+
+.psSubNav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--ps-inlay);
+  border: 1px solid var(--ps-border);
+}
+.psSubNav button {
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+.psSubNav button[aria-selected="true"] {
+  background: var(--ps-elevated);
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--shade) 40%, transparent);
+}
+.psCompactConflict {
+  padding: 9px 12px !important;
+  border-radius: 16px !important;
+}
+.psCompactConflict .tideStripBody small {
+  font-size: 11.5px;
+}
+
+/* 桌面右侧上下文信息栏 */
+.psSideRail {
+  position: sticky;
+  top: calc(var(--header) + 10px);
+  max-height: calc(100dvh - var(--header) - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--ps-surface);
+  border: 1px solid var(--ps-border);
+  border-radius: 22px;
+  padding: 15px;
+  display: grid;
+  gap: 12px;
+}
+.psRailHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.psRailHead strong {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.psRailBody {
+  display: grid;
+  gap: 10px;
+}
+.psRailBlock {
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--ps-inlay);
+  display: grid;
+  gap: 6px;
+}
+.psRailBlock strong {
+  font-size: 13px;
+  font-weight: 640;
+  color: var(--ink);
+}
+.psRailBlock small,
+.psRailBlock p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+  line-height: 1.5;
+}
+
+/* 主正文容器与卡片 */
+.psContent {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.psSection {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.psCard {
+  background: var(--ps-surface);
+  border: 1px solid var(--ps-border);
+  border-radius: 22px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.psCard.inset {
+  background: var(--ps-inlay);
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+.psCard.warn {
+  background: var(--ps-warn-bg);
+  border-color: color-mix(in srgb, var(--warning) 35%, var(--ps-border));
+}
+.psCard.danger {
+  background: var(--ps-danger-bg);
+  border-color: color-mix(in srgb, var(--stop) 35%, var(--ps-border));
+}
+.psCard.rehab {
+  background: var(--ps-rehab-bg);
+  border-color: color-mix(in srgb, var(--rehab) 34%, var(--ps-border));
+}
+.psCard.ok {
+  background: var(--ps-ok-bg);
+  border-color: color-mix(in srgb, var(--success) 34%, var(--ps-border));
+}
+
+.psCardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.psCardTitle {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.psCardTitleLine {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.psCardTitleLine strong {
+  font-size: 15.5px;
+  font-weight: 660;
+  color: var(--ink);
+}
+.psCardTitle small {
+  font-size: 12.5px;
+  color: var(--dim);
+  line-height: 1.45;
+}
+
+/* 等宽数字与统计格栅 */
+.psNum {
+  font-variant-numeric: tabular-nums;
+}
+.psKvGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.psKvGrid.cols3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.psKvGrid.cols4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.psKvCell {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ps-inlay);
+  border: 1px solid var(--ps-border);
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.psKvCell span {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.psKvCell strong {
+  font-size: 14px;
+  font-weight: 660;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+.psKvCell small {
+  font-size: 11.5px;
+  color: var(--mute);
+}
+
+/* 语义徽标（克制单行，绝不堆叠花哨胶囊） */
+.psBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: var(--ps-inlay);
+  color: var(--dim);
+  border: 1px solid var(--ps-border);
+}
+.psBadge.accent { background: var(--ps-active-bg); color: var(--accent); border-color: transparent; }
+.psBadge.ok { background: var(--ps-ok-bg); color: var(--success); border-color: transparent; }
+.psBadge.warn { background: var(--ps-warn-bg); color: var(--warning); border-color: transparent; }
+.psBadge.danger { background: var(--ps-danger-bg); color: var(--stop); border-color: transparent; }
+.psBadge.rehab { background: var(--ps-rehab-bg); color: var(--rehab); border-color: transparent; }
+.psBadge.strength { background: var(--ps-strength-bg); color: var(--strength); border-color: transparent; }
+.psBadge.fatloss { background: var(--ps-fatloss-bg); color: var(--fatloss); border-color: transparent; }
+.psBadge.stretch { background: var(--ps-stretch-bg); color: var(--stretch); border-color: transparent; }
+
+/* 周计划日期条（统一日程 7 天格栅） */
+.psWeekHeaderBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.psWeekStrip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.psDayPill {
+  padding: 9px 6px;
+  border-radius: 16px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-inlay);
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  min-width: 0;
+  text-align: center;
+  transition: border-color .16s ease, background .16s ease;
+}
+.psDayPill:hover { background: var(--ps-hover); }
+.psDayPill[aria-pressed="true"] {
+  background: var(--ps-active-bg);
+  border-color: var(--accent);
+}
+.psDayPill.is-rest {
+  border-style: dashed;
+}
+.psDayPill.is-past {
+  opacity: .76;
+}
+.psDayPill .psDayWd {
+  font-size: 11px;
+  color: var(--dim);
+}
+.psDayPill .psDayDate {
+  font-size: 13px;
+  font-weight: 660;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.psDayPill .psDayMin {
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.psGoalDots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 8px;
+}
+.psDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.psDot.rehab { background: var(--rehab); }
+.psDot.strength { background: var(--strength); }
+.psDot.fatloss { background: var(--fatloss); }
+.psDot.stretch { background: var(--stretch); }
+
+/* 多周概览带 */
+.psMultiWeekGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+.psWeekCardBtn {
+  padding: 11px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-inlay);
+  text-align: left;
+  display: grid;
+  gap: 4px;
+}
+.psWeekCardBtn[aria-pressed="true"] {
+  background: var(--ps-active-bg);
+  border-color: var(--accent);
+}
+.psWeekCardBtn strong { font-size: 13.5px; color: var(--ink); }
+.psWeekCardBtn small { font-size: 12px; color: var(--dim); }
+
+/* 目标进度条 */
+.psGoalProgRow {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 15px;
+  background: var(--ps-inlay);
+  border: 1px solid var(--ps-border);
+}
+.psGoalProgTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.psGoalProgTop strong { font-size: 13.5px; color: var(--ink); }
+.psGoalProgTop span { font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.psProgressTrack {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ps-surface);
+  overflow: hidden;
+  border: 1px solid var(--ps-border);
+}
+.psProgressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.psProgressFill.rehab { background: var(--rehab); }
+.psProgressFill.strength { background: var(--strength); }
+.psProgressFill.fatloss { background: var(--fatloss); }
+.psProgressFill.stretch { background: var(--stretch); }
+
+/* 任务清单行（每行清晰克制：标题、核心剂量、预计时长、目标简标） */
+.psTaskList {
+  display: grid;
+  gap: 8px;
+}
+.psTaskRow {
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: var(--ps-inlay);
+  border: 1px solid var(--ps-border);
+  display: grid;
+  gap: 8px;
+}
+.psTaskRow.is-stopped {
+  background: var(--ps-danger-bg);
+  border-color: color-mix(in srgb, var(--stop) 35%, var(--ps-border));
+}
+.psTaskRow.is-pending {
+  background: var(--ps-warn-bg);
+  border-color: color-mix(in srgb, var(--warning) 35%, var(--ps-border));
+}
+.psTaskRow.is-done {
+  opacity: .84;
+}
+.psTaskTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.psTaskInfo {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: grid;
+  gap: 4px;
+}
+.psTaskTitleLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.psTaskTitleLine strong {
+  font-size: 14.5px;
+  font-weight: 640;
+  color: var(--ink);
+}
+.psTaskMeta {
+  font-size: 12.5px;
+  color: var(--dim);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.psTaskRight {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  flex: none;
+}
+.psTaskDur {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.psTaskActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.psDetails {
+  border-top: 1px dashed var(--ps-border);
+  padding-top: 8px;
+}
+.psDetails > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--dim);
+  padding: 4px 0;
+}
+.psDetails > summary::-webkit-details-marker { display: none; }
+.psDetailsBody {
+  margin-top: 8px;
+  display: grid;
+  gap: 8px;
+}
+
+/* 审阅变更卡（Before / After 对照） */
+.psDiffCard {
+  padding: 13px;
+  border-radius: 17px;
+  background: var(--ps-inlay);
+  border: 1px solid var(--ps-border);
+  display: grid;
+  gap: 9px;
+}
+.psDiffCard.is-blocked {
+  background: var(--ps-danger-bg);
+  border-color: color-mix(in srgb, var(--stop) 35%, var(--ps-border));
+}
+.psDiffCard.is-accepted {
+  background: var(--ps-ok-bg);
+  border-color: color-mix(in srgb, var(--success) 35%, var(--ps-border));
+}
+.psDiffCard.is-expired {
+  background: var(--ps-warn-bg);
+  border-color: color-mix(in srgb, var(--warning) 35%, var(--ps-border));
+}
+.psDiffCompare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.psDiffCol {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--ps-surface);
+  border: 1px solid var(--ps-border);
+  display: grid;
+  gap: 3px;
+}
+.psDiffCol span { font-size: 11px; color: var(--dim); }
+.psDiffCol strong { font-size: 13px; color: var(--ink); line-height: 1.4; }
+
+.psGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.psGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* 底部安全撤销浮条 */
+.psUndoBar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  z-index: 20;
+  width: min(540px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--ps-glass-bar);
+  border: 1px solid var(--ps-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--shade) 55%, transparent);
+}
+.psUndoBar[hidden] { display: none; }
+.psUndoBar span { font-size: 13px; color: var(--ink); font-weight: 550; }
+
+.psDesktopOnly { display: inline-flex; }
+
+@media (max-width: 1120px) {
+  .psShell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .psSideRail {
+    display: none;
+  }
+  .psDesktopOnly {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .psShell {
+    padding: max(8px, env(safe-area-inset-top)) 14px var(--ps-bottom-pad);
+    gap: 10px;
+  }
+  .psMainCol {
+    gap: 10px;
+  }
+  .psStickyHeader {
+    top: max(6px, env(safe-area-inset-top));
+    padding: 9px 11px;
+    gap: 7px;
+    border-radius: 18px;
+  }
+  .psAmbientField {
+    height: 120px;
+  }
+}
+
+@media (max-width: 640px) {
+  .psTopPill span {
+    display: none;
+  }
+  .psTopPill {
+    padding: 0 10px;
+    min-width: 36px;
+  }
+  .psKvGrid.cols4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .psDiffCompare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .psGrid2,
+  .psGrid3,
+  .psKvGrid,
+  .psKvGrid.cols3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .psWeekStrip {
+    gap: 4px;
+  }
+  .psDayPill {
+    padding: 7px 2px;
+    border-radius: 12px;
+  }
+  .psDayPill .psDayDate {
+    font-size: 11.5px;
+  }
+  .psDayPill .psDayMin {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .psShell {
+    padding-inline: 10px;
+  }
+  .psCard,
+  .psStickyHeader {
+    padding: 11px;
+    border-radius: 17px;
+  }
+  .psSubNav button {
+    font-size: 11.5px;
+    padding: 4px 2px;
+  }
+  .psTitleLine h1 {
+    font-size: 15.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .psDayPill {
+    transition: none;
+  }
+}

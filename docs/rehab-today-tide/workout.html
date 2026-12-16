@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-module="workout">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>训练 · Rehab V3.x 潮汐</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="today.css">
+  <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="tide-shell.css">
+  <link rel="stylesheet" href="workout.css">
+  <script src="tide-preview.js"></script>
+  <script src="palette.js"></script>
+  <script src="appearance.js"></script>
+  <script defer src="tide.js"></script>
+  <script defer src="tide-shell.js"></script>
+  <script defer src="workout.js"></script>
+</head>
+<body>
+  <header id="bar">
+    <div class="wrap top">
+      <button class="brand" type="button" aria-label="Rehab 今日">
+        <svg viewBox="0 0 38 36" width="36" height="36" fill="currentColor" aria-hidden="true">
+          <path d="M1 26 11 7C13 3 16 2 20 2h11a5 5 0 0 1 4.4 7.4L32 16H21l3.3-6h-4.4L9.6 29A5 5 0 0 1 1 26Z"/>
+          <path d="M13 28c4-8 7-10 13-10h5l-1.9 3.6c-1 2-3 3-5.6 3H23l6.4 9.2H22c-2 0-3.3-.9-4.4-2.4l-2.5-3.6-3.3 6H10Z" opacity=".7"/>
+        </svg>Rehab
+      </button>
+      <nav aria-label="主导航">
+        <i id="navLens"></i>
+        <button type="button" data-nav="today"><i data-icon="home"></i>今日</button>
+        <button type="button" data-nav="workout" aria-current="page"><i data-icon="dumbbell"></i>训练</button>
+        <button type="button" data-nav="records"><i data-icon="bars"></i>记录</button>
+        <button type="button" data-nav="ai-coach"><i data-icon="spark"></i>AI 教练</button>
+        <button type="button" data-nav="profile"><i data-icon="user"></i>我的</button>
+      </nav>
+      <div class="tools">
+        <button id="appearance" class="cloud" type="button" aria-label="主题与材质" title="主题与材质"><i data-icon="palette"></i></button>
+        <button id="theme" class="circle" type="button" aria-label="切换深色主题"><i data-icon="moon"></i></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="intro">
+      <div class="field" aria-hidden="true">
+        <canvas id="wave"></canvas>
+      </div>
+      <div class="wrap">
+        <div class="salute">
+          <span>训练</span><b></b>
+          <span class="tideDemoTag">原型演示</span>
+          <button class="mood frost" id="prepareBtn" type="button" aria-label="训练准备与体感状态">
+            <i data-icon="smile"></i><span id="prepareSummary">准备 80 · 疼痛 2/10 · 轻松</span><i data-icon="down"></i>
+          </button>
+        </div>
+
+        <div class="segment wkModeSeg" id="modeSegment" role="tablist" aria-label="训练模式">
+          <button type="button" role="tab" data-mode="all" aria-pressed="true">全部</button>
+          <button type="button" role="tab" data-mode="strength" aria-pressed="false">力量</button>
+          <button type="button" role="tab" data-mode="rehab" aria-pressed="false">康复</button>
+          <button type="button" role="tab" data-mode="cardio" aria-pressed="false">有氧</button>
+          <button type="button" role="tab" data-mode="stretch" aria-pressed="false">拉伸</button>
+        </div>
+
+        <section class="project wkProject" aria-labelledby="planTitle">
+          <h1>
+            <button id="planSwitchBtn" type="button">
+              <span id="planTitle">膝关节稳定训练</span><i data-icon="down"></i>
+            </button>
+          </h1>
+          <div class="meta">
+            <span><i data-icon="clock"></i><span id="planDuration">剩余 18 分钟</span></span>
+            <b></b>
+            <button id="planProgressBtn" type="button">待完成 4 / 6 项</button>
+            <b></b>
+            <button class="wkSourceBtn" id="planRxBtn" type="button">处方 R8</button>
+          </div>
+          <div class="actions">
+            <button class="primary" id="startWorkoutBtn" type="button"><i data-icon="play"></i><span>开始训练</span></button>
+            <button class="frost" id="secondaryHeroBtn" type="button"><i data-icon="list"></i><span>训练准备</span></button>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div class="wrap content">
+      <section class="training wkMainCol" aria-label="训练清单与配置">
+        <div id="resumeStrip" class="wkResumeSlim" hidden></div>
+        <div id="guardStrip" class="tideStrip warn" hidden></div>
+        <div id="modeWorkArea"></div>
+      </section>
+
+      <section class="wkLibCol" aria-label="动作与方案库">
+        <div class="sectionHead">
+          <h2>动作与方案库</h2>
+          <button class="link" id="newActionBtn" type="button"><i data-icon="plus"></i>新建动作</button>
+        </div>
+        <div class="segment wkSubSeg" id="libSegment" role="tablist" aria-label="库分类">
+          <button type="button" role="tab" data-libseg="all" aria-pressed="true">动作库</button>
+          <button type="button" role="tab" data-libseg="rx" aria-pressed="false">处方动作</button>
+          <button type="button" role="tab" data-libseg="routines" aria-pressed="false">方案库</button>
+        </div>
+        <div class="wkSearchBox" id="libSearchWrap">
+          <i data-icon="search"></i>
+          <input id="libSearch" class="wkSearchInput" type="search" placeholder="搜索动作、部位或器械" autocomplete="off">
+        </div>
+        <div class="tideChips scroll wkGearChips" id="libFilterChips"></div>
+        <div id="libList"></div>
+        <button class="more" id="libAllBtn" type="button">展开完整动作库<i data-icon="right"></i></button>
+      </section>
+
+      <section class="trend wkHistCol" aria-label="近七天与训练历史">
+        <div class="sectionHead">
+          <h2>训练节奏与历史</h2>
+          <button class="link" id="manualLogBtn" type="button"><i data-icon="plus"></i>补录一次</button>
+        </div>
+        <div class="chart" id="wkChart" aria-label="近 7 天训练完成率"></div>
+        <div class="wkHistLines" id="wkHistoryList"></div>
+        <button class="more" id="historyAllBtn" type="button">全部训练历史与趋势<i data-icon="right"></i></button>
+      </section>
+
+      <button class="insight glass wkPrinciple" id="principleBtn" type="button">
+        <span class="insightHead"><i data-icon="shield"></i>处方原则与演示边界<i data-icon="arrow"></i></span>
+        <span id="principleText">康复师最新有效处方优先于 AI 推断与过时限制；观察中动作不阻断整份计划。本页计时仅为原型演示，生产运行时、真实处方校验与持久化均由 Sol 复用现有生产模块完成。</span>
+      </button>
+    </div>
+
+    <button class="fab primary" id="workoutFab" type="button" aria-label="训练快捷操作" title="训练快捷操作" aria-haspopup="dialog" aria-controls="quickSheet">
+      <i data-icon="plus"></i>
+    </button>
+  </main>
+
+  <!-- 全屏专注训练空间 -->
+  <section id="liveOverlay" class="wkLive" aria-label="训练执行" hidden>
+    <div class="wkLiveWrap">
+      <header class="wkLiveHead">
+        <button class="wkIconCircle" id="liveMinBtn" type="button" aria-label="最小化并返回"><i data-icon="left"></i></button>
+        <strong id="liveCatLabel" class="wkLiveCat">康复</strong>
+        <span id="liveStepText" class="wkLiveStep">1 / 4 训练进度</span>
+        <div class="wkLiveTools">
+          <button class="wkIconCircle" id="liveQueueBtn" type="button" aria-label="训练队列"><i data-icon="list"></i></button>
+          <button class="wkIconCircle" id="livePipBtn" type="button" aria-label="画中画预览" aria-pressed="false"><i data-icon="pip"></i></button>
+          <button class="wkIconCircle" id="liveVoiceBtn" type="button" aria-label="语音设置" aria-pressed="true"><i data-icon="volume"></i></button>
+        </div>
+      </header>
+
+      <div class="wkRail" aria-hidden="true"><i id="liveRailFill"></i></div>
+
+      <div class="wkLiveCenter">
+        <div class="wkPhaseRow">
+          <span class="wkPhasePill" id="livePhasePill">工作中 · 手动计次</span>
+          <span class="wkLivePlanLine" id="livePlanLine">膝关节稳定训练 · 本页计时演示</span>
+        </div>
+        <h2 id="liveActionName">臀桥</h2>
+        <p id="liveActionSub" class="wkLiveSub">第 1 / 3 组 · 自重</p>
+
+        <div class="wkClock" id="liveClock">
+          <svg viewBox="0 0 240 240" aria-hidden="true">
+            <defs>
+              <linearGradient id="wkTimerGrad" x2="0.8" y2="1">
+                <stop stop-color="var(--chart-1)"/>
+                <stop offset=".48" stop-color="var(--chart-3)"/>
+                <stop offset="1" stop-color="var(--chart-4)"/>
+              </linearGradient>
+            </defs>
+            <circle cx="120" cy="120" r="110" stroke="var(--line)"/>
+            <circle id="liveClockArc" cx="120" cy="120" r="110" pathLength="100" stroke="url(#wkTimerGrad)" stroke-dasharray="100" stroke-dashoffset="0" transform="rotate(-90 120 120)"/>
+          </svg>
+          <div>
+            <small id="liveClockState">目标次数</small>
+            <output id="liveClockReadout" aria-live="off">10 次</output>
+            <span id="liveClockElapsed" class="wkClockElapsed">总用时 00:00</span>
+          </div>
+        </div>
+
+        <div class="wkNextCard" id="liveNextCard" hidden></div>
+
+        <div class="wkTweakRow" id="liveTweakRow" hidden>
+          <button class="tideMiniBtn" id="liveMinus15" type="button">−15 秒</button>
+          <button class="tideMiniBtn" id="livePlus15" type="button">+15 秒</button>
+          <button class="tideMiniBtn" id="cardioBoostBtn" type="button" hidden>+30 秒（演示加速）</button>
+        </div>
+
+        <div class="wkControls glass">
+          <button id="livePrevBtn" type="button" aria-label="上一项"><i data-icon="prev"></i></button>
+          <button class="primary" id="livePlayPauseBtn" type="button" aria-label="暂停"><i data-icon="pause"></i></button>
+          <button id="liveNextBtn" type="button" aria-label="下一项"><i data-icon="skip"></i></button>
+        </div>
+
+        <button class="primary wkPrimaryBtn" id="liveCompleteBtn" type="button">
+          <i data-icon="check"></i><span>快速完成本组</span>
+        </button>
+
+        <div class="wkLiveFoot">
+          <button class="wkEndBtn" id="liveEndBtn" type="button">结束训练</button>
+          <button class="wkTextLink" id="liveRpeBtn" type="button">RPE/RIR 反馈</button>
+          <button class="wkTextLink" id="liveSkipBtn" type="button">跳过本组</button>
+          <button class="wkTextLink" id="liveDetailBtn" type="button">动作要点</button>
+        </div>
+      </div>
+
+      <div class="wkPip glass" id="livePipWin" hidden role="region" aria-label="画中画悬浮窗预览">
+        <div class="wkPipHead">
+          <span class="tideBadge ok">画中画（模拟）</span>
+          <button class="wkIconCircle sm" id="livePipClose" type="button" aria-label="关闭画中画"><i data-icon="close"></i></button>
+        </div>
+        <strong id="livePipTitle">臀桥 · 第 1 / 3 组</strong>
+        <output id="livePipTime">00:00</output>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="quickSheet" aria-labelledby="sheetTitle">
+    <div id="handle"><span></span></div>
+    <div class="sheetHead">
+      <button id="back" type="button" aria-label="返回"><i data-icon="left"></i></button>
+      <h2 id="sheetTitle"></h2>
+      <button id="close" type="button" aria-label="关闭"><i data-icon="close"></i></button>
+    </div>
+    <div id="sheet"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="designer" aria-labelledby="designTitle"></dialog>
+</body>
+</html>

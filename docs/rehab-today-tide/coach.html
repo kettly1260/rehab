@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-module="ai-coach">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>AI 教练 · Rehab V3.x 潮汐</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="today.css">
+  <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="tide-shell.css">
+  <link rel="stylesheet" href="coach.css">
+  <script src="tide-preview.js"></script>
+  <script src="palette.js"></script>
+  <script src="appearance.js"></script>
+  <script defer src="tide.js"></script>
+  <script defer src="tide-shell.js"></script>
+  <script defer src="coach-fixtures.js"></script>
+  <script defer src="coach-models.js"></script>
+  <script defer src="coach-context.js"></script>
+  <script defer src="coach-attachments.js"></script>
+  <script defer src="coach-evidence.js"></script>
+  <script defer src="coach-messages.js"></script>
+  <script defer src="coach.js"></script>
+</head>
+<body>
+  <header id="bar">
+    <div class="wrap top">
+      <button class="brand" type="button" aria-label="Rehab 今日">
+        <svg viewBox="0 0 38 36" width="36" height="36" fill="currentColor" aria-hidden="true">
+          <path d="M1 26 11 7C13 3 16 2 20 2h11a5 5 0 0 1 4.4 7.4L32 16H21l3.3-6h-4.4L9.6 29A5 5 0 0 1 1 26Z"/>
+          <path d="M13 28c4-8 7-10 13-10h5l-1.9 3.6c-1 2-3 3-5.6 3H23l6.4 9.2H22c-2 0-3.3-.9-4.4-2.4l-2.5-3.6-3.3 6H10Z" opacity=".7"/>
+        </svg>Rehab
+      </button>
+      <nav aria-label="主导航">
+        <i id="navLens"></i>
+        <button type="button" data-nav="today"><i data-icon="home"></i>今日</button>
+        <button type="button" data-nav="workout"><i data-icon="dumbbell"></i>训练</button>
+        <button type="button" data-nav="records"><i data-icon="bars"></i>记录</button>
+        <button type="button" data-nav="ai-coach" aria-current="page"><i data-icon="spark"></i>AI 教练</button>
+        <button type="button" data-nav="profile"><i data-icon="user"></i>我的</button>
+      </nav>
+      <div class="tools">
+        <button id="appearance" class="cloud" type="button" aria-label="主题与材质" title="主题与材质"><i data-icon="palette"></i></button>
+        <button id="theme" class="circle" type="button" aria-label="切换深色主题"><i data-icon="moon"></i></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="coMain">
+    <div class="coAmbientField" aria-hidden="true">
+      <canvas id="wave"></canvas>
+    </div>
+
+    <div class="coShell" id="coShell">
+      <!-- 桌面端左侧栏：聊天历史日期范围、本地聊天搜索与快速定位 -->
+      <aside class="coLeftRail" id="coLeftRail" aria-label="对话历史与检索">
+        <div class="coRailHead">
+          <strong>对话历史</strong>
+          <button type="button" class="tideMiniBtn" id="coLeftDemoBtn" aria-label="演示设置"><i data-icon="info"></i><span>演示</span></button>
+        </div>
+        <div class="coRailBlock">
+          <small class="coSubLabel">显示范围（仅控制页面可见记录）</small>
+          <div class="tideChips" id="coLeftRangeTabs" role="group" aria-label="对话历史范围"></div>
+        </div>
+        <div class="coRailBlock">
+          <small class="coSubLabel">搜索本地聊天记录（独立于 AI 联网）</small>
+          <div class="coSearchBox">
+            <i data-icon="search"></i>
+            <input id="coDesktopSearchInp" type="search" placeholder="内容、日期或模型名" aria-label="搜索聊天历史">
+            <button type="button" id="coDesktopSearchClear" class="coSearchClear" aria-label="清空搜索"><i data-icon="close"></i></button>
+          </div>
+          <label class="tideCheck">
+            <input type="checkbox" id="coDesktopSearchAll">
+            <span>包含全部历史（含冷历史）</span>
+          </label>
+        </div>
+        <div class="coRailResults" id="coDesktopSearchResults"></div>
+      </aside>
+
+      <!-- 中央核心区域：紧凑控制顶栏 + 健康洞察 + 对话阅读时间线 + 悬浮输入 -->
+      <section class="coCenter" id="coCenter" aria-label="AI 教练主对话区">
+        <div class="coTopBar glass">
+          <div class="coTopLeft">
+            <button type="button" class="coIconBtn coDesktopOnly" id="coToggleLeftBtn" aria-label="收起或展开历史边栏" aria-pressed="true" title="历史边栏">
+              <i data-icon="panelLeft"></i>
+            </button>
+            <div class="coTitleCluster">
+              <strong class="coTitleText">AI 教练</strong>
+              <span class="tideDemoTag">模拟 · 个人语境</span>
+            </div>
+          </div>
+
+          <div class="coTopActions">
+            <button type="button" class="coTopPill" id="coTopSearchBtn" aria-label="搜索聊天历史" title="搜索聊天历史">
+              <i data-icon="search"></i><span class="coHideNarrow">搜历史</span>
+            </button>
+            <button type="button" class="coTopPill" id="coTopCtxBtn" aria-label="上下文与分析依据" title="上下文与分析依据">
+              <i data-icon="layers"></i><span id="coTopCtxLabel">自动</span>
+            </button>
+            <button type="button" class="coIconBtn" id="coTopMoreBtn" aria-label="更多操作" title="更多操作">
+              <i data-icon="more"></i>
+            </button>
+            <button type="button" class="coIconBtn coDesktopOnly" id="coToggleRightBtn" aria-label="收起或展开依据检查区" aria-pressed="true" title="上下文与证据边栏">
+              <i data-icon="panelRight"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- 移动端可折叠搜索抽屉（与 AI 联网严格区分） -->
+        <div class="coMobileSearch glass" id="coMobileSearchPanel" hidden>
+          <div class="tideChips scroll" id="coMobileRangeTabs" role="group" aria-label="对话时间范围"></div>
+          <div class="coSearchBox">
+            <i data-icon="search"></i>
+            <input id="coMobileSearchInp" type="search" placeholder="搜索内容、日期（如 2026-10-18）或模型" aria-label="搜索聊天记录">
+            <button type="button" id="coMobileSearchClear" class="coSearchClear" aria-label="清空搜索"><i data-icon="close"></i></button>
+          </div>
+          <label class="tideCheck">
+            <input type="checkbox" id="coMobileSearchAll">
+            <span>搜索全部历史（包含冷历史，不局限于当前显示范围）</span>
+          </label>
+          <div class="coMobileSearchResults" id="coMobileSearchResults"></div>
+        </div>
+
+        <div id="coHandoffBanner" hidden></div>
+        <div id="coInsights"></div>
+
+        <div class="coTimeline" id="coTimeline">
+          <div class="coMessages" id="coMessages" aria-live="polite"></div>
+        </div>
+
+        <!-- Tide 悬浮玻璃输入层与上方轻量跳转胶囊 -->
+        <div class="coComposerWrap">
+          <div class="coFloatRail">
+            <button type="button" class="coNewMsgBtn glass" id="coNewMsgBtn" hidden>↓ 有新内容 · 回到最新</button>
+            <div class="coJumpDock glass" id="coJumpDock" role="toolbar" aria-label="对话快速跳转" hidden>
+              <button type="button" id="coJumpTopBtn" aria-label="回到顶部" title="回到顶部"><i data-icon="arrowUp"></i></button>
+              <button type="button" id="coJumpPrevBtn" aria-label="上一段对话" title="上一段对话"><i data-icon="up"></i></button>
+              <button type="button" id="coJumpNextBtn" aria-label="下一段对话" title="下一段对话"><i data-icon="down"></i></button>
+              <button type="button" id="coJumpBottomBtn" aria-label="回到最新" title="回到最新"><i data-icon="arrowDown"></i></button>
+            </div>
+          </div>
+          <div class="coComposer glass" id="coComposer">
+            <div class="coStreamStatus" id="coStreamStatus" hidden></div>
+            <div class="coComposerAtts" id="coComposerAtts" hidden></div>
+            <div class="coInputRow">
+              <textarea id="coPrompt" class="coPrompt" rows="1" placeholder="结合你的健康记录或 R8 处方提问…" aria-label="向 AI 教练提问"></textarea>
+              <button type="button" class="coSendBtn" id="coSendBtn" disabled aria-label="发送问题"><i data-icon="send"></i></button>
+            </div>
+            <div class="coComposerMeta">
+              <button type="button" class="coCompIconBtn" id="coAttachBtn" aria-label="添加图片或文件附件" title="添加图片或文件附件">
+                <i data-icon="paperclip"></i>
+              </button>
+              <button type="button" class="coCompPill coModelPill" id="coModelBtn" aria-label="切换模型"></button>
+              <button type="button" class="coCompPill" id="coTuneBtn" aria-label="综合设置：推理深度、联网策略与依据"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 桌面端右侧栏：发送前预估依据 & 回答证据检查 -->
+      <aside class="coRightRail" id="coRightRail" aria-label="上下文与证据检查">
+        <div class="coRailHead">
+          <div class="tideChips">
+            <button type="button" class="tideChip" id="coTabPreview" aria-pressed="true">发送前依据</button>
+            <button type="button" class="tideChip" id="coTabEvidence" aria-pressed="false">回答证据</button>
+          </div>
+          <button type="button" class="coIconBtn" id="coRightDemoBtn" aria-label="演示设置" title="演示设置"><i data-icon="info"></i></button>
+        </div>
+        <div class="coRightBody" id="coRightBody"></div>
+      </aside>
+    </div>
+  </main>
+
+  <div class="coUndoBar" id="coUndoBar" hidden role="status" aria-live="polite"></div>
+
+  <dialog id="quickSheet" aria-labelledby="sheetTitle">
+    <div id="handle"><span></span></div>
+    <div class="sheetHead">
+      <button id="back" type="button" aria-label="返回"><i data-icon="left"></i></button>
+      <h2 id="sheetTitle"></h2>
+      <button id="close" type="button" aria-label="关闭"><i data-icon="close"></i></button>
+    </div>
+    <div id="sheet"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="designer" aria-labelledby="designTitle"></dialog>
+</body>
+</html>

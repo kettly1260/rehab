@@ -1,0 +1,295 @@
+/* Tide 多模块轻量共享壳层样式（加载于 today.css 与 appearance.css 之后）。
+   严格遵循 zero-collision 原则：绝不重定义 today.css 的 .field / .bar / .row / .content 等基线类名，
+   所有新增共享原语一律使用 tide- 前缀，并完全继承 RehabPalette.tokens() 语义变量。 */
+
+body { overflow-x: clip; }
+
+/* 确保以 div 等非 button 容器渲染的 7 天柱图同样保持横排 */
+.chart { display: flex; gap: 4px; }
+.chart span { min-width: 0; }
+
+/* 顶部问候行内温和的演示标 */
+.tideDemoTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--dim);
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: var(--hover);
+  white-space: nowrap;
+}
+
+/* 语义徽标（与主题色解耦，仅混入表面底色以保证 >= 4.65:1 可读性） */
+.tideBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: var(--hover);
+  color: var(--dim);
+}
+.tideBadge.rehab { background: color-mix(in srgb, var(--rehab) 12%, var(--surface)); color: var(--rehab); }
+.tideBadge.strength { background: color-mix(in srgb, var(--strength) 12%, var(--surface)); color: var(--strength); }
+.tideBadge.cardio { background: color-mix(in srgb, var(--cardio) 12%, var(--surface)); color: var(--cardio); }
+.tideBadge.fatloss { background: color-mix(in srgb, var(--fatloss) 12%, var(--surface)); color: var(--fatloss); }
+.tideBadge.ok { background: color-mix(in srgb, var(--success) 13%, var(--surface)); color: var(--success); }
+.tideBadge.warn { background: color-mix(in srgb, var(--warning) 14%, var(--surface)); color: var(--warning); }
+.tideBadge.err { background: color-mix(in srgb, var(--error) 13%, var(--surface)); color: var(--error); }
+.tideBadge.stop { background: color-mix(in srgb, var(--stop) 13%, var(--surface)); color: var(--stop); }
+
+/* 柔和的无框内衬提醒条（用于未完成会话恢复、DoseV2 / 风险门禁提醒等，保持 Tide 的温和纸面质感） */
+.tideStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 13px 16px;
+  border-radius: 18px;
+  background: var(--inlay);
+  margin-bottom: 14px;
+}
+.tideStrip.warn {
+  background: color-mix(in srgb, var(--warning) 10%, var(--inlay));
+}
+.tideStrip > i[data-icon] { color: var(--accent); width: 19px; height: 19px; }
+.tideStrip.warn > i[data-icon] { color: var(--warning); }
+.tideStripBody { flex: 1 1 180px; min-width: 0; display: grid; gap: 2px; }
+.tideStripBody strong { font-size: 14px; font-weight: 600; color: var(--ink); }
+.tideStripBody small { font-size: 12.5px; color: var(--dim); line-height: 1.5; }
+.tideStripActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+/* 药丸筛选器 */
+.tideChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tideChips.scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.tideChips.scroll::-webkit-scrollbar { display: none; }
+.tideChip {
+  flex: none;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--dim);
+  background: var(--inlay);
+  border: 1px solid var(--line);
+}
+.tideChip[aria-pressed="true"] {
+  background: var(--nav-active);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 620;
+}
+
+/* 独立前缀表单控件（绝不使用 .field，彻底避免与 today.css 大背景层冲突） */
+.tideForm { display: grid; gap: 13px; }
+.tideField {
+  position: static;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--dim);
+}
+.tideField > span.hint { font-size: 12px; font-weight: 400; color: var(--mute); line-height: 1.5; }
+.tideGrid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tideInput, .tideSelect, .tideTextarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 13px;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  background: var(--inlay);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 450;
+}
+dialog .tideInput, dialog .tideSelect, dialog .tideTextarea { background: var(--surface); }
+.tideTextarea { min-height: 82px; resize: vertical; line-height: 1.55; }
+.tideInputSuffix { position: relative; display: flex; align-items: center; }
+.tideInputSuffix .tideInput { padding-right: 48px; }
+.tideInputSuffix .unit { position: absolute; right: 13px; font-size: 12.5px; color: var(--mute); pointer-events: none; }
+
+.tideCheck {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  font-size: 13.5px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tideCheck input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.tideActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.tideActions .primary, .tideActions .frost { flex: 1 1 auto; }
+.tideMiniBtn {
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 580;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.tideMiniBtn.accent {
+  background: var(--nav-active);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tideMiniBtn.solid {
+  background: linear-gradient(120deg, var(--cta), var(--cta-end));
+  border-color: transparent;
+  color: var(--cta-ink);
+}
+.tideMiniBtn.danger { color: var(--stop); }
+.tideMiniBtn:disabled { opacity: .44; pointer-events: none; }
+
+/* 跨页后台训练保活条 */
+.tideSessionBar {
+  position: fixed;
+  z-index: 6;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  width: min(490px, calc(100% - 28px));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px 11px;
+  padding: 10px 12px 9px 15px;
+  border-radius: 22px;
+  background: var(--nav-bg);
+  border: 1px solid var(--rim);
+  box-shadow: 0 14px 36px var(--shade), inset 0 1px 1px var(--rim);
+  backdrop-filter: blur(var(--blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(160%);
+}
+.tideSessionBar > i[data-icon] { color: var(--accent); width: 19px; height: 19px; }
+.tideSessionCopy { min-width: 0; display: grid; gap: 1px; }
+.tideSessionCopy strong { font-size: 13.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tideSessionCopy small { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.tideSessionActions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.tideSessionIconBtn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.tideSessionIconBtn i[data-icon] { width: 15px; height: 15px; }
+.tideSessionIconBtn.is-paused {
+  background: var(--nav-active);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tideSessionIconBtn.danger {
+  color: var(--stop);
+  border-color: color-mix(in srgb, var(--stop) 30%, var(--line));
+  background: color-mix(in srgb, var(--stop) 8%, var(--surface));
+}
+.tideSessionRail {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+.tideSessionRail i {
+  display: block;
+  height: 100%;
+  width: var(--pct, 0%);
+  background: var(--accent);
+  border-radius: inherit;
+}
+
+@media (min-width: 861px) {
+  .tideSessionBar {
+    left: max(20px, (100% - var(--max)) / 2);
+    transform: none;
+    bottom: 24px;
+    width: min(410px, calc(100% - 110px));
+  }
+}
+
+/* 全屏训练执行态：隐藏主导航与 FAB，轻提示置于顶部安全区下方 */
+html[data-live="1"] #bar,
+html[data-live="1"] .fab,
+html[data-live="1"] main::after { display: none !important; }
+html[data-live="1"] body { overflow: hidden; padding-bottom: 0; }
+html[data-live="1"] #toast {
+  top: calc(max(12px, env(safe-area-inset-top)) + 52px);
+  bottom: auto;
+  z-index: 40;
+  transform: translate(-50%, -10px);
+}
+html[data-live="1"] #toast.visible { transform: translate(-50%, 0); }
+
+@media (max-width: 400px) {
+  .tideGrid2 { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 360px) {
+  .tideSessionBar { padding: 9px 10px 8px 12px; gap: 6px 8px; }
+  .tideSessionIconBtn { width: 32px; height: 32px; }
+  .tideSessionActions .tideMiniBtn { padding: 0 9px; font-size: 12px; }
+}
+
+/* 非「今日」模块在移动端释放顶部品牌与工具占位，仅保留底部固定导航胶囊 */
+@media (max-width: 860px) {
+  html[data-module]:not([data-module="today"]) #bar {
+    height: 0;
+    pointer-events: none;
+  }
+  html[data-module]:not([data-module="today"]) #bar .top {
+    height: 0;
+  }
+  html[data-module]:not([data-module="today"]) #bar .brand,
+  html[data-module]:not([data-module="today"]) #bar .tools {
+    display: none;
+  }
+  html[data-module]:not([data-module="today"]) #bar nav,
+  html[data-module]:not([data-module="today"]) #bar .navCard {
+    pointer-events: auto;
+  }
+  html[data-module]:not([data-module="today"]) .intro .wrap {
+    padding-top: max(16px, env(safe-area-inset-top));
+  }
+}

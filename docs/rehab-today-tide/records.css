@@ -1,0 +1,1230 @@
+/* Tide Records 专属样式：Tide × Personal Health Journal × Data Editorial
+   - 集中管理所有图表语义 Token（全部衍生自 RehabPalette.tokens()，禁止硬编码颜色）
+   - 稳定清晰的纸面数据主体（禁止列表/图表加玻璃模糊），仅导航、筛选胶囊、选点读数与抽屉使用 Liquid Glass
+   - 严格通过 320 / 360 / 390 / 419 / 640 / 1280px 响应式布局验收 */
+
+html[data-module="records"] {
+  --rc-chart-axis: var(--line);
+  --rc-chart-grid: var(--line);
+  --rc-chart-label: var(--dim);
+  --rc-chart-series-1: var(--chart-4);
+  --rc-chart-series-2: var(--companion);
+  --rc-chart-goal: var(--success);
+  --rc-chart-area-top: var(--chart-3);
+  --rc-chart-area-bottom: var(--chart-2);
+  --rc-chart-point-fill: var(--surface);
+  --rc-chart-point-active: var(--accent);
+  --rc-chart-tooltip-bg: var(--sheet);
+  --rc-chart-tooltip-border: var(--rim);
+  --rc-heat-0: var(--hover);
+  --rc-heat-1: color-mix(in srgb, var(--chart-1) 46%, var(--inlay));
+  --rc-heat-2: var(--chart-1);
+  --rc-heat-3: var(--chart-3);
+  --rc-heat-4: var(--chart-4);
+}
+
+/* 克制的潮汐头区：保留潮汐背景呼应同时大幅收敛垂直占位，确保 390px 首屏聚焦数据与记录 */
+.rcIntro .field {
+  inset: 0 0 -10px;
+  background: radial-gradient(ellipse at 85% 48%, var(--sea), transparent 55%), linear-gradient(155deg, var(--light), var(--sky) 56%, var(--base) 100%);
+}
+.rcIntro #wave {
+  height: 96px;
+  opacity: .64;
+}
+
+.rcSalute {
+  flex-wrap: nowrap;
+  gap: 6px 8px;
+}
+.rcSalute > span:first-child {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.rcSaluteRight {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.rcGoalPill,
+.rcReportPill,
+.rcDemoIconBtn {
+  margin-left: 0;
+  font-size: 12px;
+  min-height: 32px;
+  padding: 4px 10px;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.rcDemoIconBtn i[data-icon] { width: 14px; height: 14px; }
+.rcReportPill[aria-current="true"] {
+  background: var(--nav-active);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 660;
+}
+.rcReportPill.has-new::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--companion);
+  margin-left: 2px;
+}
+
+/* 二级导航 + 浮动玻璃日期条 */
+.rcSubNavRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.rcLensSeg {
+  gap: clamp(12px, 3.2vw, 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1 1 auto;
+}
+.rcLensSeg::-webkit-scrollbar { display: none; }
+
+.rcDateStrip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px;
+  border-radius: 99px;
+  max-width: 100%;
+}
+.rcDateStrip[hidden] { display: none; }
+.rcDateStep {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--ink);
+}
+.rcDateStep i[data-icon] { width: 15px; height: 15px; }
+.rcDateMain {
+  min-height: 32px;
+  padding: 0 9px;
+  border-radius: 99px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.rcDateMain i[data-icon] { width: 14px; height: 14px; color: var(--accent); }
+.rcDateToday {
+  min-height: 28px;
+  padding: 0 9px;
+  margin-right: 2px;
+  border-radius: 99px;
+  background: var(--nav-active);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 640;
+  white-space: nowrap;
+}
+
+/* 焦点数据区（无重边框堆叠） */
+.rcHero {
+  padding: 10px 0 4px;
+  display: grid;
+  gap: 10px;
+}
+.rcHeroHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: nowrap;
+}
+.rcHeroHead > div:first-child { min-width: 0; flex: 1 1 auto; }
+.rcHeroHead .rcPeriodPill { flex: none; margin-top: 2px; }
+.rcHeroKicker {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+  letter-spacing: .015em;
+  margin-bottom: 3px;
+}
+.rcHeroNumRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rcBigNum {
+  margin: 0;
+  font-size: clamp(28px, 7vw, 42px);
+  line-height: 1.08;
+  font-weight: 660;
+  letter-spacing: -.04em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.rcUnit {
+  font-size: 14.5px;
+  font-weight: 560;
+  color: var(--dim);
+}
+.rcHeroSub {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--dim);
+  line-height: 1.5;
+}
+
+.rcPeriodPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--mist);
+  border: 1px solid var(--rim);
+  box-shadow: inset 0 1px 1px var(--rim);
+  gap: 2px;
+}
+.rcPeriodPill button {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 99px;
+  font-size: 12.5px;
+  font-weight: 580;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.rcPeriodPill button[aria-pressed="true"] {
+  background: var(--nav-active);
+  color: var(--accent);
+  font-weight: 660;
+}
+
+/* 细线数字账本 */
+.rcLedger {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.rcLedger.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rcLedger.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rcLedgerCell {
+  min-width: 0;
+  padding-inline: 12px;
+  display: grid;
+  gap: 2px;
+}
+.rcLedgerCell:first-child { padding-left: 0; }
+.rcLedgerCell + .rcLedgerCell { border-left: 1px solid var(--line); }
+.rcLedgerCell span { font-size: 12px; color: var(--dim); white-space: nowrap; }
+.rcLedgerCell strong {
+  font-size: 17.5px;
+  font-weight: 640;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rcLedgerCell small {
+  font-size: 11.5px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rcLedgerCell small.is-pos { color: var(--success); font-weight: 600; }
+.rcLedgerCell small.is-warn { color: var(--warning); font-weight: 600; }
+
+/* 饮食三大营养素细条 */
+.rcMacroStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 6px;
+}
+.rcMacroItem { display: grid; gap: 5px; min-width: 0; }
+.rcMacroTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rcMacroTop b { font-weight: 620; color: var(--ink); }
+.rcMacroTop small { color: var(--dim); }
+.rcMacroTrack {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+.rcMacroTrack i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.rcMacroItem.pro .rcMacroTrack i { background: var(--rehab); }
+.rcMacroItem.carb .rcMacroTrack i { background: var(--strength); }
+.rcMacroItem.fat .rcMacroTrack i { background: var(--cardio); }
+
+.rcHeroActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rcHeroActions .primary,
+.rcHeroActions .frost {
+  height: 42px;
+  font-size: 13.5px;
+  padding: 0 16px;
+}
+
+/* 统一稳定纸面双栏内容画布 */
+.rcContent { margin-top: 16px; }
+@media (min-width: 861px) {
+  .rcContent { grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr); }
+  .rcSideCol { position: sticky; top: 18px; }
+}
+.rcMainCol, .rcSideCol {
+  display: grid;
+  gap: 22px;
+  align-content: start;
+  min-width: 0;
+  max-width: 100%;
+}
+.rcMainCol > *, .rcSideCol > * { min-width: 0; max-width: 100%; }
+
+.rcSection {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.rcSection + .rcSection {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.sectionHead {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+dialog .rcLedgerCell strong {
+  font-size: 15px;
+}
+.rcHeadTools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rcCompactSelect {
+  width: auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  border-radius: 99px;
+}
+
+/* 图表画布（清晰实底，非玻璃糊图；选点读数块为 Glass 叠层） */
+.rcPlotBox {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--inlay);
+  min-width: 0;
+}
+.rcPlotMeta {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rcPlotTitleCol { display: grid; gap: 2px; min-width: 0; }
+.rcPlotTitle {
+  font-size: 13.5px;
+  font-weight: 620;
+  color: var(--ink);
+}
+.rcPlotSub {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.rcPlotReadoutGlass {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--rc-chart-tooltip-bg);
+  border: 1px solid var(--rc-chart-tooltip-border);
+  box-shadow: 0 3px 10px var(--shade);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rcPlotReadoutGlass strong { font-size: 13px; font-weight: 660; color: var(--ink); }
+.rcPlotReadoutGlass small { font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+.rcPlotCanvasWrap {
+  touch-action: pan-y; /* 绝不拦截正常垂直页面滚动 */
+  min-width: 0;
+}
+.rcPlotSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+.rcPlotGrid line {
+  stroke: var(--rc-chart-grid);
+  stroke-width: 1;
+}
+.rcPlotGrid text {
+  fill: var(--rc-chart-label);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.rcPlotGoal {
+  stroke: var(--rc-chart-goal);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 3;
+}
+.rcPlotGoalLabel {
+  fill: var(--rc-chart-goal);
+  font-size: 10px;
+  font-weight: 620;
+}
+.rcPlotLine {
+  fill: none;
+  stroke: var(--rc-chart-series-1);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rcPlotLine.gap {
+  stroke-dasharray: 2 5;
+  stroke-width: 1.8;
+  opacity: .75;
+}
+.rcPlotLine.sec {
+  stroke: var(--rc-chart-series-2);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+.rcPlotSecNode {
+  fill: var(--rc-chart-series-2);
+}
+.rcPlotPoint {
+  fill: var(--rc-chart-point-fill);
+  stroke: var(--rc-chart-series-1);
+  stroke-width: 2.3;
+  cursor: pointer;
+}
+.rcPlotPoint.active {
+  fill: var(--rc-chart-point-active);
+  stroke: var(--rc-chart-point-fill);
+  stroke-width: 2.4;
+}
+.rcPlotLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.rcLegItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rcLegLine {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2.5px solid var(--rc-chart-series-1);
+}
+.rcLegLine.dashed { border-top-style: dashed; border-color: var(--rc-chart-series-2); }
+.rcLegLine.goal { border-top-style: dotted; border-color: var(--rc-chart-goal); }
+.rcLegSwatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.rcLegSwatch.normal { background: var(--chart-3); }
+.rcLegSwatch.active { background: var(--chart-2); }
+.rcLegSwatch.missing { border: 1.5px dashed var(--dim); background: transparent; }
+
+.rcPlotToolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.rcPlotToolbar .tideMiniBtn {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 40px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rcPlotToolbar .tideMiniBtn i[data-icon] {
+  width: 15px;
+  height: 15px;
+}
+.rcEmptyChartNote {
+  margin: 8px 0 2px;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+/* 7 天饮食柱状图 */
+.rcBarChart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  align-items: end;
+  padding-top: 6px;
+}
+.rcBarCol {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 2px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.rcBarCol small { font-size: 10.5px; white-space: nowrap; }
+.rcBarTrack {
+  width: 15px;
+  height: 76px;
+  border-radius: 9px;
+  background: var(--hover);
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  overflow: hidden;
+}
+.rcBarTrack b {
+  display: block;
+  width: 100%;
+  border-radius: 9px;
+  background: linear-gradient(var(--chart-3), var(--chart-1));
+}
+.rcBarCol.today { background: var(--surface); }
+.rcBarCol.today b { background: var(--chart-2); }
+.rcBarCol.today span { color: var(--companion); font-weight: 660; }
+.rcBarCol.over b { background: var(--companion); }
+.rcBarMissingMark {
+  display: block;
+  width: 9px;
+  height: 2px;
+  margin-bottom: 6px;
+  background: var(--dim);
+  opacity: .55;
+}
+
+/* 14 天节律条 */
+.rcTwoWeekHead {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--dim);
+}
+.rcTwoWeekGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.rcTwoWeekDay {
+  height: 36px;
+  border-radius: 11px;
+  background: var(--inlay);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--dim);
+  position: relative;
+}
+.rcTwoWeekDay.has-rec {
+  background: color-mix(in srgb, var(--accent) 13%, var(--inlay));
+  color: var(--ink);
+  font-weight: 630;
+}
+.rcTwoWeekDay.is-today {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  color: var(--accent);
+}
+.rcTwoWeekDay.has-rec::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* 时间线与明细行 */
+.rcDayGroup { display: grid; gap: 3px; }
+.rcDayGroup + .rcDayGroup {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.rcDayLabel {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--dim);
+  padding: 2px 0 4px;
+}
+.rcSpineItem {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 10px 0;
+  position: relative;
+}
+.rcSpineItem + .rcSpineItem::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 28px;
+  right: 0;
+  height: 1px;
+  background: var(--line);
+}
+.rcSpineDotCol {
+  display: grid;
+  justify-items: center;
+  padding-top: 5px;
+}
+.rcSpineDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.rcSpineDot.diet { background: var(--cardio); }
+.rcSpineDot.weight { background: var(--accent); }
+.rcSpineDot.training { background: var(--strength); }
+.rcSpineDot.rehab { background: var(--rehab); }
+.rcSpineDot.pain { background: var(--warning); }
+
+.rcItemBody {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  justify-content: start;
+  justify-items: start;
+  align-items: start;
+  gap: 3px;
+  text-align: left;
+}
+.rcItemTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rcItemTitleRow strong {
+  font-size: 14.5px;
+  font-weight: 590;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.rcItemMeta {
+  font-size: 12.5px;
+  color: var(--dim);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.rcItemRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.rcItemVal {
+  font-size: 13px;
+  font-weight: 620;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  margin-right: 2px;
+}
+.rcIconBtn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--inlay);
+  color: var(--dim);
+}
+.rcIconBtn i[data-icon] { width: 15px; height: 15px; }
+.rcIconBtn.danger:hover { color: var(--stop); }
+
+/* 饮食餐次折叠组 */
+.rcMealGroup {
+  border-radius: 16px;
+  background: var(--inlay);
+  padding: 2px 14px;
+}
+.rcMealGroup + .rcMealGroup { margin-top: 8px; }
+.rcMealHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+}
+.rcMealHead::-webkit-details-marker { display: none; }
+.rcMealHead small {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.rcMealBody { display: grid; padding-bottom: 10px; }
+.rcMealAddRow {
+  padding-top: 8px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* 康复周处方网格 */
+.rcRxGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+.rcRxCard {
+  display: grid;
+  gap: 5px;
+  padding: 11px 13px;
+  border-radius: 15px;
+  background: var(--inlay);
+}
+.rcStopText { color: var(--stop); font-weight: 560; }
+.rcWarnText { color: var(--warning); font-weight: 560; }
+
+/* 26 周训练热力图 */
+.rcHeatmapScroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.rcHeatmapGrid {
+  display: grid;
+  grid-template-columns: repeat(26, 11px);
+  grid-template-rows: repeat(7, 11px);
+  grid-auto-flow: column;
+  gap: 3px;
+  width: max-content;
+}
+.rcHeatCell {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--rc-heat-0);
+  padding: 0;
+}
+.rcHeatCell[data-lv="1"], .rcHeatLegendBox[data-lv="1"] { background: var(--rc-heat-1); }
+.rcHeatCell[data-lv="2"], .rcHeatLegendBox[data-lv="2"] { background: var(--rc-heat-2); }
+.rcHeatCell[data-lv="3"], .rcHeatLegendBox[data-lv="3"] { background: var(--rc-heat-3); }
+.rcHeatCell[data-lv="4"], .rcHeatLegendBox[data-lv="4"] { background: var(--rc-heat-4); }
+.rcHeatCell.active { outline: 2px solid var(--ink); outline-offset: 1px; }
+.rcHeatLegend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.rcHeatLegendBox {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2.5px;
+  background: var(--rc-heat-0);
+}
+
+/* 折叠明细与紧凑行 */
+.rcFold {
+  border-radius: 16px;
+  background: var(--inlay);
+  padding: 2px 14px;
+}
+.rcFold + .rcFold { margin-top: 8px; }
+.rcFold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 13.5px;
+  font-weight: 590;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+}
+.rcFold summary::-webkit-details-marker { display: none; }
+.rcFold summary small {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dim);
+}
+.rcFoldBody { padding-bottom: 10px; display: grid; gap: 6px; }
+.rcCompactRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: left;
+}
+.rcCompactRow i[data-icon] { width: 15px; height: 15px; color: var(--dim); flex: none; }
+.rcDetailRow {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+}
+.rcDetailRow + .rcDetailRow { border-top: 1px solid var(--line); }
+
+/* 月历栅格与非纯色几何标记 */
+.rcCalBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rcCalWeekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 580;
+  color: var(--dim);
+}
+.rcCalGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.rcCalCell {
+  min-height: 54px;
+  padding: 5px 3px;
+  border-radius: 12px;
+  background: var(--inlay);
+  border: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  min-width: 0;
+}
+.rcCalCell.empty { background: transparent; pointer-events: none; }
+.rcCalDayNum {
+  font-size: 12.5px;
+  font-weight: 590;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.rcCalFoot {
+  font-size: 9.5px;
+  color: var(--dim);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rcCalCell.is-today { border-color: var(--accent); }
+.rcCalCell.is-rest { background: color-mix(in srgb, var(--success) 7%, var(--inlay)); }
+.rcCalCell.selected {
+  background: var(--nav-active);
+  border-color: var(--accent);
+}
+.rcCalCell.selected .rcCalDayNum { color: var(--accent); font-weight: 700; }
+
+.rcCalMarks {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  justify-content: center;
+  min-height: 7px;
+}
+.rcMark {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex: none;
+}
+.rcMark.tr { background: var(--strength); border-radius: 1.5px; } /* 方形 */
+.rcMark.di { background: var(--cardio); border-radius: 50%; }     /* 圆形 */
+.rcMark.wt { background: var(--accent); transform: rotate(45deg); width: 5.5px; height: 5.5px; } /* 菱形 */
+.rcMark.rh { border: 1.5px solid var(--rehab); background: transparent; border-radius: 1.5px; } /* 描边方框 */
+
+.rcLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.rcLegend span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* 周报 / 月报与版本切换 */
+.rcVerBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rcVerPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 99px;
+  background: var(--inlay);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.rcVerPill button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--ink);
+}
+.rcVerPill button:disabled { opacity: .35; pointer-events: none; }
+.rcVerPill button i[data-icon] { width: 14px; height: 14px; }
+.rcReportBlock {
+  display: grid;
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: var(--inlay);
+}
+.rcSubSeg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--mist);
+  border: 1px solid var(--rim);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rcSubSeg button {
+  min-height: 32px;
+  padding: 0 13px;
+  border-radius: 99px;
+  font-size: 12.5px;
+  font-weight: 580;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.rcSubSeg button[aria-pressed="true"] {
+  background: var(--nav-active);
+  color: var(--accent);
+  font-weight: 660;
+}
+.rcCalTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.rcReportMgmt {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--inlay);
+}
+.rcEmptyPromptCard {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--inlay);
+}
+.rcReportBlock h4 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 640;
+  color: var(--accent);
+}
+.rcReportBlock p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+.rcReportList {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 5px;
+  font-size: 13.5px;
+  color: var(--ink);
+  line-height: 1.6;
+}
+
+/* 抽屉内食物识别、预览卡、RPE 选择器与表单适配 */
+.rcModeTabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--inlay);
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.rcModeTabs button {
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 580;
+  color: var(--dim);
+}
+.rcModeTabs button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 2px 6px var(--shade);
+}
+.rcDraftCard {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--inlay);
+  border: 1px solid var(--line);
+}
+.rcDraftCard.is-added { opacity: .78; }
+.rcCheckCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.rcCheckCard input { width: 18px; height: 18px; margin-top: 3px; flex: none; }
+.rcPreviewCard {
+  display: grid;
+  gap: 3px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  border: 1px solid var(--line);
+}
+.rcPreviewTitle {
+  font-size: 14.5px;
+  font-weight: 660;
+  color: var(--ink);
+}
+.rcPhotoRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rcHiddenInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.rcFileLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.rcFileLabel i[data-icon] { width: 15px; height: 15px; }
+
+.rcRpeGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.rcRpeBtn {
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  background: var(--inlay);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.rcRpeBtn[aria-pressed="true"] {
+  background: var(--nav-active);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 640;
+}
+.rcChecks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.rcChecks label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  margin: 0;
+}
+.rcChecks input[type="checkbox"] { width: 17px; height: 17px; margin: 0; }
+
+/* 5 秒可点击撤销浮条 */
+.rcUndoBar {
+  position: fixed;
+  z-index: 9;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  width: min(420px, calc(100% - 28px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: var(--ink);
+  color: var(--base);
+  font-size: 13.5px;
+  box-shadow: 0 12px 28px var(--shade);
+}
+.rcUndoBar button {
+  padding: 5px 13px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--on);
+  font-size: 12.5px;
+  font-weight: 640;
+  flex: none;
+}
+
+@media (max-width: 860px) {
+  body {
+    padding-bottom: calc(128px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 640px) {
+  .rcHero { padding: 8px 0 4px; gap: 8px; }
+  .rcLedger { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; padding-top: 8px; }
+  .rcLedger.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rcLedgerCell { padding-inline: 0; }
+  .rcLedgerCell + .rcLedgerCell { border-left: 0; }
+  .rcLedger.cols-3 .rcLedgerCell + .rcLedgerCell { border-left: 1px solid var(--line); padding-left: 8px; }
+  .rcCalCell { min-height: 44px; }
+  .rcCalFoot { font-size: 9px; }
+  .rcDateStrip { width: 100%; justify-content: space-between; }
+  .rcHeroActions.rcQuickRow {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .rcHeroActions.rcQuickRow .primary,
+  .rcHeroActions.rcQuickRow .frost {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-direction: column;
+    gap: 3px;
+    height: auto;
+    min-height: 44px;
+    padding: 6px 4px;
+    border-radius: 14px;
+    font-size: 11.5px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .rcHeroActions.rcQuickRow i[data-icon] {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .rcMacroStrip { gap: 8px; padding-top: 4px; }
+  .rcMacroTop { font-size: 11px; }
+  .rcMacroTop small { font-size: 10px; }
+  .rcChecks { grid-template-columns: minmax(0, 1fr); }
+  .rcPlotReadoutGlass { width: auto; max-width: 100%; }
+  .rcPlotToolbar { gap: 4px; }
+}
+
+@media (max-width: 360px) {
+  .rcDemoIconBtn span { display: none; }
+  .rcDemoIconBtn { padding: 4px 8px; }
+  .rcHeroActions.rcQuickRow { gap: 4px; }
+  .rcHeroActions.rcQuickRow .primary,
+  .rcHeroActions.rcQuickRow .frost {
+    padding: 6px 3px;
+    min-height: 42px;
+    border-radius: 13px;
+    font-size: 11px;
+  }
+  .rcHeroActions.rcQuickRow i[data-icon] {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+@media (max-width: 340px) {
+  .rcLensSeg { gap: 10px; }
+  .rcGoalPill, .rcReportPill, .rcDemoIconBtn { font-size: 11px; padding: 4px 8px; }
+  .rcBigNum { font-size: 26px; }
+  .rcPlotToolbar .tideMiniBtn { height: 30px; min-height: 30px; }
+  .rcPlotToolbar .tideMiniBtn i[data-icon] { width: 14px; height: 14px; }
+}
