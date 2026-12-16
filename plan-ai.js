@@ -2085,6 +2085,22 @@
                 window.toast?.show?.(message, 'error', 6200);
                 return;
             }
+            // Explicit, local preflight only; legacy callers never consult scheduling settings.
+            if (typeof options?.checkLocalSchedule === 'function') {
+                const dates = [...wantedByDate.keys()];
+                const replacedIds = new Set(prepared.map(({ current }) => current?.id).filter(Boolean));
+                const before = this.activeRecords(this.db.dailyPlans || []).filter((plan) => wantedByDate.has(plan.date) && !plan.deleted);
+                const retained = before.filter((plan) => !replacedIds.has(plan.id) && !deletions.has(plan.id));
+                const result = options.checkLocalSchedule({
+                    dates,
+                    planned: clone([...retained, ...prepared.map(({ merged }) => merged)]),
+                    before: clone(before),
+                });
+                if (result?.ok !== true) {
+                    this.setPlanAiPreviewIssue?.(result?.message || '无法核对可用时间，本批计划未保存。');
+                    return;
+                }
+            }
             const changes = [];
             deletions.forEach((old) => {
                 batchBeforePlans.push(clone(old));

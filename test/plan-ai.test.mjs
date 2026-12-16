@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import * as actionIdentity from '../action-identity.js';
 import actionTaxonomy from '../action-taxonomy-pure.js';
 import * as planAiPure from '../plan-ai-pure.mjs';
+import { assessSchedule, readScheduleForm } from './fixtures/sol-local-schedule.mjs';
 
 function loadPlanAi() {
   const policyCode = readFileSync(new URL('../rehab-policy.js', import.meta.url), 'utf8');
@@ -21,6 +22,128 @@ function loadPlanAi() {
   sandbox.window.dataPlanAi.__testWindow = sandbox.window;
   return sandbox.window.dataPlanAi;
 }
+
+const solDate = '2026-05-25';
+const solSpec = { sets: 1, reps: 0, work: 60, repRest: 0, actionRest: 0, mode: 'timed-set' };
+const solGoals = [['goal:strength', 'active'], ['goal:cardio', 'active']];
+
+function runLocalSchedule(form, settings = {}) {
+  const api = loadPlanAi();
+  const ctx = createContext(api);
+  ctx.db.health.weeklyGoalSessions = 5;
+  ctx.db.dailyPlans = settings.existing || [];
+  const prior = JSON.stringify(ctx.db);
+  ctx.collectPlanAiPreviewPlans = () => [{
+    date: solDate, type: 'custom', items: [{
+      id: 'new', name: '本地验收动作', spec: settings.spec ?? solSpec, category: 'main',
+      requiresUserConfirm: true, userConfirmed: true, goalIds: settings.goalIds ?? ['strength', 'cardio']
+    }]
+  }];
+  ctx.ensureTaskShape = (item) => item;
+  ctx.ensureDailyPlanShape = (plan) => plan;
+  ctx.getDailyPlans = (date) => ctx.db.dailyPlans.filter((plan) => plan.date === date && !plan.deleted);
+  ctx.cleanupEmptyUnselectedPlanTypes = () => {};
+  ctx.saveDailyPlan = (plan) => ctx.db.dailyPlans.push(plan);
+  ctx.closePlanAiSheet = () => {};
+  ctx.setPlanAiPreviewIssue = (message) => { ctx.scheduleIssue = message; };
+  ctx.previewPlanAiPlans = (_plans, options) => { ctx.scheduleIssue = options.issue?.message; };
+  ctx.save = () => { ctx.saveCount = (ctx.saveCount || 0) + 1; };
+  let assessment;
+  const input = readScheduleForm(new URLSearchParams(form));
+  api.confirmPlanAiPlans.call(ctx, {
+    checkLocalSchedule(schedule) {
+      assessment = assessSchedule(schedule, input);
+      return assessment;
+    }
+  });
+  assert.equal(ctx.db.health.weeklyGoalSessions, 5);
+  assert.ok(!Object.hasOwn(ctx.db.health, 'availability') && !Object.hasOwn(ctx.db.health, 'trainingGoals'));
+  assert.ok(assessment, ctx.scheduleIssue || 'the actual confirmation path reaches preflight');
+  if (!assessment.ok) {
+    assert.equal(ctx.saveCount, undefined);
+    assert.equal(JSON.stringify(ctx.db), prior, 'no partial application');
+  }
+  return { assessment, ctx };
+}
+
+test('Sol local form: blank or absent capacity is unset; zero and rest day block confirmation', () => {
+  for (const capacity of [[], [[`minutes:${solDate}`, '']]]) {
+    const { assessment, ctx } = runLocalSchedule([...solGoals, ...capacity]);
+    assert.equal(assessment.daily[solDate].minutes, null);
+    assert.equal(ctx.saveCount, 1);
+  }
+  const zero = runLocalSchedule([...solGoals, [`minutes:${solDate}`, '0']]).assessment;
+  assert.equal(zero.daily[solDate].minutes, 0);
+  assert.deepEqual(zero.issues.map(({ code }) => code), ['zero_budget']);
+  const rest = runLocalSchedule([...solGoals, [`minutes:${solDate}`, '20'], [`rest:${solDate}`, 'on']]).assessment;
+  assert.deepEqual(rest.issues.map(({ code }) => code), ['rest_day']);
+});
+
+test('Sol local confirmation: shared time counts once and paused goal earns no credit', () => {
+  const oneMinute = [`minutes:${solDate}`, '1'];
+  const { assessment, ctx } = runLocalSchedule([...solGoals, oneMinute]);
+  assert.equal(ctx.saveCount, 1);
+  assert.equal(assessment.daily[solDate].exactSec, 60);
+  assert.equal(assessment.daily[solDate].sessions, 1);
+  assert.deepEqual(assessment.goalSessions, { strength: 1, cardio: 1 });
+  const pausedGoals = [['goal:strength', 'active'], ['goal:cardio', 'paused'], oneMinute];
+  const paused = runLocalSchedule(pausedGoals).assessment;
+  assert.deepEqual(paused.issues.map(({ code }) => code), ['paused_goal']);
+  assert.deepEqual(paused.goalSessions, { strength: 1, cardio: 0 });
+  assert.equal(runLocalSchedule(pausedGoals, { goalIds: ['strength'] }).ctx.saveCount, 1);
+});
+
+test('Sol local conflict includes retained prescription and never trims it', () => {
+  const existing = [{
+    id: 'rx-plan', date: solDate, type: 'rehab', source: 'manual', items: [{
+      id: 'rx-item', prescriptionActionId: 'synthetic-rx', status: 'todo', spec: solSpec,
+    }]
+  }];
+  const { assessment } = runLocalSchedule([...solGoals, [`minutes:${solDate}`, '1']], { existing });
+  assert.equal(assessment.daily[solDate].sessions, 2);
+  assert.equal(assessment.daily[solDate].exactSec, 120);
+  assert.deepEqual(assessment.issues, [{ code: 'over_budget', date: solDate, excessSecAtLeast: 60 }]);
+  const fit = runLocalSchedule([...solGoals, [`minutes:${solDate}`, '2']], { existing });
+  assert.equal(fit.ctx.saveCount, 1);
+  assert.equal(fit.ctx.db.dailyPlans[0].items[0].prescriptionActionId, 'synthetic-rx');
+  assert.equal(fit.ctx.db.dailyPlans[0].deleted, undefined);
+});
+
+test('Sol local conflicts stop even otherwise-deletable plans from being changed', () => {
+  const existing = [{ id: 'old-ai', date: solDate, type: 'bulk', source: 'ai', items: [] }];
+  const denied = runLocalSchedule([...solGoals, [`minutes:${solDate}`, '0']], { existing });
+  assert.equal(denied.ctx.db.dailyPlans[0].deleted, undefined);
+  const accepted = runLocalSchedule(solGoals, { existing });
+  assert.equal(accepted.ctx.saveCount, 1);
+  assert.equal(accepted.ctx.db.dailyPlans[0].deleted, true, 'same candidate reaches the actual delete path when approved');
+});
+
+test('Sol local physical counts keep repeated actions separate across sessions and dates', () => {
+  const nextDay = '2026-05-26';
+  const item = { id: 'same-action', name: 'synthetic', spec: solSpec, goalIds: ['strength'] };
+  const result = assessSchedule({
+    dates: [solDate, nextDay], before: [], planned: [
+      { date: solDate, items: [{ ...item, sessionId: 'a' }, { ...item, sessionId: 'b' }] },
+      { date: nextDay, items: [{ ...item, sessionId: 'a' }] }
+    ]
+  }, readScheduleForm(new URLSearchParams(solGoals)));
+  assert.equal(result.daily[solDate].exactSec, 120);
+  assert.equal(result.daily[nextDay].exactSec, 60);
+  assert.deepEqual(result.goalSessions, { strength: 3, cardio: 0 });
+});
+
+test('Sol local preflight: unknown duration is not zero and prescriptions cannot disappear', () => {
+  const unknown = runLocalSchedule([...solGoals, [`minutes:${solDate}`, '1']], {
+    spec: { ...solSpec, mode: 'manual-reps', work: 0, reps: 12 }
+  });
+  assert.equal(unknown.assessment.daily[solDate].exactSec, null);
+  assert.deepEqual(unknown.assessment.issues.map(({ code }) => code), ['duration_unknown']);
+  const removed = assessSchedule({
+    dates: [solDate], planned: [],
+    before: [{ date: solDate, items: [{ prescriptionActionId: 'synthetic-rx' }] }]
+  }, readScheduleForm(new URLSearchParams(solGoals)));
+  assert.deepEqual(removed.issues.map(({ code }) => code), ['prescription_removed']);
+});
 
 function createContext(api) {
   return {
