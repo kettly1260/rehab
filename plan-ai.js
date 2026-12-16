@@ -1450,12 +1450,20 @@
             const outputTokenBudget = mode === 'week' ? 5200 : 3600;
             const taskId = mode === 'week' ? 'plan.week' : 'plan.today';
             const routeOverride = window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
-            const messages = [
-                { role: 'system', content: '你是训练排程助手，只输出 JSON。' },
-                { role: 'user', content: this.buildPlanAiContext(mode, prompt, types) }
-            ];
+            if (this._planAiRequestActive) return;
+            this._planAiRequestActive = true;
             try {
                 this.setPlanAiPending?.(true);
+                const rxRevision = this.aiPrescriptionRevision?.();
+                const rxIssue = () => this.checkAiPrescriptionRevision?.(rxRevision);
+                if (this.checkAiPrescriptionRevision) {
+                    const issue = await rxIssue();
+                    if (issue) { this.setPlanAiStatus?.(issue, 'error'); return; }
+                }
+                const messages = [
+                    { role: 'system', content: '你是训练排程助手，只输出 JSON。' },
+                    { role: 'user', content: this.buildPlanAiContext(mode, prompt, types) }
+                ];
                 this.setPlanAiStatus?.('正在生成计划…', 'busy');
                 window.toast?.show?.('AI 正在生成计划…', 'info', 4200);
                 let text = '';
@@ -1471,7 +1479,15 @@
                         const length = String(accumulated || '').length;
                         this.setPlanAiStatus?.(length ? `已接收 ${length} 字` : '等待 AI 内容…', 'busy');
                     }, { routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls });
+                    if (this.checkAiPrescriptionRevision) {
+                        const issue = await rxIssue();
+                        if (issue) { this.setPlanAiStatus?.(issue, 'error'); return; }
+                    }
                     text = typeof result === 'string' ? result : String(result?.text || '');
+                    if (!text.trim()) {
+                        this.setPlanAiStatus?.('AI 返回为空，没有生成计划。请重试或切换模型。', 'error');
+                        return;
+                    }
                     if (result?.meta) {
                         requestMeta = { ...result.meta, searchEvidence: window.searchEvidenceUi?.summary?.([...(requestMeta?.searchEvidence || []), ...(result.meta.searchEvidence || [])], taskId) || [] };
                     }
@@ -1517,7 +1533,7 @@
                     window.toast?.show?.(`AI 漏填字段已用默认值补全：${head}${parsed.warnings.length > 3 ? '…' : ''}`, 'info', 5200);
                 }
                 this.applyPlanAiBodyParts(parsed.plans, parsed.bodyPartCatalog);
-                this.previewPlanAiPlans(parsed.plans, conflictNotice ? { issue: { message: conflictNotice } } : {});
+                this.previewPlanAiPlans(parsed.plans, { rxRevision, ...(conflictNotice ? { issue: { message: conflictNotice } } : {}) });
             } catch (error) {
                 const message = window.toast?.sanitize ? toast.sanitize(error) : error?.message || error;
                 this.setPlanAiStatus?.(`生成失败：${message}`, 'error');
@@ -1536,6 +1552,7 @@
                 } : undefined;
                 window.toast?.show?.(`AI 生成失败：${message}`, 'error', retry);
             } finally {
+                this._planAiRequestActive = false;
                 this.setPlanAiPending?.(false);
             }
         },
@@ -1599,6 +1616,7 @@
         },
 
         previewPlanAiPlans(plans = [], options = {}) {
+            if (!options.skipSanitize) this._planAiPreviewRxRevision = options.rxRevision ?? this.aiPrescriptionRevision?.();
             if (!options.skipSanitize && window.planPolicy?.sanitizeGeneratedPlans) {
                 plans = window.planPolicy.sanitizeGeneratedPlans(plans, {
                     db: this.db || {},
@@ -1995,6 +2013,33 @@
         },
 
         confirmPlanAiPlans(options = {}) {
+            if (!this.checkAiPrescriptionRevision) return window.dataPlanAi.commitPlanAiPreview.call(this, options);
+            return this.confirmFreshPlanAiPreview(options);
+        },
+
+        async confirmFreshPlanAiPreview(options) {
+            const button = queryPlanAiPreview('[data-plan-ai-confirm-save]');
+            if (!button || this._planAiConfirmActive) return;
+            this._planAiConfirmActive = true;
+            const draft = this._pendingPlanAiPlans;
+            const editSnapshot = () => JSON.stringify([...button.closest('.md-modal').querySelectorAll('input, select, textarea')].map((control) => [
+                control.value, control.type === 'checkbox' && control.checked
+            ]));
+            try {
+                const before = editSnapshot();
+                const issue = await this.checkAiPrescriptionRevision(this._planAiPreviewRxRevision);
+                if (button !== queryPlanAiPreview('[data-plan-ai-confirm-save]') || draft !== this._pendingPlanAiPlans) return;
+                if (issue || before !== editSnapshot()) {
+                    this.setPlanAiPreviewIssue?.(issue || '核对时计划有改动，请检查后重新确认。');
+                    return;
+                }
+                return this.commitPlanAiPreview(options);
+            } finally {
+                this._planAiConfirmActive = false;
+            }
+        },
+
+        commitPlanAiPreview(options = {}) {
             const forceUserPlanOverwrite = options === true || options?.forceUserPlanOverwrite === true;
             const allowUserPlanMerge = !forceUserPlanOverwrite && (this._planAiAllowUserPlanMerge || hasUserPlanMergeIntent(this._lastPlanAiPrompt || ''));
             const confirmBtn = queryPlanAiPreview('[data-plan-ai-confirm-save]');

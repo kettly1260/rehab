@@ -381,7 +381,8 @@ Object.assign(advicePanel, {
         const displayContent = isLongAssistant && !expandedLongMessage
             ? rawContent.slice(0, 4000)
             : rawContent;
-        const routineBlocks = msg.role === 'assistant' && !msg.pending && !msg.error && typeof this.extractAdviceRoutineBlocks === 'function'
+        const routineBlocks = msg.role === 'assistant' && !msg.pending && !msg.error && !msg.stopped && !limitedByTokens
+            && typeof this.extractAdviceRoutineBlocks === 'function'
             ? this.extractAdviceRoutineBlocks(displayContent)
             : [];
         const content = msg.role === 'assistant'

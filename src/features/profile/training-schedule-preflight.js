@@ -85,10 +85,9 @@ export function mountTrainingSchedulePreflight(data, button, panel, host = globa
                 }
                 const selected = [...root.querySelectorAll('input:checked')].map((input) => /** @type {HTMLInputElement} */ (input).value);
                 if (current.state === 'unset') {
-                    data.confirmPlanAiPlans(button.dataset.force === 'true');
-                    return;
+                    return data.confirmPlanAiPlans(button.dataset.force === 'true');
                 }
-                data.confirmPlanAiPlans({
+                return data.confirmPlanAiPlans({
                     forceUserPlanOverwrite: button.dataset.force === 'true',
                     checkLocalSchedule: (change) => checkTrainingSchedule(change, current.settings, selected),
                     localScheduleSummary: (result) => {

@@ -2347,6 +2347,14 @@ const advicePanel = {
         const routeOverride = window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
         const effective = ai.resolveTaskConfig ? ai.resolveTaskConfig(adviceTaskId, routeOverride) : (ai.getEffectiveConfig ? ai.getEffectiveConfig() : { ...ai.cfg, profileId: ai.cfg.activeProfileId });
         if (!effective.enabled) return alert('请先在设置中配置 AI');
+        if (this.checkAiPrescriptionRevision) {
+            const issue = await this.checkAiPrescriptionRevision();
+            if (this._adviceSending || (!promptOverride && input && input.value.trim() !== prompt)) return;
+            if (issue) {
+                window.toast?.show?.(issue, 'error');
+                return;
+            }
+        }
         const model = effective.model || ai.cfg.model;
         const provider = effective.provider || ai.cfg.provider || 'openai';
         if (hasImageAttachment) {
@@ -2461,7 +2469,9 @@ const advicePanel = {
             let full = '';
             const searchBudget = { limit: 2, remaining: 2, attempts: [] };
             let searchEvidence = [];
+            let lastFinishReason = '';
             const unpack = result => {
+                if (result?.meta?.finishReason) lastFinishReason = String(result.meta.finishReason);
                 const found = result?.meta?.searchEvidence;
                 if (Array.isArray(found)) {
                     const safe = window.searchPolicyPure?.summarizeSearchEvidence?.(found, {
@@ -2479,7 +2489,6 @@ const advicePanel = {
             let lastUsage = null;
             let activeRequestUsage = null;
             let completedUsage = { in: 0, out: 0 };
-            let lastFinishReason = '';
             const addUsage = (a, b) => ({
                 in: Number(a?.in || 0) + Number(b?.in || 0),
                 out: Number(a?.out || 0) + Number(b?.out || 0)
@@ -2594,7 +2603,12 @@ const advicePanel = {
                         ? await ai.run({ taskId: adviceTaskId, messages: continuationMessages, maxTokens: outputTokenBudget, stream: true, onToken: createOnToken(continuedFrom), signal: controller.signal, routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls })
                         : await ai.callStream(continuationMessages, outputTokenBudget, createOnToken(continuedFrom), { signal: controller.signal, routeOverride }));
                     finishRequestUsage();
-                    full = continuedFrom + String(continued || '');
+                    const continuation = String(continued || '');
+                    if (!continuation.trim()) {
+                        lastFinishReason = previousFinishReason;
+                        break;
+                    }
+                    full = continuedFrom + continuation;
                 } catch (continueError) {
                     if (controller.signal.aborted || continueError?.code === 'AI_CANCELLED' || continueError?.name === 'AbortError') throw continueError;
                     lastFinishReason = previousFinishReason;
@@ -2635,6 +2649,7 @@ const advicePanel = {
                 pending: false,
                 deleted: false,
                 updatedAt: Date.now(),
+                finishReason: lastFinishReason || '',
                 ...(searchEvidence.length ? { searchEvidence } : {}),
                 ...(baseMessages?.contextEvidence ? { contextEvidence: baseMessages.contextEvidence } : {})
             };

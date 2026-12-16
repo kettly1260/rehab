@@ -175,3 +175,26 @@ test('plan JSON repair reuses runtime budget and the original explicit URL autho
     assert.equal(budgets[1].remaining, 0);
     assert.equal(JSON.stringify(budgets[1].attempts.map(item => item.providerId)), JSON.stringify(['provider-a', 'provider-b']));
 });
+
+test('plan response received after a prescription change cannot create a preview or request repair', async () => {
+    let version = 'r1';
+    let validations = 0;
+    const harness = createHarness({
+        runStream: async () => {
+            version = 'r2';
+            return { text: '{"plans":' };
+        }
+    });
+    const draft = harness.data._pendingPlanAiPlans;
+    const statuses = [];
+    harness.data.aiPrescriptionRevision = () => version;
+    harness.data.checkAiPrescriptionRevision = async (expected) => expected === version ? '' : '处方已更新';
+    harness.data.setPlanAiStatus = (message) => statuses.push(message);
+    harness.data.validatePlanAiPayload = () => { validations++; return { ok: false, errors: ['invalid json'] }; };
+    await harness.data.submitPlanAi('today');
+    assert.equal(harness.routeCalls.length, 1);
+    assert.equal(validations, 0);
+    assert.equal(harness.data._pendingPlanAiPlans, draft);
+    assert.equal(harness.data.previewCalls, undefined);
+    assert.equal(statuses.at(-1), '处方已更新');
+});

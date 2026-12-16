@@ -687,6 +687,9 @@ test('Sol AI hooks: touch plan and Coach receive actual history and current pres
                         const calls = window.__solCapture;
                         calls.push({ taskId, messages: JSON.parse(JSON.stringify(messages)) });
                         const count = calls.filter((call) => call.taskId === taskId).length;
+                        if (taskId === 'advice.chat' && count === 3) return { text: ' ' };
+                        if (taskId === 'advice.chat' && count === 4) throw Object.assign(new Error('HOOK 教练服务 429'), { status: 429 });
+                        if (taskId === 'advice.chat' && count === 5) return { text: 'HOOK 部分回复待续。', meta: { finishReason: 'length' } };
                         const reply = taskId === 'plan.today'
                             ? JSON.stringify({ date: count === 1 ? yesterday : day, type: 'rehab', items: [
                                 { name: active.name, prescriptionActionId: active.prescriptionActionId, category: 'main',
@@ -697,13 +700,19 @@ test('Sol AI hooks: touch plan and Coach receive actual history and current pres
                         onToken?.(reply.slice(8), reply);
                         return { text: reply, meta: { provider: 'openai', modelId: 'gpt-synthetic-hook', finishReason: 'stop' } };
                     };
+                    window.ai.run = async (request) => {
+                        window.__solCapture.push({ taskId: 'advice.continue', messages: structuredClone(request.messages) });
+                        return { text: ' ' };
+                    };
                 };
                 window.__solInstallHook();
             });
             await page.locator('#planAiPrompt').fill('请按最近一周实际训练记录和当前康复处方排今日训练计划。');
             await page.locator('#planAiSubmitBtn').tap();
             const preview = page.locator('[data-plan-ai-confirm-save]');
-            await preview.waitFor({ timeout: 10000 });
+            await preview.waitFor({ timeout: 10000 }).catch(async (error) => {
+                throw new Error(`Plan preview unavailable: ${await page.locator('#planAiStatus').textContent()}`, { cause: error });
+            });
             assert.equal(await page.locator('[data-preview-work]').first().inputValue(), '10', 'AI output reused old 30 s; current 10 s wins');
             const calls = () => page.evaluate(() => window.__solCapture);
             const planCalls = (await calls()).filter((call) => call.taskId === 'plan.today');
@@ -749,6 +758,121 @@ test('Sol AI hooks: touch plan and Coach receive actual history and current pres
             const none = (await calls()).filter((call) => call.taskId === 'advice.chat')[1];
             assert.doesNotMatch(none.messages.map((entry) => entry.content).join('\n'),
                 /合成中止证据|上次实际验收动作|禁止验收动作|短保持验收动作|动作库验收候选/);
+            await page.waitForFunction(() => !window.data._adviceSending);
+            await composer.fill('空回复验收');
+            await page.locator('#adviceSendBtn').tap();
+            await page.getByText(/AI 返回为空，已删除空回复/).waitFor();
+            await page.waitForFunction(() => !window.data._adviceSending);
+            await composer.fill('服务错误验收');
+            await page.locator('#adviceSendBtn').tap();
+            await page.getByText('AI 请求被限流或额度不足，请稍后重试。', { exact: true }).waitFor();
+            await page.waitForFunction(() => !window.data._adviceSending);
+            assert.equal(await page.evaluate(() => window.data.db.health.aiAdviceChat.findLast((row) => row.error)?.errorInfo?.status), 429);
+            await composer.fill('截断回复验收');
+            await page.locator('#adviceSendBtn').tap();
+            await page.getByText('HOOK 部分回复待续。', { exact: true }).waitFor();
+            await page.locator('.advice-limit-notice').filter({ hasText: '结尾可能不完整' }).waitFor();
+            const continued = (await calls()).filter((call) => call.taskId === 'advice.continue');
+            assert.equal(continued.length, 1);
+            assert.match(continued[0].messages.at(-1).content, /从断点处/);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(outside, []);
+            await context.close();
+        }
+    } finally { await browser.close(); }
+});
+
+test('Sol AI cross-tab: empty and failed replies do not save; stale prescriptions block the plan and Coach', { timeout: 105000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        for (const [index, viewport] of [{ width: 390, height: 844 }, { width: 820, height: 1180 }].entries()) {
+            const outside = [];
+            const context = await newSolContext(browser, outside, { viewport, isMobile: true, hasTouch: true });
+            const a = await context.newPage();
+            const errors = [];
+            a.setDefaultTimeout(12000);
+            a.on('pageerror', (error) => errors.push(error.message));
+            await a.goto(origin + '/index.html');
+            await a.waitForFunction(() => window.data?._readyState === 'ready' && window.data._storageMode === 'idb');
+            await a.evaluate(async () => {
+                const data = window.data;
+                const day = data.logicalDateKey();
+                const item = { name: '跨页处方动作', prescriptionActionId: 'cross-rx', status: 'continued', category: 'main',
+                    spec: { mode: 'hold', sets: 1, reps: 0, work: 10, actionRest: 0, repRest: 0, isAlt: false } };
+                data.db.health.rehabWeekly = [{ id: 'cross-v1', weekStart: day, updatedAt: Date.now(), actions: [item] }];
+                await data.saveAndBackup();
+                window.__hookPlanResult = JSON.stringify({ date: day, type: 'rehab', items: [item] });
+            });
+            const b = await context.newPage();
+            await b.goto(origin + '/index.html');
+            await b.waitForFunction(() => window.data?._readyState === 'ready' && window.data.db.health.rehabWeekly[0]?.id === 'cross-v1');
+            await a.bringToFront();
+            await a.evaluate(() => window.data.openPlanTodayAiSheet());
+            await a.waitForFunction(() => window.dataPlanAi && window.ai?.runStream);
+            await a.evaluate(() => {
+                window.__calls = [];
+                window.__notices = [];
+                const show = window.toast.show.bind(window.toast);
+                window.toast.show = (msg, ...rest) => { window.__notices.push(msg); return show(msg, ...rest); };
+                window.__hook = () => {
+                    window.ai.resolveTaskConfig = () => ({ enabled: true, provider: 'openai', model: 'gpt-offline-cross' });
+                    window.ai.runStream = async (task, messages) => {
+                        window.__calls.push({ task, messages: structuredClone(messages) });
+                        if (window.__hookMode === 'failure') throw new Error('验收服务 429');
+                        if (window.__hookMode === 'empty') return { text: ' ' };
+                        return { text: task === 'plan.today' ? window.__hookPlanResult : '当前状态已核对。' };
+                    };
+                };
+                window.__hook();
+            });
+            const planPrompt = a.locator('#planAiPrompt');
+            const prompt = '按当前处方安排今天';
+            await planPrompt.fill(prompt);
+            const submit = a.locator('#planAiSubmitBtn');
+            const status = a.locator('#planAiStatus');
+            const preview = a.locator('[data-plan-ai-confirm-save]');
+            for (const [mode, expected] of [['empty', 'AI 返回为空'], ['failure', '验收服务 429']]) {
+                await a.evaluate((mode) => { window.__hookMode = mode; }, mode);
+                await submit.tap();
+                await status.filter({ hasText: expected }).waitFor();
+                assert.equal(await planPrompt.inputValue(), prompt);
+                assert.equal(await preview.count(), 0);
+            }
+            assert.equal(await a.evaluate(() => window.__calls.length), 2, 'no hidden retries on empty or transport failure');
+            await a.evaluate(() => { window.__hookMode = ''; });
+            await submit.tap();
+            await preview.waitFor();
+            const before = await a.evaluate(() => JSON.stringify(window.data.db.dailyPlans));
+            await b.evaluate(async () => {
+                const data = window.data;
+                const previous = data.db.health.rehabWeekly[0];
+                data.db.health.rehabWeekly.push({ ...previous, id: 'cross-v2', updatedAt: Date.now(),
+                    actions: [{ ...previous.actions[0], status: 'stopped' }] });
+                await data.saveAndBackup();
+            });
+            await a.bringToFront();
+            await preview.tap();
+            await a.locator('[data-plan-ai-preview-error]').filter({ hasText: '处方已在此页或其他页面更新' }).waitFor();
+            assert.equal(await a.evaluate(() => JSON.stringify(window.data.db.dailyPlans)), before);
+            await a.locator('.md-modal[data-rl-modal="1"]').getByRole('button', { name: '取消', exact: true }).tap();
+            await preview.waitFor({ state: 'detached' });
+            await submit.tap();
+            await status.filter({ hasText: '处方已在此页或其他页面更新' }).waitFor();
+            assert.equal(await a.evaluate(() => window.__calls.length), 3);
+            assert.equal(await planPrompt.inputValue(), prompt);
+            await a.locator('#planAiSheet .icon-btn[onclick*="closePlanAiSheet"]').tap();
+            if (index) await a.setViewportSize({ width: 1180, height: 820 });
+            await a.evaluate(() => window.ui.tab('ai-coach', document.querySelector(".nav-item[onclick*='ai-coach']")));
+            await a.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'ai-coach' && window.data?.buildAdviceMessages);
+            await a.evaluate(() => window.__hook());
+            const composer = a.locator('#advicePrompt');
+            const send = a.locator('#adviceSendBtn');
+            const question = '按当前康复处方，跨页处方动作还能做吗？';
+            await composer.fill(question);
+            await send.tap();
+            await a.waitForFunction(() => window.__notices.some((message) => String(message).includes('处方已在此页或其他页面更新')));
+            assert.equal(await composer.inputValue(), question);
+            assert.equal(await a.evaluate(() => window.__calls.length), 3, 'stale Coach never contacts the model');
             assert.deepEqual(errors, []);
             assert.deepEqual(outside, []);
             await context.close();
