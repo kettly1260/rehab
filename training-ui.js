@@ -1208,60 +1208,15 @@
     }
 
     async function startTodayPlanContinuous(planId = '') {
-        const db = window.data?.db || {};
         const plans = window.data?.getTodayDailyPlans?.() || [];
-        const plan = (planId && plans.find((p) => p.id === planId)) || window.data?.getTodayDailyPlan?.();
+        const plan = planId ? plans.find((p) => p.id === planId) : window.data?.getTodayDailyPlan?.();
         if (!plan) return false;
-        const pending = (plan.items || []).filter((i) => i && !i.deleted && (i.status === 'todo' || i.status === 'in-progress'));
-        if (!pending.length) {
+        const first = (plan.items || []).find((i) => i && !i.deleted && ['todo', 'in-progress'].includes(i.status));
+        if (!first) {
             window.toast?.show?.('今日计划已全部完成', 'info');
             return false;
         }
-        for (const task of pending) {
-            const spec = task.spec || {};
-            const valid = Number(spec.sets || 0) >= 1 && (Number(spec.reps || 0) > 0 || Number(spec.work || 0) > 0);
-            if (!valid || task.invalidSpec || task.policy?.missingDose) {
-                window.toast?.show?.(`「${task.name || '动作'}」待补剂量参数，请先填写`, 'info');
-                window.data?.openPlanTaskEdit?.(plan.id, task.id);
-                return false;
-            }
-            if (task.requiresUserConfirm && !task.userConfirmed) {
-                window.toast?.show?.(`「${task.name || '动作'}」需先确认风险条件`, 'error');
-                window.data?.handlePlanTaskTap?.(plan.id, task.id);
-                return false;
-            }
-        }
-        const actions = pending.map((t) => window.data.buildWorkoutActionFromPlanTask(t, { asCooldown: t.category === 'cooldown' }));
-        const rawQueue = window.data._planActions?.() || [];
-        const previousPlan = rawQueue.filter((item) => !item?.plan && !String(item?.id || '').startsWith('plan-run-'));
-        const sessionId = window.data.generateRecordId ? window.data.generateRecordId('session') : (`sess_${Date.now()}`);
-        window.data._currentPlanSessionPlanId = plan.id;
-        window.data._currentPlanSessionId = sessionId;
-        window.data.activeRun = {
-            planId: plan.id,
-            taskId: pending[0].id,
-            taskIds: pending.map((t) => t.id),
-            executionMode: 'continuous',
-            sessionId,
-            previousPlan: clone(previousPlan),
-            queueFollowup: false
-        };
-        if (window.workout) {
-            window.workout.planContext = clone(window.data.activeRun);
-        }
-        pending.forEach((t) => window.data.updateItemStatus?.(plan.id, t.id, 'in-progress', {}, { save: false }));
-        window.data._replacePlanActions?.(actions);
-        window.data.save();
-        await window.ui?.tab?.('workout', workoutNavEl());
-        requestAnimationFrame(() => {
-            window.workout?.setMode?.('strength');
-            const root = document.getElementById('workout');
-            if (root) root.dataset.v7WorkoutSource = 'plan';
-            window.data?.renderWorkoutPlanCard?.();
-            window.data?.updatePlanWorkoutBanner?.();
-            if (!window.workout?.isPlaying) window.workout?.toggle?.();
-        });
-        return true;
+        return window.data.runPlanTask(plan.id, first.id, { continuous: true });
     }
 
     window.trainingUi = {

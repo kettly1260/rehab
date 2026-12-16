@@ -83,7 +83,8 @@ module.exports = [
   // 5) 3-layer adaptive reasoning levels (ai-reasoning-pure.mjs: upstream ACP/OpenRouter/Gemini level extraction, protocol/family inference, and per-model custom override UI/plumbing).
   { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '163 KB' },
   // Rehab policy: parsePrescriptionDose partial-dose & rest-clause parsing, conditional precaution distinction, fromAiPayload confirmation guard, and mustKeep/routine uncapped retention.
-  { name: 'rehab-policy', path: 'rehab-policy.js', limit: '13 KB' },
+  // Sol: the checkpoint already measured ~14.0 KB; version-bound dose and undo checks keep it below 14.7 KB.
+  { name: 'rehab-policy', path: 'rehab-policy.js', limit: '14.7 KB' },
   { name: 'rehab-progression-pure', path: 'rehab-progression-pure.js', limit: '4 KB' },
   // Plan bundle: includes plan-store, plan-ui, plan-cooldown, plan-auto-adjust, plan-progression, plan-feedback, plan-analytics, and plan-ai.
   // Growth from baseline 72.5KB to 82KB (actual 80.14KB brotlied) accommodates:
@@ -95,7 +96,8 @@ module.exports = [
   // 6) Review items N12/N15 (unique date plan coverage and feedback-saved adjustment batch idempotency);
   // 7) Round 3 review items R3-05-R3-08 & R3-11 (pain deload prioritized over isPartial in cloneForTomorrow, modal close finishPlanSession session teardown, centralized cooldown plan isolation, and calendar lower bound filtering);
   // 8) B1/A2/B2 Today AI direct entry, top model picker, explicit reps/hold/alt modes, target load/RPE, separated missingDose & risk confirmation, preselected action preservation, partial prescription dose & 0s actionRest / groupRest preservation.
-  { name: 'plan-bundle', path: 'plan-*.js', limit: '89 KB' },
+  // Sol adds launch preflight and checked batch publication; this stays outside the first-paint budget.
+  { name: 'plan-bundle', path: 'plan-*.js', limit: '92 KB' },
   { name: 'debug-bundle', path: 'debug-*.js', limit: '10 KB' },
   {
     name: 'records-bundle',
@@ -119,7 +121,8 @@ module.exports = [
     // 1) A3-A5 timezone-safe resolveDayKey, Monday start-of-week 00:00:00 normalization, and multi-day load aggregation;
     // 2) C4 recordedDays-based caloric deficit averaging;
     // 3) R8 sessionCount/trainingDays-based fatigue calculation and prompt precision.
-    limit: '96 KB'
+    // Sol: custom days/weeks/date with exact-request guards adds ~2.3 KB; no new initial script.
+    limit: '99 KB'
   },
   {
     name: 'today-view-core',
@@ -127,7 +130,7 @@ module.exports = [
     limit: '18 KB'
   },
   { name: 'routine-bundle', path: 'routine-*.js', limit: '25 KB' },
-  { name: 'training-bundle', path: 'training-*.js', limit: '48 KB' },
+  { name: 'training-bundle', path: 'training-*.js', limit: '48.5 KB' },
   { name: 'sync-bundle', path: ['backup.js', 'backup-import-pure.js', 'backup-ring-pure.js', 'sync.js', 'sync-pure.js', 'sync-ui.js', 'sync-adapters.js'], limit: '30 KB' },
   { name: 'voice-bundle', path: 'voice-*.js', limit: '12 KB' },
   { name: 'device-bundle', path: 'mi-scale-*.js', limit: '8 KB' },

@@ -446,7 +446,9 @@ Object.assign(workout, {
         return model.freeActions[0]?.name || '';
     },
 
-    async toggle() {
+    async toggle({ planLaunch } = {}) {
+        const replacing = Boolean(planLaunch?.replacement);
+        if (planLaunch && !replacing && (this.isPlaying || this._isStarting || window.cardio?.isRunning || window.cardio?._isStarting || window.trainingRuntime?.hasActiveSession?.())) return false;
         window.haptics?.light?.();
         const fab = document.getElementById('playBtn');
         if (fab) {
@@ -455,11 +457,11 @@ Object.assign(workout, {
             fab.appendChild(r);
             setTimeout(() => r.remove(), 600);
         }
-        if (this.mode === 'cardio') return cardio.toggle();
-        if (!this.isPlaying) {
+        if (!planLaunch && this.mode === 'cardio') return cardio.toggle();
+        if (!this.isPlaying || replacing) {
             if (this._isStarting) return;
             const root = document.getElementById('workout');
-            if (!window.data?.activeRun && !this.planContext && root?.dataset?.v7WorkoutSource === 'plan') {
+            if (!planLaunch && !window.data?.activeRun && !this.planContext && root?.dataset?.v7WorkoutSource === 'plan') {
                 const planId = fab?.dataset?.v7PlanId || '';
                 const taskId = fab?.dataset?.v7PlanTaskId || '';
                 const drawerPlanId = fab?.dataset?.v7PlanDrawer || '';
@@ -472,13 +474,9 @@ Object.assign(workout, {
                 return;
             }
             const intent = root?.dataset?.v7WorkoutIntent;
-            if (intent === 'recovery' || intent === 'stretch') {
-                if (window.data) window.data._activeWorkoutIntentFilter = intent;
-            } else {
-                if (window.data) window.data._activeWorkoutIntentFilter = null;
-            }
-            const rawPlanned = window.workoutEngine?.currentActions?.() || (data._planActions ? data._planActions() : data.activeRecords(data.db.actions || []).filter(a => !a.libOnly));
-            const plannedActions = (!window.data?.activeRun && !this.planContext)
+            if (!planLaunch && window.data) window.data._activeWorkoutIntentFilter = intent === 'recovery' || intent === 'stretch' ? intent : null;
+            const rawPlanned = planLaunch?.actions || window.workoutEngine?.currentActions?.() || (data._planActions ? data._planActions() : data.activeRecords(data.db.actions || []).filter(a => !a.libOnly));
+            const plannedActions = (!planLaunch && !window.data?.activeRun && !this.planContext)
                 ? rawPlanned.filter(a => !a?.plan && !String(a?.id || '').startsWith('plan-run-'))
                 : rawPlanned;
             if (plannedActions.length === 0) return;
@@ -489,13 +487,14 @@ Object.assign(workout, {
                 let prep = null;
                 try {
                     prep = await window.trainingRuntime.prepareAndAcquireSession(plannedActions, {
-                        planContext: this.planContext || window.data?.activeRun || null
+                        planContext: planLaunch?.context || this.planContext || window.data?.activeRun || null,
+                        ...(planLaunch ? { planLaunch, promptTakeover: false, stillCurrent: () => this._startGen === startGen } : {})
                     });
                 } finally {
                     this._isStarting = false;
                 }
                 if (startGen !== this._startGen) {
-                    if (prep?.ok) window.trainingRuntime?.clearSession?.({ finalized: false });
+                    if (prep?.ok && window.trainingRuntime.getSession?.() === prep.session) window.trainingRuntime.clearSession?.({ finalized: false });
                     return;
                 }
                 if (prep?.error) {
@@ -505,6 +504,13 @@ Object.assign(workout, {
                 if (prep?.ok && !window.trainingRuntime.hasOwnership?.()) {
                     return;
                 }
+                if (planLaunch && !prep?.ok) return false;
+                if (planLaunch) {
+                    window.data._activeWorkoutIntentFilter = null;
+                    this.setMode('strength');
+                }
+            } else if (planLaunch) {
+                return false;
             } else if (window.trainingRuntime?.validateDraftForStart) {
                 const preCheck = window.trainingRuntime.validateDraftForStart(plannedActions, {
                     planContext: this.planContext || window.data?.activeRun || null
@@ -659,9 +665,7 @@ Object.assign(workout, {
             ? `训练已在另一标签页（${yieldedTabId}）接管，本页已暂停并让出控制权`
             : '训练已在另一标签页接管或结束，本页已暂停并让出控制权';
     },
-    haltPlaybackForYield(subText = '已在其他标签页接管，本页已暂停并让出控制权') {
-        this._startGen = (this._startGen || 0) + 1;
-        this._isStarting = false;
+    detachPlaybackForTransition() {
         this._legacyRunId = '';
         this._runToken = (this._runToken || 0) + 1;
         try { window.cardio?.haltForYield?.(); } catch {}
@@ -681,7 +685,13 @@ Object.assign(workout, {
         if (this._speakResolve) { const r = this._speakResolve; this._speakResolve = null; try { r(); } catch {} }
         try { window.workoutVoice?.cancel?.() ?? window.speechSynthesis?.cancel?.(); } catch {}
         try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none'; } catch {}
-        try { this.closePip?.(); this.releaseWakeLock?.(); this.updateStateClasses?.(); } catch {}
+        try { this.closePip?.(); } catch {}
+    },
+    haltPlaybackForYield(subText = '已在其他标签页接管，本页已暂停并让出控制权') {
+        this._startGen = (this._startGen || 0) + 1;
+        this._isStarting = false;
+        this.detachPlaybackForTransition();
+        try { this.releaseWakeLock?.(); this.updateStateClasses?.(); } catch {}
         const playIcon = document.getElementById('playIcon');
         if (playIcon) playIcon.innerText = 'play_arrow';
         document.getElementById('stopBtn')?.classList.add('hidden');

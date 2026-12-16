@@ -437,7 +437,8 @@
                 const req = store.get('owner');
                 req.onsuccess = () => {
                     const cur = req.result;
-                    if (cur?.tabId === TAB_ID && Number(cur.epoch || 0) === Number(updated.epoch || 0)) {
+                    if (cur?.tabId === TAB_ID && Number(cur.epoch || 0) === Number(updated.epoch || 0)
+                        && state.lock?.runId === updated.runId && state.lock.epoch === updated.epoch) {
                         try { store.put({ key: 'owner', ...updated }); } catch {}
                     }
                 };
@@ -450,6 +451,32 @@
         state.webLockRelease = null;
         state.webLockHoldId = 0;
         if (rel) try { rel(); } catch {}
+    }
+
+    // Only the existing exclusive Web Lock can be carried through a synchronous
+    // handoff. IDB-only clients must finish their current workout first.
+    function captureOwnedRun() {
+        if (!hasWebLocks() || !state.webLockRelease || !state.webLockHoldId || !hasOwnership() || state.acquiringPromise) return null;
+        const held = state.lock;
+        const shared = readTabLock();
+        if (!held.runId || !shared || shared.tabId !== TAB_ID || shared.epoch !== held.epoch
+            || shared.runId !== held.runId || isLockExpired(shared) || readPersistedEpoch() !== held.epoch
+            || state.hooks?.getRunId?.() !== held.runId || isFinalized(held.runId)) return null;
+        return { tabId: TAB_ID, epoch: held.epoch, runId: held.runId, holdId: state.webLockHoldId };
+    }
+
+    function transferOwnedRun(ticket, runId) {
+        const current = captureOwnedRun();
+        if (!ticket || !current || !runId || isFinalized(runId) || runId === current.runId
+            || current.tabId !== ticket.tabId || current.epoch !== ticket.epoch
+            || current.runId !== ticket.runId || current.holdId !== ticket.holdId) return false;
+        const now = Date.now();
+        const next = { ...state.lock, runId, state: 'running', updatedAt: now, expiresAt: now + getLockTtlMs() };
+        try { localStorage.setItem(TAB_LOCK_KEY, JSON.stringify(next)); } catch { return false; }
+        state.lock = next;
+        // As with a Web Lock heartbeat, IDB is a mirror only. Never release/reacquire here.
+        idbUpdateOwnerLease(next);
+        return true;
     }
 
     function requestGlobalWebLock({ ifAvailable = false, steal = false, signal = undefined } = {}) {
@@ -923,6 +950,8 @@
         isAtomicLockSupported,
         acquire,
         acquireAsync: acquire,
+        captureOwnedRun,
+        transferOwnedRun,
         release,
         verify,
         verifyWithBackend,

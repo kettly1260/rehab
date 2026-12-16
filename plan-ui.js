@@ -77,11 +77,120 @@
     function hasTaskValidDose(task = {}) {
         if (!task || task.invalidSpec || !task.spec) return false;
         const spec = task.spec;
-        if (Number(spec.sets || 0) < 1) return false;
+        if (!Number.isInteger(Number(spec.sets)) || Number(spec.sets) < 1 || Number(spec.sets) > 10000) return false;
         const mode = String(spec.mode || '');
         if (mode === 'hold' || mode === 'alt-hold') return Number(spec.work || 0) > 0;
         if (mode === 'reps' || mode === 'alt-reps') return Number(spec.reps || 0) > 0;
         return Number(spec.reps || 0) > 0 || Number(spec.work || 0) > 0;
+    }
+
+    const RX_CHANGED = '处方已更新，请重新加载并核对计划，原训练进度已保留。';
+    const ACTIVE_TRAINING = '已有训练正在进行，请先回到原训练并结束后再开始。';
+
+    function rejectLaunch(message) {
+        window.toast?.show?.(message, 'warning');
+        return false;
+    }
+
+    function activeTraining() {
+        return window.workout?.isPlaying || window.workout?._isStarting || window.cardio?.isRunning
+            || window.cardio?._isStarting || window.trainingRuntime?.hasActiveSession?.();
+    }
+
+    let reviewingReplacement = false;
+    async function confirmPlanReplacement(data) {
+        if (reviewingReplacement || !data._confirmModal) return false;
+        reviewingReplacement = true;
+        let accepted = false;
+        try {
+            const dialog = await data._confirmModal({
+                title: '已有进行中的训练',
+                message: '放弃当前未完成的训练，改为执行所选计划？已保存的训练记录不受影响。',
+                okText: '放弃当前并开始新训练', cancelText: '继续原训练',
+                onOk: () => { accepted = true; }
+            });
+            if (!dialog) return false;
+            if (dialog.isConnected) {
+                await new Promise((resolve) => {
+                    const observer = new MutationObserver(() => {
+                        if (dialog.isConnected) return;
+                        observer.disconnect();
+                        resolve();
+                    });
+                    observer.observe(document.body, { childList: true });
+                });
+            }
+            return accepted;
+        } finally {
+            reviewingReplacement = false;
+        }
+    }
+
+    function effectiveRx(db, targetDate) {
+        const rehabWeekly = db?.health?.rehabWeekly || db?.rehabWeekly || db?.rehabWeeklies || [];
+        const prescriptionActions = db?.health?.prescriptionActions || [];
+        if (!rehabWeekly.length && !prescriptionActions.length) return null;
+        return window.planPolicy.buildPlanPolicyContext({ db: { health: { rehabWeekly, prescriptionActions } }, targetDate });
+    }
+
+    function rxRevision(context) {
+        // Compare effective clinical facts, not incidental metadata inserted on reload.
+        return JSON.stringify((context?.allPrescriptionActions || []).map((rx) => [
+            rx.prescriptionActionId, rx.prescriptionStatus, rx.executionPolicy, rx.requiresUserConfirm,
+            window.planPolicy.prescriptionDoseSnapshot(rx).revision
+        ]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+    }
+
+    // Read the synchronous metadata snapshot, not the storage adapter's hydrating read()
+    // (which can write a recovered DB). Do not let a stale tab save over a newer prescription.
+    function planExecutionError(data, tasks, persisted = null, cache = {}) {
+        if (data._dbWriteBlocked) return '其他页面已更新数据，请重新加载后再开始。';
+        const policy = window.planPolicy;
+        const db = data.db || {};
+        try {
+            const day = data.logicalDateKey?.() || data.dateKey?.(new Date());
+            const context = effectiveRx(db, day);
+            if (data.DB_KEY) {
+                const raw = window.localStorage?.getItem?.(data.DB_KEY);
+                if (raw && (raw !== cache.raw || day !== cache.day)) {
+                    const shared = JSON.parse(raw);
+                    cache.raw = raw;
+                    cache.day = day;
+                    cache.revision = rxRevision(effectiveRx(shared, day));
+                    cache.modified = Number(shared.lastModified || 0);
+                }
+                const reference = rxRevision(context);
+                if (raw && cache.revision !== reference) return RX_CHANGED;
+                if (persisted && (!raw || Number(persisted.lastModified || 0) >= cache.modified)
+                    && rxRevision(effectiveRx(persisted, day)) !== reference) return RX_CHANGED;
+            }
+            for (const task of tasks) {
+                if (task?.policy?.blocked || task?.policy?.executionPolicy === 'hard_block' || task?.policy?.source === 'blocked') return '该动作已停做，不能确认或执行。';
+                if (task?.policy?.missingDose || !hasTaskValidDose(task)) return '请先补全并确认动作剂量。';
+                const rx = context && policy.resolvePrescriptionAction(context, task);
+                if (!rx) {
+                    if (task.prescriptionActionId || task.prescriptionDose || task.policy?.source === 'prescription') return RX_CHANGED;
+                    continue;
+                }
+                if (rx.executionPolicy === 'hard_block') return '该动作已停做，不能确认或执行。';
+                if (task.prescriptionActionId && task.prescriptionActionId !== rx.prescriptionActionId) return RX_CHANGED;
+                const snapshot = policy.prescriptionDoseSnapshot(rx);
+                if (task.prescriptionDose?.revision && task.prescriptionDose.revision !== snapshot.revision) return RX_CHANGED;
+                if (rx.requiresUserConfirm && !task.requiresUserConfirm) return RX_CHANGED;
+                const expected = snapshot.spec || policy.annotatePlanItem(task, context)?.spec;
+                if (!expected) return '最新处方剂量待确认，请先核对。';
+                const actual = task.spec;
+                const mode = (spec) => window.trainingDosePure?.inferModeFromLegacy?.(spec) || spec.mode;
+                const alt = (spec) => Boolean(spec.isAlt || String(spec.mode || '').startsWith('alt-'));
+                if (mode(actual) !== mode(expected) || alt(actual) !== alt(expected)
+                    || ['sets', 'work', 'reps', 'actionRest', 'repRest', 'groupRest', 'weight', 'targetRpe']
+                        .some((key) => expected[key] != null && Number(actual[key] ?? 0) !== Number(expected[key]))
+                    || (expected.weight && (actual.weightUnit || 'kg') !== (expected.weightUnit || 'kg'))) return RX_CHANGED;
+            }
+            return '';
+        } catch {
+            return '无法核实最新处方，请重新加载后再试。';
+        }
     }
 
     function planStatusClass(type = 'rehab') {
@@ -732,6 +841,8 @@
                 window.toast?.show?.('请先补充动作剂量参数后再标记完成', 'warning');
                 return this.openPlanTaskEdit?.(planId, taskId);
             }
+            const error = planExecutionError(this, [task]);
+            if (error) return rejectLaunch(error);
             if (task?.requiresUserConfirm && !task.userConfirmed) {
                 const confirmMeta = taskConfirmMeta(task);
                 return this._openModal({
@@ -743,7 +854,7 @@
                     `,
                     onMount: (root, close) => {
                         root.querySelector('[data-confirm-mark-done]')?.addEventListener('click', () => {
-                            this.confirmPlanTaskSuggestion?.(planId, taskId, { silent: true, keepModalOpen: true });
+                            if (!this.confirmPlanTaskSuggestion?.(planId, taskId, { save: false, close: false, render: false })) return;
                             close();
                             this.markPlanTaskDone(planId, taskId);
                         });
@@ -862,6 +973,8 @@
         confirmPlanTaskSuggestion(planId, taskId, options = {}) {
             const { plan, task } = this.findTask?.(planId, taskId) || {};
             if (!plan || !task) return false;
+            const error = planExecutionError(this, [task]);
+            if (error) return rejectLaunch(error);
             task.userConfirmed = true;
             task.policy = { ...(task.policy || {}), userConfirmedAt: Date.now() };
             this.touchRecord?.(task, ['userConfirmed', 'policy']);
@@ -898,7 +1011,8 @@
                     okText: '确认并开始',
                     cancelText: '先不做',
                     onOk: async () => {
-                        this.confirmPlanTaskSuggestion?.(planId, taskId, { save: false, close: false, render: false });
+                        // The first modal closes in its finally block; do not close a nested replacement dialog.
+                        await Promise.resolve();
                         await this.runPlanTask(planId, taskId, { confirmedSuggestion: true });
                     }
                 });
@@ -909,12 +1023,7 @@
                 await ui.tab?.('workout', navBtn);
                 return;
             }
-            if (window.workout?.isPlaying) {
-                const ok = confirm('正在训练，切换到计划任务？');
-                if (!ok) return;
-                window.workout.stop?.();
-            }
-            await this.runPlanTask(planId, taskId);
+            return this.runPlanTask(planId, taskId);
         },
 
         skipPlanTask(planId, taskId, options = {}) {
@@ -985,56 +1094,99 @@
 
         async runPlanTask(planId, taskId, options = {}) {
             const { plan, task } = this.findTask?.(planId, taskId) || {};
-            if (!plan || !task) return;
-            if (!hasTaskValidDose(task)) {
-                window.toast?.show?.('请先补充动作剂量参数', 'info');
-                this.openPlanTaskEdit?.(planId, taskId);
-                return;
+            if (!plan || !task) return false;
+            const continuous = !!options.continuous;
+            const select = () => {
+                const found = this.findTask?.(planId, taskId) || {};
+                if (!found.task || !found.plan) return [];
+                return continuous ? found.plan.items.filter((t) => t && !t.deleted && ['todo', 'in-progress'].includes(t.status)) : [found.task];
+            };
+            const tasks = select();
+            if (!tasks.length || tasks[0].id !== taskId) return false;
+            const replacement = activeTraining() ? window.trainingRuntime?.capturePlanReplacement?.() : null;
+            if (!replacement && activeTraining()) return rejectLaunch(ACTIVE_TRAINING);
+            const missing = tasks.find((t) => !hasTaskValidDose(t) || t.policy?.missingDose);
+            if (missing) {
+                rejectLaunch('请先补充动作剂量参数');
+                this.openPlanTaskEdit?.(planId, missing.id);
+                return false;
             }
-            if (task.requiresUserConfirm && !task.userConfirmed && !options.confirmedSuggestion) {
-                window.toast?.show?.('需先确认', 'error');
-                return;
+            const confirmedNow = !continuous && options.confirmedSuggestion === true;
+            if (!confirmedNow && tasks.some((t) => t.requiresUserConfirm && !t.userConfirmed)) {
+                return rejectLaunch('请先逐项确认风险条件。');
             }
-            if (this._currentPlanSessionPlanId && this._currentPlanSessionPlanId !== planId) {
-                this._currentPlanSessionId = null;
-                if (this.activeRun && this.activeRun.planId !== planId) {
-                    this.activeRun = null;
-                }
-            }
-            this._currentPlanSessionPlanId = planId;
-            if (plan.date && plan.date === (this.logicalDateKey?.() || '')) {
-                this.selectedPlanId = planId;
-            }
-            this.updateItemStatus?.(planId, taskId, 'in-progress', {}, { save: false });
-            const rawQueue = this._planActions?.() || [];
-            const previousPlan = Array.isArray(this.activeRun?.previousPlan)
-                ? JSON.parse(JSON.stringify(this.activeRun.previousPlan))
-                : JSON.parse(JSON.stringify(rawQueue.filter((item) => !item?.plan && !String(item?.id || '').startsWith('plan-run-'))));
-            const sessionId = options.sessionId || this._currentPlanSessionId || (this.activeRun?.planId === planId ? this.activeRun?.sessionId : null) || (this.generateRecordId ? this.generateRecordId('session') : ('sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)));
-            this._currentPlanSessionId = sessionId;
-            this.activeRun = {
-                planId,
-                taskId,
-                sessionId,
-                previousPlan,
-                queueFollowup: options.queueFollowup !== false,
+            const fingerprint = (list) => JSON.stringify(list.map((t) => [t.id, t.status, t.name, t.spec, t.category, t.userConfirmed,
+                t.requiresUserConfirm, t.prescriptionActionId, t.prescriptionDose?.revision, t.updatedAt, t.doneSets]));
+            const baseline = fingerprint(tasks);
+            const rxCache = {};
+            const validate = (persisted) => {
+                const latest = select();
+                if (fingerprint(latest) !== baseline) return '计划已变更，请重新核对。';
+                return planExecutionError(this, latest, persisted, rxCache);
+            };
+            const error = validate();
+            if (error) return rejectLaunch(error);
+            if (replacement && !(await confirmPlanReplacement(this))) return false;
+            const actions = tasks.map((t) => {
+                const a = this.buildWorkoutActionFromPlanTask(t, continuous ? { asCooldown: t.category === 'cooldown' } : options);
+                const dose = window.trainingDosePure?.normalizeDose?.(t.spec, { seed: a.id })?.dose;
+                return { ...a, taskId: t.id, ...(dose ? { doseV2: dose } : {}), ...(t.prescriptionActionId ? {
+                    prescriptionActionId: t.prescriptionActionId,
+                    sourceRef: { kind: 'prescription', prescriptionActionId: t.prescriptionActionId, sourceRevision: t.prescriptionDose?.revision || '' }
+                } : {}) };
+            });
+            const samePlan = this._currentPlanSessionPlanId === planId;
+            const sessionId = options.sessionId || (!replacement && !continuous && samePlan && this._currentPlanSessionId)
+                || this.generateRecordId?.('session') || ('sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
+            const context = {
+                planId, taskId, sessionId,
+                ...(continuous ? { taskIds: tasks.map((t) => t.id), executionMode: 'continuous' } : {}),
+                queueFollowup: !continuous && options.queueFollowup !== false,
                 asCooldown: !!options.asCooldown,
                 mainTaskId: options.mainTaskId || (options.asCooldown ? null : taskId)
             };
-            if (typeof window !== 'undefined' && window.workout) {
-                window.workout.planContext = JSON.parse(JSON.stringify(this.activeRun));
-            }
+            let committed = false;
+            const commit = () => {
+                const previous = this.activeRun?.previousPlan || (this._planActions?.() || []).filter((a) => !a?.plan && !String(a?.id || '').startsWith('plan-run-'));
+                if (replacement && this.activeRun) {
+                    const prior = this.activeRun;
+                    for (const id of prior.taskIds || [prior.taskId]) {
+                        const old = this.findTask(prior.planId, id)?.task;
+                        if (old?.status === 'in-progress' && !old.doneSets && !old.feedback?.doneAt) {
+                            this.updateItemStatus(prior.planId, id, 'todo', {}, { save: false });
+                        }
+                    }
+                }
+                this._currentPlanSessionPlanId = planId;
+                this._currentPlanSessionId = sessionId;
+                if (plan.date && plan.date === this.logicalDateKey?.()) this.selectedPlanId = planId;
+                this.activeRun = { ...context, previousPlan: JSON.parse(JSON.stringify(previous)) };
+                if (window.workout) window.workout.planContext = JSON.parse(JSON.stringify(this.activeRun));
+                for (const t of tasks) {
+                    this.updateItemStatus?.(planId, t.id, 'in-progress', confirmedNow ? { userConfirmed: true, policy: { ...t.policy, userConfirmedAt: Date.now() } } : {}, { save: false });
+                }
+                this._replacePlanActions?.(actions);
+                this.save({ render: !replacement });
+                committed = true;
+            };
             this.closePlanTaskDrawer?.();
-            this._replacePlanActions?.([this.buildWorkoutActionFromPlanTask(task, options)]);
-            this.save();
+            // Standalone legacy hosts have no lazy runtime. The PWA always prepares a lease first.
+            const staged = Boolean(window.loadAppScript || window.trainingRuntime || window.workoutTabLock);
+            if (!staged) commit();
             await ui.tab('workout', navButton('workout'));
-            requestAnimationFrame(() => {
+            if (staged && (!window.trainingRuntime?.prepareAndAcquireSession || !window.workout?.toggle)) return rejectLaunch('训练模块尚未就绪，请重试。');
+            if (!replacement && activeTraining()) return rejectLaunch(ACTIVE_TRAINING);
+            if (staged) {
+                await window.workout.toggle({ planLaunch: { actions, context, validate, commit, replacement } });
+                if (!committed) return false;
+            } else {
                 window.workout?.setMode?.('strength');
-                this.renderWorkoutPlanCard?.();
-                this.renderActions?.();
-                this.updatePlanWorkoutBanner?.();
-                if (!window.workout?.isPlaying) window.workout?.toggle?.();
-            });
+                window.workout?.toggle?.();
+            }
+            this.renderWorkoutPlanCard?.();
+            this.renderActions?.();
+            this.updatePlanWorkoutBanner?.();
+            return true;
         },
 
         updatePlanWorkoutBanner() {

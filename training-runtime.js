@@ -115,6 +115,9 @@
                     phase: a.phase || 'main',
                     note: a.note || '',
                     sourceRef: a.sourceRef || (a.prescriptionActionId ? { kind: 'prescription', prescriptionId: a.prescriptionActionId } : { kind: 'personal', actionId: a.sourceActionId || a.id }),
+                    taskId: a.taskId,
+                    prescriptionActionId: a.prescriptionActionId,
+                    sourceActionId: a.sourceActionId,
                     dose: a.doseV2,
                     riskAcknowledged: !!a.riskAcknowledged
                 });
@@ -391,8 +394,32 @@
         return await acquireTabLock(saved.runId, { force: !!options.force });
     }
 
+    function capturePlanReplacement() {
+        const ticket = lockApi()?.captureOwnedRun?.();
+        const w = window.workout;
+        if (!ticket || !w?.isPlaying || w._isStarting || w._isFinishing || window.cardio?._isStarting
+            || window.cardio?._pendingFinalizeRunId || window.data?.db?.actualSetsBuffer?.length || w._discomfort || hasCompletedWork()) return null;
+        return { ticket, session: runtimeState.session, token: w._runToken, mode: w.mode };
+    }
+
+    function replacementStillCurrent(replacement) {
+        const w = window.workout;
+        return w?.isPlaying && !w._isFinishing && w._runToken === replacement.token && w.mode === replacement.mode
+            && runtimeState.session === replacement.session && !window.cardio?._isStarting && !window.cardio?._pendingFinalizeRunId
+            && !window.data?.db?.actualSetsBuffer?.length && !w._discomfort && !hasCompletedWork();
+    }
+
     async function prepareSession(plannedActions = [], options = {}) {
         const compiler = getCompiler();
+        const launch = options.planLaunch;
+        const replacement = launch?.replacement;
+        if (replacement && !replacementStillCurrent(replacement)) return { error: '原训练已变化，请先返回核对。' };
+        if (launch && !replacement) {
+            // Reacquiring a held tab lock changes its runId. Never do this to an active workout.
+            if (runtimeState.session || lockApi()?.hasOwnership?.() || window.workout?.isPlaying || window.cardio?.isRunning || window.cardio?._isStarting) {
+                return { error: '已有训练正在进行，请先返回原训练。' };
+            }
+        }
         if (!compiler) return null;
         const draft = options.draft || resolveActiveDraft(plannedActions, options);
         if (!draft || !Array.isArray(draft.items) || !draft.items.length) return null;
@@ -408,7 +435,7 @@
             window.toast?.show?.(firstErr, 'error');
             return { error: firstErr, compiled };
         }
-        let lock = await acquireTabLock(compiled.runId, { force: !!options.forceLock });
+        let lock = replacement ? { ok: true, lock: replacement.ticket } : await acquireTabLock(compiled.runId, { force: !!options.forceLock });
         if (!lock?.ok) {
             if (lock?.reason === 'atomic-lock-unsupported') {
                 return { error: lock.error || '当前浏览器不支持安全的多标签训练互斥控制，已禁止启动训练', blockedByUnsupported: true, reason: lock.reason };
@@ -445,6 +472,45 @@
             cursorAdvancedByController: false,
             _userConfirmResolve: null
         };
+        if (launch) {
+            // Only this exact lease may be released on failure. In particular, never call
+            // clearSession() here: another run may have started during asynchronous acquisition.
+            const ownsCandidate = () => {
+                const held = lockApi()?.getState?.()?.lock;
+                return hasOwnership() && held?.runId === compiled.runId && held.epoch === lock.lock?.epoch;
+            };
+            let error;
+            try {
+                const data = window.data;
+                // No automatic migration or write-back: only read the IDB metadata row once.
+                const persisted = data?._storageMode === 'idb' ? await window.storageIdb.get(data.DB_KEY) : null;
+                const ready = replacement ? replacementStillCurrent(replacement)
+                    : ownsCandidate() && verifyOwnership({ allowSelfReclaim: false }) && !runtimeState.session
+                        && !window.workout?.isPlaying && !window.cardio?.isRunning && !window.cardio?._isStarting;
+                if (!ready || !options.stillCurrent?.()) {
+                    error = '训练状态已改变，请重新确认。';
+                } else {
+                    error = launch.validate(persisted);
+                    if (!error && replacement && !lockApi()?.transferOwnedRun?.(replacement.ticket, compiled.runId)) {
+                        error = '原训练控制权已变化，请先返回核对。';
+                    }
+                }
+            } catch {
+                error = '无法核实最新处方，请重新加载后再开始。';
+            }
+            if (error) {
+                if (!replacement && ownsCandidate()) releaseTabLock({ reason: 'plan-launch-rejected' });
+                return { error };
+            }
+            // No await between final validation, plan publication and runtime publication.
+            if (replacement) {
+                const endWait = runtimeState.session?._userConfirmResolve;
+                if (endWait) endWait();
+                window.workout.detachPlaybackForTransition();
+                lock = { ok: true, lock: lockApi().getState().lock };
+            }
+            launch.commit();
+        }
         runtimeState.session = session;
         runtimeState.lastRunId = session.runId;
         runtimeState.ownershipState = 'owner';
@@ -753,6 +819,7 @@
     }
 
     window.trainingRuntime = {
+        capturePlanReplacement,
         validateDraftForStart,
         acquireForRestore,
         prepareSession,
