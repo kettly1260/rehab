@@ -1,25 +1,12 @@
 // @ts-nocheck
-/**
- * Pure deterministic Workout Compiler & Runtime Suffix Recompiler.
- * Produces exact phase sequences consumed identically by UI duration previews and workoutEngine.
- */
+// Compile both previews and runtime phases.
 
 import * as doseMod from './training-dose-pure.js';
+const { deepClone } = doseMod;
 
 function getDoseApi() {
     if (typeof window !== 'undefined' && window['trainingDosePure']) return window['trainingDosePure'];
     return doseMod;
-}
-
-function deepClone(value) {
-    if (value == null || typeof value !== 'object') return value;
-    if (Array.isArray(value)) return value.map((v) => deepClone(v));
-    const out = {};
-    for (const [k, v] of Object.entries(value)) {
-        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-        out[k] = deepClone(v);
-    }
-    return out;
 }
 
 function makePhaseId({ blockId = 'root', roundIndex = 0, itemId, setId, side = 'none', repIndex = 0, kind }) {

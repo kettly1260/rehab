@@ -52,8 +52,6 @@
         return { done, skipped, total: items.length, complete: finished >= items.length && (done > 0 || items.some((i) => i.feedback)) };
     }
 
-    // 名为 bodyPart，推断的其实是训练负荷桶（下肢/上肢推/上肢拉/核心/有氧/活动度），不是临床部位；
-    // 字段名 bodyPart 属历史遗留。词典已收编进 action-taxonomy-pure.js（boot 常驻），保留函数壳以维持调用点不变。
     function inferBodyPart(text = '') {
         return window.actionTaxonomy?.inferTrainingBucketLabel?.(text) || '';
     }
@@ -62,9 +60,6 @@
         return window.planPolicy?.actionMetaForName?.(`${item.name || ''} ${item.aiReasoning || ''}`) || {};
     }
 
-    // 这里要的是负荷桶标签（inferBodyPart 的实际语义），不是临床部位。
-    // 曾经先读 planPolicy meta.bodyPart，但那份词典给的是临床部位且从未有该字段，
-    // 既是死分支也是语义错配，已移除。
     function itemBodyPart(item = {}) {
         return inferBodyPart(`${item.bodyPart || ''} ${item.name || ''} ${item.feedback?.painPart || ''} ${item.feedback?.note || ''} ${item.aiReasoning || ''}`);
     }
@@ -591,10 +586,6 @@
 
         async generateAutoAdjustedPlans({ sourceDate, targetDate, sourcePlans, types, routeOverride }) {
             const stats = feedbackStats(sourcePlans);
-            const prescription = preferredPrescriptionActions(this.db || {});
-            const cautiousPrescription = prescription.filter((action) => action.safetyLevel === 'cautious');
-            const addablePrescription = prescription.filter((action) => action.canAutoAdd);
-            const avoided = avoidedActionNames(this.db || {});
             const typeSet = new Set(normalizePlanTypes(types));
             const targetAiPlans = (this.activeRecords?.(this.db?.dailyPlans || []) || [])
                 .filter((plan) => plan.date === targetDate && typeSet.has(plan.type || 'rehab') && String(plan.source || '') === 'ai')
@@ -611,13 +602,6 @@
                 .flatMap((plan) => mainItems(plan).slice(0, 8).map((item) => `${plan.date}:${plan.type || 'rehab'}:${item.name || ''}/${itemBodyPart(item) || '未识别'}`))
                 .join('|');
             const targetAiSummary = targetAiPlans.map((plan) => `${plan.type || 'rehab'}:${activeItems(plan).map((item) => `${item.name || ''}/${taskCategory(item)}/${itemBodyPart(item) || ''}/${JSON.stringify(item.spec || {})}`).join(',')}`).join('|');
-            const policyContext = window.planPolicy?.buildPlanPolicyContext?.({
-                db: this.db || {},
-                activeRecords: this.activeRecords?.bind(this),
-                sourcePlans,
-                types
-            });
-            
             const sourceSignals = sourcePlans.flatMap(plan => loadItems(plan).map(item => {
                 const meta = window.planPolicy?.actionMetaForName?.(item.name || '') || {};
                 const chainId = item.chainId || meta.chainId || '';
@@ -641,15 +625,10 @@
                 `源:${sourceDate};目标:${targetDate}。`,
                 'RPE1小进；2-3稳；4保持/轻降；5降载/替换；热身冷却不加量。',
                 '不加量/保持/疼痛>=4/不想继续/不适合=>hold/deload/待确认。',
-                '处方近3个版本canAutoAdd做主框架；非医嘱新增须确认；cautious/watch不新增不加量；dropped/avoid/暂停禁用；锁定不覆盖。',
-                `策略: ${JSON.stringify(policyContext?.summary || policyContext || {})}`,
                 `进阶信号: ${JSON.stringify(sourceSignals)}`,
                 `反馈: ${JSON.stringify(stats)}`,
                 `目标AI: ${targetAiSummary || '无'}`,
-                `部位排程: ${bodyPartSchedule || '无'}`,
-                `可排处方: ${JSON.stringify(addablePrescription)}`,
-                `谨慎处方: ${JSON.stringify(cautiousPrescription)}`,
-                `禁用处方: ${JSON.stringify(avoided)}`
+                `部位排程: ${bodyPartSchedule || '无'}`
             ].join('\n');
             const messages = [
                 { role: 'system', content: '只输出严格JSON。' },

@@ -15,7 +15,6 @@ const planAnalytics = {
         return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 80);
     },
 
-    // 负荷桶枚举的唯一定义在 action-taxonomy-pure.js。
     _actionTaxonomy() {
         return typeof window !== 'undefined' ? window.actionTaxonomy : null;
     },

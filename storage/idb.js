@@ -71,24 +71,20 @@
             return this._openPromise;
         },
 
-        async get(key) {
+        async get(key, ...otherKeys) {
             const db = await this.open();
             const tx = db.transaction(STORE_NAME, 'readonly');
             const store = tx.objectStore(STORE_NAME);
-            const value = await requestToPromise(store.get(key));
-            await txDone(tx);
-            return value == null ? null : value;
+            const done = txDone(tx);
+            const requests = [key, ...otherKeys].map((item) => requestToPromise(store.get(item)).then(value => value ?? null));
+            const values = await Promise.all([...requests, done]);
+            values.pop();
+            return otherKeys.length ? values : values[0];
         },
 
         async getBackupState(key) {
-            const db = await this.open();
-            const tx = db.transaction(STORE_NAME, 'readonly');
-            const done = txDone(tx);
-            const store = tx.objectStore(STORE_NAME);
-            const [value, marker] = await Promise.all([
-                requestToPromise(store.get(key)), requestToPromise(store.get(key + ':backup-recovery-v1')), done
-            ]);
-            return { value: value ?? null, marker: marker ?? null };
+            const [value, marker] = await this.get(key, key + ':backup-recovery-v1');
+            return { value, marker };
         },
 
         async set(key, value) {

@@ -31,6 +31,50 @@ function safeAdviceFallbackTarget(meta, expectedTaskId = 'advice.chat') {
     }
 }
 
+const ADVICE_HOST_KEYS = `DRAFT_KEY SETTINGS_KEY SCROLL_KEY PAGE_SCROLL_KEY
+    ADVICE_OUTPUT_TOKEN_BUDGET sendAiAdvice cancelAiAdvice stopActiveAdviceReply
+    bindAdviceRequestLifecycle requestAdviceWakeLock releaseAdviceWakeLock requestAiAdvice
+    findAdviceMessage pruneAdviceVersionGroup isEmptyAdviceAssistantMessage pruneEmptyAdviceAssistantMessages
+    deleteAiAdviceMessage copyAdviceMessage retryAdviceFrom regenerateAdvice
+    openEditAdviceMessage regenerateAdviceFromEditedUser findAssistantReplyForUser toggleAdviceMessageExpanded
+    captureAdviceDraft adviceSavedScrollTop adviceSavedPageScrollOffset isAdvicePageActive
+    captureAdviceScroll restoreAdviceScroll resetAdviceScrollOnEntry bindAdviceScrollListener
+    syncAdviceTopChromeToScroll measureAdviceTopChrome applyAdviceTopChromeOffset holdAdviceTopChrome
+    rerenderAdvicePanel renderAdviceTopChromeInner renderAdviceFilterControls _handleAdviceTopChromeScroll
+    _handleAdviceTopChromePull restoreAdviceDraft clearAdviceDraft loadAdviceSettings
+    saveAdviceSettings isMobileAdviceInput onAdvicePromptInput onAdvicePromptKeydown
+    updateAdviceSendState adviceModelStarKey isAdviceModelStarred toggleAdviceModelStar
+    modelShortName advicePickerTaskId bindAdviceModelPickerActions openAdviceModelPicker
+    closeAdviceModelPicker chooseAdviceModel setAdviceModelPickerScope setAdviceReasoningDepth
+    renderAdviceModelPicker setAdviceRange toggleAdviceContext setAdviceContextMode
+    toggleAdviceContextPanel toggleAdviceV6Insights toggleAdviceSearch onAdviceSearchInput
+    clearAdviceSearch toggleAdviceHistorySearchScope adviceSearchTimestamp adviceRecordMatchesSearch
+    getAdviceTemplates getActiveAdviceTemplate selectAdviceTemplate toggleTemplateManager
+    closeTemplateManager setTemplateEditorField resetTemplateEditor saveTemplateEditor
+    deleteTemplateById editTemplateById createTemplateDraft renderTemplateManagerContent
+    exportTemplates importTemplates openTemplateImport handleTemplateImport
+    buildAdviceTemplateVars applyAdviceTemplate useAdvicePrompt scrollAdviceToLatest
+    scheduleAdviceStreamScroll refreshAdviceSearchResults searchAdviceWorkingSet mergeAdviceSearchResults
+    loadAdviceWindowFromColdStore refreshAdviceModelPicker refreshAdviceModelChip renderAdviceModelChip
+    applyPickerThemeFromCache autoResizeAdvicePrompt adviceRangeStart filterByAdviceRange
+    visibleAdviceMessages prepareAdviceVirtualState mountAdviceVirtualList setAdviceVirtualEmpty
+    renderAdviceVirtualShell renderAdviceVirtualSkeleton resolveAdviceRecordsByIds countAdviceMessages
+    resetAdviceRenderWindow expandAdviceRenderWindow adviceMessageSummary adviceModelIconHtml
+    adviceModelThemeStyle adviceModelVisual adviceConversationContext detectAdviceFocus
+    resolveAdviceContexts buildAdviceMessages parsePromptTargetDate classifyAdviceFailure
+    renderAdviceErrorRecovery preserveAdviceScroll renderAdviceMarkdown renderAdviceMessages
+    renderAdviceMessage extractAdviceRoutineBlocks normalizeAdviceRoutine openAdviceRoutineSave
+    saveAdviceRoutine renderAdvicePanel toggleAiInsight requestInsightAiAdvice
+    insightCacheKey getInsightCache setInsightCache parseTrainingClassificationResponse
+    cacheTrainingClassifications updateInsightAiBlock resizeInsightBody runInsightAction
+    setAdviceStreamUiState toggleAdviceStreamRender flushAdviceStreamRender pauseStreamForScroll
+    resumeStreamFromScroll showAdviceNewMessageButton hideAdviceNewMessageButton jumpAdviceToLatest
+    scrollAdviceToTop scrollAdviceToBottom scrollAdviceToPrevBubble scrollAdviceToNextBubble
+    _adviceMessageList _adviceScrollContainer _adviceCurrentScrollY _adviceMaxScrollY
+    _adviceSetScrollY _adviceAnchorOffsetIn _adviceBubbleAnchors _adviceDebugLog
+    _handleAdviceStreamScroll getAdviceVersionGroup setActiveAdviceVersion cycleAdviceVersion
+    _isVersionActive pinAdviceVersion deleteAdviceVersion`.split(/\s+/);
+
 const advicePanel = {
     _test: { resolveAdviceModelSwipeScope },
     DRAFT_KEY: 'rehab_advice_draft',
@@ -41,179 +85,7 @@ const advicePanel = {
     ADVICE_OUTPUT_TOKEN_BUDGET: 8192,
     ADVICE_AUTO_CONTINUE_LIMIT: 1,
     attach(target) {
-        Object.assign(target, {
-            DRAFT_KEY: this.DRAFT_KEY,
-            SETTINGS_KEY: this.SETTINGS_KEY,
-            SCROLL_KEY: this.SCROLL_KEY,
-            PAGE_SCROLL_KEY: this.PAGE_SCROLL_KEY,
-            ADVICE_OUTPUT_TOKEN_BUDGET: this.ADVICE_OUTPUT_TOKEN_BUDGET,
-            sendAiAdvice: this.sendAiAdvice,
-            cancelAiAdvice: this.cancelAiAdvice,
-            stopActiveAdviceReply: this.stopActiveAdviceReply,
-            bindAdviceRequestLifecycle: this.bindAdviceRequestLifecycle,
-            requestAdviceWakeLock: this.requestAdviceWakeLock,
-            releaseAdviceWakeLock: this.releaseAdviceWakeLock,
-            requestAiAdvice: this.requestAiAdvice,
-            findAdviceMessage: this.findAdviceMessage,
-            pruneAdviceVersionGroup: this.pruneAdviceVersionGroup,
-            isEmptyAdviceAssistantMessage: this.isEmptyAdviceAssistantMessage,
-            pruneEmptyAdviceAssistantMessages: this.pruneEmptyAdviceAssistantMessages,
-            deleteAiAdviceMessage: this.deleteAiAdviceMessage,
-            copyAdviceMessage: this.copyAdviceMessage,
-            retryAdviceFrom: this.retryAdviceFrom,
-            regenerateAdvice: this.regenerateAdvice,
-            openEditAdviceMessage: this.openEditAdviceMessage,
-            regenerateAdviceFromEditedUser: this.regenerateAdviceFromEditedUser,
-            findAssistantReplyForUser: this.findAssistantReplyForUser,
-            toggleAdviceMessageExpanded: this.toggleAdviceMessageExpanded,
-            captureAdviceDraft: this.captureAdviceDraft,
-            adviceSavedScrollTop: this.adviceSavedScrollTop,
-            adviceSavedPageScrollOffset: this.adviceSavedPageScrollOffset,
-            isAdvicePageActive: this.isAdvicePageActive,
-            captureAdviceScroll: this.captureAdviceScroll,
-            restoreAdviceScroll: this.restoreAdviceScroll,
-            resetAdviceScrollOnEntry: this.resetAdviceScrollOnEntry,
-            bindAdviceScrollListener: this.bindAdviceScrollListener,
-            syncAdviceTopChromeToScroll: this.syncAdviceTopChromeToScroll,
-            measureAdviceTopChrome: this.measureAdviceTopChrome,
-            applyAdviceTopChromeOffset: this.applyAdviceTopChromeOffset,
-            holdAdviceTopChrome: this.holdAdviceTopChrome,
-            rerenderAdvicePanel: this.rerenderAdvicePanel,
-            renderAdviceTopChromeInner: this.renderAdviceTopChromeInner,
-            renderAdviceFilterControls: this.renderAdviceFilterControls,
-            _handleAdviceTopChromeScroll: this._handleAdviceTopChromeScroll,
-            _handleAdviceTopChromePull: this._handleAdviceTopChromePull,
-            restoreAdviceDraft: this.restoreAdviceDraft,
-            clearAdviceDraft: this.clearAdviceDraft,
-            loadAdviceSettings: this.loadAdviceSettings,
-            saveAdviceSettings: this.saveAdviceSettings,
-            isMobileAdviceInput: this.isMobileAdviceInput,
-            onAdvicePromptInput: this.onAdvicePromptInput,
-            onAdvicePromptKeydown: this.onAdvicePromptKeydown,
-            updateAdviceSendState: this.updateAdviceSendState,
-            adviceModelStarKey: this.adviceModelStarKey,
-            isAdviceModelStarred: this.isAdviceModelStarred,
-            toggleAdviceModelStar: this.toggleAdviceModelStar,
-            modelShortName: this.modelShortName,
-            advicePickerTaskId: this.advicePickerTaskId,
-            bindAdviceModelPickerActions: this.bindAdviceModelPickerActions,
-            openAdviceModelPicker: this.openAdviceModelPicker,
-            closeAdviceModelPicker: this.closeAdviceModelPicker,
-            chooseAdviceModel: this.chooseAdviceModel,
-            setAdviceModelPickerScope: this.setAdviceModelPickerScope,
-            setAdviceReasoningDepth: this.setAdviceReasoningDepth,
-            renderAdviceModelPicker: this.renderAdviceModelPicker,
-            setAdviceRange: this.setAdviceRange,
-            toggleAdviceContext: this.toggleAdviceContext,
-            setAdviceContextMode: this.setAdviceContextMode,
-            toggleAdviceContextPanel: this.toggleAdviceContextPanel,
-            toggleAdviceV6Insights: this.toggleAdviceV6Insights,
-            toggleAdviceSearch: this.toggleAdviceSearch,
-            onAdviceSearchInput: this.onAdviceSearchInput,
-            clearAdviceSearch: this.clearAdviceSearch,
-            toggleAdviceHistorySearchScope: this.toggleAdviceHistorySearchScope,
-            adviceSearchTimestamp: this.adviceSearchTimestamp,
-            adviceRecordMatchesSearch: this.adviceRecordMatchesSearch,
-            getAdviceTemplates: this.getAdviceTemplates,
-            getActiveAdviceTemplate: this.getActiveAdviceTemplate,
-            selectAdviceTemplate: this.selectAdviceTemplate,
-            toggleTemplateManager: this.toggleTemplateManager,
-            closeTemplateManager: this.closeTemplateManager,
-            setTemplateEditorField: this.setTemplateEditorField,
-            resetTemplateEditor: this.resetTemplateEditor,
-            saveTemplateEditor: this.saveTemplateEditor,
-            deleteTemplateById: this.deleteTemplateById,
-            editTemplateById: this.editTemplateById,
-            createTemplateDraft: this.createTemplateDraft,
-            renderTemplateManagerContent: this.renderTemplateManagerContent,
-            exportTemplates: this.exportTemplates,
-            importTemplates: this.importTemplates,
-            openTemplateImport: this.openTemplateImport,
-            handleTemplateImport: this.handleTemplateImport,
-            buildAdviceTemplateVars: this.buildAdviceTemplateVars,
-            applyAdviceTemplate: this.applyAdviceTemplate,
-            useAdvicePrompt: this.useAdvicePrompt,
-            scrollAdviceToLatest: this.scrollAdviceToLatest,
-            scheduleAdviceStreamScroll: this.scheduleAdviceStreamScroll,
-            refreshAdviceSearchResults: this.refreshAdviceSearchResults,
-            searchAdviceWorkingSet: this.searchAdviceWorkingSet,
-            mergeAdviceSearchResults: this.mergeAdviceSearchResults,
-            loadAdviceWindowFromColdStore: this.loadAdviceWindowFromColdStore,
-            refreshAdviceModelPicker: this.refreshAdviceModelPicker,
-            refreshAdviceModelChip: this.refreshAdviceModelChip,
-            renderAdviceModelChip: this.renderAdviceModelChip,
-            applyPickerThemeFromCache: this.applyPickerThemeFromCache,
-            autoResizeAdvicePrompt: this.autoResizeAdvicePrompt,
-            adviceRangeStart: this.adviceRangeStart,
-            filterByAdviceRange: this.filterByAdviceRange,
-            visibleAdviceMessages: this.visibleAdviceMessages,
-            prepareAdviceVirtualState: this.prepareAdviceVirtualState,
-            mountAdviceVirtualList: this.mountAdviceVirtualList,
-            setAdviceVirtualEmpty: this.setAdviceVirtualEmpty,
-            renderAdviceVirtualShell: this.renderAdviceVirtualShell,
-            renderAdviceVirtualSkeleton: this.renderAdviceVirtualSkeleton,
-            resolveAdviceRecordsByIds: this.resolveAdviceRecordsByIds,
-            countAdviceMessages: this.countAdviceMessages,
-            resetAdviceRenderWindow: this.resetAdviceRenderWindow,
-            expandAdviceRenderWindow: this.expandAdviceRenderWindow,
-            adviceMessageSummary: this.adviceMessageSummary,
-            adviceModelIconHtml: this.adviceModelIconHtml,
-            adviceModelThemeStyle: this.adviceModelThemeStyle,
-            adviceModelVisual: this.adviceModelVisual,
-            adviceConversationContext: this.adviceConversationContext,
-            detectAdviceFocus: this.detectAdviceFocus,
-            resolveAdviceContexts: this.resolveAdviceContexts,
-            buildAdviceMessages: this.buildAdviceMessages,
-            parsePromptTargetDate: this.parsePromptTargetDate,
-            classifyAdviceFailure: this.classifyAdviceFailure,
-            renderAdviceErrorRecovery: this.renderAdviceErrorRecovery,
-            preserveAdviceScroll: this.preserveAdviceScroll,
-            renderAdviceMarkdown: this.renderAdviceMarkdown,
-            renderAdviceMessages: this.renderAdviceMessages,
-            renderAdviceMessage: this.renderAdviceMessage,
-            extractAdviceRoutineBlocks: this.extractAdviceRoutineBlocks,
-            normalizeAdviceRoutine: this.normalizeAdviceRoutine,
-            openAdviceRoutineSave: this.openAdviceRoutineSave,
-            saveAdviceRoutine: this.saveAdviceRoutine,
-            renderAdvicePanel: this.renderAdvicePanel,
-            toggleAiInsight: this.toggleAiInsight,
-            requestInsightAiAdvice: this.requestInsightAiAdvice,
-            insightCacheKey: this.insightCacheKey,
-            getInsightCache: this.getInsightCache,
-            setInsightCache: this.setInsightCache,
-            parseTrainingClassificationResponse: this.parseTrainingClassificationResponse,
-            cacheTrainingClassifications: this.cacheTrainingClassifications,
-            updateInsightAiBlock: this.updateInsightAiBlock,
-            resizeInsightBody: this.resizeInsightBody,
-            runInsightAction: this.runInsightAction,
-            setAdviceStreamUiState: this.setAdviceStreamUiState,
-            toggleAdviceStreamRender: this.toggleAdviceStreamRender,
-            flushAdviceStreamRender: this.flushAdviceStreamRender,
-            pauseStreamForScroll: this.pauseStreamForScroll,
-            resumeStreamFromScroll: this.resumeStreamFromScroll,
-            showAdviceNewMessageButton: this.showAdviceNewMessageButton,
-            hideAdviceNewMessageButton: this.hideAdviceNewMessageButton,
-            jumpAdviceToLatest: this.jumpAdviceToLatest,
-            scrollAdviceToTop: this.scrollAdviceToTop,
-            scrollAdviceToBottom: this.scrollAdviceToBottom,
-            scrollAdviceToPrevBubble: this.scrollAdviceToPrevBubble,
-            scrollAdviceToNextBubble: this.scrollAdviceToNextBubble,
-            _adviceMessageList: this._adviceMessageList,
-            _adviceScrollContainer: this._adviceScrollContainer,
-            _adviceCurrentScrollY: this._adviceCurrentScrollY,
-            _adviceMaxScrollY: this._adviceMaxScrollY,
-            _adviceSetScrollY: this._adviceSetScrollY,
-            _adviceAnchorOffsetIn: this._adviceAnchorOffsetIn,
-            _adviceBubbleAnchors: this._adviceBubbleAnchors,
-            _adviceDebugLog: this._adviceDebugLog,
-            _handleAdviceStreamScroll: this._handleAdviceStreamScroll,
-            getAdviceVersionGroup: this.getAdviceVersionGroup,
-            setActiveAdviceVersion: this.setActiveAdviceVersion,
-            cycleAdviceVersion: this.cycleAdviceVersion,
-            _isVersionActive: this._isVersionActive,
-            pinAdviceVersion: this.pinAdviceVersion,
-            deleteAdviceVersion: this.deleteAdviceVersion
-        });
+        for (const key of ADVICE_HOST_KEYS) target[key] = this[key];
         target.adviceApi = this.createAdviceFacade(target);
         Object.assign(target, window.adviceTemplateManager || {});
         Object.assign(target, window.adviceAttachments || {});
@@ -608,10 +480,7 @@ const advicePanel = {
     },
 
     _adviceBubbleAnchors() {
-        // Skip anchors that are inside collapsed date groups or hidden
-        // (display:none -> rect 全 0). They polluted the offsets array and
-        // caused the prev/next loop to break on a phantom 0 before reaching
-        // the real visible bubbles.
+        // Hidden anchors produce false scroll offsets.
         const isVisible = (el) => {
             if (el.closest && el.closest('.advice-date-group.collapsed')) return false;
             const r = el.getBoundingClientRect();
@@ -2113,8 +1982,7 @@ const advicePanel = {
             if (merged.includes(msg)) return;
             merged.push(msg);
         });
-        // Drop the trailing user message — sendAiAdvice will append the same prompt as the
-        // final {role:'user'} entry, so keeping it here would duplicate the question.
+        // sendAiAdvice already appends the current prompt.
         const trimmed = merged.length && merged[merged.length - 1].role === 'user'
             ? merged.slice(0, -1)
             : merged;

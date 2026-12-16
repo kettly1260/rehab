@@ -209,12 +209,8 @@
     }
 
     window.dataPlanUi = Object.assign(window.dataPlanUi || {}, {
-        // First-paint V6 renderers live only on dataTodayViewCore. plan-ui must not
-        // re-own them on refreshModules (Object.assign last-wins would flip ownership).
         renderTodayPage(){this._ths=ths(this);try{return window.dataViews.renderTodayPage.call(this)}finally{this._ths=null}},
 
-        // Local enhancement only: fill deferred AI/timeline slots + bind interactions.
-        // Never rewrite ready hero/plan/diet/dock, never create plans.
         enhanceTodayPage() {
             const ctx = this;
             const timeline = document.getElementById('todayTimeline');
@@ -224,7 +220,6 @@
                 const next = String(html || '');
                 if (!next) return;
                 const shell = el.dataset?.todayShell;
-                // Ready slots already painted by core; only fill skeleton/placeholder deferred sinks.
                 if (shell === 'ready' && el.firstChild && !el.querySelector?.('.today-shell-skeleton, .is-placeholder')) return;
                 el.innerHTML = next;
                 if (el.dataset) el.dataset.todayShell = 'ready';

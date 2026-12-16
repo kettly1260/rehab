@@ -1,36 +1,12 @@
 // @ts-nocheck
-/**
- * Deterministic idempotent migration to DoseV2 & WorkoutDrafts,
- * setId/itemId-aware conflict-preserving sync merge, legacy write protection,
- * and safe rollback planning.
- */
+// DoseV2 migration, merge and rollback.
 
 import * as doseMod from './training-dose-pure.js';
+const { deepClone, stableHash } = doseMod;
 
 function getDoseApi() {
     if (typeof window !== 'undefined' && window['trainingDosePure']) return window['trainingDosePure'];
     return doseMod;
-}
-
-function deepClone(value) {
-    if (value == null || typeof value !== 'object') return value;
-    if (Array.isArray(value)) return value.map((v) => deepClone(v));
-    const out = {};
-    for (const [k, v] of Object.entries(value)) {
-        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-        out[k] = deepClone(v);
-    }
-    return out;
-}
-
-function stableHash(input = '') {
-    let hash = 2166136261;
-    const text = String(input || '');
-    for (let i = 0; i < text.length; i += 1) {
-        hash ^= text.charCodeAt(i);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(36);
 }
 
 function deterministicSetId(parentId, idx) {

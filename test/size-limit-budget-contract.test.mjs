@@ -38,6 +38,8 @@ test('lazy and post-render scripts stay outside the first-paint budget', () => {
         'advice-virtual-list.js',
         'storage/idb-collections.js',
         'storage/idb-advice-collections.js',
+        'storage/legacy-local-migration.js',
+        'storage/prescription-revision.js',
         'credential-fields.js'
     ];
     for (const file of deferred) assert.equal(firstPaint.has(file), false, `${file} must stay deferred`);
@@ -57,4 +59,6 @@ test('deferred runtime areas retain dedicated size budgets', () => {
         'storage/idb-collections.js',
         'storage/idb-advice-collections.js'
     ]);
+    assert.deepEqual(paths(entry('legacy-local-migration')), ['storage/legacy-local-migration.js']);
+    assert.deepEqual(paths(entry('prescription-revision')), ['storage/prescription-revision.js']);
 });

@@ -1,11 +1,8 @@
 // @ts-nocheck
-/**
- * Shared read-only ExerciseCatalog projection & unified source import pipeline.
- * Consumes existing db snapshots without mutating records or inflating updatedAt.
- * Zero DOM, zero network, zero AI provider dependencies.
- */
+// Read-only catalog and import pipeline.
 
 import * as doseMod from './training-dose-pure.js';
+const { deepClone } = doseMod;
 
 function getDoseApi() {
     if (typeof window !== 'undefined' && window['trainingDosePure']) return window['trainingDosePure'];
@@ -23,17 +20,6 @@ function normText(value = '') {
         .trim()
         .replace(/[\s·•、，。；;:：()（）【】\[\]{}"'_-]+/g, '')
         .toLowerCase();
-}
-
-function deepClone(value) {
-    if (value == null || typeof value !== 'object') return value;
-    if (Array.isArray(value)) return value.map((v) => deepClone(v));
-    const out = {};
-    for (const [k, v] of Object.entries(value)) {
-        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-        out[k] = deepClone(v);
-    }
-    return out;
 }
 
 function resolveIdentityKey(raw = {}) {

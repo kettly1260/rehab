@@ -99,6 +99,38 @@ test('plan.adjust carries routeOverride to ai.runStream while rebuilding from cu
     assert.equal(setTaskRouteCalls(), 0);
 });
 
+test('plan.adjust sends only the target-day restriction, not prior or future permissions', async () => {
+    const calls = [];
+    const { api, sandbox } = loadAutoAdjust([], calls);
+    sandbox.document = { getElementById: () => null, querySelectorAll: () => [] };
+    for (const file of ['plan-ai-pure.js', 'plan-ai.js']) {
+        vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), sandbox);
+    }
+    const day = '2026-07-12';
+    const targetDate = '2026-07-13';
+    const rehabWeekly = [['2026-07-14', 'continued'], [targetDate, 'dropped'], ['2026-07-08', 'continued']]
+        .map(([weekStart, status]) => ({
+            weekStart, id: weekStart,
+            actions: [{ name: '测试处方动作', status, prescriptionActionId: 'rx-test', spec: { sets: 1, reps: 5, work: 2 } }]
+        }));
+    const ctx = {
+        ...api, ...sandbox.window.dataPlanAi,
+        db: { actions: [], dailyPlans: [], history: [], health: { rehabWeekly } },
+        dateKey: () => day,
+        logicalDateKey: () => day,
+        activeRecords: (items) => items.filter((item) => !item.deleted),
+        buildFeedbackHistory: () => [],
+        parsePlanAiPayload: () => ({ ok: true, plans: [] })
+    };
+    await api.generateAutoAdjustedPlans.call(ctx, {
+        sourceDate: day, targetDate, sourcePlans: [completedSourcePlan()], types: ['rehab']
+    });
+    assert.equal(calls.length, 1);
+    const prompt = calls[0][1][1].content;
+    assert.match(prompt, /首个目标日当前有效处方[^\n]*测试处方动作[^\n]*hard_block/);
+    assert.doesNotMatch(prompt, /可排处方:[^\n]*测试处方动作/);
+});
+
 for (const requestFails of [false, true]) {
     test(`plan.adjust refuses ${requestFails ? 'local fallback' : 'the returned plan'} if the prescription changes in flight`, async () => {
         const toastCalls = [];

@@ -75,6 +75,10 @@ function loadStorageMigrate(options = {}) {
         console
     };
     vm.createContext(sandbox);
+    sandbox.window.loadAppScript = async (name) => {
+        assert.equal(name, 'storage/legacy-local-migration');
+        vm.runInContext(readFileSync(new URL('../storage/legacy-local-migration.js', import.meta.url), 'utf8'), sandbox);
+    };
     vm.runInContext(code, sandbox);
     return { appWindow: sandbox.window, localStorage, storageIdb, storageMigrate: sandbox.window.storageMigrate };
 }
@@ -168,6 +172,26 @@ test('an outer migration exception cannot clear another tab’s version marker o
     assert.equal(localStorage.getItem('storageVersion'), '4');
     assert.equal(localStorage.getItem('migration.failed'), null);
     assert.deepEqual(await storageIdb.get('rehab.db'), { history: [{ id: 'other-tab' }] });
+});
+
+test('lazy migration does not replay local data after another tab finishes during download', async () => {
+    const { appWindow, localStorage, storageIdb, storageMigrate } = loadStorageMigrate();
+    const load = appWindow.loadAppScript;
+    localStorage.setItem('rehab.db', '{malformed older copy');
+    const saved = { history: [{ id: 'other-tab' }] };
+    appWindow.loadAppScript = async (name) => {
+        await storageIdb.set('rehab.db', saved);
+        localStorage.setItem('storageVersion', '4');
+        await load(name);
+    };
+    const result = await storageMigrate.createAdapter({
+        dbKey: 'rehab.db', cfgKey: 'rehab.cfg', storageVersionKey: 'storageVersion',
+        migrationFailedKey: 'migration.failed', targetVersion: 4
+    });
+    assert.equal(result.mode, 'idb');
+    assert.equal(result.migration.ok, true);
+    assert.deepEqual(await storageIdb.get('rehab.db'), saved);
+    assert.equal(localStorage.getItem('migration.failed'), null);
 });
 
 test('idb adapter persists advice chat when advice collection store is unavailable', async () => {

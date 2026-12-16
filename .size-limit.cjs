@@ -71,6 +71,9 @@ module.exports = [
     limit: '3.5 KB'
   },
   { name: 'food-database', path: 'fooddb.js', limit: '2 KB' },
+  // Separate caps for optional files removed from the first-paint bundle.
+  { name: 'legacy-local-migration', path: 'storage/legacy-local-migration.js', limit: '1.6 KB' },
+  { name: 'prescription-revision', path: 'storage/prescription-revision.js', limit: '1.2 KB' },
   { name: 'search-bundle', path: ['search-*.js', 'search-*.mjs'], limit: '30 KB' },
   { name: 'profile-credentials', path: 'credential-fields.js', limit: '1.2 KB' },
   { name: 'generated-css', path: 'build/generated.css', limit: '80 KB' },

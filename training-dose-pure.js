@@ -1,9 +1,5 @@
 // @ts-nocheck
-/**
- * Pure DoseV2 domain model, normalization, field-level patching,
- * batch editing preview/commit, and prescription/policy validation.
- * Zero DOM, zero network, zero AI provider dependencies.
- */
+// DoseV2 normalization, editing and risk checks.
 
 export const DOSE_VERSION = 2;
 export const EXECUTION_MODES = Object.freeze(['manual-reps', 'paced-reps', 'timed-set', 'repeated-hold']);
@@ -18,7 +14,7 @@ const LOAD_UNIT_SET = new Set(LOAD_UNITS);
 const CONDITIONAL_CAUTION_RE = /疼痛|痛|不适|酸痛|肿胀|眩晕|停止|暂停|如无|若出现|谨慎|禁忌|避免|禁止|红肿|发炎|doctor|pain|stop|caution|avoid/i;
 const HARD_BLOCK_RE = /严禁|绝对禁止|禁止使用|急性期禁用|contraindicated/i;
 
-function deepClone(value) {
+export function deepClone(value) {
     if (value == null || typeof value !== 'object') return value;
     if (Array.isArray(value)) return value.map((item) => deepClone(item));
     const out = {};
@@ -29,7 +25,7 @@ function deepClone(value) {
     return out;
 }
 
-function stableHash(input = '') {
+export function stableHash(input = '') {
     let hash = 2166136261;
     const text = String(input || '');
     for (let i = 0; i < text.length; i += 1) {

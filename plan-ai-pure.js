@@ -53,7 +53,6 @@ function readOptionalTargetRpe(spec = {}, item = {}) {
     return Math.round(n * 10) / 10;
 }
 
-// 计划阶段枚举的唯一定义在 action-taxonomy-pure.js（对外 JSON 契约，不可改名改值）。
 function actionTaxonomy() {
     return typeof window !== 'undefined' ? window.actionTaxonomy : null;
 }
@@ -62,8 +61,6 @@ function normalizeAiCategory(value = 'main') {
     return actionTaxonomy()?.normalizePlanPhase?.(value) || 'main';
 }
 
-// AI 给的部位只信落在固定枚举里的值：非法值直接丢弃（不猜、不改写），非数组或缺失为空数组。
-// 输出按枚举顺序去重，重复解析同一份 JSON 结果完全一致。taxonomy 不可用时退化为空数组。
 function normalizeAiBodyParts(value) {
     const parts = actionTaxonomy()?.BODY_PARTS;
     if (!Array.isArray(value) || !Array.isArray(parts)) return [];
@@ -227,8 +224,6 @@ const AI_ITEM_KEY_SET = new Set(AI_ITEM_KEYS.map(normalizeAiKey));
 const AI_INSTRUCTION_ARRAY_KEYS = new Set(['steps', 'step', 'instructions', 'instruction', 'cues', 'tips'].map(normalizeAiKey));
 const PLAN_AI_SECTION_KEYS = new Set(['sections', 'phases', 'blocks', 'parts', 'groups', 'segments', 'schedule', 'program', 'routine', 'session', 'plan', 'dayplan', 'dailyplan', 'trainingplan', 'workoutplan', 'rehabplan', 'exerciseplan', 'movementplan', 'actionplan', 'workout', 'workouts', 'training']);
 const isPlanAiInstructionArrayKey = (key = '') => AI_INSTRUCTION_ARRAY_KEYS.has(normalizeAiKey(key));
-// item 自身的部位字段，不是动作容器：不挡住的话「…parts$」那条分段启发式会把 bodyParts
-// 里的「膝」「踝」当成动作名收成 items，动作全被部位顶掉。
 const PLAN_AI_ITEM_FIELD_KEYS = new Set(['bodyparts', 'bodypart']);
 const isPlanAiItemFieldKey = (key = '') => PLAN_AI_ITEM_FIELD_KEYS.has(normalizeAiKey(key));
 const isPlanAiItemArrayKey = (key = '') => {
@@ -370,8 +365,6 @@ function extractPlanAiPlanCandidates(parsed) {
     return [parsed];
 }
 
-// 顶层 bodyPartCatalog：AI 顺带分类的目录动作，与 plans 平级。键名以 catalog 结尾，上面两条容器
-// 启发式（…items$/…parts$）都不命中，不会被当成计划或动作；name 空或部位过滤后为空的条目丢弃。
 function extractPlanAiBodyPartCatalog(parsed) {
     const raw = Object.entries(isPlainObject(parsed) ? parsed : {})
         .find(([key]) => normalizeAiKey(key) === 'bodypartcatalog')?.[1];

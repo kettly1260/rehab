@@ -1388,10 +1388,6 @@
             return stripPlanAiMeta(parsed);
         },
 
-        // 部位是动作自身的属性，与这份计划是否被采纳无关：解析成功就落库，不等 confirmPlanAiPlans。
-        // 用户丢弃预览不该连带丢掉分类结果。写失败绝不能影响预览，所以整段吞掉异常只上报。
-        // catalogEntries（AI 顺带分类的目录动作）没有 prescriptionActionId，靠 name 命中别名索引；
-        // 刻意排在 items 之后：同名先被 items 写成 ai，再撞上「已是 ai 就跳过」自动去重且 items 优先。
         applyPlanAiBodyParts(plans = [], catalogEntries = []) {
             try {
                 const entries = (Array.isArray(plans) ? plans : [])
