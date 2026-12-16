@@ -55,7 +55,7 @@ test('Sol backup inspection: actual browser reads old archive without touching d
     } finally { await browser.close(); }
 });
 
-test('Sol backup settings: phone and tablet touch UI inspect old synthetic files without writes', { timeout: 55000 }, async () => {
+test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolated recovery', { timeout: 65000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {
         const root = fileURLToPath(new URL('../', import.meta.url));
@@ -85,11 +85,14 @@ test('Sol backup settings: phone and tablet touch UI inspect old synthetic files
             const errors = [];
             page.on('pageerror', (err) => errors.push(err.message));
             await page.goto(origin + '/index.html');
-            await page.waitForFunction(() => window.data?._readyState === 'ready' && window.rehabV7);
-            await page.locator('.nav-item[data-v7-page="profile"]').tap();
-            await page.getByRole('button', { name: /设备与同步/ }).tap();
+            const openBackupSettings = async () => {
+                await page.waitForFunction(() => window.data?._readyState === 'ready' && window.rehabV7);
+                await page.locator('.nav-item[data-v7-page="profile"]').tap();
+                await page.getByRole('button', { name: /设备与同步/ }).tap();
+                await page.getByRole('button', { name: /检查备份/ }).waitFor();
+            };
+            await openBackupSettings();
             const trigger = page.getByRole('button', { name: /检查备份/ });
-            await trigger.waitFor();
             await page.evaluate(() => { window.__solBackupBefore = JSON.stringify(window.data.db.history); });
             for (const [index, viewport] of widths.entries()) {
                 if (index) await page.setViewportSize(viewport);
@@ -108,6 +111,38 @@ test('Sol backup settings: phone and tablet touch UI inspect old synthetic files
                 assert.match(dialog.message(), index ? /检查未通过，原数据未更改/ : /暂停覆盖导入。原数据未更改/);
                 assert.equal(await page.evaluate(() => JSON.stringify(window.data.db.history) === window.__solBackupBefore), true);
             }
+            const attach = () => page.evaluate(async () => {
+                const { mountProfileRestorePilot } = await import('/test/fixtures/sol-profile-restore-pilot.mjs');
+                window.__isolatedPilot = await mountProfileRestorePilot();
+            });
+            const snapshot = () => page.evaluate(() => window.__isolatedPilot.read());
+            const select = async (buffer, label) => {
+                const picking = page.waitForEvent('filechooser');
+                await trigger.tap();
+                await (await picking).setFiles({ name: label, mimeType: 'application/octet-stream', buffer });
+            };
+            const normal = gzipSync(JSON.stringify({ history: [{ duration: 0 }], health: { weeklyGoalSessions: 0, aiAdviceChat: [{}] } }));
+            const pilotDialog = page.getByRole('dialog').filter({ hasText: '隔离恢复确认' });
+            await attach();
+            await select(normal, 'synthetic-cancel.gz');
+            await pilotDialog.getByRole('button', { name: '取消' }).tap();
+            await page.getByRole('status').filter({ hasText: '已取消，未改动测试数据' }).waitFor();
+            assert.deepEqual(await snapshot(), { revision: 0, snapshot: null });
+            await select(Buffer.from('{"db":[]}'), 'synthetic-invalid.json');
+            await page.getByRole('status').filter({ hasText: '备份检查未通过' }).waitFor();
+            assert.deepEqual(await snapshot(), { revision: 0, snapshot: null });
+            await select(normal, 'synthetic-confirm.gz');
+            await pilotDialog.getByRole('button', { name: '确认隔离恢复' }).tap();
+            await page.getByRole('status').filter({ hasText: '隔离恢复已完成' }).waitFor();
+            const saved = await snapshot();
+            assert.equal(saved.revision, 1);
+            assert.equal(saved.snapshot.health.weeklyGoalSessions, 0);
+            assert.equal(saved.snapshot.history[0].duration, 0);
+            assert.equal(await page.evaluate(() => JSON.stringify(window.data.db.history) === window.__solBackupBefore), true);
+            await page.reload();
+            await openBackupSettings();
+            await attach();
+            assert.deepEqual(await snapshot(), saved);
             assert.deepEqual(errors, [], name);
             assert.deepEqual(external, [], name);
             await context.close();

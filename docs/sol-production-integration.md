@@ -81,3 +81,5 @@ Phase 05.2 Tide 是冻结的设计和行为参考，不是运行时依赖。生�
 **合成原子恢复演练**：`node --test --test-name-pattern=rehearsal test/sol-backup-inspection.browser.test.mjs`。隔离测试页实际使用 production IndexedDB 的 `kv/history/ai_messages` 存储结构。元数据、替换版本、两类集合和旧 KV 集合清理在同一事务中。把故障注入到最后一类记录写成功之后，三个集合和版本一起回滚；随后同一归档可以重新确认。缺 ID 的旧建议补独立稳定 ID，显式 0 保留。另一个已打开的演练页提交旧版本请求被拒；换入空的正式集合后重开，数量更大的 legacy-full 还在，但严格读回仍为空。覆盖手机和竖屏平板，平板横屏再验证替换与重开，全程仅提供隔离页及所需的本地脚本。
 
 这是隔离演练，不是旧应用恢复路径已改完。现有 `storage/migrate.js` 的常规读写、旧客户端和同步写端尚未使用这个恢复版本；因此不能把试验的版本保护推广成真实跨端恢复，常用应用仍只读检查。真实备份如获准进入下一步，只能在另建的断网环境对副本验证，不能写回原资料。
+
+隔离入口验收：`node --test --test-name-pattern="phone and tablet touch" test/sol-backup-inspection.browser.test.mjs`。从实际 Profile 的备份文件按钮触控选择，使用真实应用的弹窗确认或取消；无效文件和取消均保持测试库未创建可用快照；确认仅写独立的隔离 IDB，刷新再进设置读回，原应用训练历史完全不变。这个恢复监听器只由试验载入，未进入生产入口。手机、平板竖横及触控仿真限制与前述一致。
