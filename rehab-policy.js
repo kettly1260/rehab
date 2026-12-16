@@ -880,7 +880,7 @@
     const source = String(item?.policy?.source || item?.source || '');
     const planSource = String(plan?.source || '').trim();
     return Boolean(item && !item.deleted && (
-      item.status === 'done'
+      hasTrainingFacts(item)
       || item.userOverride === true
       || source === 'user-edit'
       || USER_PLAN_SOURCES.has(source)
@@ -1044,17 +1044,17 @@
   }
 
   function restorePlanAdjustmentPlans(current = [], before = [], after = [], ensurePlan = (plan) => plan) {
-    const beforePlans = (Array.isArray(before) ? before : []).map((plan) => ensurePlan(clone(plan)));
-    const afterPlans = (Array.isArray(after) ? after : []).map((plan) => ensurePlan(clone(plan)));
-    const next = (Array.isArray(current) ? current : []).map((plan) => ensurePlan(clone(plan)));
+    const beforePlans = Array.isArray(before) ? before : [];
+    const afterPlans = Array.isArray(after) ? after : [];
+    const next = Array.isArray(current) ? current.slice() : [];
     [...beforePlans, ...afterPlans]
       .filter((plan, index, list) => list.findIndex((item) => samePlanIdentity(item, plan)) === index)
       .forEach((ref) => {
         const beforePlan = beforePlans.find((plan) => samePlanIdentity(plan, ref));
         const index = next.findIndex((plan) => beforePlan ? samePlanForRestore(plan, ref) : samePlanForRemoval(plan, ref));
         if (beforePlan) {
-          if (index >= 0) next[index] = beforePlan;
-          else if (!beforePlan.id) next.push(beforePlan);
+          if (index >= 0) next[index] = ensurePlan(clone(beforePlan));
+          else if (!beforePlan.id) next.push(ensurePlan(clone(beforePlan)));
         } else if (index >= 0) {
           next.splice(index, 1);
         }

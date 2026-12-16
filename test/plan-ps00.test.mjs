@@ -195,6 +195,7 @@ test('PS00: an unchanged batch can be undone without touching unrelated plans', 
     const distinct = ctx.saveDailyPlan(plan([task('保留热身', { category: 'warmup' })], { date: '2026-06-26' }), { save: false });
     assert.equal(ctx.undoLastPlanAutoAdjust(), true);
     assert.deepEqual(ctx.db.dailyPlans.map((p) => p.id), [distinct.id]);
+    assert.equal(ctx.db.dailyPlans[0], distinct, 'Unrelated plans must not be re-normalized or rewritten');
 });
 
 test('PS00: a user-confirmed missing dose cannot overwrite a known field or survive a changed prescription', () => {
