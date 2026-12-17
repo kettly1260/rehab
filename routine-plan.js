@@ -57,23 +57,11 @@
         },
 
         addAction() {
-            const a = {
-                ...this._readActionForm(),
-                id: this.generateRecordId('action'),
-                libOnly: false,
-                updatedAt: Date.now(),
-                deleted: false
-            };
-            this.db.actions.push(a);
-            this.db.lastActionDraft = {
-                sets: a.sets,
-                reps: a.reps,
-                work: a.work,
-                repRest: a.repRest,
-                actionRest: a.actionRest,
-                groupRest: a.groupRest
-            };
-            this.save();
+            const added = window.strengthForm?.prepareFreeItem?.(this._readActionForm(), this.generateRecordId('action'));
+            if (!added?.item || !window.trainingUi?.appendFreeItem?.(added.item, added.form)) {
+                window.toast?.show?.(added?.error || '训练编辑器尚未就绪，请重试', 'error');
+                return;
+            }
             document.getElementById('name').value = '';
             window.haptics?.light?.();
         },

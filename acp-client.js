@@ -783,8 +783,8 @@
             }
         },
 
-        enhancePicker(kind, content, panel) {
-            if (typeof document === 'undefined' || !content) return;
+        enhancePicker(kind, content, panel, signal) {
+            if (typeof document === 'undefined' || !content || signal?.aborted) return;
             const ai = root.ai;
             if (!ai) return;
             const taskId = panel?.advicePickerTaskId?.() || 'advice.chat';
@@ -836,6 +836,7 @@
 
             bar.append(topRow, summaryLine, metaLine);
             content.prepend(bar);
+            const isAttached = () => !signal?.aborted && bar.isConnected;
 
             const renderState = (state, statusMsg = '', isErr = false) => {
                 if (state) {
@@ -890,44 +891,47 @@
             };
 
             const doRefresh = async manual => {
+                if (!isAttached()) return;
                 refreshBtn.disabled = true;
                 const cached = this.getCachedRemoteState(targetProfile.id);
                 renderState(cached, '正在实时读取远端模型与思考等级…');
                 try {
                     const fresh = await this.fetchRemoteState({ profileId: targetProfile.id, taskId });
                     pickerLastRefreshAt.set(targetProfile.id, Date.now());
-                    if (!bar.isConnected) return;
+                    if (!isAttached()) return;
                     if (kind === 'model' && fresh.modelsChanged && typeof panel?.openAdviceModelPicker === 'function') {
                         panel.openAdviceModelPicker();
                         return;
                     }
                     renderState(fresh, '已实时同步远端状态');
                 } catch (err) {
-                    if (!bar.isConnected) return;
+                    if (!isAttached()) return;
                     renderState(this.getCachedRemoteState(targetProfile.id), `刷新失败：${err?.message || err}`, true);
                     if (manual) root.toast?.show?.(`远端状态刷新失败：${err?.message || err}`, 'error');
                 } finally {
-                    refreshBtn.disabled = false;
+                    if (isAttached()) refreshBtn.disabled = false;
                 }
             };
 
             refreshBtn.addEventListener('click', () => doRefresh(true));
             applyBtn.addEventListener('click', async () => {
+                if (!isAttached()) return;
                 const latest = this.getCachedRemoteState(targetProfile.id);
                 if (!latest) return;
                 applyBtn.disabled = true;
                 try {
                     await this.applyRemoteStateToRoute(latest, taskId);
+                    if (!isAttached()) return;
                     root.toast?.show?.('已同步为远端当前模型与思考等级', 'success');
                     if (kind === 'model') panel?.closeAdviceModelPicker?.();
                     else renderState(latest, '已同步到本地教练面板');
                 } finally {
-                    applyBtn.disabled = false;
+                    if (isAttached()) applyBtn.disabled = false;
                 }
             });
 
             const onRemotePush = ev => {
-                if (!bar.isConnected) {
+                if (!isAttached()) {
                     root.removeEventListener?.('acp:remote-state', onRemotePush);
                     return;
                 }
@@ -935,12 +939,14 @@
                     renderState(ev.detail, '远端实时推送更新');
                 }
             };
-            root.addEventListener?.('acp:remote-state', onRemotePush);
+            root.addEventListener?.('acp:remote-state', onRemotePush, { signal });
 
             const cachedNow = this.getCachedRemoteState(targetProfile.id);
             renderState(cachedNow);
             const lastAt = pickerLastRefreshAt.get(targetProfile.id) || 0;
-            if (!cachedNow || Date.now() - lastAt > 3000) {
+            // The reasoning menu opens from the local snapshot. Its refresh button
+            // remains the explicit way to fetch remote capabilities.
+            if (kind === 'model' && (!cachedNow || Date.now() - lastAt > 3000)) {
                 pickerLastRefreshAt.set(targetProfile.id, Date.now());
                 doRefresh(false);
             }

@@ -53,7 +53,7 @@ test('V7 Profile exposes the full settings inventory and preserves nested back n
     const pw = await import('playwright');
     const { browser } = await launchAuditBrowser(pw.chromium);
     try {
-        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
         const page = await context.newPage();
         const errors = [];
         page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
@@ -128,11 +128,35 @@ test('V7 Profile exposes the full settings inventory and preserves nested back n
         assert.ok(home.overflow <= 1);
         assert.ok(home.bottomClearance >= 4, `Profile footer/nav overlap=${-home.bottomClearance}`);
 
+        const sameHome = await page.evaluate(() => {
+            const overview = document.getElementById('profileOverview');
+            const section = overview.querySelector('.v7-profile-home');
+            const more = section.querySelector('.v7-profile-more-settings');
+            const summary = more.querySelector('summary');
+            more.open = true;
+            summary.focus({ preventScroll: true });
+            window.data.renderProfilePage();
+            window.data.renderProfilePage();
+            const retained = overview.firstElementChild === section && more.open && document.activeElement === summary;
+            more.open = false;
+            return retained;
+        });
+        assert.equal(sameHome, true, 'unchanged home must keep its open disclosure and focused node');
+
         await page.evaluate(() => window.data.openProfileModal());
         await page.waitForSelector('#profileModal');
         await page.evaluate(() => window.data.closeProfileModal());
 
-        await page.evaluate(() => window.data.setRoutineView('weightloss'));
+        const oldBackRows = await page.evaluate(() => {
+            const observer = new MutationObserver(() => {});
+            observer.observe(document.getElementById('profile'), { subtree: true, childList: true });
+            window.data.setRoutineView('weightloss');
+            const rows = observer.takeRecords().flatMap((record) => [...record.addedNodes])
+                .filter((node) => node.matches?.('.profile-v6-back-row') || node.querySelector?.('.profile-v6-back-row'));
+            observer.disconnect();
+            return rows.length;
+        });
+        assert.equal(oldBackRows, 0, 'must not create even a transient legacy back row after V7 mounts');
         await page.waitForFunction(() => document.querySelector('#profile')?.dataset.v7ProfileView === 'weightloss');
         assert.match(page.url(), /#\/profile\/weightloss$/);
 
@@ -199,6 +223,25 @@ test('V7 Profile exposes the full settings inventory and preserves nested back n
         assert.equal(appearance.colorModes, 3);
         assert.equal(appearance.monet, true);
         assert.deepEqual(appearance.effects, ['full', 'balanced', 'economy']);
+        const pickerState = await page.evaluate(() => {
+            const picker = document.getElementById('themeColorSheet');
+            const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+            let writes = 0;
+            Object.defineProperty(picker, 'value', {
+                configurable: true,
+                get() { return descriptor.get.call(this); },
+                set(value) { writes++; descriptor.set.call(this, value); }
+            });
+            try {
+                theme.syncUI();
+                return {
+                    writes,
+                    matchesSeed: picker.value === theme.cfg.seed,
+                    wraps: getComputedStyle(document.querySelector('#themeSheet .theme-mode-btn').parentElement).flexWrap
+                };
+            } finally { delete picker.value; }
+        });
+        assert.deepEqual(pickerState, { writes: 1, matchesSeed: true, wraps: 'wrap' });
         await page.locator('#themeSheet [data-v7-effects-mode="full"]').click();
         assert.equal(await page.evaluate(() => document.documentElement.dataset.v7Effects), 'full');
         await page.locator('#themeSheet [data-v7-effects-mode="economy"]').click();
@@ -214,6 +257,25 @@ test('V7 Profile exposes the full settings inventory and preserves nested back n
         });
         await page.waitForTimeout(150);
         await page.screenshot({ path: path.join(evidenceRoot, 'profile-390x844.png'), fullPage: true });
+        for (const viewport of [{ width: 820, height: 1180 }, { width: 1180, height: 820 }]) {
+            await page.setViewportSize(viewport);
+            await page.locator('#profile .v7-profile-service-row', { hasText: '设备与同步' }).tap();
+            await page.waitForSelector('#profileSettings [data-settings="sync"]:not(.hidden)');
+            assert.equal(await page.locator('#profile .profile-v6-back-btn').count(), 1);
+            await page.locator('#profile .v7-profile-top-back').tap();
+            await page.locator('#profile .v7-profile-service-row', { hasText: '外观与偏好' }).tap();
+            await page.waitForSelector('#themeSheet:not(.hidden)');
+            const panel = await page.locator('#themeSheet .theme-sheet-card').boundingBox();
+            assert.ok(panel && panel.x >= 0 && panel.x + panel.width <= viewport.width + 1);
+            assert.equal(await page.locator('.v7-bottom-nav .nav-item').count(), 5);
+            await page.locator('#themeSheet [data-modal-close]').tap();
+            await page.waitForSelector('#themeSheet', { state: 'hidden' });
+        }
+        await page.evaluate(() => window.rehabV7.lifecycle.dispose());
+        await page.waitForSelector('#profileOverview .profile-hero');
+        assert.equal(await page.locator('#profileOverview .v7-profile-home').count(), 0);
+        await page.locator('#profileOverview .setting-row', { hasText: '外观与偏好' }).click();
+        await page.waitForSelector('#themeSheet:not(.hidden)');
         assert.deepEqual(errors, []);
         await context.close();
     } finally {

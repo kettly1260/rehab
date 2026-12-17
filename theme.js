@@ -156,8 +156,8 @@ const theme = {
     },
 
     syncUI() {
-        const color = document.getElementById('themeColor') || document.getElementById('themeColorSheet');
-        if (color) color.value = this.cfg.seed;
+        const legacyColor = document.getElementById('themeColor');
+        if (legacyColor) legacyColor.value = this.cfg.seed;
         const colorSheet = document.getElementById('themeColorSheet');
         if (colorSheet) colorSheet.value = this.cfg.seed;
         document.querySelectorAll('.theme-swatch').forEach(btn => {

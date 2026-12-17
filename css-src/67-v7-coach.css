@@ -48,10 +48,6 @@
     box-shadow: var(--v7-shadow-1);
 }
 
-.rehab-v7-shell #ai-coach .advice-scroll-rail {
-    opacity: .86;
-}
-
 @media (max-width: 480px) {
     .rehab-v7-shell #ai-coach.v7-feature-coach {
         padding-inline: var(--v7-space-3);
@@ -616,8 +612,6 @@
     backdrop-filter: none;
 }
 
-.rehab-v7-shell #ai-coach .ai-input .advice-model-picker.advice-model-chip { display: none; }
-
 .rehab-v7-shell #ai-coach .ai-input .advice-attach-btn .advice-image-icon { display: none; }
 
 .rehab-v7-shell #ai-coach .ai-input .advice-attach-btn::before {
@@ -726,8 +720,6 @@
     color: var(--v7-on-primary);
     box-shadow: none;
 }
-
-.rehab-v7-shell #ai-coach .advice-scroll-rail { display: none; }
 
 .rehab-v7-shell #ai-coach .advice-new-message-btn {
     position: sticky;

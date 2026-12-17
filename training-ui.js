@@ -40,6 +40,10 @@
     function getCatalogApi() { return window.trainingCatalogPure; }
     function getMigrationApi() { return window.trainingMigrationPure; }
     function clone(v) { return JSON.parse(JSON.stringify(v)); }
+    function touchDraft(draft) {
+        draft.revision = Number(draft.revision || 1) + 1;
+        draft.updatedAt = Date.now();
+    }
     function commitDraft(db, draft) {
         syncFreeDraftProjection(db, draft);
         persistDataNow();
@@ -81,14 +85,29 @@
         return found;
     }
 
+    function appendFreeItem(item, lastActionDraft) {
+        const db = window.data?.db;
+        if (!db) return false;
+        const context = { kind: 'free' };
+        const draft = activeDraftForContext(db, context);
+        if (!Array.isArray(draft?.items)) return false;
+        draft.items.push(item);
+        touchDraft(draft);
+        db.lastActionDraft = lastActionDraft;
+        document.getElementById('workout')?.setAttribute('data-v7-workout-source', 'free');
+        shellState.activeContext = context;
+        commitDraft(db, draft);
+        return true;
+    }
+
     function syncFreeDraftProjection(db, draft) {
         if (!db || !draft || draft.context?.kind !== 'free') return;
         const doseApi = getDoseApi();
-        const libraryOnly = (db.actions || []).filter((a) => a && a.libOnly === true);
+        const unrelated = (db.actions || []).filter((a) => a && (a.libOnly || a.deleted || a.deletedAt || a.plan));
         const now = Date.now();
         const projected = (draft.items || []).map((item) => {
-            const eff = doseApi.resolveEffectiveDose(item);
-            const scalar = doseApi.projectDoseV2ToLegacyFields(eff.dose, {
+            const { dose } = doseApi.resolveEffectiveDose(item);
+            return doseApi.projectDoseV2ToLegacyFields(dose, {
                 id: item.itemId,
                 name: item.name,
                 category: item.category || '',
@@ -103,14 +122,15 @@
                 progressionGroup: item.progressionGroup || '',
                 progressionLevel: item.progressionLevel || 0,
                 chainId: item.chainId || '',
-                doseV2: eff.dose,
+                ...(item.taskId ? { taskId: item.taskId } : {}),
+                doseV2: dose,
                 libOnly: false,
                 deleted: false,
                 updatedAt: now
             });
-            return scalar;
         });
-        db.actions = libraryOnly.concat(projected);
+        const projectedIds = new Set(projected.map((entry) => entry.id));
+        db.actions = unrelated.filter((entry) => !projectedIds.has(entry.id)).concat(projected);
         try {
             window.dispatchEvent(new CustomEvent('training:draft-changed', { detail: { count: projected.length } }));
         } catch {}
@@ -994,8 +1014,7 @@
                     const applied = doseApi.applyBatchDosePatch(draft.items, prev);
                     shellState.lastUndo = { draftId: draft.id, items: clone(draft.items) };
                     draft.items = applied.items;
-                    draft.revision = Number(draft.revision || 1) + 1;
-                    draft.updatedAt = Date.now();
+                    touchDraft(draft);
                     shellState.batchSelectedIds.clear();
                     commitDraft(window.data.db, draft);
                     closeShellInternal(true);
@@ -1084,8 +1103,7 @@
                     onSave: (updated) => {
                         const i = draft.items.findIndex((it) => it.itemId === id);
                         if (i >= 0) draft.items[i] = updated;
-                        draft.revision = Number(draft.revision || 1) + 1;
-                        draft.updatedAt = Date.now();
+                        touchDraft(draft);
                         syncFreeDraftProjection(db, draft);
                         persistDataNow();
                     }
@@ -1106,8 +1124,7 @@
                         shellState.lastUndo = { draftId: draft.id, items: clone(draft.items) };
                         const i = draft.items.findIndex((it) => it.itemId === id);
                         if (i >= 0) draft.items[i] = replacement;
-                        draft.revision = Number(draft.revision || 1) + 1;
-                        draft.updatedAt = Date.now();
+                        touchDraft(draft);
                         syncFreeDraftProjection(db, draft);
                         window.data.save();
                     }
@@ -1122,8 +1139,7 @@
                 if (i >= 0 && i + d >= 0 && i + d < draft.items.length) {
                     shellState.lastUndo = { draftId: draft.id, items: clone(draft.items) };
                     [draft.items[i], draft.items[i + d]] = [draft.items[i + d], draft.items[i]];
-                    draft.revision = Number(draft.revision || 1) + 1;
-                    draft.updatedAt = Date.now();
+                    touchDraft(draft);
                     commitDraft(db, draft);
                     renderWorkbench();
                 }
@@ -1135,8 +1151,7 @@
                 shellState.lastUndo = { draftId: draft.id, items: clone(draft.items) };
                 draft.items = draft.items.filter((it) => it.itemId !== id);
                 shellState.batchSelectedIds.delete(id);
-                draft.revision = Number(draft.revision || 1) + 1;
-                draft.updatedAt = Date.now();
+                touchDraft(draft);
                 commitDraft(db, draft);
                 renderWorkbench();
             }
@@ -1229,6 +1244,7 @@
         importPrescriptionAction,
         importRoutineById,
         startTodayPlanContinuous,
+        appendFreeItem,
         renderWorkbench,
         activeDraftForContext,
         syncFreeDraftProjection,

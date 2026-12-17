@@ -337,8 +337,6 @@ function enhanceRecords(root, data, host = root?.ownerDocument?.defaultView || g
     root.dataset.v7RecordsView = view;
     syncRecordsRouteUi(root, data, host);
 
-    root.querySelectorAll('.record-tabs').forEach((element) => element.classList.add('v7-records-segmented'));
-    root.querySelectorAll('.record-tab').forEach((element) => element.classList.add('v7-records-segment'));
     root.querySelectorAll([
         '.stat-tile',
         '.md-card',
@@ -359,13 +357,12 @@ function clearEnhancements(root) {
     delete root.dataset.v7RecordsOverview;
     delete root.dataset.v7RecordsMode;
     delete root.dataset.v7RecordsPeriod;
+    delete root.dataset.v7RecordsNavReady;
     if (root.querySelector) {
         root.querySelector('.v7-records-subnav')?.remove();
         root.querySelector('.v7-records-overview-shell')?.remove();
         root.querySelector('.v7-records-period-switch')?.remove();
     }
-    root.querySelectorAll('.v7-records-segmented').forEach((element) => element.classList.remove('v7-records-segmented'));
-    root.querySelectorAll('.v7-records-segment').forEach((element) => element.classList.remove('v7-records-segment'));
     root.querySelectorAll('.v7-records-surface').forEach((element) => element.classList.remove('v7-records-surface'));
 }
 
@@ -403,8 +400,17 @@ export const recordsFeature = Object.freeze({
             data.periodStats = periodStats;
             data.resolveDayKey = resolveDayKey;
         }
+        scope.add(() => {
+            const wasNavOwner = root.dataset.v7RecordsNavReady === 'true';
+            cancelRecordsChartRuntime(data, root, host);
+            host.clearTimeout?.(data?._healthDeckScrollTimer);
+            if (data) data._healthDeckScrollTimer = 0;
+            clearEnhancements(root);
+            root.dataset.v7Mounted = 'false';
+            // If V7 is torn down on the current page, restore the legacy controls.
+            if (wasNavOwner && root.classList.contains('active')) data?.renderRecordsPage?.();
+        });
         data?.ensureHealthViewCss?.(resolveRecordsView(data));
-        data?.renderRecordsPage?.();
 
         const scheduleEnhance = () => {
             if (enhanceFrame || scope.disposed) return;
@@ -413,9 +419,8 @@ export const recordsFeature = Object.freeze({
                 if (!scope.disposed) enhanceRecords(root, data, host);
             });
         };
-        enhanceRecords(root, data, host);
         scope.listen(root, 'click', (event) => {
-            const periodButton = event.target?.closest?.('[data-v7-records-period-value]');
+            const periodButton = event.target?.closest?.('button[data-v7-records-period-value]');
             if (periodButton && root.contains(periodButton)) {
                 const nextPeriod = periodButton.dataset.v7RecordsPeriodValue === 'month' ? 'month' : 'week';
                 if (root.dataset.v7RecordsPeriod !== nextPeriod) {
@@ -424,7 +429,7 @@ export const recordsFeature = Object.freeze({
                 }
                 return;
             }
-            const overviewLink = event.target?.closest?.('[data-v7-records-overview-link]');
+            const overviewLink = event.target?.closest?.('button[data-v7-records-overview-link]');
             if (overviewLink && root.contains(overviewLink)) {
                 if (root.dataset.v7RecordsOverview !== 'true') {
                     if (typeof data?.backToRecordsOverview === 'function') {
@@ -438,13 +443,13 @@ export const recordsFeature = Object.freeze({
                 }
                 return;
             }
-            const viewButton = event.target?.closest?.('[data-v7-records-view], [data-health-view]');
+            const viewButton = event.target?.closest?.('button[data-v7-records-view]');
             if (viewButton && root.contains(viewButton)) {
-                const next = viewButton.dataset.v7RecordsView || viewButton.dataset.healthView;
+                const next = viewButton.dataset.v7RecordsView;
                 if (RECORD_VIEWS.has(next)) {
                     root.dataset.v7RecordsMode = 'subview';
                     root.dataset.v7RecordsOverview = 'false';
-                    if (viewButton.dataset.v7RecordsView && typeof data?.scrollToHealthView === 'function') {
+                    if (typeof data?.scrollToHealthView === 'function') {
                         data.scrollToHealthView(next);
                     } else {
                         if (host?.location && host.location.hash !== `#/records/${next}`) {
@@ -457,6 +462,14 @@ export const recordsFeature = Object.freeze({
             }
             scheduleEnhance();
         });
+        // The legacy renderer keeps its fallback until the V7 nav exists and has a handler.
+        if (root.querySelector && root.ownerDocument?.createElement) {
+            const tab = isRecordsOverviewRoute(host, root) ? 'overview' : resolveRecordsView(data);
+            const subnav = ensureRecordsSubnav(root, tab);
+            if (subnav.parentElement === root) root.dataset.v7RecordsNavReady = 'true';
+        }
+        data?.renderRecordsPage?.();
+        enhanceRecords(root, data, host);
         if (typeof host?.addEventListener === 'function') {
             scope.listen(host, 'hashchange', scheduleEnhance);
             scope.listen(host, 'rehab:subroute', () => enhanceRecords(root, data, host));
@@ -471,14 +484,6 @@ export const recordsFeature = Object.freeze({
             if (enhanceFrame) cancelFrame?.call(host, enhanceFrame);
             enhanceFrame = 0;
         });
-
-        return () => {
-            cancelRecordsChartRuntime(data, root, host);
-            host.clearTimeout?.(data?._healthDeckScrollTimer);
-            if (data) data._healthDeckScrollTimer = 0;
-            clearEnhancements(root);
-            root.dataset.v7Mounted = 'false';
-        };
     },
     update({ context }) {
         const root = context.document?.getElementById?.('records');

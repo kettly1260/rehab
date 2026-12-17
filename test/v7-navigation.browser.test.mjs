@@ -88,6 +88,7 @@ async function geometry(page) {
             opacity: navStyle.opacity,
             pointerEvents: navStyle.pointerEvents,
             indicatorBg: indicatorStyle.backgroundColor,
+            indicatorShadow: indicatorStyle.boxShadow,
             interacting: indicator.dataset.v7Interacting || '',
             index: nav.style.getPropertyValue('--v7-nav-index'),
             iconDisplays: icons.map((icon) => getComputedStyle(icon).display),
@@ -102,12 +103,14 @@ test('V7 bottom navigation matches compact reference geometry and interaction st
     const pw = loadPlaywright();
     const { browser } = await launchAuditBrowser(pw.chromium);
     try {
-        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
         const page = await context.newPage();
         const errors = [];
         page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
         await page.goto(`${http.base}/index.html#/today`, { waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'today', null, { timeout: 45000 });
+        assert.equal(await page.locator('.nav-item .nav-indicator').count(), 0);
+        assert.equal(await page.locator('.v7-bottom-nav__indicator').count(), 1);
 
         const initial = await geometry(page);
         assert.ok(initial);
@@ -162,6 +165,28 @@ test('V7 bottom navigation matches compact reference geometry and interaction st
         await active.dispatchEvent('pointercancel', { pointerId: 17, clientX: 50, clientY: 820, bubbles: true });
         const cancelled = await geometry(page);
         assert.equal(cancelled.interacting, 'false');
+        assert.notEqual(pressed.indicatorShadow, cancelled.indicatorShadow, 'full-mode press shadow must remain visible');
+
+        const moveCost = await active.evaluate((button) => {
+            const indicator = /** @type {HTMLElement} */ (document.querySelector('.v7-bottom-nav__indicator'));
+            let rectReads = 0;
+            const originalRect = indicator.getBoundingClientRect;
+            indicator.getBoundingClientRect = () => { rectReads++; return originalRect.call(indicator); };
+            const pointer = (type, x) => button.dispatchEvent(new PointerEvent(type, {
+                pointerId: 18, pointerType: 'touch', clientX: x, clientY: 820, bubbles: true
+            }));
+            try {
+                pointer('pointerdown', 40);
+                for (let i = 0; i < 60; i++) pointer('pointermove', 41 + i);
+                pointer('pointerup', 101);
+                return {
+                    rectReads,
+                    x: indicator.style.getPropertyValue('--v7-liquid-x'),
+                    y: indicator.style.getPropertyValue('--v7-liquid-y')
+                };
+            } finally { indicator.getBoundingClientRect = originalRect; }
+        });
+        assert.deepEqual(moveCost, { rectReads: 0, x: '', y: '' });
 
         const keyboard = await page.evaluate(() => {
             document.documentElement.dataset.v7Keyboard = 'visible';

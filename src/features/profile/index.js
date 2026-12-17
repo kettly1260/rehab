@@ -12,7 +12,6 @@ const PROFILE_VIEW_TITLES = Object.freeze({
 const PROFILE_SURFACE_SELECTORS = [
     '#profileContent > *',
     '#profileSettings > .sync-card',
-    '.profile-hero',
     '.v7-profile-card',
     '.health-profile-card',
     '.routine-tool',
@@ -196,8 +195,6 @@ function renderProfileHome(root, data, view) {
 
 function syncProfileTopBar(root, view) {
     if (!root?.querySelector || !root?.ownerDocument?.createElement) return;
-    root.querySelectorAll('#profileContent > .profile-v6-back-row, #profileSettings > .profile-v6-back-row')
-        .forEach((row) => row.remove());
     const barLeading = root.querySelector('.md-top-app-bar .bar-leading');
     const title = barLeading?.querySelector('.app-title');
     const nextTitle = PROFILE_VIEW_TITLES[view] || '我的';
@@ -234,9 +231,6 @@ function enhanceProfile(root, data) {
     root.querySelectorAll(PROFILE_SURFACE_SELECTORS).forEach((element) => {
         element.classList.add('v7-profile-surface');
     });
-    root.querySelectorAll('.setting-list').forEach((element) => element.classList.add('v7-profile-setting-list'));
-    root.querySelectorAll('.setting-row').forEach((element) => element.classList.add('v7-profile-setting-row'));
-    root.querySelectorAll('.profile-v6-back-row').forEach((element) => element.classList.add('v7-profile-back-row'));
     root.querySelectorAll('.library-segment, .library-segmented').forEach((element) => element.classList.add('v7-profile-segmented'));
     root.querySelectorAll('[data-library-view]').forEach((element) => element.classList.add('v7-profile-segment'));
     root.querySelectorAll('.md-btn-filled, .profile-edit-btn, .pvf-check').forEach((element) => {
@@ -248,13 +242,11 @@ function enhanceProfile(root, data) {
 function clearProfileEnhancements(root) {
     root.classList.remove('v7-page-mounted', 'v7-feature-profile');
     delete root.dataset.v7ProfileView;
+    root.querySelector?.('#profileOverview > .v7-profile-home')?.remove();
     root.querySelector?.('.v7-profile-top-back')?.remove();
     const title = root.querySelector?.('.md-top-app-bar .app-title');
     if (title && title.textContent !== '我的') title.textContent = '我的';
     root.querySelectorAll('.v7-profile-surface').forEach((element) => element.classList.remove('v7-profile-surface'));
-    root.querySelectorAll('.v7-profile-setting-list').forEach((element) => element.classList.remove('v7-profile-setting-list'));
-    root.querySelectorAll('.v7-profile-setting-row').forEach((element) => element.classList.remove('v7-profile-setting-row'));
-    root.querySelectorAll('.v7-profile-back-row').forEach((element) => element.classList.remove('v7-profile-back-row'));
     root.querySelectorAll('.v7-profile-segmented').forEach((element) => element.classList.remove('v7-profile-segmented'));
     root.querySelectorAll('.v7-profile-segment').forEach((element) => element.classList.remove('v7-profile-segment'));
     root.querySelectorAll('.v7-profile-primary-control').forEach((element) => element.classList.remove('v7-profile-primary-control'));
@@ -272,6 +264,28 @@ function clearProfileRuntime(data, host) {
     data?.resetProfileSwipe?.();
 }
 
+function releaseProfileChrome(root, data, host, restoreFallback = false) {
+    if (root.dataset.v7Mounted !== 'true') return;
+    // Release ownership before rendering a fallback, including when called
+    // synchronously from the legacy subroute event.
+    root.dataset.v7Mounted = 'false';
+    clearProfileRuntime(data, host);
+    clearProfileEnhancements(root);
+    if (restoreFallback) {
+        try { data?.renderProfilePage?.(); }
+        catch (error) { host.errorBus?.report?.('profile.fallback', error); }
+    }
+}
+
+function enhanceMountedProfile(root, data, host) {
+    if (root.dataset.v7Mounted !== 'true') return;
+    try { enhanceProfile(root, data); }
+    catch (error) {
+        releaseProfileChrome(root, data, host, true);
+        host.errorBus?.report?.('profile.enhance', error);
+    }
+}
+
 export const profileFeature = Object.freeze({
     id: 'profile',
     mount({ context, scope }) {
@@ -283,45 +297,50 @@ export const profileFeature = Object.freeze({
         const requestFrame = host.requestAnimationFrame || ((callback) => host.setTimeout?.(callback, 16));
         const cancelFrame = host.cancelAnimationFrame || host.clearTimeout;
         const scheduleEnhance = () => {
-            if (enhanceFrame || scope.disposed) return;
+            if (enhanceFrame || scope.disposed || root.dataset.v7Mounted !== 'true') return;
             enhanceFrame = requestFrame.call(host, () => {
                 enhanceFrame = 0;
-                if (!scope.disposed) enhanceProfile(root, data);
+                if (!scope.disposed) enhanceMountedProfile(root, data, host);
             });
         };
 
-        root.classList.add('v7-page-shell', 'v7-page-mounted');
-        root.dataset.v7Feature = 'profile';
         root.dataset.v7Mounted = 'true';
-        data?.renderProfilePage?.();
-        enhanceProfile(root, data);
-
-        scope.listen(root, 'click', scheduleEnhance);
-        scope.listen(root, 'input', scheduleEnhance);
-        scope.listen(host, 'profile:updated', scheduleEnhance);
-        scope.listen(host, 'rehab:subroute', () => enhanceProfile(root, data));
-        const Observer = host.MutationObserver;
-        if (Observer) {
-            const observer = new Observer(scheduleEnhance);
-            scope.observe(observer, root, { childList: true, subtree: true });
-        }
-        scope.raf(() => {
-            if (scope.disposed) return;
-            data?.syncExperimentSettingsUi?.();
-            data?.refreshSwCacheName?.();
-            data?.syncRoutineSubpageNav?.(resolveProfileView(data));
+        try {
+            root.classList.add('v7-page-shell', 'v7-page-mounted');
+            root.dataset.v7Feature = 'profile';
+            // The initial route may already have rendered its legacy fallback.
+            // Remove those rows once on takeover, not after every subroute render.
+            root.querySelectorAll('#profileContent > .profile-v6-back-row, #profileSettings > .profile-v6-back-row')
+                .forEach((row) => row.remove());
+            data?.renderProfilePage?.();
             enhanceProfile(root, data);
-        });
-        scope.add(() => {
-            if (enhanceFrame) cancelFrame?.call(host, enhanceFrame);
-            enhanceFrame = 0;
-        });
 
-        return () => {
-            clearProfileRuntime(data, host);
-            clearProfileEnhancements(root);
-            root.dataset.v7Mounted = 'false';
-        };
+            scope.listen(root, 'click', scheduleEnhance);
+            scope.listen(root, 'input', scheduleEnhance);
+            scope.listen(host, 'profile:updated', scheduleEnhance);
+            scope.listen(host, 'rehab:subroute', () => enhanceMountedProfile(root, data, host));
+            const Observer = host.MutationObserver;
+            if (Observer) {
+                const observer = new Observer(scheduleEnhance);
+                scope.observe(observer, root, { childList: true, subtree: true });
+            }
+            scope.raf(() => {
+                if (scope.disposed || root.dataset.v7Mounted !== 'true') return;
+                data?.syncExperimentSettingsUi?.();
+                data?.refreshSwCacheName?.();
+                data?.syncRoutineSubpageNav?.(resolveProfileView(data));
+                enhanceMountedProfile(root, data, host);
+            });
+            scope.add(() => {
+                if (enhanceFrame) cancelFrame?.call(host, enhanceFrame);
+                enhanceFrame = 0;
+            });
+        } catch (error) {
+            releaseProfileChrome(root, data, host, true);
+            throw error;
+        }
+
+        return () => releaseProfileChrome(root, data, host, root.classList.contains?.('active'));
     },
     update({ context }) {
         const root = context.document?.getElementById?.('profile');
@@ -329,6 +348,6 @@ export const profileFeature = Object.freeze({
         const host = context.document?.defaultView || globalThis;
         const data = context.legacy?.getData?.() || host.data;
         data?.renderProfilePage?.();
-        enhanceProfile(root, data);
+        enhanceMountedProfile(root, data, host);
     }
 });

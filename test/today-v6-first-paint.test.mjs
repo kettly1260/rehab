@@ -115,7 +115,7 @@ test('data-views Today first paint does not fall back to legacy record overview'
     assert.doesNotMatch(renderToday, /renderRecordOverview/);
     assert.doesNotMatch(renderToday, /renderRecordQuickActions/);
     assert.match(renderToday, /renderPlanTodaySection/);
-    assert.match(renderToday, /renderTodayActionDock/);
+    assert.match(renderToday, /if \(!v7\) ctx\.renderTodayLegacyPanels/);
 });
 
 test('today enhancement loads plan-ui without a full data.render(today) generation switch', () => {
@@ -209,13 +209,27 @@ test('first-paint renderer identity stays on core after plan-ui loads and refres
 });
 
 test('full lifecycle: core first paint, plan-ui enhance, re-render stay V6 without ensureTodayPlan or legacy', () => {
+    const aiSlot = {
+        innerHTML: '',
+        dataset: {},
+        removeAttribute() {},
+        querySelector(selector) {
+            if (selector.includes('.today-ai-reminder') && this.innerHTML.includes('today-ai-reminder')) return {};
+            if (selector === '.today-shell-skeleton' && this.innerHTML.includes('today-shell-skeleton')) {
+                return { remove: () => { this.innerHTML = ''; } };
+            }
+            return null;
+        },
+        insertAdjacentHTML(_position, html) { this.innerHTML = html + this.innerHTML; }
+    };
     const slots = {
         todayOverview: { innerHTML: '', dataset: {}, removeAttribute() {} },
         todayQuickActions: { innerHTML: '', dataset: {}, removeAttribute() {} },
         todayPlanStatus: { innerHTML: '', dataset: {}, removeAttribute() {} },
         todayDietStatus: { innerHTML: '', dataset: {}, removeAttribute() {} },
         todayTimeline: { innerHTML: '', dataset: {}, removeAttribute() {} },
-        todayAiCard: { innerHTML: '', dataset: {}, removeAttribute() {} }
+        todayActivityLog: { innerHTML: '' },
+        todayAiCard: aiSlot
     };
     let ensureCount = 0;
     let legacyCount = 0;
@@ -288,7 +302,6 @@ test('full lifecycle: core first paint, plan-ui enhance, re-render stay V6 witho
         ensureTodayPlan() { ensureCount += 1; return null; },
         renderRecordOverview() { legacyCount += 1; return '<div class="record-overview-card">legacy</div>'; },
         renderTodayTimeline() { return '<div class="timeline">timeline-ready</div>'; },
-        renderTodayAiReminder() { return '<div class="ai">ai-ready</div>'; },
         bindPlanQuickRepeat() {
             if (this._planQuickRepeatBound) return;
             this._planQuickRepeatBound = true;
@@ -321,6 +334,9 @@ test('full lifecycle: core first paint, plan-ui enhance, re-render stay V6 witho
     assert.equal(ensureCount, 0);
     assert.equal(legacyCount, 0);
     assert.equal(data.db.dailyPlans.length, 0);
+    assert.match(slots.todayActivityLog.innerHTML, /timeline-ready/);
+    assert.doesNotMatch(slots.todayAiCard.innerHTML, /timeline-ready/);
+    assert.match(slots.todayAiCard.innerHTML, /AI 提醒加载中/);
     const heroAfterFirst = slots.todayOverview.innerHTML;
     const writesAfterFirst = { overview: overviewWrites, plan: planWrites, diet: dietWrites };
 
@@ -342,8 +358,9 @@ test('full lifecycle: core first paint, plan-ui enhance, re-render stay V6 witho
     assert.equal(planWrites, writesAfterFirst.plan, 'enhance must not rewrite plan slot');
     assert.equal(dietWrites, writesAfterFirst.diet, 'enhance must not rewrite diet slot');
     assert.match(slots.todayTimeline.innerHTML, /训练完成趋势/);
-    assert.match(slots.todayAiCard.innerHTML, /timeline-ready/);
-    assert.match(slots.todayAiCard.innerHTML, /ai-ready|今日 AI|AI 建议|psychology/);
+    assert.match(slots.todayActivityLog.innerHTML, /timeline-ready/);
+    assert.doesNotMatch(slots.todayAiCard.innerHTML, /timeline-ready|AI 提醒加载中/);
+    assert.equal(slots.todayAiCard.innerHTML.match(/今日 AI 提醒/g)?.length, 1);
     assert.equal(data._bound, 1, 'bindPlanQuickRepeat must be idempotent across double enhance');
 
     // Normal re-render after enhancement still uses core V6 path.

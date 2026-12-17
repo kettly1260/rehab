@@ -110,6 +110,17 @@
         };
     }
 
+    function legacyTodaySlot(id, after) {
+        const existing = document.getElementById(id);
+        if (existing) return existing;
+        const anchor = document.getElementById(after);
+        if (!anchor?.after || !document.createElement) return null;
+        const el = document.createElement('div');
+        el.id = id;
+        anchor.after(el);
+        return el;
+    }
+
     window.dataTodayViewCore = {
         getTodayDailyPlans(date) {
             return readTodayPlans(this, date ?? todayKey(this));
@@ -208,6 +219,14 @@
 
         renderTodayActionDock() {
             return `<section class="today-quick-section"><div class="sect-head"><span class="t">快捷记录</span></div><div class="quick-dock"><button class="record-quick-btn" type="button" data-q="weight" onclick="data.openWeightModal()"><span class="material-symbols-rounded">monitor_weight</span><span>记体重</span></button><button class="record-quick-btn" type="button" data-q="diet" onclick="data.openDietModal()"><span class="material-symbols-rounded">restaurant</span><span>记饮食</span></button><button class="record-quick-btn" type="button" data-q="cardio" onclick="data.openExerciseModal()"><span class="material-symbols-rounded">fitness_center</span><span>记运动</span></button><button class="record-quick-btn record-quick-btn-ai context-ai-btn" type="button" data-q="ai" data-ai-ctx="today" data-ai-idx="0"><span class="material-symbols-rounded">psychology</span><span>问 AI</span></button></div></section>`;
+        },
+
+        renderTodayLegacyPanels(fill) {
+            const dock = legacyTodaySlot('todayQuickActions', 'todayOverview');
+            // Static actions stay mounted to preserve focus and the busy button state.
+            if (dock && dock.dataset?.todayShell !== 'ready') fill(dock, this.renderTodayActionDock(), 'todayQuickActions');
+            const diet = legacyTodaySlot('todayDietStatus', 'todayPlanStatus');
+            if (diet) fill(diet, this.renderTodayV6DietCard(), 'todayDietStatus');
         },
 
         renderTodayCompletionTrend() {

@@ -1,5 +1,9 @@
 // @ts-nocheck
 (function () {
+    function renderLegacyProfileBackRow(title) {
+        return `<div class="profile-v6-back-row"><button class="profile-v6-back-btn" onclick="data.backToProfileHome?.()" type="button" aria-label="返回"><span class="material-symbols-rounded">arrow_back</span></button><strong class="profile-v6-back-title">${title}</strong></div>`;
+    }
+
     window.dataRoutineLibrary = {
         _textPromptModal({
             title,
@@ -633,6 +637,7 @@
         },
 
         renderProfilePage() {
+            const v7OwnsChrome = document.getElementById('profile')?.dataset?.v7Mounted === 'true';
             const overview = document.getElementById('profileOverview');
             const content = document.getElementById('profileContent');
             const settings = document.getElementById('profileSettings');
@@ -643,10 +648,12 @@
             this._routineSwipeDirection = '';
 
             if (overview) {
-                overview.innerHTML =
-                    view === 'home'
-                        ? this.renderProfileIdentityCard() + this.renderProfileV6Cards()
-                        : '';
+                // The mounted V7 feature owns the home markup and its UI state.
+                if (view !== 'home') {
+                    if (overview.hasChildNodes()) overview.replaceChildren();
+                } else if (!v7OwnsChrome) {
+                    overview.innerHTML = this.renderProfileIdentityCard() + this.renderProfileV6Cards();
+                }
                 overview.classList.toggle('hidden', view !== 'home');
                 if (view === 'home') {
                     Promise.resolve().then(() => this.refreshSwCacheName?.());
@@ -672,10 +679,10 @@
             content.classList.toggle('hidden', !showContent);
             if (showContent) {
                 const pageTitle = view === 'weightloss' ? '目标指导' : '方案 / 动作库';
-                const backBtn = `<div class="profile-v6-back-row"><button class="profile-v6-back-btn" onclick="data.backToProfileHome?.()" type="button" aria-label="返回"><span class="material-symbols-rounded">arrow_back</span></button><strong class="profile-v6-back-title">${pageTitle}</strong></div>`;
+                const backRow = v7OwnsChrome ? '' : renderLegacyProfileBackRow(pageTitle);
                 if (view === 'library') {
                     content.innerHTML =
-                        backBtn +
+                        backRow +
                         (this.renderPlanEquipmentCard?.() || '') +
                         this.renderLibrarySegment() +
                         this.renderLibraryDeck();
@@ -686,14 +693,15 @@
                         this.updateLibrarySwipeEffects?.();
                     });
                 } else if (view === 'weightloss') {
-                    content.innerHTML = backBtn + this.renderWeightLossPlanCard();
+                    content.innerHTML = backRow + this.renderWeightLossPlanCard();
                 }
             }
             if (showSettings) {
-                const settingTitle =
-                    view === 'ai' ? 'AI 设置' : view === 'sync' ? '云端同步' : '实验功能';
-                const backBtn = `<div class="profile-v6-back-row"><button class="profile-v6-back-btn" onclick="data.backToProfileHome?.()" type="button" aria-label="返回"><span class="material-symbols-rounded">arrow_back</span></button><strong class="profile-v6-back-title">${settingTitle}</strong></div>`;
-                settings.insertAdjacentHTML('afterbegin', backBtn);
+                if (!v7OwnsChrome) {
+                    const settingTitle =
+                        view === 'ai' ? 'AI 设置' : view === 'sync' ? '云端同步' : '实验功能';
+                    settings.insertAdjacentHTML('afterbegin', renderLegacyProfileBackRow(settingTitle));
+                }
                 this.syncExperimentSettingsUi?.();
             }
             clearTimeout(this._routineViewAnimationTimer);

@@ -60,7 +60,6 @@
     cursor: pointer;
 }
 
-.rehab-v7-shell .v7-bottom-nav .nav-item .nav-indicator,
 .rehab-v7-shell .v7-bottom-nav .nav-item .ripple {
     display: none !important;
 }

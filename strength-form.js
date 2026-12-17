@@ -18,27 +18,31 @@
     };
 
     function byId(id) { return document.getElementById(id); }
-    function ensureHelper(field, text) {
-        if (!field) return;
-        let helper = field.querySelector('.md-field-helper');
-        if (!helper) {
-            helper = document.createElement('small');
-            helper.className = 'md-field-helper';
-            field.appendChild(helper);
+    function prepareFreeItem(fields, itemId) {
+        const { data, workout, cardio, trainingRuntime, trainingDosePure: dose } = window;
+        if (!dose) return null;
+        if (data.activeRun || workout?.isPlaying || workout?._isStarting || cardio?.isRunning || cardio?._isStarting ||
+            trainingRuntime?.hasActiveSession?.() || byId('workout')?.dataset.v7WorkoutState === 'resume') {
+            return { error: '请先结束当前训练' };
         }
-        helper.textContent = text || '';
-        helper.classList.toggle('hidden', !text);
+        const { sets, reps, work, repRest, actionRest, groupRest } = fields;
+        // Bound scalar form input before expanding it into DoseV2 sets.
+        const phases = sets * Math.max(1, reps) * (fields.isAlt ? 4 : 2) + 2;
+        const cap = dose.MAX_COMPILE_PHASES_HARD_CAP;
+        if (phases > Math.min(cap, Number(data.db.rehabPolicy?.maxPhases) || cap)) {
+            return { error: '组数或次数过大，请拆分训练' };
+        }
+        return {
+            item: dose.createWorkoutItem({ ...fields, itemId, ...(work > 0 && reps === 0 ? { mode: 'timed-set' } : {}) }),
+            form: { sets, reps, work, repRest, actionRest, groupRest }
+        };
     }
 
     function applyMutualState() {
-        const reps = byId('reps');
-        const work = byId('work');
-        const repsField = reps?.closest('.md-field');
-        const workField = work?.closest('.md-field');
-        if (work) work.disabled = false;
-        if (reps) reps.disabled = false;
-        ensureHelper(workField, '');
-        ensureHelper(repsField, '');
+        for (const id of ['reps', 'work']) {
+            const input = byId(id);
+            if (input) input.disabled = false;
+        }
     }
 
     function fillDefaults() {
@@ -76,5 +80,5 @@
         byId('actionPhase')?.addEventListener('change', applyPhaseSuggestion);
     }
 
-    window.strengthForm = { init, fillDefaults, applyPreset, applyMutualState, _bound: false };
+    window.strengthForm = { init, fillDefaults, applyPreset, applyMutualState, prepareFreeItem, _bound: false };
 })();

@@ -289,7 +289,7 @@ test('UI QuickSheet renders dynamic model-specific levels and Layer 3 custom ove
     };
     root.window = root;
     const pureClean = pureCode.replace(/\bexport\s+(?=const|function)/g, '');
-    const sandbox = { window: root, globalThis: root, document: doc, localStorage: storage, CustomEvent: class {} };
+    const sandbox = { window: root, globalThis: root, document: doc, localStorage: storage, AbortController, CustomEvent: class {} };
     vm.runInNewContext(pureClean, sandbox);
     vm.runInNewContext(uiCode, sandbox);
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createScope } from '../src/app/lifecycle.js';
 
 const featureSource = readFileSync(new URL('../src/features/records/index.js', import.meta.url), 'utf8');
 const cssSource = readFileSync(new URL('../css-src/66-v7-records.css', import.meta.url), 'utf8');
@@ -60,15 +61,12 @@ test('Records feature mount releases chart handlers and timers', async () => {
     root.addEventListener = (type, handler) => listeners.set(type, handler);
     root.removeEventListener = (type) => listeners.delete(type);
     const context = { document, legacy: { getData: () => host.data } };
-    const scope = {
-        disposed: false,
-        listen(target, type, handler) { target.addEventListener(type, handler); return () => target.removeEventListener(type, handler); },
-        observe(observer, target, options) { observer.observe(target, options); return () => observer.disconnect(); },
-        add(disposer) { this.disposer = disposer; return disposer; }
-    };
-    const cleanup = await recordsFeature.mount.call(recordsFeature, { context, scope });
+    const scope = createScope('records', /** @type {any} */ (host));
+    recordsFeature.mount({ context, scope });
     assert.equal(root.dataset.v7Mounted, 'true');
-    cleanup();
+    assert.equal(listeners.has('click'), true);
+    scope.dispose();
     assert.equal(root.dataset.v7Mounted, 'false');
+    assert.equal(listeners.has('click'), false);
     assert.equal(host.data._healthDeckScrollTimer, 0);
 });

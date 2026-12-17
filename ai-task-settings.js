@@ -24,6 +24,7 @@
     const FAVORITES_KEY = 'rehab.ai.modelFavorites.v2';
     const RECENTS_KEY = 'rehab.ai.modelRecents.v1';
     let renderVersion = 0;
+    let disposeQuickSheet;
 
     function text(value) {
         return String(value == null ? '' : value);
@@ -219,10 +220,12 @@
         return ai[method](...args);
     }
 
-    function closeQuickSheet(direct) {
-        if (!direct && root.navStack?.requestClose?.('modal', 'aiModelPickerSheet')) return;
+    function closeQuickSheet(direct, restoreFocus = true) {
+        if (direct !== true && root.navStack?.requestClose?.('modal', 'aiModelPickerSheet')) return true;
+        const dispose = disposeQuickSheet;
+        disposeQuickSheet = null;
         const modal = document.getElementById('aiModelPickerSheet');
-        if (!modal) return true;
+        if (!modal) { dispose?.(false); return true; }
         modal.classList.add('hidden');
         modal.classList.remove('ai-task-quick-sheet');
         modal.classList.remove('advice-model-picker-sheet');
@@ -234,24 +237,26 @@
         if (content) { content.replaceChildren(); content.className = ''; }
         const heading = modal.querySelector('.md-modal-head strong');
         if (heading) heading.textContent = '\u9009\u62e9\u672c\u6b21\u6a21\u578b';
+        dispose?.(restoreFocus);
+        return true;
     }
 
     function openQuickSheet(title, build) {
-        closeQuickSheet(true);
         const modal = document.getElementById('aiModelPickerSheet');
         const body = document.getElementById('aiModelPickerContent');
         const card = modal?.querySelector('.md-modal-sheet-card');
         if (!modal || !body || !card) return;
+        closeQuickSheet(true, false);
         const heading = modal.querySelector('.md-modal-head strong');
         if (heading) heading.textContent = title;
         modal.classList.add('ai-task-quick-sheet');
         card.classList.add('ai-task-quick-card');
         body.className = 'ai-task-quick-body';
-        build(body);
+        disposeQuickSheet = build(body, modal);
         modal.classList.remove('hidden');
         modal.setAttribute('aria-hidden', 'false');
         root.navStack?.open?.('modal', 'aiModelPickerSheet', () => closeQuickSheet(true));
-        modal.querySelector('[data-modal-close]')?.focus();
+        modal.querySelector('[data-modal-close]')?.focus({ preventScroll: true });
     }
 
     function openIncompatibleModelConfirmation(model, onConfirm) {
@@ -426,17 +431,14 @@
         return button;
     }
 
-    function createSelect(label, models, selectedRef, onChange, includeEmpty) {
+    function createSelect(label, models, selectedRef, onChange) {
         const wrap = el('label', 'ai-task-control');
         wrap.append(el('span', 'ai-task-control-label', label));
         const select = el('select', 'ai-task-select');
         const lookup = new Map();
-        if (includeEmpty) {
-            const empty = document.createElement('option');
-            empty.value = '';
-            empty.textContent = '\u4e0d\u4f7f\u7528\u5907\u7528\u6a21\u578b';
-            select.append(empty);
-        }
+        const empty = el('option', '', '\u4e0d\u4f7f\u7528\u5907\u7528\u6a21\u578b');
+        empty.value = '';
+        select.append(empty);
         for (const model of models) {
             const key = modelKey(model);
             if (!key || lookup.has(key)) continue;
@@ -474,7 +476,7 @@
                 checkbox.disabled = !model;
                 if (!model) checkbox.checked = false;
                 save({ ...current, fallbacks: model ? [modelRef(model)] : [], fallbackMode: model ? (current.fallbackMode || 'manual') : 'manual' });
-            }, true);
+            });
             const automatic = el('label', 'ai-task-fallback-toggle');
             const checkbox = document.createElement('input');
             checkbox.type = 'checkbox';
@@ -573,7 +575,7 @@
         return raw || 'auto';
     }
 
-    function openReasoningMenu(route, models, save) {
+    function openReasoningMenu(route, models, save, { trigger = document.activeElement, panel } = {}) {
         const activeRoute = route && typeof route === 'object' ? route : {};
         const current = normalizeReasoningDepth(activeRoute.reasoningDepth);
         let slot = null;
@@ -666,20 +668,28 @@
             slot.replaceChildren(...nodes);
         };
 
-        openQuickSheet('\u63a8\u7406\u5f3a\u5ea6', body => {
+        openQuickSheet('\u63a8\u7406\u5f3a\u5ea6', (body, modal) => {
             slot = el('div', 'ai-reasoning-menu-slot');
             body.append(slot);
             renderSlot();
-            if (typeof root.addEventListener === 'function') {
-                const onAcpRemote = () => {
-                    if (slot && slot.isConnected === false) {
-                        root.removeEventListener?.('acp:remote-state', onAcpRemote);
-                        return;
-                    }
-                    renderSlot();
-                };
-                root.addEventListener('acp:remote-state', onAcpRemote);
+            const scope = new AbortController();
+            const { signal } = scope;
+            root.addEventListener?.('acp:remote-state', renderSlot, { signal });
+            modal.addEventListener('keydown', event => {
+                if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+                event.preventDefault();
+                event.stopPropagation();
+                closeQuickSheet();
+            }, { signal });
+            if (panel && root.data?.isAcpPluginEnabled?.()) {
+                root.ai?._acp?.()?.then(client => {
+                    if (!signal.aborted) client?.enhancePicker?.('reasoning', body, panel, signal);
+                }).catch(error => root.errorBus?.report?.('advice.reasoning-picker', error));
             }
+            return restore => {
+                scope.abort();
+                if (restore && trigger?.isConnected) trigger.focus({ preventScroll: true });
+            };
         });
     }
 
@@ -692,7 +702,9 @@
         button.dataset.label = reasoningTriggerBadgeText(selected);
         button.append(icon(selected.icon || 'psychology'));
         button.setAttribute('aria-label', `\u63a8\u7406\u5f3a\u5ea6\uff1a${selected.label}`);
-        button.addEventListener('click', () => openReasoningMenu(route, models, save));
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.setAttribute('aria-controls', 'aiModelPickerSheet');
+        button.addEventListener('click', () => openReasoningMenu(route, models, save, { trigger: button }));
         return button;
     }
 

@@ -93,7 +93,6 @@ const advicePanel = {
         const volatileAdviceRange = target.adviceRange === 'all' ? 'all' : '';
         target.loadAdviceSettings?.();
         if (volatileAdviceRange) target.adviceRange = volatileAdviceRange;
-        this.listenThemeChanges();
         requestAnimationFrame(() => {
             const retry = document.getElementById('aiRetryMode');
             if (retry) retry.value = this.db?.aiRetryMode || 'versioned';
@@ -171,23 +170,8 @@ const advicePanel = {
         try { lock?.release?.(); } catch {}
     },
 
-    listenThemeChanges() {
-        if (this._themeMediaBound) return;
-        if (window.matchMedia) {
-            const mq = window.matchMedia('(prefers-color-scheme: dark)');
-            this._themeMediaBound = true;
-            mq.addEventListener('change', () => this.applyPickerThemeFromCache());
-        }
-    },
-
     applyPickerThemeFromCache() {
-        try {
-            if (!this._lastVisual) return;
-            const picker = document.querySelector('.advice-model-picker');
-            if (!picker) return;
-            const style = this.adviceModelThemeStyle(this._lastVisual);
-            if (style) picker.setAttribute('style', style);
-        } catch {}
+        this.refreshAdviceModelChip?.();
     },
 
     loadAdviceSettings() {
@@ -1163,7 +1147,7 @@ const advicePanel = {
         const tier = this.escapeHtml(String(visual.cssTier || depth || 'auto').replace(/[^a-z0-9_-]/gi, '-') || 'auto');
         const label = this.escapeHtml(visual.label || '\u63a8\u7406');
         const glyph = this.escapeHtml(visual.icon || 'psychology');
-        return `<button class="advice-reasoning-chip is-${tier}" onclick="window.advicePanel?.openAdviceReasoningPicker?.call(data)" type="button" aria-label="\u63a8\u7406\u5f3a\u5ea6\uff1a${label}" title="\u63a8\u7406\u5f3a\u5ea6\uff1a${label}"><span class="material-symbols-rounded">${glyph}</span></button>`;
+        return `<button class="advice-reasoning-chip is-${tier}" onclick="window.advicePanel?.openAdviceReasoningPicker?.call(data, this)" type="button" aria-label="\u63a8\u7406\u5f3a\u5ea6\uff1a${label}" title="\u63a8\u7406\u5f3a\u5ea6\uff1a${label}"><span class="material-symbols-rounded">${glyph}</span></button>`;
     },
 
     advicePickerTaskId() {
@@ -1218,6 +1202,7 @@ const advicePanel = {
         const modal = document.getElementById('aiModelPickerSheet');
         const content = document.getElementById('aiModelPickerContent');
         if (!modal || !content) return;
+        if (modal.classList.contains('ai-task-quick-sheet')) window.aiTaskSettings?.closeQuickSheet?.(true, false);
         const card = modal.querySelector('.md-modal-sheet-card');
         const heading = modal.querySelector('.md-modal-head strong');
         if (heading) heading.textContent = '\u9009\u62e9\u672c\u6b21\u6a21\u578b';
@@ -1237,6 +1222,9 @@ const advicePanel = {
     closeAdviceModelPicker(direct) {
         if (!direct && window.navStack?.requestClose?.('modal', 'aiModelPickerSheet')) return;
         const modal = document.getElementById('aiModelPickerSheet');
+        if (modal?.classList.contains('ai-task-quick-sheet') && window.aiTaskSettings?.closeQuickSheet) {
+            return window.aiTaskSettings.closeQuickSheet(true);
+        }
         modal?.classList.add('hidden');
         modal?.classList.remove('advice-model-picker-sheet');
         modal?.setAttribute('aria-hidden', 'true');
@@ -1398,7 +1386,7 @@ const advicePanel = {
         });
     },
 
-    openAdviceReasoningPicker() {
+    openAdviceReasoningPicker(trigger) {
         const taskId = this.advicePickerTaskId();
         const route = ai.getTaskRoute?.(taskId) || {};
         const effective = ai.resolveTaskConfig?.(taskId) || {};
@@ -1407,15 +1395,13 @@ const advicePanel = {
             primary: route.primary || (effective.profileId && effective.model ? { profileId: effective.profileId, modelId: effective.model } : null)
         };
         const models = (typeof ai.listSelectableModels === 'function' ? ai.listSelectableModels(taskId) : null) || ai.models || [];
-        window.aiTaskSettings?.openReasoningMenu?.(menuRoute, models, next => this.setAdviceReasoningDepth(next.reasoningDepth));
-        if (window.data?.isAcpPluginEnabled?.()) ai._acp?.().then?.(c => c?.enhancePicker?.('reasoning', document.getElementById('aiModelPickerContent'), this));
+        window.aiTaskSettings?.openReasoningMenu?.(menuRoute, models, next => this.setAdviceReasoningDepth(next.reasoningDepth), { trigger, panel: this });
     },
 
     setAdviceReasoningDepth(depth = 'auto') {
         const taskId = this.advicePickerTaskId();
         const current = ai.getTaskRoute?.(taskId) || {};
         Promise.resolve(ai.setTaskRoute?.(taskId, { ...current, reasoningDepth: depth })).then(() => {
-            this.closeAdviceModelPicker?.();
             this.refreshAdviceModelChip?.();
             this.rerenderAdvicePanel?.();
         });
@@ -3153,15 +3139,12 @@ const advicePanel = {
         let previewEvidence = null;
         if (ctxOpen) {
             try {
-                let currentPrompt = '';
-                const inputEl = typeof document !== 'undefined' ? (document.getElementById('advicePrompt') || document.getElementById('adviceEditPrompt')) : null;
-                if (inputEl && typeof inputEl.value === 'string') currentPrompt = inputEl.value.trim();
-                else if (typeof this._adviceDraft === 'string') currentPrompt = this._adviceDraft.trim();
-                const activeModel = this.resolveAdviceTaskModel ? this.resolveAdviceTaskModel() : (typeof ai !== 'undefined' ? (ai.resolveTaskConfig ? ai.resolveTaskConfig(this.advicePickerTaskId?.() || 'advice.chat')?.model : ai.cfg?.model) : (this.adviceModel !== '__current__' ? this.adviceModel : ''));
-                previewEvidence = typeof this.getAdviceContextEvidence === 'function' ? this.getAdviceContextEvidence({ prompt: currentPrompt, model: activeModel }) : null;
-            } catch (e) {
-                previewEvidence = null;
-            }
+                const doc = window.document;
+                const input = doc?.getElementById('advicePrompt') || doc?.getElementById('adviceEditPrompt');
+                const draft = typeof input?.value === 'string' ? input.value : this._adviceDraft;
+                const model = (this.resolveAdviceTaskModel || advicePanel.resolveAdviceTaskModel).call(this);
+                previewEvidence = this.getAdviceContextEvidence?.({ prompt: typeof draft === 'string' ? draft.trim() : '', model });
+            } catch { /* The preview is optional. */ }
         }
         return `
             <div class="advice-filter-row">
@@ -3220,6 +3203,7 @@ const advicePanel = {
     },
 
     renderAdvicePanel() {
+        const isV7 = window.document?.documentElement?.classList.contains('rehab-v7-shell');
         const messages = this.activeRecords(this.db.health.aiAdviceChat || []);
         const visibleMessages = this.visibleAdviceMessages(messages);
         const emptyHtml = this.renderAdviceMessages([], 0);
@@ -3236,13 +3220,13 @@ const advicePanel = {
 
         const macros = this.todayMacros?.() || { pro: 0, carb: 0, fat: 0 };
         const sorted = this.sortedWeights?.() || [];
-        const latest = sorted.length ? sorted[sorted.length - 1] : null;
+        const latest = sorted[sorted.length - 1];
         const bodyWeight = latest ? Number(latest.weight) : 0;
         const dailyPlans = this.db?.dailyPlans || [];
         const history = this.db?.history || [];
         const exerciseLogs = this.db?.health?.exerciseLogs || [];
         const today = typeof this.logicalDateKey === 'function' ? this.logicalDateKey() : (this.dateKey ? this.dateKey(new Date()) : new Date().toISOString().slice(0, 10));
-        const weekDeficit = this.buildPlanAnalytics?.().metrics?.weekDeficit;
+        const analytics = this.buildPlanAnalytics?.() || {};
         const dietGoal = this.db?.health?.dietGoal || {};
         const todayFoods = typeof this.todayFoodLogs === 'function'
             ? this.todayFoodLogs()
@@ -3251,15 +3235,13 @@ const advicePanel = {
 
         const diagCtx = {
             macros, bodyWeight, goalType,
-            dailyPlans, history, exerciseLogs, today, weekDeficit,
+            dailyPlans, history, exerciseLogs, today, weekDeficit: analytics.metrics?.weekDeficit,
             weights: sorted,
             foodRecordCount,
             dietGoal
         };
         const diag = this.diagnoseInsight?.(diagCtx) || null;
-        const analytics = this.buildPlanAnalytics?.() || {};
         const insightCtx = { ...analytics, diag, expanded: !!this._aiInsightExpanded };
-        diagCtx.diag = diag;
         this._lastInsightCtx = { ...insightCtx };
 
         const insightHeader = this.renderInsightHeader?.(insightCtx) || '';
@@ -3277,12 +3259,12 @@ const advicePanel = {
             <div class="advice-v6-filter-bar">${this.renderAdviceFilterControls()}</div>
             <div class="sect-head"><span class="t">对话</span><button class="a" onclick="data.clearAdviceChat?.()" type="button">清空</button></div>
             <div class="ai-msg-list advice-v6-chat-list" data-advice-virtual-list="true">${virtualShell}</div>
-            <nav class="advice-scroll-rail" aria-label="对话快速跳转">
+            ${isV7 ? '' : `<nav class="advice-scroll-rail" aria-label="对话快速跳转">
                 <button class="advice-rail-btn" onclick="data.scrollAdviceToTop()" type="button" aria-label="跳到最顶端" title="跳到最顶端"><span class="material-symbols-rounded">vertical_align_top</span></button>
                 <button class="advice-rail-btn advice-rail-step" onclick="data.scrollAdviceToPrevBubble()" type="button" aria-label="上一段对话" title="上一段对话"><span class="material-symbols-rounded">expand_less</span></button>
                 <button class="advice-rail-btn advice-rail-step" onclick="data.scrollAdviceToNextBubble()" type="button" aria-label="下一段对话" title="下一段对话"><span class="material-symbols-rounded">expand_more</span></button>
                 <button class="advice-rail-btn" onclick="data.scrollAdviceToBottom()" type="button" aria-label="跳到最下端" title="跳到最下端"><span class="material-symbols-rounded">vertical_align_bottom</span></button>
-            </nav>
+            </nav>`}
             <button id="adviceNewMessageBtn" class="advice-new-message-btn hidden" onclick="data.jumpAdviceToLatest()" type="button" aria-hidden="true">↓ 新消息</button>
             <details class="glass-card advice-v6-suggestions-card"${messages.length ? '' : ' open'}>
                 <summary>快速建议</summary>
@@ -3292,7 +3274,7 @@ const advicePanel = {
                 ${this.renderAdviceAttachmentChips?.() || ''}
                 <div class="ai-input">
                     ${this.renderAdviceAttachmentInputs?.() || ''}
-                    ${this.renderAdviceModelChip()}
+                    ${isV7 ? '' : this.renderAdviceModelChip()}
                     ${advicePanel.renderAdviceReasoningChip.call(this)}
                     ${this.renderAdviceAttachmentControls?.() || ''}
                     <textarea id="advicePrompt" class="advice-composer-input" rows="1" placeholder="问 AI 关于训练 / 饮食..." aria-label="向 AI 提问" oninput="data.onAdvicePromptInput(this)" onkeydown="data.onAdvicePromptKeydown(event)">${draft}</textarea>

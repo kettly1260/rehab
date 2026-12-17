@@ -1,7 +1,7 @@
 # css overlap report
 # real-conflict threshold: 220
 
-## REAL CONFLICTS (same selector + same property, different value): 220
+## REAL CONFLICTS (same selector + same property, different value): 216
 *
   files: 02-base.css, 36-responsive.css, 50-v6-ui.css, 40-a11y.css
     animation-duration: 1ms !important | 0.001ms !important (36-responsive.css / 50-v6-ui.css / 40-a11y.css)
@@ -840,10 +840,6 @@ to
   files: 49-plan.css
     grid-template-columns: repeat(2, minmax(0, 1fr)) | 1fr 1fr (49-plan.css / 49-plan.css)
 
-.plan-feedback-grid
-  files: 49-plan.css, 49-plan-ai.css
-    grid-template-columns: repeat(3, minmax(0, 1fr)) | repeat(5, minmax(0, 1fr)) (49-plan.css / 49-plan-ai.css)
-
 .plan-ai-chip-row
   files: 49-plan.css, 49-plan-ai.css
     display: grid | flex (49-plan.css / 49-plan-ai.css)
@@ -873,11 +869,6 @@ to
 .plan-task-actions .md-icon-btn
   files: 49-plan.css
     width: 40px | 36px (49-plan.css / 49-plan.css)
-
-.plan-equipment-chip
-  files: 49-plan.css
-    gap: 6px | 8px (49-plan.css / 49-plan.css)
-    min-height: 40px | 52px (49-plan.css / 49-plan.css)
 
 .plan-pref-grid .md-field select
   files: 49-plan.css
@@ -1050,21 +1041,6 @@ to
   files: 66-v7-records.css
     min-height: 4.75rem | 6.5rem (66-v7-records.css / 66-v7-records.css)
     padding: var(--v7-space-4) 0 var(--v7-space-3) | 1.25rem 0 0.75rem (66-v7-records.css / 66-v7-records.css)
-
-.rehab-v7-shell #records .v7-records-segmented
-  files: 66-v7-records.css
-    top: 0 | 0.25rem (66-v7-records.css / 66-v7-records.css)
-    grid-template-columns: repeat(4, minmax(0, 1fr)) | repeat(5, minmax(0, 1fr)) (66-v7-records.css / 66-v7-records.css)
-    gap: var(--v7-space-1) | 0.25rem (66-v7-records.css / 66-v7-records.css)
-    margin: 0 0 var(--v7-space-4) | 0 0 0.875rem (66-v7-records.css / 66-v7-records.css)
-    padding: var(--v7-space-1) | 0.25rem (66-v7-records.css / 66-v7-records.css)
-    border-radius: var(--v7-radius-lg) | var(--v7-radius-pill) (66-v7-records.css / 66-v7-records.css)
-
-.rehab-v7-shell #records .v7-records-segment
-  files: 66-v7-records.css
-    min-height: var(--v7-touch-min) | 2.75rem (66-v7-records.css / 66-v7-records.css)
-    padding: var(--v7-space-2) var(--v7-space-1) | 0 0.25rem (66-v7-records.css / 66-v7-records.css)
-    border-radius: var(--v7-radius-md) | var(--v7-radius-pill) (66-v7-records.css / 66-v7-records.css)
 
 .rehab-v7-shell #records .v7-records-card-head button
   files: 66-v7-records.css
@@ -1266,7 +1242,7 @@ to
   files: 67-v7-coach.css
     overflow-x: hidden (67-v7-coach.css / 67-v7-coach.css)
 
-## COMPLEMENTS (same selector, disjoint properties): 202
+## COMPLEMENTS (same selector, disjoint properties): 199
 :root
   files: 01-vars.css, 49-plan.css, 41-m3e-effects.css
 
@@ -1479,9 +1455,6 @@ body.is-paused .fab-play
 
 .model-picker-page
   files: 48-advice-model-picker.css
-
-.plan-progress-ring
-  files: 49-plan.css
 
 .plan-pref-head small
   files: 49-plan.css
@@ -1807,9 +1780,6 @@ body.is-paused .fab-play
 .rehab-v7-shell #records .health-swipe-page
   files: 66-v7-records.css
 
-.rehab-v7-shell #records .record-tab
-  files: 66-v7-records.css
-
 .rehab-v7-shell #records .stat-grid
   files: 66-v7-records.css
 
@@ -1850,9 +1820,6 @@ body.is-paused .fab-play
   files: 66-v7-records.css
 
 .rehab-v7-shell #ai-coach .ai-insight
-  files: 67-v7-coach.css
-
-.rehab-v7-shell #ai-coach .advice-scroll-rail
   files: 67-v7-coach.css
 
 .rehab-v7-shell #profile .profile-stats

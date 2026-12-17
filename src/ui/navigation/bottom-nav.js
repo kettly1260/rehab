@@ -32,16 +32,6 @@ export function createBottomNavigation(options = {}) {
     let movementTimer = null;
     let activePointerId = null;
 
-    const updateIndicatorPointer = (event) => {
-        if (!indicator) return;
-        const rect = indicator.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        const x = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
-        const y = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
-        indicator.style.setProperty('--v7-liquid-x', `${x.toFixed(1)}%`);
-        indicator.style.setProperty('--v7-liquid-y', `${y.toFixed(1)}%`);
-    };
-
     const endPointerInteraction = () => {
         activePointerId = null;
         if (indicator) indicator.dataset.v7Interacting = 'false';
@@ -50,14 +40,10 @@ export function createBottomNavigation(options = {}) {
     const onPointerDown = (event) => {
         const item = event.target?.closest?.('.nav-item');
         if (!item || !nav.contains(item) || !indicator) return;
+        // The nav hides the gradient layer. The visible pressed shadow
+        // only needs this state, not pointer coordinates.
         activePointerId = event.pointerId;
         indicator.dataset.v7Interacting = 'true';
-        updateIndicatorPointer(event);
-    };
-
-    const onPointerMove = (event) => {
-        if (activePointerId !== event.pointerId) return;
-        updateIndicatorPointer(event);
     };
 
     const onPointerEnd = (event) => {
@@ -96,7 +82,6 @@ export function createBottomNavigation(options = {}) {
 
     nav.addEventListener('keydown', onKeyDown);
     nav.addEventListener('pointerdown', onPointerDown, { passive: true });
-    nav.addEventListener('pointermove', onPointerMove, { passive: true });
     nav.addEventListener('pointerup', onPointerEnd, { passive: true });
     nav.addEventListener('pointercancel', onPointerEnd, { passive: true });
     const offMount = events?.on?.('feature:mounted', ({ id }) => update(id)) || (() => {});
@@ -110,7 +95,6 @@ export function createBottomNavigation(options = {}) {
             offMount();
             nav.removeEventListener('keydown', onKeyDown);
             nav.removeEventListener('pointerdown', onPointerDown);
-            nav.removeEventListener('pointermove', onPointerMove);
             nav.removeEventListener('pointerup', onPointerEnd);
             nav.removeEventListener('pointercancel', onPointerEnd);
             indicator?.remove?.();

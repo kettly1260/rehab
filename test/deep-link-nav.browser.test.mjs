@@ -574,12 +574,12 @@ test('P0-2 & P0-3 browser: same-tab hash transitions update DOM and records back
 
             await page.evaluate(() => { window.location.hash = '#/records/weight'; });
             await page.waitForFunction(() => document.querySelector('#records')?.getAttribute('data-v7-records-overview') === 'false'
-                && document.querySelector('#records .record-tab.active')?.getAttribute('data-health-view') === 'weight'
+                && document.querySelector('#records .v7-records-subnav [aria-selected="true"]')?.getAttribute('data-v7-records-tab') === 'weight'
                 && document.querySelector('#records .health-swipe-page')?.getAttribute('data-health-page') === 'weight', null, { timeout: 15000 });
             assert.equal(await page.locator('#records .app-title').textContent(), '体重记录');
 
             await page.evaluate(() => { window.location.hash = '#/records/diet'; });
-            await page.waitForFunction(() => document.querySelector('#records .record-tab.active')?.getAttribute('data-health-view') === 'diet'
+            await page.waitForFunction(() => document.querySelector('#records .v7-records-subnav [aria-selected="true"]')?.getAttribute('data-v7-records-tab') === 'diet'
                 && document.querySelector('#records .health-swipe-page')?.getAttribute('data-health-page') === 'diet', null, { timeout: 15000 });
             assert.equal(await page.evaluate(() => window.location.hash), '#/records/diet');
             assert.equal(await page.locator('#records .app-title').textContent(), '饮食记录');

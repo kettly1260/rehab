@@ -101,7 +101,6 @@ test('V7 Records owns one active subview and releases chart interaction on route
                 actualSets: [{ action: '深蹲', weightKg: 40, reps: 8, rpe: 7 }],
                 updatedAt: 6
             }];
-            window.data.healthView = 'diet';
             window.data.renderRecordsPage();
         });
 
@@ -109,14 +108,16 @@ test('V7 Records owns one active subview and releases chart interaction on route
             active: window.rehabV7?.lifecycle?.activeId,
             view: document.querySelector('#records')?.dataset.v7RecordsView,
             pages: document.querySelectorAll('#records .health-swipe-page').length,
-            tabs: document.querySelectorAll('#records .record-tab').length,
+            tabs: document.querySelectorAll('#records .v7-records-subnav [role="tab"]').length,
+            legacyTabs: document.querySelectorAll('#records .record-tab').length,
             overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
             backdrop: getComputedStyle(document.querySelector('#records .stat-tile')).backdropFilter
         }));
         assert.equal(landing.active, 'records');
         assert.equal(landing.view, 'diet');
-        assert.equal(landing.pages, 1);
-        assert.equal(landing.tabs, 4);
+        assert.equal(landing.pages, 0);
+        assert.equal(landing.tabs, 5);
+        assert.equal(landing.legacyTabs, 0);
         assert.ok(landing.overflow <= 1);
         assert.equal(landing.backdrop, 'none');
 

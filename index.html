@@ -546,7 +546,7 @@
                 </div>
                 <div class="input-card-actions">
                     <button class="md-btn md-btn-filled" onclick="data.addAction()">
-                        <span class="material-symbols-rounded">add</span> &#28155;&#21152;&#21040;&#24403;&#21069;&#35745;&#21010;
+                        <span class="material-symbols-rounded">add</span> 添加到自由训练
                     </button>
                     <button class="md-btn md-btn-tonal input-card-lib-btn" onclick="data.saveCurrentActionToLibrary()" title="&#23384;&#20837;&#21160;&#20316;&#24211;" aria-label="&#23384;&#20837;&#21160;&#20316;&#24211;">
                         <span class="material-symbols-rounded">bookmark_add</span>
@@ -632,10 +632,9 @@
                 <div class="bar-trailing"><div id="syncStatus" class="md-chip"><span class="material-symbols-rounded" style="font-size:14px">cloud_off</span> &#26412;&#22320;</div></div>
             </header>
             <div id="todayOverview"></div>
-            <div id="todayQuickActions"></div>
             <div id="todayPlanStatus"></div>
-            <div id="todayDietStatus"></div>
             <div id="todayTimeline"></div>
+            <div id="todayActivityLog"></div>
             <div id="todayAiCard"></div>
         </section>
 
@@ -912,23 +911,18 @@
 
     <nav class="md-nav-rail">
         <button class="nav-item active" onclick="ui.tab('today', this)">
-            <div class="nav-indicator"></div>
             <span class="nav-content"><span class="material-symbols-rounded">today</span><small>&#20170;&#26085;</small></span>
         </button>
         <button class="nav-item" onclick="ui.tab('workout', this)">
-            <div class="nav-indicator"></div>
             <span class="nav-content"><span class="material-symbols-rounded">exercise</span><small>&#35757;&#32451;</small></span>
         </button>
         <button class="nav-item" onclick="ui.tab('records', this)">
-            <div class="nav-indicator"></div>
             <span class="nav-content"><span class="material-symbols-rounded">monitoring</span><small>&#35760;&#24405;</small></span>
         </button>
         <button class="nav-item" onclick="ui.tab('ai-coach', this)">
-            <div class="nav-indicator"></div>
             <span class="nav-content"><span class="material-symbols-rounded">psychology</span><small>教练</small></span>
         </button>
         <button class="nav-item" onclick="ui.tab('profile', this)">
-            <div class="nav-indicator"></div>
             <span class="nav-content"><span class="material-symbols-rounded">person</span><small>&#25105;&#30340;</small></span>
         </button>
     </nav>
@@ -1986,6 +1980,7 @@
             } catch (e) {
                 errorBus?.report?.('v7.bootstrap', e);
                 console.error('[v7] app shell bootstrap failed', e);
+                if (!window.quickRecord?.open) window.dataViews?.enableTodayLegacyFallback?.();
             }
             window.addEventListener('scroll', () => {
                 document.querySelector('.md-top-app-bar')?.classList.toggle('scrolled', window.scrollY > 8);

@@ -78,7 +78,8 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
             root: document.querySelector('#ai-coach')?.dataset.v7Feature,
             bubbleBackdrop: getComputedStyle(document.querySelector('#ai-coach .advice-bubble')).backdropFilter,
             overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
-            railDisplay: getComputedStyle(document.querySelector('#ai-coach .advice-scroll-rail')).display,
+            legacyRail: document.querySelectorAll('#ai-coach .advice-scroll-rail').length,
+            legacyModelChip: document.querySelectorAll('#ai-coach .advice-composer-stack .advice-model-chip').length,
             modelVisible: document.querySelector('#ai-coach .v7-coach-model-entry')?.getClientRects().length > 0,
             modelHasIcon: !!document.querySelector('#ai-coach .v7-coach-model-entry .advice-model-icon'),
             modelText: document.querySelector('#ai-coach .v7-coach-model-entry .v7-coach-model-name')?.textContent?.trim() || '',
@@ -97,7 +98,8 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
         assert.ok(initial.bubbles >= 2);
         assert.equal(initial.bubbleBackdrop, 'none');
         assert.ok(initial.overflow <= 1);
-        assert.equal(initial.railDisplay, 'none');
+        assert.equal(initial.legacyRail, 0);
+        assert.equal(initial.legacyModelChip, 0);
         assert.equal(initial.modelVisible, true);
         assert.equal(initial.modelHasIcon, true);
         assert.ok(initial.modelText.length > 0);
@@ -108,11 +110,31 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
                 window.ai.cfg.provider = 'deepseek';
                 window.ai.cfg.model = 'deepseek-chat';
             }
-            window.data.refreshAdviceModelChip?.();
+            window.data.adviceApi.modelPicker.refresh();
         });
         await page.waitForFunction(() => document.querySelector('#ai-coach .v7-coach-model-entry .v7-coach-model-name')?.textContent?.includes('deepseek-chat'));
         assert.equal(await page.evaluate(() => document.querySelector('#ai-coach .v7-coach-model-entry .v7-coach-model-name')?.textContent?.trim()), 'deepseek-chat');
         assert.match(await page.evaluate(() => document.querySelector('#ai-coach .v7-coach-model-entry .advice-model-icon')?.getAttribute('src') || ''), /deepseek/i);
+
+        // The theme hook updates the real header chip, not an invisible composer duplicate.
+        const modelEntry = page.locator('#ai-coach .v7-coach-model-entry');
+        await page.evaluate(() => theme.setMode('dark'));
+        await page.waitForFunction(() => {
+            const chip = document.querySelector('#ai-coach .v7-coach-model-entry');
+            return chip?.style.getPropertyValue('--advice-model-color') === window.aiModelVisual.themeFor('deepseek', true).color;
+        });
+        const mark = modelEntry.locator('.v7-coach-model-mark');
+        const backgroundBefore = await mark.evaluate(node => getComputedStyle(node).backgroundColor);
+        await page.evaluate(() => theme.setPreset('teal'));
+        await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--theme-seed') === theme.presets.teal);
+        await page.waitForFunction(before => getComputedStyle(document.querySelector('#ai-coach .v7-coach-model-mark')).backgroundColor !== before, backgroundBefore);
+        assert.equal(await modelEntry.isVisible(), true);
+        assert.match(await modelEntry.getAttribute('aria-label'), /deepseek-chat/);
+        await page.evaluate(() => { theme.setPreset('blue'); theme.setMode('light'); });
+        await page.waitForFunction(() => {
+            const chip = document.querySelector('#ai-coach .v7-coach-model-entry');
+            return chip?.style.getPropertyValue('--advice-model-color') === window.aiModelVisual.themeFor('deepseek', false).color;
+        });
         assert.equal(initial.promptWidths.length, 3);
         assert.ok(Math.max(...initial.promptWidths) - Math.min(...initial.promptWidths) <= 1);
         assert.ok(initial.promptLabels.every((label) => label.length > 0 && label.length <= 8));
@@ -258,5 +280,179 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
     } finally {
         await browser.close();
         await new Promise((resolve) => http.server.close(resolve));
+    }
+});
+
+test('V7 Coach stays idle and opens one reasoning picker per touch or keyboard activation', { timeout: 35000 }, async () => {
+    const http = await startServer();
+    const { chromium } = await import('playwright');
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const context = await browser.newContext({
+            viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block'
+        });
+        const origin = new URL(http.url).origin;
+        await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+        await context.addInitScript(() => {
+            const listeners = new Set();
+            window.__coachUiProbe = { listeners, opens: 0, sends: 0, refreshes: 0 };
+            const add = window.addEventListener.bind(window);
+            const remove = window.removeEventListener.bind(window);
+            window.addEventListener = (type, listener, options) => {
+                if (type === 'acp:remote-state') {
+                    listeners.add(listener);
+                    options?.signal?.addEventListener('abort', () => listeners.delete(listener), { once: true });
+                }
+                return add(type, listener, options);
+            };
+            window.removeEventListener = (type, listener, options) => {
+                if (type === 'acp:remote-state') listeners.delete(listener);
+                return remove(type, listener, options);
+            };
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(5000);
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await page.goto(http.url + '#/ai-coach', { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'ai-coach' && window.aiTaskSettings?.openReasoningMenu);
+        await page.addScriptTag({ url: origin + '/acp-client.js' });
+        await page.evaluate(() => {
+            const probe = window.__coachUiProbe;
+            const open = window.aiTaskSettings.openReasoningMenu;
+            window.aiTaskSettings.openReasoningMenu = (...args) => { probe.opens += 1; return open(...args); };
+            window.data.sendAiAdvice = () => { probe.sends += 1; };
+            window.ai.call = async () => { probe.sends += 1; throw Error('A picker must not start inference'); };
+            window.data.isAcpPluginEnabled = () => true;
+            const effective = { profileId: 'coach-offline-acp', provider: 'acp', model: 'test-reasoning' };
+            window.ai.cfg.profiles = [...(window.ai.cfg.profiles || []), { id: effective.profileId, provider: 'acp', name: '测试连接' }];
+            const originalResolve = window.ai.resolveTaskConfig.bind(window.ai);
+            window.ai.resolveTaskConfig = (task, ...args) => task === 'advice.chat' ? effective : originalResolve(task, ...args);
+            window.ai._acp = async () => window.acpClient;
+            const cached = { profileId: effective.profileId, currentModelId: effective.model, mappedReasoningDepth: 'high' };
+            window.acpClient.getCachedRemoteState = () => cached;
+            window.acpClient.fetchRemoteState = () => {
+                probe.refreshes += 1;
+                return new Promise(resolve => { probe.finishRefresh = () => resolve({ ...cached, modelsChanged: true }); });
+            };
+        });
+
+        const legacyControls = await page.evaluate(() => {
+            const root = document.documentElement;
+            root.classList.remove('rehab-v7-shell');
+            try {
+                const template = document.createElement('template');
+                template.innerHTML = window.data.renderAdvicePanel();
+                return {
+                    rail: template.content.querySelectorAll('.advice-scroll-rail button').length,
+                    model: template.content.querySelectorAll('.advice-model-chip').length
+                };
+            } finally { root.classList.add('rehab-v7-shell'); }
+        });
+        assert.deepEqual(legacyControls, { rail: 4, model: 1 });
+
+        const badge = page.locator('#ai-coach .v7-coach-menu-badge');
+        await badge.waitFor({ state: 'attached' });
+        assert.equal(await badge.textContent(), '自动');
+        const idleWrites = await badge.evaluate(node => new Promise(resolve => {
+            let writes = 0;
+            const observer = new MutationObserver(records => { writes += records.length; });
+            observer.observe(node, { childList: true });
+            setTimeout(() => { observer.disconnect(); resolve(writes); }, 1000);
+        }));
+        assert.equal(idleWrites, 0);
+        await page.locator('#adviceAttachButton').tap();
+        await page.locator('.v7-coach-plus-menu [data-action="context"]').tap();
+        await page.locator('.advice-context-mode-row [onclick*="light"]').tap();
+        await page.waitForFunction(() => document.querySelector('.v7-coach-menu-badge')?.textContent === '轻量');
+        await page.locator('.advice-context-mode-row [onclick*="auto"]').tap();
+        await page.locator('.advice-context-toggles [onclick*="diet"]').tap();
+        await page.waitForFunction(() => document.querySelector('.v7-coach-menu-badge')?.textContent === '3/4');
+        await page.locator('.advice-context-popover-head [aria-label="关闭"]').tap();
+
+        const sheet = page.locator('#aiModelPickerSheet');
+        const reasoning = page.locator('#ai-coach .v7-coach-reasoning-entry');
+        const close = sheet.locator('[data-modal-close]');
+        const baseline = await page.evaluate(() => window.__coachUiProbe.listeners.size);
+        let opened = 0;
+        for (const [width, height] of [[390, 844], [820, 1180], [1180, 820]]) {
+            await page.setViewportSize({ width, height });
+            for (const input of ['touch', 'keyboard']) {
+                if (input === 'touch') await reasoning.tap();
+                else await reasoning.press('Enter');
+                await sheet.locator('[data-acp-live-bar]').waitFor();
+                const label = [width, height, input].join(' ');
+                assert.deepEqual(await page.evaluate(() => ({
+                    opens: window.__coachUiProbe.opens,
+                    listeners: window.__coachUiProbe.listeners.size,
+                    sends: window.__coachUiProbe.sends,
+                    refreshes: window.__coachUiProbe.refreshes,
+                    focused: document.activeElement?.matches('#aiModelPickerSheet [data-modal-close]')
+                })), { opens: ++opened, listeners: baseline + 2, sends: 0, refreshes: 0, focused: true }, label);
+                if (input === 'touch') await close.tap();
+                else await close.press('Escape');
+                await sheet.waitFor({ state: 'hidden' });
+                assert.equal(await reasoning.evaluate(node => node === document.activeElement), true, label);
+                assert.equal(await page.evaluate(() => window.__coachUiProbe.listeners.size), baseline, label);
+                await page.waitForFunction(() => !window.navStack?._suppress);
+            }
+        }
+
+        await reasoning.tap();
+        await sheet.locator('[data-acp-live-bar]').getByRole('button', { name: /刷新/ }).tap();
+        await page.waitForFunction(() => window.__coachUiProbe.refreshes === 1);
+        await close.tap();
+        await sheet.waitFor({ state: 'hidden' });
+        await page.evaluate(async () => {
+            window.__coachUiProbe.finishRefresh();
+            await new Promise(requestAnimationFrame);
+        });
+        assert.equal(await sheet.locator('[data-acp-live-bar]').count(), 0);
+        assert.equal(await sheet.isHidden(), true);
+        assert.equal(await page.evaluate(() => window.__coachUiProbe.listeners.size), baseline);
+        await page.waitForFunction(() => !window.navStack?._suppress);
+
+        await page.evaluate(() => {
+            window.ai._acp = () => new Promise(resolve => {
+                window.__coachUiProbe.finishLoad = () => resolve(window.acpClient);
+            });
+        });
+        await reasoning.tap();
+        await page.waitForFunction(() => typeof window.__coachUiProbe.finishLoad === 'function');
+        await close.tap();
+        await sheet.waitFor({ state: 'hidden' });
+        await page.evaluate(async () => {
+            window.__coachUiProbe.finishLoad();
+            await new Promise(requestAnimationFrame);
+        });
+        assert.equal(await sheet.locator('[data-acp-live-bar]').count(), 0);
+        assert.equal(await page.evaluate(() => window.__coachUiProbe.listeners.size), baseline);
+        await page.waitForFunction(() => !window.navStack?._suppress);
+
+        await page.evaluate(() => {
+            window.ai._acp = async () => window.acpClient;
+            window.acpClient.getCachedRemoteState = () => null;
+            window.acpClient.fetchRemoteState = async () => {
+                window.__coachUiProbe.refreshes += 1;
+                return { currentModelId: 'test-reasoning', currentModelName: '测试模型' };
+            };
+        });
+        await page.locator('#ai-coach .v7-coach-model-entry').tap();
+        await sheet.locator('.advice-model-picker-content [data-acp-live-bar]').waitFor();
+        await page.waitForFunction(() => window.__coachUiProbe.refreshes === 2);
+        await sheet.getByText('已实时同步远端状态').waitFor();
+        await close.tap();
+        await sheet.waitFor({ state: 'hidden' });
+
+        const prompt = page.locator('#advicePrompt');
+        await prompt.fill('肩部恢复情况');
+        await prompt.evaluate(node => node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })));
+        assert.equal(await prompt.inputValue(), '肩部恢复情况');
+        assert.equal(await page.evaluate(() => window.__coachUiProbe.sends), 0);
+        assert.deepEqual(errors, []);
+        await context.close();
+    } finally {
+        await browser.close();
+        await new Promise(resolve => http.server.close(resolve));
     }
 });

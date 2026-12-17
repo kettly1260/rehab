@@ -212,28 +212,15 @@
         renderTodayPage(){this._ths=ths(this);try{return window.dataViews.renderTodayPage.call(this)}finally{this._ths=null}},
 
         enhanceTodayPage() {
-            const ctx = this;
-            const timeline = document.getElementById('todayTimeline');
+            // Only supplement the AI region; a trend or log never means AI is ready.
             const aiCard = document.getElementById('todayAiCard');
-            const fillIfNeeded = (el, html) => {
-                if (!el) return;
-                const next = String(html || '');
-                if (!next) return;
-                const shell = el.dataset?.todayShell;
-                if (shell === 'ready' && el.firstChild && !el.querySelector?.('.today-shell-skeleton, .is-placeholder')) return;
-                el.innerHTML = next;
-                if (el.dataset) el.dataset.todayShell = 'ready';
-            };
-            const trendHtml = ctx.renderTodayCompletionTrend?.() || '';
-            fillIfNeeded(timeline, trendHtml || ctx.renderTodayTimeline?.() || '');
-            if (aiCard) {
-                let aiHtml = ctx.renderTodayTimeline?.() || '';
-                aiHtml += ctx.renderTodayAiReminder?.() || ctx.renderContextAiCard?.('today') || '';
-                if (ctx.renderWeeklyAiInsightCard) aiHtml += ctx.renderWeeklyAiInsightCard();
-                fillIfNeeded(aiCard, aiHtml);
+            if (aiCard && !aiCard.querySelector('.today-ai-reminder, [data-ai-card="today"]')) {
+                aiCard.querySelector('.today-shell-skeleton')?.remove();
+                aiCard.insertAdjacentHTML('afterbegin', this.renderTodayAiReminder());
+                aiCard.dataset.todayShell = 'ready';
             }
-            ctx.bindPlanQuickRepeat?.();
-            ctx.updateTodayV6Greet?.();
+            this.bindPlanQuickRepeat?.();
+            this.updateTodayV6Greet?.();
         },
 
         selectTodayPlan(planId) {
@@ -318,9 +305,9 @@
         },
 
         renderTodayAiReminder() {
-            const collapsed = this.isCollapsed?.('todayAiReminder', true);
+            const collapsed = this.isCollapsed?.('todayAiReminder', true) ?? true;
             const content = this.renderContextAiCard?.('today') || `<div class="context-ai-card context-ai-placeholder"><div class="context-ai-head"><div><span class="cardio-kicker">AI 建议</span><h3>综合分析</h3><small>配置 AI 后，可结合今日饮食、训练和体重记录生成建议</small></div><span class="context-ai-icon material-symbols-rounded">psychology</span></div><div class="context-ai-actions"><button class="md-btn md-btn-tonal" type="button" onclick="ui.tab('ai-coach', document.querySelectorAll('.nav-item')[3])">打开 AI</button></div></div>`;
-            return `<div class="md-card collapsible-card today-ai-reminder ${collapsed ? 'collapsed' : ''}"><button class="panel-head collapsible-head-btn" type="button" onclick="data.toggleCollapse('todayAiReminder')"><div><span class="cardio-kicker">AI</span><h3>今日 AI 提醒</h3><small>展开查看快速建议</small></div><span class="collapse-btn"><span class="material-symbols-rounded">${collapsed ? 'expand_more' : 'expand_less'}</span></span></button><div class="collapse-content">${content}</div></div>`;
+            return `<div class="md-card collapsible-card today-ai-reminder ${collapsed ? 'collapsed' : ''}"><button class="panel-head collapsible-head-btn" type="button" aria-expanded="${!collapsed}" aria-controls="todayAiReminderBody" onclick="data.toggleCollapse('todayAiReminder'); this.nextElementSibling.toggleAttribute('inert', this.getAttribute('aria-expanded') === 'false')"><div><span class="cardio-kicker">AI</span><h3>今日 AI 提醒</h3><small>展开查看快速建议</small></div><span class="collapse-btn"><span class="material-symbols-rounded">${collapsed ? 'expand_more' : 'expand_less'}</span></span></button><div id="todayAiReminderBody" class="collapse-content"${collapsed ? ' inert' : ''}>${content}</div></div>`;
         },
 
         renderPlanTaskDrawerBody(planId) {

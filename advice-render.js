@@ -61,26 +61,12 @@ Object.assign(advicePanel, {
     },
 
     adviceModelVisual(model = '', provider = '', iconKey = '') {
-        const visual = window.aiModelVisual.resolve({ modelId: model, provider, iconKey });
-        this._lastVisual = visual;
-        return visual;
+        const mode = window.document?.documentElement?.dataset?.themeMode;
+        return window.aiModelVisual.resolve({ modelId: model, provider, iconKey, dark: { light: false, dark: true }[mode] });
     },
 
     refreshAdviceModelPicker() {
-        const picker = document.querySelector('.advice-model-picker');
-        const mark = picker?.querySelector('.advice-model-mark');
-        if (!picker || !mark) return;
-        const select = document.getElementById('adviceModel');
-        const selected = select?.value || this.adviceModel || '__current__';
-        const option = select?.selectedOptions?.[0];
-        const activeModelValue = selected === '__current__' ? ai.cfg.model : (option?.textContent || selected);
-        const visual = this.adviceModelVisual(activeModelValue);
-        picker.className = `advice-model-picker advice-model-${visual.key}`;
-        picker.title = `切换分析模型：${visual.label}`;
-        picker.setAttribute('aria-label', `切换分析模型：${visual.label}`);
-        const style = this.adviceModelThemeStyle(visual);
-        if (style) picker.setAttribute('style', style);
-        mark.innerHTML = this.adviceModelIconHtml(visual);
+        this.refreshAdviceModelChip?.();
     },
     _parseMarkdownTable(lines, startIdx) {
         const rows = [];

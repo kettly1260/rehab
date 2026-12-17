@@ -33,13 +33,9 @@
     border-bottom: none;
 }
 .theme-sheet-section .theme-panel-title {
-    display: flex;
-    align-items: center;
     gap: 6px;
     margin-bottom: 10px;
-    font-size: 13px;
     font-weight: 600;
-    color: var(--md-sys-on-surface-variant);
 }
 .theme-language-mark {
     display: inline-flex;
@@ -56,10 +52,8 @@
     flex: none;
 }
 .theme-sheet-section .theme-actions {
-    display: flex;
-    gap: 8px;
+    /* The sheet keeps wrapping even for the color-mode group. */
     flex-wrap: wrap;
-    align-items: center;
 }
 .theme-language-field select {
     padding-top: 16px;

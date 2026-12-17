@@ -1101,6 +1101,7 @@ const api = {
     SIDE_MODES,
     LOAD_UNITS,
     SOURCE_KINDS,
+    MAX_COMPILE_PHASES_HARD_CAP,
     createStableId,
     createEmptySideDose,
     createSetSpec,

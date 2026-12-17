@@ -127,7 +127,6 @@ test('V7 Records default route renders overview anatomy and preserves real subvi
                 cardio: index === 1 ? { calories: 180 } : undefined,
                 updatedAt: Date.now() + index
             }));
-            data.healthView = 'weight';
             data.renderRecordsPage();
         });
         await page.waitForFunction(() => document.querySelectorAll('.v7-records-recent-row').length === 2, null, { timeout: 10000 });
@@ -202,6 +201,80 @@ test('V7 Records default route renders overview anatomy and preserves real subvi
 
         assert.deepEqual(errors, []);
         await context.close();
+    } finally {
+        await browser.close();
+        await new Promise((resolve) => http.server.close(resolve));
+    }
+});
+
+test('Records touch: single V7 subnav, no hidden subview, correct full history route', async () => {
+    const http = await startServer();
+    const pw = loadPlaywright();
+    const { browser } = await launchAuditBrowser(pw.chromium);
+    try {
+        for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1180, height: 820 }]) {
+            const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+            try {
+                const page = await context.newPage();
+                const errors = [];
+                page.on('pageerror', (error) => errors.push(error.message));
+                await page.goto(`${http.base}/index.html#/records`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+                await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'records', null, { timeout: 45000 });
+                await page.evaluate(() => {
+                    /** @type {any} */ (data.db).history = Array.from({ length: 6 }, (_, index) => ({
+                        id: `records-touch-${index}`,
+                        date: `${data.logicalDateKey()} 08:00`,
+                        duration: 600,
+                        type: 'strength',
+                        actions: [{ name: '合成训练' }],
+                        updatedAt: Date.now() + index
+                    }));
+                    data.renderRecordsPage();
+                });
+                const tab = (view) => page.locator(`#records .v7-records-subnav [data-v7-records-tab="${view}"]`);
+                await page.locator('#records .v7-records-summary small').first().tap();
+                assert.equal(await page.evaluate(() => location.hash), '#/records');
+                assert.equal(await page.locator('#records [role="tablist"]').count(), 1);
+                assert.equal(await page.locator('#records [role="tab"]').count(), 5);
+                assert.equal(await page.locator('#recordsContent > *').count(), 0);
+                assert.equal(await page.locator('#recordsOverview .stat-tile').count(), 2);
+
+                await tab('weight').tap();
+                await page.waitForURL(/#\/records\/weight$/);
+                const weightCard = await page.locator('#records .weight-overview-card').elementHandle();
+                assert.ok(weightCard);
+                await page.locator('#records .weight-overview-card h3').tap();
+                assert.equal(await weightCard.evaluate((element) => element.isConnected), true);
+                await weightCard.dispose();
+                assert.equal(await page.locator('#records .weight-trend-card, #records .weight-record-card').count(), 2);
+                assert.equal(await page.locator('#recordsOverview > *').count(), 0);
+
+                await tab('training').tap();
+                await page.waitForURL(/#\/records\/training$/);
+                assert.equal(await page.locator('#records .recent-history-list .list-item').count(), 5);
+                await page.getByRole('button', { name: /查看全部记录/ }).tap();
+                await page.waitForURL(/#\/records\/calendar$/);
+                assert.equal(await tab('calendar').getAttribute('aria-selected'), 'true');
+                assert.equal(await page.locator('#records .history-month-group .list-item').count(), 6);
+                assert.equal(await page.locator('#records .record-tabs').count(), 0);
+
+                await tab('overview').tap();
+                await page.waitForURL(/#\/records$/);
+                assert.equal(await page.locator('#recordsContent > *').count(), 0);
+
+                if (viewport.width === 390) {
+                    await page.evaluate(() => (/** @type {any} */ (window)).rehabV7.dispose());
+                    assert.equal(await page.locator('#records .v7-records-subnav').count(), 0);
+                    assert.equal(await page.locator('#records .record-tab').count(), 4);
+                    await page.locator('#records .record-tab[data-health-view="diet"]').tap();
+                    await page.waitForURL(/#\/records\/diet$/);
+                    assert.equal(await page.locator('#records .diet-card').isVisible(), true);
+                }
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
     } finally {
         await browser.close();
         await new Promise((resolve) => http.server.close(resolve));

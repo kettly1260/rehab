@@ -108,7 +108,10 @@ function syncCoachReasoningChip(reasoningBtn, doc, data, host) {
     reasoningBtn.removeAttribute('role');
     reasoningBtn.setAttribute('aria-label', `思考强度：${visual.label}`);
     reasoningBtn.setAttribute('title', `思考强度：${visual.label}`);
-    reasoningBtn.setAttribute('onclick', 'window.advicePanel?.openAdviceReasoningPicker?.call(data)');
+    reasoningBtn.setAttribute('aria-haspopup', 'dialog');
+    reasoningBtn.setAttribute('aria-controls', 'aiModelPickerSheet');
+    // The composer button can be moved here from the legacy template.
+    reasoningBtn.removeAttribute('onclick');
 
     if (!reasoningBtn.__hasReasoningClick) {
         reasoningBtn.__hasReasoningClick = true;
@@ -116,7 +119,7 @@ function syncCoachReasoningChip(reasoningBtn, doc, data, host) {
             e.preventDefault();
             const fn = host?.advicePanel?.openAdviceReasoningPicker || data?.openAdviceReasoningPicker;
             if (typeof fn === 'function') {
-                fn.call(data || host?.advicePanel);
+                fn.call(data || host?.advicePanel, reasoningBtn);
             }
         });
     }
@@ -250,8 +253,9 @@ function ensureCoachPlusMenu(root, data) {
     const modeLabel = { auto: '自动', light: '轻量', none: '仅提问' }[contextMode] || '自动';
     const enabledCount = ['diet', 'training', 'weight', 'goal'].filter((k) => contexts[k]).length;
     const badgeEl = menu.querySelector('.v7-coach-menu-badge');
-    if (badgeEl) {
-        badgeEl.textContent = contextMode !== 'auto' ? modeLabel : (enabledCount < 4 ? `${enabledCount}/4` : '自动');
+    const badgeText = contextMode !== 'auto' || enabledCount === 4 ? modeLabel : `${enabledCount}/4`;
+    if (badgeEl && badgeEl.textContent !== badgeText) {
+        badgeEl.textContent = badgeText;
     }
 
     if (!attachBtn.__hasV7PlusMenuClick) {

@@ -28,7 +28,7 @@ test('Profile home keeps health, goals, library, AI, sync, voice, appearance and
 
 test('Profile V7 styling uses stable tool surfaces without persistent blur or animation', () => {
     assert.match(cssSource, /\.v7-feature-profile/);
-    assert.match(cssSource, /\.v7-profile-setting-row/);
+    assert.match(cssSource, /\.v7-profile-service-row/);
     assert.match(cssSource, /\.v7-profile-surface/);
     assert.doesNotMatch(cssSource, /backdrop-filter:\s*blur/);
     assert.doesNotMatch(cssSource, /animation\s*:[^;]*\binfinite\b/);
@@ -91,4 +91,23 @@ test('Profile mount renders through the legacy data adapter and releases route t
     assert.equal(data._libraryDeckScrollTimer, 0);
     assert.equal(data._libraryDeckScrollFrame, 0);
     assert.equal(root.dataset.v7Mounted, 'false');
+});
+
+test('failed Profile mount relinquishes chrome ownership before drawing legacy fallback', () => {
+    const root = {
+        dataset: /** @type {Record<string, string>} */ ({}),
+        classList: { add() {}, remove() {} },
+        querySelectorAll() { return []; }
+    };
+    const rendered = [];
+    const data = {
+        routineView: 'sync',
+        renderProfilePage() { rendered.push(root.dataset.v7Mounted); }
+    };
+    const document = { getElementById: () => root };
+    const scope = { listen() { throw new Error('Profile setup failed'); } };
+    assert.throws(() => profileFeature.mount({ context: { document, legacy: { getData: () => data } }, scope }), /Profile setup failed/);
+    assert.deepEqual(rendered, ['true', 'false']);
+    assert.equal(root.dataset.v7Mounted, 'false');
+    assert.equal(root.dataset.v7ProfileView, undefined);
 });

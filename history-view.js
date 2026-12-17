@@ -289,7 +289,7 @@
         </div>`;
         },
 
-        renderTodayTimeline() {
+        renderTodayTimeline({ omitEmpty = false } = {}) {
             const today = this.logicalDateKey();
             const entries = this.activeRecords(this.db.history).filter(h => this.historyDayKey(h) === today);
             const foods = this.activeRecords(this.db.health.foodLogs || []).filter(f => f.date === today);
@@ -334,9 +334,9 @@
                 });
             });
             if (weight) items.push({ order: 0, sk: '0', icon: 'monitor_weight', label: '体重记录', detail: weight.weight.toFixed(2)+' kg', meta: weight.note || '', type: 'weight' });
-            if (!items.length) return '<div class="md-card today-timeline-empty"><div class="empty-state" style="padding:24px 16px"><span class="material-symbols-rounded">timeline</span><p>今天还没有记录，使用上方快捷按钮开始记录</p></div></div>';
+            if (!items.length) return omitEmpty ? '' : '<div class="md-card today-timeline-empty"><div class="empty-state" style="padding:24px 16px"><span class="material-symbols-rounded">timeline</span><p>今天还没有记录，使用上方快捷按钮开始记录</p></div></div>';
             items.sort((a, b) => a.order - b.order || String(a.sk).localeCompare(String(b.sk)));
-            return '<div class="md-card today-timeline-card"><div class="today-timeline-header"><span class="material-symbols-rounded">timeline</span><strong>今日时间线</strong><small>' + items.length + ' 条</small></div><div class="today-timeline-list">' + items.map(it => '<div class="today-timeline-item today-timeline-' + it.type + '"><span class="today-timeline-icon material-symbols-rounded">' + it.icon + '</span><div class="today-timeline-body"><div class="today-timeline-main"><strong>' + it.label + '</strong><span>' + it.detail + '</span></div>' + (it.meta ? '<small>' + it.meta + '</small>' : '') + (it.sub ? '<span class="today-timeline-sub">' + it.sub + '</span>' : '') + '</div></div>').join('') + '</div></div>';
+            return '<div class="md-card today-timeline-card"><div class="today-timeline-header"><span class="material-symbols-rounded">timeline</span><strong>今日时间线</strong><small>' + items.length + ' 条</small></div><div class="today-timeline-list">' + items.map(it => '<div class="today-timeline-item today-timeline-' + it.type + '"><span class="today-timeline-icon material-symbols-rounded">' + this.escapeHtml(it.icon) + '</span><div class="today-timeline-body"><div class="today-timeline-main"><strong>' + this.escapeHtml(it.label) + '</strong><span>' + this.escapeHtml(it.detail) + '</span></div>' + (it.meta ? '<small>' + this.escapeHtml(it.meta) + '</small>' : '') + (it.sub ? '<span class="today-timeline-sub">' + this.escapeHtml(it.sub) + '</span>' : '') + '</div></div>').join('') + '</div></div>';
         },
 
         renderRecentHistoryList(limit = 5) {
@@ -348,7 +348,7 @@
                 const names = this.historyNames(h).join('、');
                 const meta = h.type === 'cardio' ? Math.round(h.cardio.calories||0)+' kcal' : h.actions.length+'个动作';
                 return '<div class="list-item"><span class="record-icon material-symbols-rounded">' + this.historyIcon(h) + '</span><div style="flex:1;min-width:0"><strong>' + h.date + '</strong><small>' + mins + '分' + secs + '秒 · ' + meta + '</small><div class="item-chip">' + (names.length > 20 ? names.slice(0, 20) + '...' : names) + '</div></div><button class="delete-btn" onclick="data.deleteHistory(\'' + h.id + '\')"><span class="material-symbols-rounded">delete</span></button></div>';
-            }).join('') + (liveHistory.length > limit ? '<button class="md-btn md-btn-tonal" style="margin:8px auto;display:flex" onclick="data.setRecordView(\'calendar\')"><span class="material-symbols-rounded">calendar_month</span> 查看全部记录</button>' : '') + '</div>';
+            }).join('') + (liveHistory.length > limit ? '<button class="md-btn md-btn-tonal" style="margin:8px auto;display:flex" onclick="data.scrollToHealthView(\'calendar\')"><span class="material-symbols-rounded">calendar_month</span> 查看全部记录</button>' : '') + '</div>';
         },
 
         renderHistoryList() {

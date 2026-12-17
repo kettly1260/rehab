@@ -55,53 +55,6 @@
     border-left-color: var(--v7-border);
 }
 
-.rehab-v7-shell #profile .v7-profile-setting-list {
-    overflow: hidden;
-    border-radius: var(--v7-radius-xl);
-    padding: var(--v7-space-1);
-}
-
-.rehab-v7-shell #profile .v7-profile-setting-row {
-    min-height: 64px;
-    border-radius: var(--v7-radius-md);
-    border-bottom: 1px solid var(--v7-border);
-    background: transparent;
-}
-
-.rehab-v7-shell #profile .v7-profile-setting-row:last-child {
-    border-bottom: 0;
-}
-
-.rehab-v7-shell #profile .v7-profile-setting-row:hover,
-.rehab-v7-shell #profile .v7-profile-setting-row:focus-within {
-    background: var(--v7-surface-muted);
-}
-
-.rehab-v7-shell #profile .v7-profile-setting-row .ico {
-    border-radius: var(--v7-radius-md);
-    background: var(--v7-surface-muted);
-    color: var(--v7-primary);
-}
-
-.rehab-v7-shell #profile .v7-profile-setting-row .copy strong {
-    color: var(--v7-text);
-}
-
-.rehab-v7-shell #profile .v7-profile-setting-row .copy small,
-.rehab-v7-shell #profile .v7-profile-setting-row .arrow {
-    color: var(--v7-text-muted);
-}
-
-.rehab-v7-shell #profile .v7-profile-back-row {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    min-height: 48px;
-    margin: 0;
-    padding: var(--v7-space-2) 0;
-    background: var(--v7-bg);
-}
-
 .rehab-v7-shell #profile .profile-version-card {
     background: transparent;
     border: none;

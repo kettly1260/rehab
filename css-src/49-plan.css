@@ -7,69 +7,6 @@
     --plan-type-custom: var(--md-sys-outline);
 }
 
-.plan-hero-card {
-    border-radius: 28px;
-    animation: m3e-card-rise .3s var(--md-expressive-spring) both;
-    background:
-        linear-gradient(0deg, color-mix(in srgb, var(--md-sys-surface-tint, var(--md-sys-primary)) 8%, transparent), transparent),
-        var(--md-sys-surface-container-low);
-}
-
-.plan-today-metrics {
-    display: block;
-    font-weight: 800;
-}
-
-.plan-ring-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: center;
-    justify-items: center;
-    gap: 10px;
-}
-
-.plan-intake-ring,
-.plan-progress-ring {
-    width: 88px;
-    height: 88px;
-}
-
-.plan-progress-ring {
-    --plan-ring-color: var(--plan-type-rehab);
-    border: 0;
-    padding: 0;
-    background:
-        conic-gradient(
-            from -90deg,
-            var(--plan-ring-color) 0deg var(--plan-progress, 0deg),
-            color-mix(in srgb, var(--plan-ring-color) 18%, var(--md-sys-surface-container-highest)) var(--plan-progress, 0deg) 360deg
-        );
-    color: var(--md-sys-on-surface);
-    text-align: center;
-    cursor: pointer;
-    transition:
-        transform var(--md-sys-motion-duration-short) var(--md-expressive-spring),
-        background var(--md-sys-motion-duration-short4, 200ms) var(--md-sys-motion-emphasized);
-}
-
-.plan-progress-ring::after {
-    background: var(--md-sys-surface-container-low);
-}
-
-.plan-progress-ring:active {
-    transform: scale(.96);
-}
-
-.plan-progress-ring b {
-    color: var(--plan-ring-color);
-}
-
-.plan-progress-ring em {
-    max-width: 58px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
 .is-rehab { --plan-ring-color: var(--plan-type-rehab); }
 .is-cut { --plan-ring-color: var(--plan-type-cut); }
 .is-bulk { --plan-ring-color: var(--plan-type-bulk); }
@@ -454,11 +391,9 @@
     flex: 1 1 auto;
 }
 
-.plan-compact-list,
 .plan-pref-grid,
 .plan-pref-switches,
 .plan-equipment-chips,
-.plan-feedback-grid,
 .plan-weekly-list,
 .plan-weekly-detail,
 .plan-queue-list,
@@ -774,35 +709,8 @@
     background: color-mix(in srgb, var(--md-sys-surface-container-lowest) 62%, transparent);
 }
 
-.plan-expand-btn {
-    width: 100%;
-    min-height: 40px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    border: 0;
-    border-radius: var(--md-sys-shape-full);
-    background: var(--md-sys-secondary-container);
-    color: var(--md-sys-on-secondary-container);
-    font-weight: 800;
-    -webkit-tap-highlight-color: transparent;
-    transition:
-        transform var(--md-sys-motion-duration-short) var(--md-expressive-spring),
-        box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-emphasized);
-}
-
-.plan-expand-btn:active {
-    transform: scale(.97);
-}
-
 .plan-manual-strip {
     display: block;
-}
-
-.plan-equipment-chip {
-    gap: 6px;
-    min-height: 40px;
 }
 
 .plan-equipment-chip .material-symbols-rounded {
@@ -1071,10 +979,6 @@
     }
 
     .plan-stat-row {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .plan-feedback-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
