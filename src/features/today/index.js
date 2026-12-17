@@ -12,7 +12,7 @@ export const todayFeature = Object.freeze({
         page.dataset.v7Feature = 'today';
         const render = createTodayView(page, surface, context, scope);
         // The original Tide brand row scrolls with Today, not with the app frame.
-        const chrome = page.closest('#appShell')?.querySelector(':scope > .tide-chrome');
+        const chrome = page.closest?.('#appShell')?.querySelector(':scope > .tide-chrome');
         const chromeNext = chrome?.nextSibling;
         const chromeParent = chrome?.parentNode;
         if (chrome) page.prepend(chrome);
