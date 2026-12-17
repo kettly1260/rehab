@@ -18,6 +18,15 @@ const __filename = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(__filename), '..');
 const repoRoot = path.resolve(root, '../../..');
 const evidenceRoot = path.join(root, '.tmp', 'lazy-runtime-v344', 'playwright', 'lifecycle');
+const modalSelector = '.md-modal, [data-rl-modal="1"]';
+const scrimSelector = '.md-scrim, .modal-backdrop, .md-modal-backdrop';
+
+/**
+ * @typedef {typeof window & {
+ *   __rehabLifecycleBootLayers: WeakSet<Element>,
+ *   rehabV7?: { lifecycle?: ReturnType<typeof import('../src/app/lifecycle.js').createLifecycle> }
+ * }} LifecycleTestWindow
+ */
 
 function delay(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -106,6 +115,40 @@ async function launchBrowser() {
     const pw = loadPlaywright();
     const chromium = pw.chromium || pw.default?.chromium;
     return launchAuditBrowser(chromium);
+}
+
+function captureBrowserErrors(context) {
+    /** @type {{ pageErrors: string[], webErrors: string[] }} */
+    const errors = { pageErrors: [], webErrors: [] };
+    context.on('weberror', (event) => errors.webErrors.push(event.error().message));
+    context.on('page', (page) => {
+        page.on('pageerror', (error) => errors.pageErrors.push(error.message));
+    });
+    return errors;
+}
+
+function assertNoBrowserErrors(errors) {
+    assert.deepEqual(errors, { pageErrors: [], webErrors: [] }, 'unexpected browser exceptions');
+}
+
+async function verifyErrorCapture(browser) {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+        const errors = captureBrowserErrors(context);
+        const page = await context.newPage();
+        const marker = 'synthetic lifecycle boot ReferenceError';
+        const control = 'data:text/html,' + encodeURIComponent(`<script>throw new ReferenceError(${JSON.stringify(marker)})</script>`);
+        await Promise.all([
+            context.waitForEvent('weberror', { predicate: (event) => event.error().message === marker, timeout: 5000 }),
+            page.waitForEvent('pageerror', { predicate: (error) => error.message === marker, timeout: 5000 }),
+            page.goto(control, { waitUntil: 'domcontentloaded' })
+        ]);
+        assert.deepEqual(errors, { pageErrors: [marker], webErrors: [marker] });
+        assert.throws(() => assertNoBrowserErrors(errors), { code: 'ERR_ASSERTION' });
+        return { pageerror: errors.pageErrors.length, weberror: errors.webErrors.length };
+    } finally {
+        await context.close();
+    }
 }
 
 /**
@@ -252,7 +295,7 @@ async function waitBoot(page) {
 }
 
 async function sampleMetrics(page) {
-    return page.evaluate(() => {
+    return page.evaluate(({ modalSelector, scrimSelector }) => {
         const probe = window.__rehabLifecycleProbe || {};
         const cdpHint = (() => {
             try {
@@ -267,9 +310,15 @@ async function sampleMetrics(page) {
             return null;
         })();
 
-        // Route-owned disposable resources: active modal/scrim residue + page-bound data hooks.
-        const modals = document.querySelectorAll('.md-modal, [data-rl-modal="1"]').length;
-        const scrims = document.querySelectorAll('.md-scrim, .modal-backdrop').length;
+        // A hidden boot template can remain in the DOM. Any new node, or a
+        // boot template still visible after closing, counts as route residue.
+        const bootLayers = (/** @type {LifecycleTestWindow} */ (window)).__rehabLifecycleBootLayers;
+        const countResidue = (selector) => Array.from(document.querySelectorAll(selector)).filter((node) =>
+            !bootLayers.has(node) ||
+            (node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden')
+        ).length;
+        const modals = countResidue(modalSelector);
+        const scrims = countResidue(scrimSelector);
         const routeOwned = {
             modals,
             scrims,
@@ -300,52 +349,28 @@ async function sampleMetrics(page) {
             cdpHint,
             probeMode: window.__rehabLifecycleProbeInstalled ? 'instrumented' : 'missing'
         };
-    });
+    }, { modalSelector, scrimSelector });
 }
 
 async function cycleRoutes(page) {
     const order = ['today', 'records', 'workout', 'ai-coach', 'profile', 'today'];
     for (const pageId of order) {
-        await page.evaluate(async (id) => {
-            const nav = [...document.querySelectorAll('.nav-item')];
-            const map = { today: 0, workout: 1, records: 2, 'ai-coach': 3, profile: 4 };
-            const idx = map[id] ?? 0;
-            /** @type {HTMLElement | undefined} */ (nav[idx])?.click?.();
-            if (window.data) window.data._activePageId = id;
-            if (typeof window.ensureDeps === 'function') {
-                try { await window.ensureDeps(id); } catch { /* ignore */ }
-            } else if (typeof window.loadAppScript === 'function' && id === 'profile') {
-                try { await window.loadAppScript('ai-task-settings'); } catch { /* ignore */ }
-            }
-            document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === id));
-        }, pageId);
+        await page.locator(`.nav-item[data-v7-page="${pageId}"]`).tap({ timeout: 10000 });
+        await page.waitForFunction((/** @type {string} */ id) => {
+            const lifecycle = (/** @type {LifecycleTestWindow} */ (window)).rehabV7?.lifecycle;
+            return lifecycle?.activeId === id && lifecycle.snapshot().features[id]?.mounted &&
+                document.getElementById(id)?.classList.contains('active');
+        }, pageId, { timeout: 10000 });
         await delay(120);
         if (pageId === 'today') {
-            await page.evaluate(async () => {
-                try {
-                    if (typeof window.data?.openNewPlanSheet === 'function') {
-                        await window.data.openNewPlanSheet();
-                    }
-                } catch { /* ignore */ }
-                // Prefer real close path when available, then force-clean residue.
-                try {
-                    document.querySelectorAll('[data-modal-close], .md-modal [data-close]').forEach((el) => {
-                        try { /** @type {HTMLElement} */ (el).click(); } catch { /* ignore */ }
-                    });
-                } catch { /* ignore */ }
-                document.querySelectorAll('.md-modal, [data-rl-modal="1"]').forEach((el) => el.remove());
-                document.querySelectorAll('.md-scrim, .modal-backdrop').forEach((el) => el.remove());
-            });
+            await page.locator('#today .today-primary-launch[onclick*="openNewPlanSheet"]:visible').tap({ timeout: 10000 });
+            const plan = page.locator('.md-modal[data-rl-modal="1"]:has(#planCreateSheetBody)');
+            await plan.locator('.modal-actions button[data-modal-close]:visible').tap({ timeout: 10000 });
+            await plan.waitFor({ state: 'detached', timeout: 10000 });
             await delay(100);
         }
     }
-    // Return to Today and settle disposable route work before sample.
-    await page.evaluate(() => {
-        document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'today'));
-        if (window.data) window.data._activePageId = 'today';
-        document.querySelectorAll('.md-modal, [data-rl-modal="1"]').forEach((el) => el.remove());
-        document.querySelectorAll('.md-scrim, .modal-backdrop').forEach((el) => el.remove());
-    });
+    // Let the route's own cleanup run before sampling its disposable resources.
     await delay(200);
 }
 
@@ -415,16 +440,26 @@ test('FIND-17: 20-round route lifecycle — real listener/timer/observer counts 
     await mkdir(evidenceRoot, { recursive: true });
     const http = await startServer();
     const { browser, channel } = await launchBrowser();
-    const pageErrors = [];
     let browserVersion = 'unknown';
     try {
         browserVersion = browser.version?.() || 'unknown';
-        const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
+        const errorCapturePositiveControl = await verifyErrorCapture(browser);
+        const ctx = await browser.newContext({
+            serviceWorkers: 'block', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true
+        });
+        const errors = captureBrowserErrors(ctx);
+        await ctx.route('**/*', (route) => route.request().url().startsWith(http.url) ? route.continue() : route.abort());
         const page = await ctx.newPage();
         await page.addInitScript(PROBE_INIT_SCRIPT);
-        page.on('pageerror', (e) => pageErrors.push(String(e?.message || e)));
         await page.goto(http.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
         await waitBoot(page);
+        await page.evaluate((selectors) => {
+            (/** @type {LifecycleTestWindow} */ (window)).__rehabLifecycleBootLayers = new WeakSet(
+                [...document.querySelectorAll(selectors)].filter((node) => node.getClientRects().length === 0)
+            );
+        }, `${modalSelector}, ${scrimSelector}`);
+        const staticTemplates = page.locator('#voiceSettingsSheet, #voiceImportDialog, #actionHistorySheet');
+        assert.equal(await staticTemplates.count(), 3, 'static layers must be present before navigation');
 
         // Sample at rounds 0 (baseline), then after each of 20 cycles; keep checkpoints 0/1/5/10/20.
         const allSamples = [];
@@ -445,10 +480,12 @@ test('FIND-17: 20-round route lifecycle — real listener/timer/observer counts 
 
         const baseline = checkpoints.get(0);
         const final = checkpoints.get(20);
+        const { pageErrors, webErrors } = errors;
         const typeErrors = pageErrors.filter((m) => /TypeError|is not a function/i.test(m));
 
         assert.equal(baseline.probeMode, 'instrumented', 'lifecycle probe must be installed');
-        assert.equal(typeErrors.length, 0, `TypeErrors: ${typeErrors.join(' | ')}`);
+        assertNoBrowserErrors(errors);
+        assert.equal(await staticTemplates.count(), 3, 'normal close must not remove static layers');
 
         // Post-warm (rounds 1→20) must not grow. Round 0→1 may one-shot attach
         // persistent listeners when lazy PAGE_DEPS first load — that is not a leak.
@@ -508,7 +545,9 @@ test('FIND-17: 20-round route lifecycle — real listener/timer/observer counts 
             final,
             growthReport,
             pageErrors,
+            webErrors,
             typeErrors,
+            errorCapturePositiveControl,
             deltas: {
                 coldToWarm: {
                     windowListeners: growth(checkpoints.get(1).windowListeners, baseline.windowListeners),

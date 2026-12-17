@@ -403,42 +403,35 @@ test('manual dark shell keeps inherited prescription text on semantic colors', a
                 <label class="prescription-merge-check"><input type="checkbox"><span></span></label>
                 <button class="prescription-action-main" type="button"><strong>90/90髋内外旋</strong><small>髋 · continued</small></button>
             </div>
+            <span id="expectedPrescriptionColors" hidden style="color:var(--md-sys-on-surface);background-color:var(--md-sys-surface);transition:none"></span>
         </body></html>`);
         await page.waitForFunction(() => [...document.styleSheets].some(sheet => {
             try { return sheet.href?.includes('/build/generated.css') && sheet.cssRules.length > 0; } catch { return false; }
         }));
-        await page.waitForTimeout(900);
-        const colors = await page.evaluate(() => {
+        // CSS can transition away from the critical shell's initial paint.
+        // Compare against non-transitioning semantic tokens, not a wall-clock delay.
+        const settled = await page.waitForFunction(() => {
             const rootStyle = getComputedStyle(document.documentElement);
+            if (!['--md-sys-on-surface', '--md-sys-surface']
+                .every((token) => CSS.supports('color', rootStyle.getPropertyValue(token).trim()))) return false;
             const bodyStyle = getComputedStyle(document.body);
             const titleStyle = getComputedStyle(document.querySelector('.prescription-action-main strong'));
-            return {
+            const semantic = getComputedStyle(document.getElementById('expectedPrescriptionColors'));
+            const colors = {
                 body: bodyStyle.color,
                 title: titleStyle.color,
                 background: bodyStyle.backgroundColor,
-                onSurface: rootStyle.getPropertyValue('--md-sys-on-surface').trim(),
-                surface: rootStyle.getPropertyValue('--md-sys-surface').trim(),
+                onSurface: semantic.color,
+                surface: semantic.backgroundColor,
             };
-        });
-        const expectedText = await page.evaluate(color => {
-            const probe = document.createElement('span');
-            probe.style.color = color;
-            document.body.append(probe);
-            const value = getComputedStyle(probe).color;
-            probe.remove();
-            return value;
-        }, colors.onSurface);
-        const expectedSurface = await page.evaluate(color => {
-            const probe = document.createElement('span');
-            probe.style.backgroundColor = color;
-            document.body.append(probe);
-            const value = getComputedStyle(probe).backgroundColor;
-            probe.remove();
-            return value;
-        }, colors.surface);
-        assert.equal(colors.body, expectedText);
-        assert.equal(colors.title, expectedText);
-        assert.equal(colors.background, expectedSurface);
+            return colors.body === colors.onSurface && colors.title === colors.onSurface
+                && colors.background === colors.surface ? colors : false;
+        }, null, { timeout: 5000 });
+        const colors = await settled.jsonValue();
+        await settled.dispose();
+        assert.equal(colors.body, colors.onSurface);
+        assert.equal(colors.title, colors.onSurface);
+        assert.equal(colors.background, colors.surface);
     });
 });
 

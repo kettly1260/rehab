@@ -68,22 +68,34 @@ function loadPlaywright() {
     return createRequire(path.join(root, 'package.json'))('playwright');
 }
 
-async function geometry(page) {
-    await page.waitForTimeout(260);
-    return page.evaluate(() => {
+async function geometry(page, themeTarget = {}) {
+    const settled = await page.waitForFunction(({ preset, mode, previousPrimaryContainer }) => {
+        const root = document.documentElement;
+        const primaryContainer = getComputedStyle(root).getPropertyValue('--md-sys-primary-container').trim();
+        // Theme preset/mode changes apply inside the View Transition callback.
+        if (root.classList.contains('theme-transitioning') ||
+            (preset && root.dataset.theme !== preset) ||
+            (mode && (root.dataset.themeMode !== mode || primaryContainer === previousPrimaryContainer))) return false;
         const nav = /** @type {HTMLElement|null} */ (document.querySelector('.md-nav-rail.v7-bottom-nav'));
         const indicator = /** @type {HTMLElement|null} */ (document.querySelector('.v7-bottom-nav__indicator'));
-        const icons = [...document.querySelectorAll('.v7-bottom-nav .material-symbols-rounded')];
-        const labels = [...document.querySelectorAll('.v7-bottom-nav small')];
-        if (!nav || !indicator) return null;
+        if (!nav || !indicator || nav.dataset.v7NavMoving === 'true') return false;
         const navRect = nav.getBoundingClientRect();
         const indicatorRect = indicator.getBoundingClientRect();
+        // Flush style/layout above, then wait out the actual transform/shadow
+        // transitions before taking the geometry sample. Do not alter motion.
+        const transitioning = [...nav.getAnimations(), ...indicator.getAnimations()].some((animation) =>
+            animation instanceof window.CSSTransition && (animation.pending || animation.playState === 'running')
+        );
+        if (transitioning) return false;
+        const icons = [...document.querySelectorAll('.v7-bottom-nav .material-symbols-rounded')];
+        const labels = [...document.querySelectorAll('.v7-bottom-nav small')];
         const navStyle = getComputedStyle(nav);
         const indicatorStyle = getComputedStyle(indicator);
         return {
             nav: { x: navRect.x, y: navRect.y, width: navRect.width, height: navRect.height, bottom: innerHeight - navRect.bottom },
             indicator: { x: indicatorRect.x, y: indicatorRect.y, width: indicatorRect.width, height: indicatorRect.height },
             navBg: navStyle.backgroundColor,
+            primaryContainer,
             backdrop: navStyle.backdropFilter,
             opacity: navStyle.opacity,
             pointerEvents: navStyle.pointerEvents,
@@ -94,7 +106,10 @@ async function geometry(page) {
             iconDisplays: icons.map((icon) => getComputedStyle(icon).display),
             labels: labels.map((label) => label.textContent?.trim() || '')
         };
-    });
+    }, themeTarget, { timeout: 5000 });
+    const sample = await settled.jsonValue();
+    await settled.dispose();
+    return sample;
 }
 
 test('V7 bottom navigation matches compact reference geometry and interaction states', async () => {
@@ -137,15 +152,15 @@ test('V7 bottom navigation matches compact reference geometry and interaction st
         await page.evaluate(() => (/** @type {any} */ (window)).rehabV7.bottomNavigation.update('today'));
 
         await page.evaluate(() => theme.setPreset('green'));
-        const green = await geometry(page);
+        const green = await geometry(page, { preset: 'green' });
         await page.evaluate(() => theme.setPreset('purple'));
-        const purple = await geometry(page);
+        const purple = await geometry(page, { preset: 'purple' });
         assert.notEqual(green.indicatorBg, purple.indicatorBg);
 
         await page.evaluate(() => theme.setMode('dark'));
-        const dark = await geometry(page);
+        const dark = await geometry(page, { mode: 'dark', previousPrimaryContainer: purple.primaryContainer });
         await page.evaluate(() => theme.setMode('light'));
-        const light = await geometry(page);
+        const light = await geometry(page, { mode: 'light', previousPrimaryContainer: dark.primaryContainer });
         assert.notEqual(dark.navBg, light.navBg);
 
         await page.evaluate(() => (/** @type {any} */ (window)).rehabV7.effects.setMode('balanced'));
@@ -202,6 +217,7 @@ test('V7 bottom navigation matches compact reference geometry and interaction st
             theme.setMode('light');
         });
 
+        await geometry(page, { preset: 'green' });
         await page.screenshot({ path: path.join(evidenceRoot, 'nav-390x844.png'), fullPage: false });
         assert.deepEqual(errors, []);
         await context.close();
