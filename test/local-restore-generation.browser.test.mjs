@@ -12,7 +12,13 @@ test('local recovery on plain HTTP fences three collections, follows verified ge
     try {
         await context.route(origin + '/**', async route => {
             const pathname = new URL(route.request().url()).pathname;
-            if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<script src="/storage/idb.js"></script>' });
+            if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: `<script src="/storage/idb.js"></script>
+                <script type="module">
+                  import * as restore from '/storage/local-restore-generation.js';
+                  for (const name of ['captureLocalRestoreFence', 'publishLocalRestore', 'writeRestoredWorking']) {
+                    window.storageIdb[name] = (...args) => restore[name](window.storageIdb, ...args);
+                  }
+                </script>` });
             if (!['/storage/idb.js', '/storage/local-restore-generation.js'].includes(pathname)) return route.abort();
             return route.fulfill({
                 contentType: 'text/javascript',

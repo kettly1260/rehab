@@ -1,5 +1,6 @@
 // Loaded only after an explicit confirmation in Profile.
 import { buildLocalRestoreSnapshot } from './local-restore-merge.js';
+import { captureLocalRestoreFence, publishLocalRestore } from './local-restore-generation.js';
 
 const changeKey = 'rehab:local-restore-generation';
 const busy = host => host.workout?.isPlaying || host.workout?._legacyRunId || host.cardio?.isRunning
@@ -9,7 +10,7 @@ export async function applyLocalBackup(owner, file, mode, host = window) {
     const d = host.data;
     const store = host.storageIdb;
     if (!['merge', 'replace'].includes(mode) || !file) throw new Error('未确认恢复方式或备份来源。');
-    if (d?._readyState !== 'ready' || d._storageMode !== 'idb' || !store?.publishLocalRestore) {
+    if (d?._readyState !== 'ready' || d._storageMode !== 'idb' || !store?.open) {
         throw new Error('本机数据库尚未就绪，请重新打开应用后重试。原数据未更改。');
     }
     if (d._dbWriteBlocked || busy(host)) throw new Error('请先结束进行中的训练或同步，再恢复备份。');
@@ -26,7 +27,7 @@ export async function applyLocalBackup(owner, file, mode, host = window) {
     clearTimeout(host.sync?.__pushTimer);
     let committed = false;
     try {
-        const fence = await store.captureLocalRestoreFence(d.DB_KEY, d.CFG_KEY);
+        const fence = await captureLocalRestoreFence(store, d.DB_KEY, d.CFG_KEY);
         if (Number(fence.metadata?.lastModified || 0) !== stamp || d.db !== source) {
             throw new Error('本机数据已在另一页修改。请关闭其他标签页并刷新后再试。');
         }
@@ -48,7 +49,7 @@ export async function applyLocalBackup(owner, file, mode, host = window) {
         if (d.db !== source || Number(source.lastModified || 0) !== stamp || busy(host)) {
             throw new Error('确认后本机数据发生了变化，未恢复。请重新检查。');
         }
-        const result = await store.publishLocalRestore({ dbKey: d.DB_KEY, cfgKey: d.CFG_KEY, snapshot, cfg, fence });
+        const result = await publishLocalRestore(store, { dbKey: d.DB_KEY, cfgKey: d.CFG_KEY, snapshot, cfg, fence });
         if (!result.ok) throw new Error('未能安全启用恢复数据。原数据未更改，请重新检验后再试。');
         committed = true;
         // Stay read-only until reload; the current page still owns the old data generation.

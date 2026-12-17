@@ -75,8 +75,7 @@
         open() {
             if (!this._openPromise) this._openPromise = openRoot(migrations).then(async db => {
                 try {
-                    const tx = db.transaction(STORE_NAME, 'readonly');
-                    const [next] = await Promise.all([requestToPromise(tx.objectStore(STORE_NAME).get(RESTORE_NEXT)), txDone(tx)]);
+                    const next = await requestToPromise(db.transaction(STORE_NAME).objectStore(STORE_NAME).get(RESTORE_NEXT));
                     if (next === undefined) return db;
                 } catch (error) {
                     db.close();
@@ -92,18 +91,6 @@
 
         async isCurrentLocalRestoreGeneration() {
             return (await this.get(RESTORE_NEXT)) === null;
-        },
-
-        async captureLocalRestoreFence(dbKey, cfgKey = '') {
-            return (await restore()).captureLocalRestoreFence(this, dbKey, cfgKey);
-        },
-
-        async publishLocalRestore(options) {
-            return (await restore()).publishLocalRestore(this, options);
-        },
-
-        async writeRestoredWorking(dbKey, working) {
-            return (await restore()).writeRestoredWorking(this, dbKey, working);
         },
 
         async get(key, ...otherKeys) {
@@ -144,18 +131,7 @@
         },
 
         async destroy() {
-            const db = await this.open();
-            if (this.isLocalRestoreGeneration || !(await this.isCurrentLocalRestoreGeneration())) {
-                throw new Error('不能清空已有恢复数据区');
-            }
-            db.close();
-            this._openPromise = null;
-            await new Promise(function (resolve, reject) {
-                const request = indexedDB.deleteDatabase(DB_NAME);
-                request.onsuccess = function () { resolve(); };
-                request.onerror = function () { reject(request.error || new Error('Delete IndexedDB failed')); };
-                request.onblocked = function () { resolve(); };
-            });
+            return (await restore()).destroyLegacyOnly(this);
         }
     };
 

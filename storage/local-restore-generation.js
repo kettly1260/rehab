@@ -12,6 +12,20 @@ const RESTORE_STORES = [STORE_NAME, HISTORY_STORE_NAME, AI_MESSAGES_STORE_NAME];
 const restoreFences = new WeakMap();
 const browseDepths = new WeakMap();
 
+export async function destroyLegacyOnly(storage) {
+    const db = await storage.open();
+    if (storage.isLocalRestoreGeneration || !(await storage.isCurrentLocalRestoreGeneration())) {
+        throw new Error('不能清空已有恢复数据区');
+    }
+    db.close();
+    storage._openPromise = null;
+    await new Promise((resolve, reject) => {
+        const request = indexedDB.deleteDatabase(DB_NAME);
+        request.onsuccess = request.onblocked = () => resolve(undefined);
+        request.onerror = () => reject(request.error || new Error('Delete IndexedDB failed'));
+    });
+}
+
 function requestToPromise(request) {
     return new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);

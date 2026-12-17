@@ -26,7 +26,7 @@ module.exports = [
     ],
     // Only the recovery pointer check and adapter bridge are on the boot path.
     // The archive reconciliation and staged storage remain separately budgeted.
-    limit: '52.3 KB'
+    limit: '52.1 KB'
   },
   { name: 'update-runtime', path: 'app-update.js', limit: '6 KB' },
   { name: 'page-ui-state', path: 'data-ui-state.js', limit: '9 KB' },
