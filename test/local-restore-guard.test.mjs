@@ -73,6 +73,15 @@ test('sync and condition probes block restoration with a sync-specific error', a
     }
 });
 
+test('cold Profile loads only the lease dependency and detects an already active foreign tab', async () => {
+    const host = idleHost();
+    host.loadAppScript = async name => {
+        assert.equal(name, 'workout-tab-lock');
+        host.workoutTabLock = { getActiveForeignLock: () => ({ ...lease, tabId: 'other' }) };
+    };
+    await assert.rejects(applyLocalBackup(cannotRead, file, 'merge', host), { code: 'RESTORE_TRAINING_ACTIVE' });
+});
+
 test('an existing or newly raised write fence is distinguished from training or syncing and left intact', async () => {
     const host = idleHost();
     host.data._dbWriteBlocked = true;

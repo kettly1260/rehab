@@ -49,6 +49,14 @@ export async function applyLocalBackup(owner, file, mode, host = window) {
         throw new Error('本机数据库尚未就绪，请重新打开应用后重试。原数据未更改。');
     }
     requireRestoreIdle(host);
+    // Profile can be the first route: enforce the same foreign lease check
+    // without mounting Workout or pulling its whole dependency graph.
+    if (!host.workoutTabLock && typeof host.loadAppScript === 'function') {
+        try { await host.loadAppScript('workout-tab-lock'); }
+        catch { throw new Error('未能核实训练状态，请重新打开应用后重试。'); }
+        if (!host.workoutTabLock?.getActiveForeignLock) throw new Error('未能核实训练状态，请重新打开应用后重试。');
+        requireRestoreIdle(host);
+    }
     const { db, plan } = await owner.validateBackupText(await owner.readBackupFileText(file), file.name);
     if (plan.schemaRisk) throw new Error('备份来自较新版本，当前版本不能恢复。');
     if (mode === 'replace' && !plan.canReplace) {

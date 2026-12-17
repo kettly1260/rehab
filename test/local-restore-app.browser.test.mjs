@@ -109,6 +109,18 @@ test('Profile restores synthetic JSON and GZIP into durable app data only after 
                     assert.deepEqual(await before(), ['local-only'], 'write fence does not allow restore');
                     await page.evaluate(() => {
                         window.data._dbWriteBlocked = false;
+                        localStorage.setItem('rehab_training_tab_lock', JSON.stringify({
+                            tabId: 'synthetic-other-tab', runId: 'synthetic-foreign-run', epoch: 1,
+                            updatedAt: Date.now(), expiresAt: Date.now() + 60_000
+                        }));
+                    });
+                    await chooseAndConfirm();
+                    await pane.getByText(/先结束训练/).waitFor();
+                    assert.deepEqual(await before(), ['local-only'], 'fresh foreign training lease on Profile must block restore');
+                    await page.evaluate(() => {
+                        const lock = JSON.parse(localStorage.getItem('rehab_training_tab_lock'));
+                        lock.expiresAt = Date.now() - 500;
+                        localStorage.setItem('rehab_training_tab_lock', JSON.stringify(lock));
                         window.workout.isPlaying = true;
                         window.workout.isPaused = true;
                     });

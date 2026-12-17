@@ -93,6 +93,7 @@ export function mountBackup({ host, content, jump }) {
             return '本机数据可能已变更，请关闭其他标签页，重新加载并校验后再试。';
         }
         if (reason.includes('本机数据库尚未就绪')) return '本机数据库尚未就绪，请重新打开应用后重试。';
+        if (reason.includes('未能核实训练状态')) return '未能核实训练状态，未恢复备份。请重新打开应用后重试。';
         if (reason.includes('较新版本')) return '请升级应用后再恢复。';
         return '请重新选择备份并核对本机数据后再试。';
     }
