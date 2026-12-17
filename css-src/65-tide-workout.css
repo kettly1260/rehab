@@ -56,7 +56,7 @@
 }
 .tide-workout .tw-hero { padding: max(15px, env(safe-area-inset-top)) 0 8px; }
 @media (min-width: 861px) {
-  [data-tide-shell] #appShell > #app:has(> #workout.active > .tide-chrome) { padding-block-start: 0; }
+  [data-tide-shell] #appShell > #app:has(> #workout.page.active > .tide-chrome) { padding-block-start: 0; }
   .tide-workout > .tide-chrome ~ .tw-hub { padding-block-start: var(--tide-header-height); }
 }
 .tide-workout .tw-top,

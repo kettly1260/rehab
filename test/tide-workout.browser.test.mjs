@@ -187,13 +187,15 @@ for (const [width, height] of dims) {
                 const dockTop = y(dock);
                 el.scrollTop = start + 160;
                 const moved = el.scrollTop - start;
-                const result = { moved, headerTravel: top - y(chrome), dockTravel: dockTop - y(dock) };
+                const result = { moved, headerTravel: top - y(chrome), dockTravel: dockTop - y(dock),
+                    appTopPadding: getComputedStyle(el.parentElement).paddingBlockStart };
                 el.scrollTop = start;
                 return result;
             });
             assert.ok(scrollProof.moved > 30);
             assert.ok(Math.abs(scrollProof.headerTravel - scrollProof.moved) <= 1, 'Tide header follows the actual page scroll');
             assert.equal(scrollProof.dockTravel, 0, 'Navigation stays in its original dock');
+            assert.equal(scrollProof.appTopPadding, '0px', 'The header spacing must live with the Workout content');
             await shot(page, width + 'x' + height + '-hub');
             await workout.locator('[data-tw-mode="strength"]').tap();
             assert.deepEqual(await cards.allTextContents(), ['测试动作甲']);
