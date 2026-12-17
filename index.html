@@ -53,7 +53,7 @@
         (function installNonBlockingStartup() {
             'use strict';
 
-            const releaseVersion = '509';
+            const releaseVersion = '510';
             let applicationLaunchStarted = false;
 
             function acknowledgeReleasePage() {
@@ -420,8 +420,8 @@
         })();
         /* APP_STARTUP_NON_BLOCKING_BOOT_END */
     </script>
-    <link rel="preload" data-rehab-font-preload="primary" data-href="assets/material-symbols-rounded.woff2?v=509" as="font" type="font/woff2" crossorigin>
-    <link data-rehab-stylesheet="primary" data-href="build/generated.css?v=509">
+    <link rel="preload" data-rehab-font-preload="primary" data-href="assets/material-symbols-rounded.woff2?v=510" as="font" type="font/woff2" crossorigin>
+    <link data-rehab-stylesheet="primary" data-href="build/generated.css?v=510">
 </head>
 <body>
     <script>
@@ -954,7 +954,7 @@
         (function earlyUpgradeOverlay() {
             try {
                 const url = new URL(window.location.href);
-                if (url.searchParams.get('__rehab_upgrade') !== '509') return;
+                if (url.searchParams.get('__rehab_upgrade') !== '510') return;
                 const el = document.createElement('div');
                 el.id = 'rehabUpgradeOverlay';
                 el.setAttribute('role', 'alertdialog');
@@ -974,27 +974,27 @@
         })();
     </script>
 
-    <script data-rehab-entry data-kind="classic" data-src="m3e-ripple.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="toast.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="error-bus.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="i18n.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="theme.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="render-safe.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="nav-stack.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="app-route.js?v=509"></script>
-    <script data-rehab-entry data-kind="module" data-src="data-utils-pure.js?v=509"></script>
-    <script data-rehab-entry data-kind="module" data-src="action-taxonomy-pure.js?v=509"></script>
-    <script data-rehab-entry data-kind="module" data-src="action-identity.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-utils.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="storage/idb.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="storage/migrate.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-records.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-schema.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-store.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-ui-core.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data.js?v=509"></script>
-    <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=509"></script>
+    <script data-rehab-entry data-kind="classic" data-src="m3e-ripple.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="toast.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="error-bus.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="i18n.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="theme.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="render-safe.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="nav-stack.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="app-route.js?v=510"></script>
+    <script data-rehab-entry data-kind="module" data-src="data-utils-pure.js?v=510"></script>
+    <script data-rehab-entry data-kind="module" data-src="action-taxonomy-pure.js?v=510"></script>
+    <script data-rehab-entry data-kind="module" data-src="action-identity.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-utils.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="storage/idb.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="storage/migrate.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-records.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-schema.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-store.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-ui-core.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data.js?v=510"></script>
+    <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=510"></script>
     <div id="weightModal" class="md-modal md-modal-sheet hidden" aria-hidden="true">
         <div class="md-modal-backdrop" onclick="data.closeWeightModal()"></div>
         <div class="md-modal-card md-modal-sheet-card">
@@ -1537,7 +1537,7 @@
             return true;
         }
         window.claimServiceWorkerReload = claimServiceWorkerReload;
-        const SERVICE_WORKER_CONTROLLER_RELOAD_KEY = 'rehab-sw-controller-reload-v509';
+        const SERVICE_WORKER_CONTROLLER_RELOAD_KEY = 'rehab-sw-controller-reload-v510';
         void SERVICE_WORKER_CONTROLLER_RELOAD_KEY;
         function scheduleServiceWorkerRegistration() {
             if (scheduleServiceWorkerRegistration._scheduled) return;
@@ -1564,7 +1564,7 @@
                     return;
                 }
                 const script = document.createElement('script');
-                script.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl('app-update.js?v=509') : 'app-update.js?v=509');
+                script.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl('app-update.js?v=510') : 'app-update.js?v=510');
                 script.async = true;
                 script.dataset.rehabAppUpdate = '1';
                 script.onload = () => resolve(window.appUpdate);
@@ -1576,11 +1576,11 @@
                 try {
                     // Do not re-register / normalize while an intentional SW navigate is in flight.
                     try {
-                        if (new URL(window.location.href).searchParams.get('__rehab_upgrade') === '509') {
+                        if (new URL(window.location.href).searchParams.get('__rehab_upgrade') === '510') {
                             return;
                         }
                     } catch {}
-                    const registration = await navigator.serviceWorker.register('./sw.js?v=509', { updateViaCache: 'none' });
+                    const registration = await navigator.serviceWorker.register('./sw.js?v=510', { updateViaCache: 'none' });
                     if (!registration) return;
                     await registration.update?.();
                     // Never auto-activate a waiting worker here. Quiet registration only discovers
@@ -1597,7 +1597,7 @@
                                 return null;
                             }
                         })();
-                        const alreadyCurrent = controllerUrl && controllerUrl.searchParams.get('v') === '509';
+                        const alreadyCurrent = controllerUrl && controllerUrl.searchParams.get('v') === '510';
                         // Bare controllers are normal for legacy installs until the user applies.
                         // Only suppress the banner when the controller scriptURL is already versioned.
                         if (!alreadyCurrent) {
@@ -1669,7 +1669,7 @@
             const p = new Promise((res, rej) => {
                 const link = document.createElement('link');
                 link.rel = 'stylesheet';
-                link.href = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(`css-src/${name}.css?v=509`) : `css-src/${name}.css?v=509`);
+                link.href = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(`css-src/${name}.css?v=510`) : `css-src/${name}.css?v=510`);
                 link.dataset.appCss = name;
                 link.onload = () => {
                     link.dataset.loaded = 'true';
@@ -1752,7 +1752,7 @@
                 };
                 if (MODULE_SCRIPTS.has(name)) s.type = 'module';
                 const ext = MJS_SCRIPTS.has(name) ? '.mjs' : '.js';
-                let href = `${name}${ext}?v=509`;
+                let href = `${name}${ext}?v=510`;
                 if (forceReload) href += `&_rl=${Date.now()}`;
                 s.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(href) : href);
                 s.onload = () => settle();
@@ -1978,8 +1978,8 @@
             ui.syncSwitchAria(document.getElementById('isAlt'));
             try {
                 const resolvedEntry = typeof window.resolveAssetUrl === 'function'
-                    ? window.resolveAssetUrl('src/app/bootstrap.js?v=509')
-                    : 'src/app/bootstrap.js?v=509';
+                    ? window.resolveAssetUrl('src/app/bootstrap.js?v=510')
+                    : 'src/app/bootstrap.js?v=510';
                 const entry = new URL(resolvedEntry, document.baseURI).href;
                 const v7 = await import(entry);
                 await v7.bootstrapV7?.({ host: window, documentRef: document });
