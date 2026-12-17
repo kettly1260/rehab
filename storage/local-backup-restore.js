@@ -41,6 +41,7 @@ function requireRestoreIdle(host, ownsWriteFence = false) {
     if (host.sync?._activeTarget || host.sync?._probePath) throw restoreError(syncActive);
 }
 
+/** @param {any} host A production window or an isolated test adapter. */
 export async function applyLocalBackup(owner, file, mode, host = window) {
     const d = host.data;
     const store = host.storageIdb;
