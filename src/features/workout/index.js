@@ -184,6 +184,14 @@ function configureStart(view, state, info) {
     if (button.getAttribute('aria-label') !== title) button.setAttribute('aria-label', title);
 }
 
+function showEmptyCategory(view, info) {
+    const empty = view.root.querySelector('[data-tw-text="freeEmpty"]');
+    empty.hidden = !info.category || Boolean(info.plan) || info.count > 0;
+    if (empty.hidden) return;
+    view.text('freeEmpty', `还没有${info.category}动作。可添加或切回「全部」。`);
+    view.old.list.hidden = true;
+}
+
 function refresh(root, services, host, detail = {}) {
     const view = tide?.tideView(root);
     if (!view) return;
@@ -219,7 +227,9 @@ function refresh(root, services, host, detail = {}) {
     }) || { source: 'free' };
     root.dataset.v7WorkoutSource = model.source;
     view.model = model;
-    configureStart(view, state, tide.renderHub(view, state, model, actionKind));
+    const info = tide.renderHub(view, state, model, actionKind);
+    showEmptyCategory(view, info);
+    configureStart(view, state, info);
 }
 
 function handleInput(event, view) {

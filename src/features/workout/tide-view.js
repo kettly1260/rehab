@@ -1,5 +1,5 @@
 import { renderCardio } from './tide-cardio.js';
-import { filterEquipment, renderHistory } from './tide-context.js';
+import { emptyPlanScope, filterEquipment, renderHistory, renderModeAction } from './tide-context.js';
 export { mountWorkoutPlanFeedback } from './tide-plan-feedback.js';
 
 const views = new WeakMap();
@@ -170,12 +170,11 @@ export function tideView(root) {
     return views.get(root);
 }
 
-const kindLabel = { strength: '力量', recovery: '康复', stretch: '拉伸', cardio: '有氧' };
 const kindIcon = { strength: 'fitness_center', recovery: 'shield', stretch: 'self_improvement', cardio: 'directions_run' };
 function rowMarkup({ name, desc, kind = '', attributes = '', suffix = '' }) {
     return `<div class="tw-row v7-workout-plan-row">
         <span class="tw-row-icon">${icon(kindIcon[kind] || 'fitness_center')}</span>
-        <span class="tw-row-main"><b>${esc(name || '训练动作')}</b>${kindLabel[kind] ? `<em>${kindLabel[kind]}</em>` : ''}
+        <span class="tw-row-main"><b>${esc(name || '训练动作')}</b>${kindIcon[kind] ? `<em>${labels[kind]}</em>` : ''}
             <small>${esc(desc)}</small></span>
         ${attributes ? `<button type="button" ${attributes} aria-label="${esc(suffix || '打开 ' + name)}">${icon('play_arrow')}</button>` : ''}
     </div>`;
@@ -261,12 +260,7 @@ export function renderHub(view, state, model, kindOf) {
     const title = cardio ? '低冲击有氧训练'
         : logging ? '补录力量训练' : category ? `${sourceTitle} · ${category}` : sourceTitle;
     view.text('title', title);
-    const secondary = by('.tw-actions button[data-tw]');
-    if (secondary) {
-        secondary.dataset.tw = mode === 'strength' ? 'log' : mode === 'recovery' ? 'rx' : 'prepare';
-        write(secondary.querySelector('.material-symbols-rounded'), mode === 'strength' ? 'edit_note' : mode === 'recovery' ? 'health_and_safety' : 'checklist');
-        write(secondary.querySelector('span:last-child'), mode === 'strength' ? '补录力量' : mode === 'recovery' ? '查看处方' : '训练准备');
-    }
+    renderModeAction(root, mode);
     by('.tw-queue .tw-section-head small').hidden = !cardio;
     if (cardio) renderCardio(view);
     else {
@@ -294,11 +288,8 @@ export function renderHub(view, state, model, kindOf) {
             ? `data-tw-task="${esc(item.id)}"` : '',
         suffix: '开始 ' + item.name
     });
-    const emptyPlanText = category
-        ? (done.length ? `${category}没有待完成动作，已处理的动作见下方。` : `当前计划没有${category}动作。可切回「全部」查看其他动作。`)
-        : '暂无待完成动作';
     fill(view.slot('queue'), !plan ? ''
-        : (pending.map(render).join('') || `<p class="tw-empty">${esc(emptyPlanText)}</p>`)
+        : (pending.map(render).join('') || `<p class="tw-empty">${esc(emptyPlanScope(category, done.length))}</p>`)
         + (done.length ? `<details class="tw-done"><summary>已完成 / 跳过 · ${done.length} 项</summary>${done.map(render).join('')}</details>` : ''));
     by('[data-tw="manage"]').hidden = cardio || logging;
     by('.tw-queue [data-tw="add"]').hidden = cardio || logging || Boolean(plan);
@@ -319,12 +310,6 @@ export function renderHub(view, state, model, kindOf) {
             scopeReady = scope.complete && host.workoutEngine?.supportsCanonicalIntent === true;
             for (const card of cards) card.hidden = !scope.selected.has(card.dataset.itemId);
         }
-    }
-    const emptyFree = by('[data-tw-text="freeEmpty"]');
-    emptyFree.hidden = Boolean(!category || plan || pending.length);
-    if (!emptyFree.hidden) {
-        view.text('freeEmpty', `自由清单里还没有${category}动作。可添加动作，或切回「全部」。`);
-        old.list.hidden = true;
     }
     renderLibrary(view, kindOf);
     renderHistory(view);

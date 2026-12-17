@@ -1,3 +1,22 @@
+const modeActions = {
+    strength: ['log', 'edit_note', '补录力量'],
+    recovery: ['rx', 'health_and_safety', '查看处方']
+};
+
+export function renderModeAction(root, mode) {
+    const button = root.querySelector('.tw-actions button[data-tw]');
+    const [key, glyph, label] = modeActions[mode] || ['prepare', 'checklist', '训练准备'];
+    if (button.dataset.tw === key) return;
+    button.dataset.tw = key;
+    button.firstElementChild.textContent = glyph;
+    button.lastElementChild.textContent = label;
+}
+
+export function emptyPlanScope(category, hasCompleted) {
+    if (!category) return '暂无待完成动作';
+    return hasCompleted ? `暂无待完成的${category}动作` : `当前计划没有${category}动作。可切回「全部」。`;
+}
+
 // Match the library's real equipment labels. Missing equipment is not proof of “徒手”.
 export function filterEquipment(view, choices) {
     const holder = view.root.querySelector('.tw-gear');
