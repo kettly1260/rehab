@@ -60,6 +60,16 @@
             }
         },
 
+        async rebuildIsolated() {
+            if (!window.sync.isIsolatedSpace() || !confirm('请先确认已拉取云端最新内容。重建只影响 Sol 独立空间，不删除旧空间或原快照。确定继续？')) return;
+            try {
+                await window.sync.fullBackup();
+            } catch (error) {
+                window.sync.setStatus('error', error.message);
+                alert(error.message);
+            }
+        },
+
         setStatus(state, detail = '') {
             const el = document.getElementById('syncStatus');
             if (!el) return;

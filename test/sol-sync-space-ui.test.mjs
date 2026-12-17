@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../sync-ui.js', import.meta.url), 'utf8');
-function harness(cfg) {
+function harness(cfg, confirm = () => false) {
     const elements = new Map();
     const get = (id) => {
         if (!elements.has(id)) {
@@ -17,12 +17,15 @@ function harness(cfg) {
     };
     const statuses = [];
     let inspections = 0;
+    let rebuilds = 0;
     const window = { sync: {
         async verifyRemote() { inspections++; return { ok: true }; },
+        isIsolatedSpace() { return cfg.solSyncSpace === 'isolated-v2'; },
+        async fullBackup() { rebuilds++; },
         setStatus(...args) { statuses.push(args); }
     } };
-    vm.runInNewContext(source, { window, data: { cfg }, document: { getElementById: get } });
-    return { ui: window.syncUi, get, statuses, inspections: () => inspections };
+    vm.runInNewContext(source, { window, data: { cfg }, document: { getElementById: get }, confirm });
+    return { ui: window.syncUi, get, statuses, inspections: () => inspections, rebuilds: () => rebuilds };
 }
 
 test('legacy configurations show read-only inspection instead of upload or download', async () => {
@@ -49,4 +52,17 @@ test('unsaved selection cannot switch actions; confirmed isolated configuration 
     assert.equal(get('syncLegacyActions').hidden, true);
     await ui.inspectLegacy();
     assert.equal(inspections(), 0);
+});
+
+test('only a saved isolated space with explicit confirmation can request a snapshot rebuild', async () => {
+    let confirmRebuild = false;
+    const cfg = { mode: 's3' };
+    const { ui, rebuilds } = harness(cfg, () => confirmRebuild);
+    await ui.rebuildIsolated();
+    cfg.solSyncSpace = 'isolated-v2';
+    await ui.rebuildIsolated();
+    assert.equal(rebuilds(), 0);
+    confirmRebuild = true;
+    await ui.rebuildIsolated();
+    assert.equal(rebuilds(), 1);
 });
