@@ -377,6 +377,9 @@ export const workoutFeature = Object.freeze({
                     && !host.cardio?.isRunning && !host.cardio?._isStarting) enhanceWorkout(root, services, host);
             });
         });
+        scope.add(context.events?.on?.('workout:cardio-started', () => {
+            if (root.classList.contains('active')) enhanceWorkout(root, services, host);
+        }));
         scope.listen(host, 'training:draft-changed', () => {
             if (host?.workout?._isFinishing) return;
             enhanceWorkout(root, services, host);

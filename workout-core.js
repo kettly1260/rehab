@@ -457,7 +457,12 @@ Object.assign(workout, {
             fab.appendChild(r);
             setTimeout(() => r.remove(), 600);
         }
-        if (!planLaunch && this.mode === 'cardio') return cardio.toggle();
+        if (!planLaunch && this.mode === 'cardio') {
+            const starting = !cardio.isRunning && !cardio._isStarting;
+            const result = await cardio.toggle();
+            if (starting && cardio.isRunning) window.rehabV7?.events?.emit?.('workout:cardio-started');
+            return result;
+        }
         if (!this.isPlaying || replacing) {
             if (this._isStarting) return;
             const root = document.getElementById('workout');

@@ -171,15 +171,20 @@ async function stubWorkoutHardware(page) {
     });
 }
 
+async function newTouchContext(browser, base) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    await context.route('**/*', (route) => new URL(route.request().url()).origin === base
+        ? route.continue()
+        : route.fulfill({ status: 204 }));
+    return context;
+}
+
 test('Workout page executes selected Today Plan consistently with Today card, preserves free queue, and supports multi-plan switching', async () => {
     const http = await startServer();
     const pw = loadPlaywright();
     const { browser } = await launchAuditBrowser(pw.chromium);
     try {
-        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-        await context.route('**/*', (route) => new URL(route.request().url()).origin === http.base
-            ? route.continue()
-            : route.fulfill({ status: 204 }));
+        const context = await newTouchContext(browser, http.base);
         const page = await context.newPage();
         const errors = [];
         page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
@@ -432,6 +437,74 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
         await page.waitForFunction(() => document.getElementById('workout')?.dataset.v7WorkoutMode === 'cardio', null, { timeout: 10000 });
         assert.equal(await page.evaluate(() => document.querySelector('#playBtn .fab-label')?.textContent?.trim()), '开始训练');
 
+        assert.deepEqual(errors, []);
+        await context.close();
+    } finally {
+        await browser.close();
+        await new Promise((resolve) => http.server.close(resolve));
+    }
+});
+
+test('Cardio projects a visible timer after its lease, without reviving an unmounted Workout', { timeout: 40_000 }, async () => {
+    const http = await startServer();
+    const { browser } = await launchAuditBrowser(loadPlaywright().chromium);
+    try {
+        const context = await newTouchContext(browser, http.base);
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(err.message));
+        await page.goto(http.base + '/index.html#/workout');
+        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'workout' && window.workoutTabLock);
+        await stubWorkoutHardware(page);
+        await page.locator('#workout button[data-v7-workout-mode="cardio"]').tap();
+        const play = page.locator('#workout #playBtn');
+        const timer = page.locator('#workout.active .timer-panel');
+        const stop = async () => {
+            await page.locator('#workout #stopBtn').tap();
+            await page.waitForFunction(() => !window.cardio?.isRunning && document.getElementById('workout').dataset.v7WorkoutState === 'idle');
+        };
+        await page.evaluate(() => {
+            const lock = window.workoutTabLock;
+            const acquire = lock.acquire;
+            lock.acquire = async () => {
+                lock.acquire = acquire;
+                return { ok: false, reason: 'atomic-lock-unsupported', error: '测试：没有训练租约' };
+            };
+        });
+        await play.tap();
+        await page.getByText('测试：没有训练租约', { exact: true }).waitFor({ timeout: 5_000 });
+        assert.equal(await page.evaluate(() => !!window.cardio.isRunning), false);
+        assert.equal(await timer.isVisible(), false);
+        assert.equal(await play.getAttribute('aria-label'), '开始训练');
+
+        await play.tap();
+        await page.waitForFunction(() => window.cardio?.isRunning && window.cardio.seconds >= 1);
+        await timer.waitFor({ timeout: 4_000 });
+        assert.equal(await play.getAttribute('aria-label'), '暂停训练');
+        await stop();
+
+        await page.evaluate(() => {
+            const lock = window.workoutTabLock;
+            const acquire = lock.acquire;
+            lock.acquire = async (...args) => {
+                lock.acquire = acquire;
+                await new Promise((resolve) => { window.__allowCardioLease = resolve; });
+                return acquire.apply(lock, args);
+            };
+        });
+        await play.tap();
+        await page.waitForFunction(() => typeof window.__allowCardioLease === 'function');
+        await page.locator('.nav-item[data-v7-page="today"]').tap();
+        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today');
+        await page.evaluate(() => window.__allowCardioLease());
+        await page.waitForFunction(() => window.cardio?.isRunning);
+        assert.equal(new URL(page.url()).hash, '#/today');
+        assert.equal(await page.locator('#workout .v7-workout-idle-shell').count(), 0);
+        await page.locator('.nav-item[data-v7-page="workout"]').tap();
+        await timer.waitFor({ timeout: 4_000 });
+        assert.equal(await play.getAttribute('aria-label'), '暂停训练');
+        await stop();
+        assert.equal(await page.evaluate(() => window.data.db.history.length), 0, 'Stopping a short session must not create a record');
         assert.deepEqual(errors, []);
         await context.close();
     } finally {
