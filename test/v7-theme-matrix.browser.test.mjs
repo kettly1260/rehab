@@ -16,11 +16,11 @@ const repoRoot = path.resolve(root, '../../..');
 const evidenceRoot = path.join(root, '.tmp', 'v7-theme-matrix');
 
 const pages = [
-    { id: 'today', root: '#today', surface: '.today-readiness-card', cta: '.today-primary-launch' },
-    { id: 'workout', root: '#workout', surface: '.v7-workout-readiness-card', cta: '#playBtn' },
-    { id: 'records', root: '#records', surface: '.v7-records-summary' },
-    { id: 'ai-coach', root: '#ai-coach', surface: '.ai-insight', cta: '.ai-send' },
-    { id: 'profile', root: '#profile', surface: '.v7-profile-identity-card' }
+    { id: 'today', root: '#today', surface: '.tide-today-content', cta: '.tide-today-primary' },
+    { id: 'workout', root: '#workout', surface: '.tw-content', cta: '#playBtn' },
+    { id: 'records', root: '#records', surface: '.tr-main .tr-card' },
+    { id: 'ai-coach', root: '#ai-coach', surface: '.tc-welcome', cta: '#adviceSendBtn' },
+    { id: 'profile', root: '#profile', surface: '.tide-profile-identity' }
 ];
 
 async function freePort() {
@@ -107,6 +107,11 @@ async function snapshot(page, config) {
         const indicator = document.querySelector('.v7-bottom-nav__indicator');
         const rootStyle = getComputedStyle(document.documentElement);
         const surfaceStyle = surface ? getComputedStyle(surface) : null;
+        const material = (node) => {
+            if (!node) return '';
+            const style = getComputedStyle(node);
+            return style.backgroundColor + ' | ' + style.backgroundImage;
+        };
         const dangerProbe = document.createElement('span');
         dangerProbe.style.color = 'var(--v7-danger)';
         dangerProbe.style.position = 'fixed';
@@ -121,8 +126,8 @@ async function snapshot(page, config) {
             surfaceColor: surfaceStyle?.color || '',
             surfaceContrast: surfaceStyle ? contrast(surfaceStyle.color, surfaceStyle.backgroundColor) : null,
             dangerColor,
-            indicatorBg: indicator ? getComputedStyle(indicator).backgroundColor : '',
-            ctaBg: cta ? getComputedStyle(cta).backgroundColor : '',
+            indicatorBg: material(indicator),
+            ctaBg: material(cta),
             navCurrent: document.querySelector('.nav-item[aria-current="page"]')?.dataset.v7Page || '',
             overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
             surfaceVisible: !!surface?.getClientRects().length,
@@ -131,7 +136,7 @@ async function snapshot(page, config) {
     }, { rootSelector: config.root, surfaceSelector: config.surface, ctaSelector: config.cta || '' });
 }
 
-test('all five V7 pages keep neutral surfaces and responsive accents in light and dark themes', { timeout: 45000 }, async () => {
+test('all five Tide pages keep neutral surfaces and responsive accents in light and dark themes', { timeout: 45000 }, async () => {
     await mkdir(evidenceRoot, { recursive: true });
     const http = await startServer();
     const pw = loadPlaywright();

@@ -218,10 +218,10 @@ Object.assign(workout, {
             }
         }
         const progressPct = totalCount > 0 ? Math.max(0, Math.min(100, Math.round((doneCount / totalCount) * 100))) : 0;
-        const filter = ['all', 'recovery', 'stretch'].includes(options.filter) ? options.filter : 'all';
-        const kindFn = typeof options.actionKind === 'function' ? options.actionKind : (host?.actionKind || (() => 'strength'));
-        const shownFreeActions = mode === 'strength' && (filter === 'recovery' || filter === 'stretch')
-            ? freeActions.filter((a) => kindFn(a) === filter)
+        const filter = options.filter;
+        const kindFn = host?.workoutEngine?.actionKind || options.actionKind || host?.actionKind || (() => 'strength');
+        const shownFreeActions = mode === 'strength' && ['strength', 'recovery', 'stretch'].includes(filter)
+            ? freeActions.filter((a) => !a.deletedAt && kindFn(a) === filter)
             : freeActions;
         const estimateMetrics = (list = [], isPlanTask = false) => {
             let totalSets = 0;
@@ -273,165 +273,6 @@ Object.assign(workout, {
         };
     },
 
-    _escHtml(value) {
-        return String(value ?? '')
-            .replaceAll('&', '&amp;')
-            .replaceAll('<', '&lt;')
-            .replaceAll('>', '&gt;')
-            .replaceAll('"', '&quot;')
-            .replaceAll("'", '&#39;');
-    },
-
-    buildIdleView(host = typeof window !== 'undefined' ? window : null, opts = {}) {
-        const activeMode = opts.mode || this.mode || 'strength';
-        const filter = ['all', 'recovery', 'stretch'].includes(opts.filter) ? opts.filter : 'all';
-        const model = this.resolveIdleModel(host, {
-            mode: activeMode,
-            preferredSource: opts.preferredSource,
-            filter,
-            actionKind: opts.actionKind
-        });
-        const isPlanSource = model.source === 'plan';
-        const d = host?.data || (typeof data !== 'undefined' ? data : null);
-        let score = null;
-        try {
-            const rawScore = typeof d?.recoveryIndex === 'function'
-                ? Number(d.recoveryIndex(d.db))
-                : typeof host?.planAnalytics?.recoveryIndex === 'function'
-                    ? Number(host.planAnalytics.recoveryIndex(d?.db))
-                    : NaN;
-            if (Number.isFinite(rawScore)) score = Math.max(0, Math.min(100, Math.round(rawScore)));
-        } catch {}
-        const scoreLabel = score == null ? '—' : String(score);
-        const scoreStatus = score == null ? '数据不足' : score >= 80 ? '可以开始训练' : score >= 60 ? '建议保持中等强度' : '建议优先恢复';
-        const scoreHint = score == null
-            ? '完成首次训练或记录后生成恢复评估'
-            : score >= 80 ? '优先完成计划内容，不建议额外加量' : '根据今天的反馈及时降低训练量';
-        const esc = (v) => this._escHtml(v);
-        const modeTabs = [['strength', '计时训练'], ['cardio', '有氧'], ['strengthLog', '补录']];
-        const filterTabs = [['all', '全部'], ['recovery', '康复'], ['stretch', '拉伸']];
-        const preview = activeMode === 'cardio'
-            ? `<div class="v7-workout-plan-row"><span class="v7-workout-plan-index">1</span><span><b>${esc(opts.cardioLabel || '有氧训练')}</b><small>${opts.cardioTarget ? `目标 ${opts.cardioTarget} 分钟` : '设置目标后开始'}</small></span><em>待开始</em></div>`
-            : isPlanSource
-                ? model.planItems.slice(0, 3).map((item, index) => {
-                    const done = item.status === 'done';
-                    const current = model.nextTask && item.id === model.nextTask.id;
-                    const st = done ? '已完成' : item.status === 'in-progress' ? '进行中' : current ? '待完成' : item.status === 'skipped' ? '已跳过' : '待开始';
-                    return `<div class="v7-workout-plan-row"><span class="v7-workout-plan-index">${done ? '✓' : index + 1}</span><span><b>${esc(item.name || `训练动作 ${index + 1}`)}</b><small>${esc(this.formatPlanTaskSpec(item))}</small></span><em>${st}</em></div>`;
-                }).join('')
-                : model.shownFreeActions.slice(0, 3).map((action, index) => {
-                    const sets = Math.max(1, Number(action.sets || 1));
-                    const reps = Number(action.reps || 0);
-                    const work = Number(action.work || 0);
-                    const spec = reps > 0 && !(work > 0 && reps <= 1) ? `${sets} 组 × ${reps} 次` : work > 0 ? `${sets} 组 × ${work} 秒` : `${sets} 组`;
-                    return `<div class="v7-workout-plan-row"><span class="v7-workout-plan-index">${index + 1}</span><span><b>${esc(action.name || `训练动作 ${index + 1}`)}</b><small>${esc(spec)}</small></span><em>${index === 0 ? '待完成' : '待开始'}</em></div>`;
-                }).join('');
-        const plan = model.selectedPlan;
-        const listCount = activeMode === 'cardio' ? 1 : (isPlanSource ? model.planItems.length : model.shownFreeActions.length);
-        const metaCount = isPlanSource ? model.planItems.length : model.freeActions.length;
-        const metaMetrics = isPlanSource ? model.planMetrics : model.freeMetrics;
-        const emptyMsg = isPlanSource
-            ? '当前今日计划还没有动作'
-            : filter === 'recovery' ? '当前队列没有康复动作' : filter === 'stretch' ? '当前队列没有拉伸动作' : '自由队列还没有动作';
-        const planBody = preview || `<div class="v7-workout-plan-empty">${emptyMsg}</div>`;
-        const signature = JSON.stringify([
-            activeMode, model.source, filter, score, model.pain, listCount, model.doneCount, model.totalCount,
-            metaMetrics.minutes, metaMetrics.totalSets, plan?.id, plan?.date, model.selectedPlanTitle,
-            opts.cardioTarget || 0, opts.cardioLabel || '',
-            model.todayPlans.map((p) => [p.id, p.title]),
-            model.planItems.map((i) => [i.id, i.name, i.status, i.invalidSpec, i.spec?.sets, i.spec?.reps, i.spec?.work, i.spec?.mode, i.spec?.isAlt, i.updatedAt]),
-            model.freeActions.map((a) => [a.id, a.name, a.phase, a.nature, a.sets, a.reps, a.work, a.updatedAt])
-        ]);
-        const planHeadTitle = activeMode === 'cardio'
-            ? '有氧训练'
-            : isPlanSource ? `今日计划${plan?.date ? ` · ${esc(plan.date)}` : ''}` : '自由训练队列';
-        const planHeadMeta = activeMode === 'cardio'
-            ? ''
-            : isPlanSource
-                ? `${esc(model.selectedPlanTitle)} · ${model.planItems.length ? `${model.planItems.length} 个动作` : '未安排'}`
-                : (model.shownFreeActions.length ? `${model.shownFreeActions.length} 个动作` : '未添加');
-        const headActionBtn = activeMode !== 'strength'
-            ? ''
-            : isPlanSource
-                ? `<button type="button" class="v7-workout-edit-btn" data-v7-workout-plan-drawer="${esc(plan.id)}">查看全部</button>`
-                : `${model.hasTodayPlan ? '<button type="button" class="v7-workout-source-link" data-v7-workout-source="plan">返回今日计划</button>' : ''}<button type="button" class="v7-workout-edit-btn" data-v7-workout-editor-toggle>${model.hasTodayPlan ? '编辑队列' : '编辑计划'}</button>`;
-        const filterHtml = activeMode !== 'strength'
-            ? ''
-            : isPlanSource
-                ? `<div class="v7-workout-filter-chips v7-workout-source-chips" role="tablist" aria-label="训练来源切换">${model.todayPlans.map((p) => {
-                    const label = esc(p.title || d?.planTypeMeta?.(p.type || 'rehab', p.title)?.label || '训练计划');
-                    const active = p.id === plan.id;
-                    return `<button type="button" role="tab" class="${active ? 'is-active' : ''}" data-v7-workout-select-plan="${esc(p.id)}" aria-selected="${active}">${label}</button>`;
-                }).join('')}<button type="button" role="tab" data-v7-workout-source="free" aria-selected="false">自由训练${model.freeActions.length ? ` · ${model.freeActions.length}` : ''}</button></div>`
-                : `<div class="v7-workout-filter-chips" role="group" aria-label="动作筛选">${filterTabs.map(([key, label]) => `<button type="button" class="${filter === key ? 'is-active' : ''}" data-v7-workout-filter="${key}" aria-pressed="${filter === key}">${label}</button>`).join('')}</div>`;
-        const progressHtml = activeMode === 'cardio'
-            ? '<div class="v7-workout-plan-progress"><i style="--v7-workout-progress:0%"></i><span>计划进度 0 / 1</span></div>'
-            : isPlanSource
-                ? (model.totalCount ? `<div class="v7-workout-plan-progress"><i style="--v7-workout-progress:${model.progressPct}%"></i><span>计划进度 ${model.doneCount} / ${model.totalCount}</span></div>` : '')
-                : (model.shownFreeActions.length ? `<div class="v7-workout-plan-progress"><i style="--v7-workout-progress:0%"></i><span>自由队列 · 共 ${model.shownFreeActions.length} 项</span></div>` : '');
-        const metaLabel = isPlanSource ? '计划动作' : (model.hasTodayPlan ? '自由队列' : '计划动作');
-        const metaValue = metaCount ? `${metaCount} 个 · ${metaMetrics.totalSets} 组` : (isPlanSource ? '未安排' : '未添加');
-        const html = `<section class="v7-workout-readiness-card"><span class="v7-workout-kicker">准备度</span><div class="v7-workout-readiness-main"><strong>${scoreLabel}</strong><div><b>${scoreStatus}</b><small>${scoreHint}</small></div></div><div class="v7-workout-readiness-meta"><span><small>${metaLabel}</small><b>${metaValue}</b></span><span><small>疼痛反馈</small><b>${model.pain == null ? '未记录' : `${model.pain}/10`}</b></span><span><small>预计时长</small><b>${metaMetrics.minutes ? `${metaMetrics.minutes} 分钟` : '—'}</b></span></div></section><div class="v7-workout-mode-tabs" role="tablist" aria-label="训练模式">${modeTabs.map(([mode, label]) => `<button type="button" role="tab" data-v7-workout-mode="${mode}" aria-selected="${activeMode === mode}">${label}</button>`).join('')}</div><section class="v7-workout-plan-preview"><div class="v7-workout-plan-head"><b>${planHeadTitle}</b><div class="v7-workout-plan-head-actions"><span>${planHeadMeta}</span>${headActionBtn}</div></div>${filterHtml}<div class="v7-workout-plan-card"><div class="v7-workout-plan-list">${planBody}</div>${progressHtml}</div></section>`;
-        const status = opts.status || 'idle';
-        const isResume = status === 'resume' || (d?.activeRun && status !== 'idle');
-        const subtitleText = isResume
-            ? `继续上次会话${plan?.date ? ` · ${plan.date}` : ''}`
-            : status === 'running' || status === 'resting'
-                ? '训练进行中 · 保持稳定节奏'
-                : status === 'paused'
-                    ? '训练已暂停 · 准备好后继续'
-                    : isPlanSource
-                        ? (model.nextTask ? `今日计划 · 下一项：${model.nextTask.name || ''}` : '今日计划已完成 · 可查看详情或切换自由训练')
-                        : model.hasTodayPlan
-                            ? '自由训练队列（未改变今日计划）'
-                            : score == null ? '准备好后开始今天的训练' : score >= 80 ? '恢复状态良好 · 按计划训练' : '根据恢复状态调整今天的强度';
-        const isIdlePlan = (status === 'idle' || status === 'finished') && isPlanSource;
-        const isEmptyFree = status === 'idle' && model.source === 'free' && model.shownFreeActions.length === 0;
-        const primary = {
-            planId: isIdlePlan && model.nextTask && plan ? plan.id : '',
-            taskId: isIdlePlan && model.nextTask && plan ? model.nextTask.id : '',
-            drawerPlanId: isIdlePlan && !model.nextTask && plan ? plan.id : '',
-            emptyFree: isEmptyFree,
-            label: status === 'paused' || status === 'resume'
-                ? '继续训练'
-                : status === 'running' || status === 'resting'
-                    ? '暂停训练'
-                    : isIdlePlan
-                        ? (model.nextTask ? '开始今日训练' : '查看今日训练')
-                        : activeMode === 'cardio' ? '开始训练' : isEmptyFree ? '添加训练动作' : '开始自由训练'
-        };
-        return { source: model.source, signature, html, subtitleText, primary };
-    },
-
-    buildRunningContextView(host = typeof window !== 'undefined' ? window : null, opts = {}) {
-        const d = host?.data || (typeof data !== 'undefined' ? data : null);
-        const raw = Array.isArray(d?.db?.actions) ? d.db.actions : [];
-        const active = Boolean(d?.activeRun || this.planContext || this.isPlaying);
-        const actions = raw.filter((a) => a && !a.deleted && !a.libOnly && (active || (!a.plan && !String(a.id || '').startsWith('plan-run-'))));
-        const action = opts.action || null;
-        const idx = action ? actions.findIndex((i) => i.id === action.id || i.name === action.name) : -1;
-        let next = idx >= 0 ? actions[idx + 1] : null;
-        let nextSub = next ? `${Math.max(1, Number(next.sets || 1))} 组` : '完成后可保存记录';
-        const runCtx = d?.activeRun || this.planContext;
-        if (!next && runCtx?.planId) {
-            const plan = (d?.getTodayDailyPlans?.() || []).find((p) => p.id === runCtx.planId) || d?.getTodayDailyPlan?.();
-            const pending = (plan?.items || []).filter((i) => i && !i.deleted && i.id !== runCtx.taskId && (i.status === 'in-progress' || i.status === 'todo'));
-            if (pending[0]) {
-                next = pending[0];
-                nextSub = `今日计划 · ${Math.max(1, Number(next.spec?.sets || 1))} 组`;
-            } else {
-                nextSub = '完成后提交今日计划反馈';
-            }
-        }
-        const currentName = action?.name || opts.fallbackName || '当前训练';
-        const phase = opts.phase || '';
-        const esc = (v) => this._escHtml(v);
-        return {
-            signature: JSON.stringify([opts.status, currentName, next?.id, next?.name, nextSub, phase]),
-            html: `<div><small>当前动作</small><b>${esc(currentName)}</b><span>${phase ? esc(String(phase)) : '按计时器节奏完成当前阶段'}</span></div><div><small>下一阶段</small><b>${next ? esc(next.name || '下一动作') : '完成本次训练'}</b><span>${esc(nextSub)}</span></div>`
-        };
-    },
-
     nextStrengthActionLabel() {
         if (this.isPlaying || data?.activeRun) {
             const runningActions = Array.isArray(this._workoutActionsSnapshot) && this._workoutActionsSnapshot.length > 0
@@ -478,14 +319,19 @@ Object.assign(workout, {
                 }
                 return;
             }
-            const intent = root?.dataset?.v7WorkoutIntent;
-            if (!planLaunch && window.data) window.data._activeWorkoutIntentFilter = intent === 'recovery' || intent === 'stretch' ? intent : null;
+            const free = !planLaunch && !window.data?.activeRun && !this.planContext;
+            const filter = root?.dataset?.v7WorkoutIntent;
+            const intent = free && ['strength', 'recovery', 'stretch'].includes(filter) ? filter : null;
+            if (intent && !window.workoutEngine?.supportsCanonicalIntent) {
+                window.toast?.show?.('训练模块尚未就绪，请重试。', 'error');
+                return false;
+            }
+            if (!planLaunch && window.data) window.data._activeWorkoutIntentFilter = intent;
             const rawPlanned = planLaunch?.actions || window.workoutEngine?.currentActions?.() || (data._planActions ? data._planActions() : data.activeRecords(data.db.actions || []).filter(a => !a.libOnly));
-            const plannedActions = (!planLaunch && !window.data?.activeRun && !this.planContext)
-                ? rawPlanned.filter(a => !a?.plan && !String(a?.id || '').startsWith('plan-run-'))
-                : rawPlanned;
-            if (plannedActions.length === 0) return;
+            const plannedActions = free ? rawPlanned.filter(a => !a?.plan && !String(a?.id || '').startsWith('plan-run-')) : rawPlanned;
+            if (!intent && !plannedActions.length) return;
             window.workoutVoice?.unlockAudio?.();
+            let scopedSession;
             if (window.trainingRuntime?.prepareAndAcquireSession) {
                 this._isStarting = true;
                 const startGen = (this._startGen = (this._startGen || 0) + 1);
@@ -493,7 +339,8 @@ Object.assign(workout, {
                 try {
                     prep = await window.trainingRuntime.prepareAndAcquireSession(plannedActions, {
                         planContext: planLaunch?.context || this.planContext || window.data?.activeRun || null,
-                        ...(planLaunch ? { planLaunch, promptTakeover: false, stillCurrent: () => this._startGen === startGen } : {})
+                        planLaunch, freeIntent: intent, promptTakeover: !(planLaunch || intent),
+                        stillCurrent: () => this._startGen === startGen && (!intent || root.dataset.v7WorkoutIntent === intent)
                     });
                 } finally {
                     this._isStarting = false;
@@ -509,12 +356,22 @@ Object.assign(workout, {
                 if (prep?.ok && !window.trainingRuntime.hasOwnership?.()) {
                     return;
                 }
-                if (planLaunch && !prep?.ok) return false;
+                if ((planLaunch || intent) && !prep?.ok) return false;
+                if (intent) {
+                    scopedSession = prep.session;
+                    const api = window.trainingDosePure;
+                    scopedSession.draftSnapshot.items.forEach((item, i) => {
+                        const dose = api.resolveEffectiveDose(item).dose;
+                        plannedActions[i] = api.projectDoseV2ToLegacyFields(dose, {
+                            ...plannedActions[i], itemId: item.itemId, sourceRef: item.sourceRef, doseV2: dose
+                        });
+                    });
+                }
                 if (planLaunch) {
                     window.data._activeWorkoutIntentFilter = null;
                     this.setMode('strength');
                 }
-            } else if (planLaunch) {
+            } else if (planLaunch || intent) {
                 return false;
             } else if (window.trainingRuntime?.validateDraftForStart) {
                 const preCheck = window.trainingRuntime.validateDraftForStart(plannedActions, {
@@ -577,7 +434,7 @@ Object.assign(workout, {
             
             await this.speak("训练开始");
             if (!this.isPlaying || this._runToken !== currentRunToken || (window.trainingRuntime?.hasActiveSession?.() && !window.trainingRuntime.hasOwnership?.())) return;
-            if (window.workoutEngine) workoutEngine.start(currentRunToken);
+            if (window.workoutEngine) workoutEngine.start(currentRunToken, scopedSession);
         } else {
             this.setTrainingPaused(!this.isPaused);
         }

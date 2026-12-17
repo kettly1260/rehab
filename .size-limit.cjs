@@ -50,6 +50,7 @@ module.exports = [
       'src/app/router.js',
       'src/features/coach/index.js',
       'src/features/profile/index.js',
+      'src/features/profile/tide-route.js',
       'src/features/records/index.js',
       'src/features/today/index.js',
       'src/features/workout/index.js',
@@ -77,6 +78,18 @@ module.exports = [
   { name: 'search-bundle', path: ['search-*.js', 'search-*.mjs'], limit: '30 KB' },
   { name: 'profile-credentials', path: 'credential-fields.js', limit: '1.2 KB' },
   { name: 'generated-css', path: 'build/generated.css', limit: '80 KB' },
+  // Route-local Tide modules are fetched on demand, not added to the common shell budget.
+  { name: 'tide-today-view', path: ['src/features/today/view.js', 'src/features/today/snapshot.js'], limit: '9.7 KB' },
+  { name: 'tide-shared-wave', path: 'src/ui/effects/tide-wave.js', limit: '2.5 KB' },
+  { name: 'tide-workout-view', path: 'src/features/workout/tide-view.js', limit: '6 KB' },
+  { name: 'tide-workout-live-progress', path: 'src/features/workout/tide-progress.js', limit: '1 KB' },
+  { name: 'tide-coach-layout', path: 'src/features/coach/tide-layout.js', limit: '4 KB' },
+  { name: 'tide-plan-studio-view', path: ['src/features/plan-studio/index.js', 'src/features/plan-studio/model.js'], limit: '7.5 KB' },
+  { name: 'tide-plan-studio-rooms', path: 'src/features/plan-studio/rooms.js', limit: '4 KB' },
+  { name: 'tide-plan-studio-host', path: 'src/features/plan-studio/host.js', limit: '5.3 KB' },
+  { name: 'tide-profile-view', path: ['src/features/profile/tide-view.js', 'src/features/profile/tide-catalog.js', 'src/features/profile/tide-panels.js'], limit: '14 KB' },
+  { name: 'profile-local-schedule-editor', path: 'src/features/profile/training-schedule-*.js', limit: '5.8 KB' },
+  { name: 'tide-records-view', path: ['src/features/records/tide-view.js', 'src/features/records/snapshot.js'], limit: '10 KB' },
   { name: 'workout-bundle', path: ['workout-*.js', 'strength-form.js', 'swipe-actions.js', 'weekly-plan.js'], limit: '50 KB' },
   // AI bundle: includes coach-context, advice-*, AI modules.
   // Growth from baseline 145KB to 152KB (actual 150.35KB brotlied) accommodates:

@@ -9,6 +9,7 @@ const COACH_SURFACE_SELECTORS = [
     '.advice-error',
     '.advice-empty'
 ].join(',');
+const tideLayouts = new WeakMap();
 
 function syncCoachModelEntry(modelEntry, doc, data, host) {
     if (!modelEntry || typeof doc?.createElement !== 'function') return;
@@ -53,10 +54,11 @@ function syncCoachModelEntry(modelEntry, doc, data, host) {
     const srcs = Array.isArray(visual.iconSrcs) ? visual.iconSrcs.filter(Boolean) : [];
     const signature = `${visual.key || 'ai'}|${srcs.join(',')}|${visual.mark || 'AI'}|${shortName}|${isOverride ? '1' : '0'}`;
 
-    modelEntry.className = `v7-coach-model-entry advice-model-${visual.key || 'ai'}${isOverride ? ' is-override' : ''}`;
+    const className = `v7-coach-model-entry advice-model-${visual.key || 'ai'}${isOverride ? ' is-override' : ''}`;
+    if (modelEntry.className !== className) modelEntry.className = className;
     const style = data?.adviceModelThemeStyle?.(visual) || '';
-    if (style) modelEntry.setAttribute('style', style);
-    else modelEntry.removeAttribute('style');
+    if (style && modelEntry.getAttribute('style') !== style) modelEntry.setAttribute('style', style);
+    if (!style && modelEntry.hasAttribute('style')) modelEntry.removeAttribute('style');
     modelEntry.setAttribute('aria-label', ariaLabel);
     modelEntry.setAttribute('title', ariaLabel);
 
@@ -136,70 +138,32 @@ function syncCoachReasoningChip(reasoningBtn, doc, data, host) {
     reasoningBtn.replaceChildren(iconSpan, labelSpan);
 }
 
-function ensureCoachHeader(root, data) {
-    if (typeof root.querySelector !== 'function') return;
-    const header = root.querySelector('.md-top-app-bar');
-    if (!header) return;
+function ensureCoachControls(root, data, tools) {
     const doc = root.ownerDocument;
-    const host = doc?.defaultView || globalThis;
-    header.classList.add('v7-coach-header');
-    header.querySelector('.app-icon')?.setAttribute('aria-hidden', 'true');
-    const title = header.querySelector('.app-title');
-    if (title && title.textContent !== '教练') title.textContent = '教练';
-    const leading = header.querySelector('.bar-leading');
-    let subtitle = header.querySelector('.v7-coach-page-subtitle');
-    if (!subtitle && leading) {
-        subtitle = doc.createElement('span');
-        subtitle.className = 'v7-coach-page-subtitle';
-        subtitle.textContent = '基于你的训练、恢复和历史记录给出建议';
-        leading.append(subtitle);
-    }
-
-    const trailing = header.querySelector('.bar-trailing');
-    if (!trailing) return;
-
-    let capsule = trailing.querySelector('.v7-coach-model-capsule');
+    const host = doc.defaultView || globalThis;
+    let capsule = tools.querySelector('.v7-coach-model-capsule');
     if (!capsule) {
         capsule = doc.createElement('div');
         capsule.className = 'v7-coach-model-capsule';
-        trailing.prepend(capsule);
+        tools.append(capsule);
     }
 
     let modelEntry = capsule.querySelector('.v7-coach-model-entry');
     if (!modelEntry) {
-        modelEntry = trailing.querySelector(':scope > .v7-coach-model-entry');
-        if (!modelEntry) {
-            modelEntry = doc.createElement('button');
-            modelEntry.type = 'button';
-            modelEntry.className = 'v7-coach-model-entry';
-            modelEntry.addEventListener('click', () => data?.openAdviceModelPicker?.());
-        }
+        modelEntry = doc.createElement('button');
+        modelEntry.type = 'button';
+        modelEntry.className = 'v7-coach-model-entry';
+        modelEntry.addEventListener('click', () => data?.openAdviceModelPicker?.());
         capsule.append(modelEntry);
     }
     syncCoachModelEntry(modelEntry, doc, data, host);
 
-    let divider = capsule.querySelector('.v7-coach-capsule-divider');
-    if (!divider) {
-        divider = doc.createElement('span');
-        divider.className = 'v7-coach-capsule-divider';
-        divider.setAttribute('aria-hidden', 'true');
-        capsule.append(divider);
-    }
-
     let reasoningBtn = capsule.querySelector('.advice-reasoning-chip');
     if (!reasoningBtn) {
-        const existing = root.querySelector('.advice-reasoning-chip');
-        reasoningBtn = existing || doc.createElement('button');
+        reasoningBtn = root.querySelector('.advice-composer-stack .advice-reasoning-chip') || doc.createElement('button');
         capsule.append(reasoningBtn);
     }
     syncCoachReasoningChip(reasoningBtn, doc, data, host);
-
-    root.querySelectorAll('.advice-composer-stack .advice-reasoning-chip').forEach((el) => {
-        if (el !== reasoningBtn) el.remove();
-    });
-
-    trailing.querySelector('.v7-coach-more-wrap')?.remove();
-    trailing.querySelector('.v7-coach-header-actions')?.remove();
 }
 
 function ensureCoachPlusMenu(root, data) {
@@ -213,8 +177,9 @@ function ensureCoachPlusMenu(root, data) {
     if (!menu) {
         menu = doc.createElement('div');
         menu.className = 'v7-coach-plus-menu hidden';
-        menu.setAttribute('role', 'menu');
-        menu.setAttribute('aria-label', '输入工具');
+        menu.setAttribute('role', 'group');
+        menu.setAttribute('aria-label', '添加附件');
+        menu.id = 'tc-attachments';
         menu.innerHTML = `
             <button type="button" class="v7-coach-menu-item" data-action="image">
                 <span class="material-symbols-rounded">photo_camera</span>
@@ -224,13 +189,10 @@ function ensureCoachPlusMenu(root, data) {
                 <span class="material-symbols-rounded">upload_file</span>
                 <span>添加文件</span>
             </button>
-            <button type="button" class="v7-coach-menu-item" data-action="context">
-                <span class="material-symbols-rounded">tune</span>
-                <span>数据维度</span>
-                <span class="v7-coach-menu-badge">自动</span>
-            </button>
         `;
         composer.prepend(menu);
+        attachBtn.setAttribute('aria-controls', menu.id);
+        attachBtn.setAttribute('aria-expanded', 'false');
 
         menu.addEventListener('click', (e) => {
             const item = e.target?.closest?.('.v7-coach-menu-item');
@@ -238,24 +200,13 @@ function ensureCoachPlusMenu(root, data) {
             const action = item.dataset.action;
             menu.classList.add('hidden');
             attachBtn.classList.remove('is-open');
+            attachBtn.setAttribute('aria-expanded', 'false');
             if (action === 'image') {
                 data?.openAdviceImagePicker?.();
             } else if (action === 'file') {
                 data?.openAdviceFilePicker?.();
-            } else if (action === 'context') {
-                data?.toggleAdviceContextPanel?.();
             }
         });
-    }
-
-    const contexts = { diet: true, training: true, weight: true, goal: true, ...(data?.adviceContexts || {}) };
-    const contextMode = ['auto', 'light', 'none'].includes(data?.adviceContextMode) ? data.adviceContextMode : 'auto';
-    const modeLabel = { auto: '自动', light: '轻量', none: '仅提问' }[contextMode] || '自动';
-    const enabledCount = ['diet', 'training', 'weight', 'goal'].filter((k) => contexts[k]).length;
-    const badgeEl = menu.querySelector('.v7-coach-menu-badge');
-    const badgeText = contextMode !== 'auto' || enabledCount === 4 ? modeLabel : `${enabledCount}/4`;
-    if (badgeEl && badgeEl.textContent !== badgeText) {
-        badgeEl.textContent = badgeText;
     }
 
     if (!attachBtn.__hasV7PlusMenuClick) {
@@ -267,6 +218,7 @@ function ensureCoachPlusMenu(root, data) {
             const isOpen = !menu.classList.contains('hidden');
             menu.classList.toggle('hidden', isOpen);
             attachBtn.classList.toggle('is-open', !isOpen);
+            attachBtn.setAttribute('aria-expanded', String(!isOpen));
         };
         attachBtn.addEventListener('click', toggle, true);
         attachBtn.addEventListener('pointerdown', (e) => {
@@ -280,77 +232,12 @@ function ensureCoachPlusMenu(root, data) {
     }
 }
 
-function ensureCoachConversationLayout(root, data) {
-    if (typeof root.querySelector !== 'function') return;
-    const page = root.querySelector('.advice-v6-page');
-    if (!page) return;
-    const doc = root.ownerDocument;
-
-    // Completely remove any legacy v7-coach-advanced-tools
-    page.querySelectorAll('.v7-coach-advanced-tools').forEach((el) => {
-        const filterBar = el.querySelector('.advice-v6-filter-bar');
-        const clearBtn = el.querySelector('.v7-coach-clear-action');
-        if (filterBar) {
-            const sectHead = page.querySelector('.sect-head');
-            if (sectHead) sectHead.before(filterBar);
-            else page.prepend(filterBar);
-        }
-        if (clearBtn) {
-            clearBtn.classList.remove('v7-coach-clear-action');
-            const sectHead = page.querySelector('.sect-head');
-            if (sectHead && !sectHead.querySelector('.a')) sectHead.append(clearBtn);
-        }
-        el.remove();
-    });
-
-    const sectHead = page.querySelector('.sect-head');
-    const filterBar = page.querySelector('.advice-v6-filter-bar');
-    if (sectHead && filterBar && filterBar.nextElementSibling === sectHead) {
-        sectHead.after(filterBar);
-    }
-
-    if (typeof doc?.createElement === 'function') {
-        let regenRow = page.querySelector('.v7-coach-regenerate-row');
-        if (!regenRow) {
-            regenRow = doc.createElement('div');
-            regenRow.className = 'v7-coach-regenerate-row';
-            const btn = doc.createElement('button');
-            btn.type = 'button';
-            btn.className = 'v7-coach-regenerate-btn';
-            btn.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">refresh</span><span>重新生成建议</span>';
-            btn.addEventListener('click', () => {
-                const chat = typeof data?.activeRecords === 'function'
-                    ? data.activeRecords(data.db?.health?.aiAdviceChat || [])
-                    : (data?.db?.health?.aiAdviceChat || []).filter((item) => item && !item.deleted);
-                const hasAssistant = chat.some((item) => item && item.role === 'assistant');
-                if (hasAssistant && typeof data?.regenerateAdvice === 'function') {
-                    data.regenerateAdvice();
-                    return;
-                }
-                if (data && !data._aiInsightExpanded && typeof data.toggleAiInsight === 'function') {
-                    data.toggleAiInsight();
-                }
-                data?.requestInsightAiAdvice?.({ force: true });
-            });
-            regenRow.append(btn);
-        }
-
-        const hasAssistantBubbles = Boolean(page.querySelector('.advice-v6-chat-list .advice-bubble.assistant'));
-        const anchor = hasAssistantBubbles
-            ? page.querySelector('.advice-v6-chat-list')
-            : page.querySelector('.ai-insight');
-        if (anchor && anchor.nextElementSibling !== regenRow) {
-            anchor.after(regenRow);
-        } else if (!anchor && regenRow.parentElement !== page) {
-            page.prepend(regenRow);
-        }
-    }
-}
-
 function enhanceCoach(root, data) {
     root.classList.add('v7-feature-coach');
     root.dataset.v7Feature = 'ai-coach';
-    ensureCoachHeader(root, data);
+    const tools = tideLayouts.get(root)?.refresh();
+    if (!tools) return;
+    ensureCoachControls(root, data, tools);
     root.querySelectorAll(COACH_SURFACE_SELECTORS).forEach((element) => element.classList.add('v7-coach-surface'));
     root.querySelectorAll('.advice-bubble.user').forEach((element) => element.classList.add('v7-coach-user-bubble'));
     root.querySelectorAll('.advice-bubble.assistant').forEach((element) => element.classList.add('v7-coach-assistant-bubble'));
@@ -358,11 +245,6 @@ function enhanceCoach(root, data) {
     root.querySelectorAll('.advice-model-chip, .advice-reasoning-chip').forEach((element) => element.classList.add('v7-coach-selected-control'));
     root.querySelectorAll('.advice-quick-prompts, .advice-v6-suggestions').forEach((element) => element.classList.add('v7-coach-suggestion-controls'));
     root.querySelectorAll('.advice-attachment-preview, .advice-model-picker').forEach((element) => element.classList.add('v7-coach-secondary-surface'));
-    root.querySelectorAll('.advice-v6-suggestions-card').forEach((element) => {
-        element.open = true;
-        const summary = element.querySelector('summary');
-        if (summary && summary.textContent !== '快捷提问') summary.textContent = '快捷提问';
-    });
     root.querySelectorAll('.advice-bubble').forEach((bubble) => {
         const actions = bubble.querySelector('.advice-bubble-actions');
         const head = bubble.querySelector('.advice-bubble-head');
@@ -375,21 +257,7 @@ function enhanceCoach(root, data) {
         toggle.textContent = '⋯';
         head.append(toggle);
     });
-    root.querySelectorAll('.v7-coach-suggestion-controls > button').forEach((button, index) => {
-        if (button.dataset.v7CoachLabel) return;
-        const source = String(button.textContent || '').trim();
-        let label = source;
-        if (/新建|创建/.test(source)) label = '新建训练计划';
-        else if (/优化|调整.*计划|计划.*调整/.test(source)) label = '优化当前计划';
-        else if (/反馈|恢复|疼痛/.test(source)) label = '按反馈调整';
-        else if (/饮食|蛋白|晚餐/.test(source)) label = '分析今日饮食';
-        else if (/训练/.test(source)) label = '分析今天训练';
-        if (label.length > 8) label = label.slice(0, 8);
-        button.dataset.v7CoachLabel = source || String(index + 1);
-        button.textContent = label;
-    });
     ensureCoachPlusMenu(root, data);
-    ensureCoachConversationLayout(root, data);
 }
 
 function unbindCoachScrollRuntime(data, host) {
@@ -453,7 +321,7 @@ function clearCoachRuntime(data, root, host) {
 
 export const coachFeature = Object.freeze({
     id: 'ai-coach',
-    mount({ context, scope }) {
+    async mount({ context, scope }) {
         const root = context.document?.getElementById?.('ai-coach');
         if (!root) throw new Error('V7 Coach root missing');
         const host = context.document?.defaultView || globalThis;
@@ -462,6 +330,26 @@ export const coachFeature = Object.freeze({
         root.classList.add('v7-page-shell', 'v7-page-mounted');
         root.dataset.v7Feature = 'ai-coach';
         root.dataset.v7Mounted = 'true';
+        if (root.ownerDocument?.createElement) {
+            try {
+                if (host.getComputedStyle(root).getPropertyValue('--tide-coach-ready').trim() !== '1') {
+                    throw new Error('Tide Coach stylesheet missing');
+                }
+                const { createTideCoachLayout } = await import('./tide-layout.js');
+                if (scope.disposed) return;
+                const tide = createTideCoachLayout(root, data, scope, host);
+                tideLayouts.set(root, tide);
+                scope.add(() => { tide.dispose(); tideLayouts.delete(root); });
+            } catch (error) {
+                if (scope.disposed) return;
+                host.errorBus?.report?.('coach.layout', error);
+                const status = root.ownerDocument.createElement('p');
+                status.setAttribute('role', 'status');
+                status.textContent = 'AI 教练界面暂未加载，请刷新后重试。';
+                root.querySelector('#aiCoachContent')?.replaceChildren(status);
+                return;
+            }
+        }
         host.advicePanel?.attach?.(data);
         data?.renderAiCoachPage?.();
 
@@ -498,8 +386,20 @@ export const coachFeature = Object.freeze({
                 if (!menu.contains(event.target) && !attachBtn?.contains(event.target)) {
                     menu.classList.add('hidden');
                     attachBtn?.classList.remove('is-open');
+                    attachBtn?.setAttribute('aria-expanded', 'false');
                 }
             }
+        });
+        scope.listen(root, 'keydown', (event) => {
+            if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+            const menu = root.querySelector('.v7-coach-plus-menu:not(.hidden)');
+            if (!menu) return;
+            event.preventDefault();
+            menu.classList.add('hidden');
+            const attach = root.querySelector('#adviceAttachButton');
+            attach?.classList.remove('is-open');
+            attach?.setAttribute('aria-expanded', 'false');
+            attach?.focus({ preventScroll: true });
         });
         scope.listen(root, 'click', scheduleEnhance);
         scope.listen(root, 'input', scheduleEnhance);
@@ -532,13 +432,6 @@ export const coachFeature = Object.freeze({
         return () => {
             clearCoachRuntime(data, root, host);
             root.classList.remove('v7-page-mounted', 'v7-feature-coach');
-            root.querySelector?.('.v7-coach-page-subtitle')?.remove();
-            root.querySelector?.('.v7-coach-model-capsule')?.remove();
-            root.querySelector?.('.v7-coach-model-entry')?.remove();
-            root.querySelector?.('.v7-coach-more-wrap')?.remove();
-            root.querySelector?.('.v7-coach-header-actions')?.remove();
-            root.querySelector?.('.v7-coach-regenerate-row')?.remove();
-            root.querySelector?.('.v7-coach-plus-menu')?.remove();
             root.querySelectorAll('.v7-coach-action-toggle').forEach((element) => element.remove());
             root.querySelectorAll('.advice-bubble.v7-actions-open').forEach((element) => element.classList.remove('v7-actions-open'));
             root.querySelectorAll('.v7-coach-surface, .v7-coach-user-bubble, .v7-coach-assistant-bubble, .v7-coach-composer, .v7-coach-selected-control, .v7-coach-suggestion-controls, .v7-coach-secondary-surface').forEach((element) => {

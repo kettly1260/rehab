@@ -288,27 +288,28 @@ function attachPlanFeatureGate() {
 }
 
 function attachPlanAliases() {
-    data.openPlanWeeklySheet = data.openPlanWeeklySheet || async function (...args) {
-        if (typeof window.planWeekly?.open === 'function') {
-            return window.planWeekly.open.apply(window.planWeekly, args);
-        }
+    data.openPlanWeeklySheet = data.openPlanWeeklySheet || async function (options = {}) {
         if (!data.beginActionBusy?.('openPlanWeeklySheet', '加载中')) return;
+        const page = currentActivePageId();
+        const navigation = currentNavigationGeneration();
+        const trigger = options?.trigger || document.activeElement;
         try {
-            if (typeof window.loadAppScript === 'function') {
-                try {
-                    await window.loadAppScript('plan-weekly');
-                } catch {
-                    await window.loadAppScript('plan-ui');
-                }
-            }
-            data.refreshModules?.();
-            if (typeof window.planWeekly?.open === 'function') {
-                return window.planWeekly.open.apply(window.planWeekly, args);
-            }
-            window.toast?.show?.('近期计划功能暂时未加载成功。请检查网络后重试。', 'error');
+            const path = 'src/features/plan-studio/host.js';
+            const resolved = window.resolveAssetUrl?.(path) || path;
+            const studio = await import(new URL(resolved, document.baseURI).href);
+            if (page !== currentActivePageId() || navigation !== currentNavigationGeneration()) return false;
+            window.closeTidePlanStudioBeforeRouting = () => studio.closePlanStudioBeforeRouting(window);
+            return await studio.openPlanStudio(window, data, {
+                trigger,
+                date: options?.date, view: options?.view,
+                openBodyGoal: () => window.appRoute?.apply?.({ page: 'profile', routineView: 'weightloss' })
+            });
         } catch (e) {
             window.errorBus?.report?.('lazy-plan.openPlanWeeklySheet', e);
-            window.toast?.show?.('近期计划功能暂时未加载成功。请检查网络后重试。', 'error');
+            if (page === currentActivePageId() && navigation === currentNavigationGeneration()) {
+                window.toast?.show?.('训练计划工作台暂时无法加载，请稍后重试。', 'error');
+            }
+            return false;
         } finally {
             data.endActionBusy?.('openPlanWeeklySheet');
         }

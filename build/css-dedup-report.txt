@@ -268,18 +268,6 @@
 .plan-cooldown-progress
   49-plan.css, 49-plan-ai.css
 
-.plan-weekly-detail
-  49-plan.css, 49-plan-ai.css
-
-.plan-weekly-list
-  49-plan.css, 49-plan-ai.css
-
-.plan-weekly-task-main
-  49-plan.css, 49-plan-ai.css
-
-.plan-weekly-task-main small
-  49-plan.css, 49-plan-ai.css
-
 .profile-hero
   50-v6-ui.css, 55-v6-profile.css, 41-m3e-effects.css
 
@@ -421,6 +409,9 @@
 .today-timeline-item
   38-record-page.css, 36-responsive.css
 
+.tu-item-select
+  65-v7-workout.css, 65-tide-workout.css
+
 .weight-card
   17-record-tabs-health.css, 19-health-weightloss-ai.css, 36-responsive.css
 
@@ -490,38 +481,50 @@
 50%
   16-history-hero-calendar.css, 50-v6-ui.css, 54-v6-ai.css
 
-body
-  02-base.css, 06-layout-page.css
-
 from
   06-layout-page.css, 38-record-page.css, 43-identity-card.css, 46-advice-ai.css, 47-view-transitions.css, 50-v6-ui.css, 57-weight-report.css, 41-m3e-effects.css
 
+media (hover: hover)
+  63-tide-shell.css, 64-tide-today.css, 68-tide-profile.css
+
 media (max-width: 360px)
-  19-health-weightloss-ai.css, 20-settings-ai.css, 24-routines-cards.css, 26-settings-sync.css, 33-workout-input-card.css, 36-responsive.css, 43-identity-card.css, 49-action-history-weekly.css, 49-plan.css, 49-plan-ai.css, 63-v7-navigation.css, 65-v7-workout.css, 67-v7-coach.css
+  19-health-weightloss-ai.css, 20-settings-ai.css, 24-routines-cards.css, 26-settings-sync.css, 33-workout-input-card.css, 36-responsive.css, 43-identity-card.css, 49-action-history-weekly.css, 49-plan.css, 49-plan-ai.css, 63-v7-navigation.css, 63-tide-shell.css, 64-tide-today.css, 65-v7-workout.css, 67-v7-coach.css, 68-tide-profile.css
 
 media (max-width: 380px)
-  51-v6-today.css, 52-v6-workout.css, 54-v6-ai.css, 55-v6-profile.css
+  51-v6-today.css, 52-v6-workout.css, 54-v6-ai.css, 55-v6-profile.css, 65-tide-workout.css
 
 media (max-width: 390px)
-  64-v7-today.css, 65-v7-workout.css, 66-v7-records.css, 67-v7-coach.css, 68-v7-profile.css
+  64-v7-today.css, 65-v7-workout.css, 66-v7-records.css, 67-v7-coach.css
 
 media (max-width: 480px)
-  19-health-weightloss-ai.css, 20-settings-ai.css, 22-workout-mode-tabs.css, 24-routines-cards.css, 33-workout-input-card.css, 36-responsive.css, 46-advice-ai.css, 49-action-history-weekly.css, 49-plan.css, 49-plan-ai.css, 67-v7-coach.css, 68-v7-profile.css, 69-v7-secondary.css
+  19-health-weightloss-ai.css, 20-settings-ai.css, 22-workout-mode-tabs.css, 24-routines-cards.css, 33-workout-input-card.css, 36-responsive.css, 46-advice-ai.css, 49-action-history-weekly.css, 49-plan.css, 49-plan-ai.css, 67-v7-coach.css, 69-v7-secondary.css
 
 media (max-width: 520px)
   26-settings-sync.css, 57-weight-report.css
 
 media (max-width: 640px)
-  27-layout-nav.css, 49-plan.css
+  27-layout-nav.css, 49-plan.css, 63-tide-shell.css, 64-tide-today.css
 
-media (min-width: 600px)
-  06-layout-page.css, 36-responsive.css
+media (max-width: 860px)
+  63-tide-shell.css, 64-tide-today.css
+
+media (min-width: 861px)
+  63-tide-shell.css, 64-tide-today.css, 68-tide-profile.css
 
 media (prefers-color-scheme: dark)
-  08-components-cards.css, 16-history-hero-calendar.css, 37-dark-mode.css, 51-v6-today.css, 54-v6-ai.css, 60-v7-tokens.css
+  08-components-cards.css, 16-history-hero-calendar.css, 37-dark-mode.css, 51-v6-today.css, 54-v6-ai.css, 60-v7-tokens.css, 63-tide-shell.css
 
 media (prefers-reduced-motion: reduce)
-  18-health-diet.css, 36-responsive.css, 48-advice-model-picker.css, 50-v6-ui.css, 60-v7-tokens.css, 62-v7-effects.css, 63-v7-navigation.css, 40-a11y.css
+  18-health-diet.css, 36-responsive.css, 48-advice-model-picker.css, 50-v6-ui.css, 60-v7-tokens.css, 62-v7-effects.css, 63-v7-navigation.css, 63-tide-shell.css, 64-tide-today.css, 66-tide-records.css, 40-a11y.css
+
+media (width >= 1024px)
+  67-tide-coach.css, 69-tide-plan-studio.css
+
+p)
+  64-tide-today.css, 67-v7-coach.css, 67-tide-coach.css
+
+small
+  18-health-diet.css, 65-tide-workout.css, 69-tide-plan-studio.css
 
 to
   06-layout-page.css, 18-health-diet.css, 38-record-page.css, 43-identity-card.css, 46-advice-ai.css, 47-view-transitions.css, 50-v6-ui.css, 54-v6-ai.css, 57-weight-report.css, 41-m3e-effects.css

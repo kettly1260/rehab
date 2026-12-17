@@ -3,6 +3,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+import { todayFeature } from '../src/features/today/index.js';
+import { createScope } from '../src/app/lifecycle.js';
 
 function read(file) {
     return readFileSync(path.join(process.cwd(), file), 'utf8');
@@ -56,7 +58,7 @@ test('today-view-core never populates dataPlanUi or attaches global listeners', 
     assert.equal(context.window.dataPlanUi, undefined);
 });
 
-test('first paint with only today-view-core produces V6 hero and never legacy record-overview-card', () => {
+test('retained Today compatibility renderers still produce useful data without plan-ui or plan creation', () => {
     const context = loadTodayViewCore();
     assert.equal(context.window.dataPlanUi, undefined);
     assert.ok(context.window.dataTodayViewCore);
@@ -106,7 +108,7 @@ test('first paint with only today-view-core produces V6 hero and never legacy re
     assert.equal(host.db.dailyPlans.length, 0, 'core must not create plans on first paint');
 });
 
-test('data-views Today first paint does not fall back to legacy record overview', () => {
+test('data-views routes Today updates only to the single Tide mount', () => {
     const source = read('data-views.js');
     const renderToday = source.slice(
         source.indexOf('renderTodayPage()'),
@@ -114,8 +116,8 @@ test('data-views Today first paint does not fall back to legacy record overview'
     );
     assert.doesNotMatch(renderToday, /renderRecordOverview/);
     assert.doesNotMatch(renderToday, /renderRecordQuickActions/);
-    assert.match(renderToday, /renderPlanTodaySection/);
-    assert.match(renderToday, /if \(!v7\) ctx\.renderTodayLegacyPanels/);
+    assert.match(renderToday, /getElementById\('todayTideRoot'\)\?\.dispatchEvent\(new Event\('rehab:today-render'\)\)/);
+    assert.doesNotMatch(renderToday, /renderPlanTodaySection|renderTodayLegacyPanels|todayOverview/);
 });
 
 test('today enhancement loads plan-ui without a full data.render(today) generation switch', () => {
@@ -208,167 +210,189 @@ test('first-paint renderer identity stays on core after plan-ui loads and refres
     assert.equal(data.enhanceTodayPage, context.window.dataPlanUi.enhanceTodayPage);
 });
 
-test('full lifecycle: core first paint, plan-ui enhance, re-render stay V6 without ensureTodayPlan or legacy', () => {
-    const aiSlot = {
-        innerHTML: '',
-        dataset: {},
-        removeAttribute() {},
-        querySelector(selector) {
-            if (selector.includes('.today-ai-reminder') && this.innerHTML.includes('today-ai-reminder')) return {};
-            if (selector === '.today-shell-skeleton' && this.innerHTML.includes('today-shell-skeleton')) {
-                return { remove: () => { this.innerHTML = ''; } };
+// A small event-backed DOM adapter; the tree, projection and lifecycle are
+// created by the real Tide feature, never by fixture markup or legacy renderers.
+class TestElement extends EventTarget {
+    constructor(tag, document) {
+        super();
+        this.tag = tag;
+        this.ownerDocument = document;
+        /** @type {TestElement[]} */
+        this.children = [];
+        /** @type {TestElement|null} */
+        this.parent = null;
+        this.dataset = /** @type {Record<string, string>} */ ({});
+        this.attributes = new Map();
+        this.style = { setProperty() {} };
+        this.className = '';
+        this.classList = {
+            add: (...names) => this.setClasses(names, true),
+            remove: (...names) => this.setClasses(names, false),
+            toggle: (name, on) => this.setClasses([name], on),
+            contains: (name) => this.className.split(' ').includes(name)
+        };
+        this.content = '';
+        this.writes = 0;
+        this.disabled = false;
+        this.scrollTop = 0;
+    }
+    setClasses(names, add) {
+        const classes = new Set(this.className.split(' ').filter(Boolean));
+        for (const name of names) {
+            if (add) classes.add(name);
+            else classes.delete(name);
+        }
+        this.className = [...classes].join(' ');
+    }
+    setAttribute(name, value) { this.attributes.set(name, String(value)); }
+    getAttribute(name) { return this.attributes.get(name) ?? null; }
+    removeAttribute(name) { this.attributes.delete(name); }
+    get firstChild() { return this.children[0] || null; }
+    get textContent() { return this.content + this.children.map((node) => node.textContent).join(''); }
+    set textContent(value) {
+        this.content = String(value ?? '');
+        for (const child of this.children) child.parent = null;
+        this.children = [];
+    }
+    append(...nodes) {
+        for (let node of nodes) {
+            if (typeof node === 'string') {
+                const text = new TestElement('#text', this.ownerDocument);
+                text.textContent = node;
+                node = text;
             }
-            return null;
-        },
-        insertAdjacentHTML(_position, html) { this.innerHTML = html + this.innerHTML; }
-    };
-    const slots = {
-        todayOverview: { innerHTML: '', dataset: {}, removeAttribute() {} },
-        todayQuickActions: { innerHTML: '', dataset: {}, removeAttribute() {} },
-        todayPlanStatus: { innerHTML: '', dataset: {}, removeAttribute() {} },
-        todayDietStatus: { innerHTML: '', dataset: {}, removeAttribute() {} },
-        todayTimeline: { innerHTML: '', dataset: {}, removeAttribute() {} },
-        todayActivityLog: { innerHTML: '' },
-        todayAiCard: aiSlot
-    };
-    let ensureCount = 0;
-    let legacyCount = 0;
-    let overviewWrites = 0;
-    let planWrites = 0;
-    let dietWrites = 0;
-    let listenerCount = 0;
-
-    Object.defineProperty(slots.todayOverview, 'innerHTML', {
-        get() { return this._html || ''; },
-        set(v) { overviewWrites += 1; this._html = String(v); }
-    });
-    Object.defineProperty(slots.todayPlanStatus, 'innerHTML', {
-        get() { return this._html || ''; },
-        set(v) { planWrites += 1; this._html = String(v); }
-    });
-    Object.defineProperty(slots.todayDietStatus, 'innerHTML', {
-        get() { return this._html || ''; },
-        set(v) { dietWrites += 1; this._html = String(v); }
-    });
-
-    const context = {
-        console,
-        window: {
-            addEventListener() { listenerCount += 1; },
-            removeEventListener() {}
-        },
-        document: {
-            readyState: 'complete',
-            getElementById(id) { return slots[id] || null; },
-            querySelector(sel) {
-                if (sel === '.page.active') return { id: 'today' };
-                if (sel === '.today-v6-greet-line' || sel === '.today-v6-greet-sub') return { textContent: '' };
-                return null;
-            },
-            querySelectorAll() { return []; },
-            addEventListener() { listenerCount += 1; },
-            removeEventListener() {}
+            node.remove();
+            node.parent = this;
+            this.children.push(node);
         }
-    };
-    context.globalThis = context;
-    context.window.window = context.window;
-    context.window.document = context.document;
-    context.document.defaultView = context.window;
-    vm.createContext(context);
-    vm.runInContext(read('health-summary-pure.js'), context);
-    vm.runInContext(read('data-views.js'), context);
-    vm.runInContext(read('today-view-core.js'), context);
+    }
+    replaceChildren(...nodes) {
+        this.textContent = '';
+        this.writes++;
+        this.append(...nodes);
+    }
+    remove() {
+        if (!this.parent) return;
+        const index = this.parent.children.indexOf(this);
+        this.parent.children.splice(index, 1);
+        this.parent = null;
+    }
+    replaceWith(node) {
+        if (!this.parent) return;
+        const parent = this.parent;
+        const index = parent.children.indexOf(this);
+        node.remove();
+        node.parent = parent;
+        parent.children.splice(index, 1, node);
+        this.parent = null;
+    }
+    /** @returns {TestElement[]} */
+    walk() { return [this, ...this.children.flatMap((node) => node.walk())]; }
+    querySelectorAll(tag) { return this.walk().filter((node) => node.tag === tag); }
+    focus() { this.ownerDocument.activeElement = this; }
+    getContext() { return null; }
+}
 
-    const core = context.window.dataTodayViewCore;
+test('real Tide first paint, lazy plan enhancement and re-render keep one active tree and one read per render', async () => {
+    let frameCount = 0;
+    const host = Object.assign(new EventTarget(), {
+        matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
+        requestAnimationFrame: () => ++frameCount,
+        cancelAnimationFrame() {},
+        scrollY: 0
+    });
+    const nodes = new Map();
+    const document = {
+        defaultView: host,
+        documentElement: { dataset: {} },
+        activeElement: /** @type {TestElement|null} */ (null),
+        getElementById: (id) => nodes.get(id) || null,
+        createElement: (tag) => new TestElement(tag, document),
+        createElementNS: (_namespace, tag) => new TestElement(tag, document)
+    };
+    const page = document.createElement('section');
+    const surface = document.createElement('div');
+    page.append(surface);
+    nodes.set('today', page);
+    nodes.set('todayTideRoot', surface);
+
+    const sandbox = loadTodayViewCore({ document });
+    Object.assign(sandbox, { Event });
+    vm.runInContext(read('data-views.js'), sandbox);
+    const legacy = () => assert.fail('first paint must not call legacy renderers, plan creation or a model');
+    let foodReads = 0;
+    let recoveryReads = 0;
+    let foodLogs = [
+        { id: 'f1', date: '2026-07-11', meal: 'lunch', cal: 450, pro: 25 },
+        { id: 'f2', date: '2026-07-11', meal: 'lunch', cal: 200, pro: 20 },
+        { id: 'gone', date: '2026-07-11', meal: 'lunch', cal: 999, deleted: true }
+    ];
     const data = {
-        ...core,
         db: {
-            dailyPlans: [],
-            prefs: {},
-            history: [],
-            health: { weights: [], foodLogs: [], exerciseLogs: [], dietGoal: { dailyCal: 1800 } },
-            profile: { name: 'Tester' }
+            dailyPlans: [], history: [],
+            health: {
+                dietGoal: { goalType: 'loss', dailyCal: 1800 },
+                get foodLogs() { foodReads++; return foodLogs; }
+            }
         },
-        selectedPlanId: '',
         logicalDateKey: () => '2026-07-11',
-        dateKey: () => '2026-07-11',
-        historyDayKey: (r) => r?.dayKey || r?.date || '',
-        activeRecords: (list) => (Array.isArray(list) ? list : []).filter((item) => item && !item.deleted),
-        sortedWeights() { return this.activeRecords(this.db.health.weights || []); },
-        todayTrainingCalories: () => 0,
-        computeStreakDays: () => 0,
-        escapeHtml: (v) => String(v ?? ''),
-        ratio: (value, total) => (total ? Math.max(0, Math.min(100, Math.round((Number(value) / Number(total)) * 100))) : 0),
-        ensureTodayPlan() { ensureCount += 1; return null; },
-        renderRecordOverview() { legacyCount += 1; return '<div class="record-overview-card">legacy</div>'; },
-        renderTodayTimeline() { return '<div class="timeline">timeline-ready</div>'; },
-        bindPlanQuickRepeat() {
-            if (this._planQuickRepeatBound) return;
-            this._planQuickRepeatBound = true;
-            this._bound = (this._bound || 0) + 1;
-        }
+        recoveryIndex() { recoveryReads++; return 81; },
+        ensureTodayPlan: legacy,
+        renderRecordOverview: legacy,
+        renderTodayLegacyPanels: legacy,
+        openPlanTodayAiSheet: legacy,
+        askContextAi: legacy,
+        renderTodayPage: sandbox.window.dataViews.renderTodayPage
     };
-    const ensureStub = () => { ensureCount += 1; return null; };
-    const legacyStub = () => { legacyCount += 1; return '<div class="record-overview-card">legacy</div>'; };
-    const bindStub = function bindPlanQuickRepeat() {
-        if (this._planQuickRepeatBound) return;
-        this._planQuickRepeatBound = true;
-        this._bound = (this._bound || 0) + 1;
-    };
-    data.ensureTodayPlan = ensureStub;
-    data.renderRecordOverview = legacyStub;
-    data.bindPlanQuickRepeat = bindStub;
-    data.refreshModules = function refreshModules() {
-        Object.assign(this, context.window.dataTodayViewCore || {}, context.window.dataPlanUi || {});
-        this.ensureTodayPlan = ensureStub;
-        this.renderRecordOverview = legacyStub;
-        this.renderTodayTimeline = () => '<div class="timeline">timeline-ready</div>';
-        this.bindPlanQuickRepeat = bindStub;
-    };
+    sandbox.window.data = data;
+    const featureContext = { document, data, legacy: {} };
+    const scope = createScope('today', /** @type {Parameters<typeof createScope>[1]} */ (/** @type {unknown} */ (host)));
+    scope.add(await todayFeature.mount({ context: featureContext, scope }));
+    const select = (className) => surface.walk().filter((node) => node.classList.contains(className));
+    const primary = select('tide-today-primary')[0];
+    const hero = select('tide-today-intro')[0];
+    const modelCard = select('tide-today-insight');
+    assert.ok(primary && hero);
+    assert.equal(surface.dataset.tideTodayReady, 'true');
+    assert.equal(surface.writes, 1, 'only one first-paint tree replacement');
+    assert.equal(surface.walk().filter((node) => node.getAttribute('data-v7-liquid') !== null).length, 1);
+    assert.equal(primary.getAttribute('data-v7-liquid'), 'primary');
+    assert.match(primary.textContent, /手动创建计划/);
+    assert.match(select('tide-today-overview')[0].textContent, /650 kcal[\s\S]*1,800 kcal[\s\S]*45 g/);
+    assert.equal(modelCard.length, 1);
+    assert.match(modelCard[0].textContent, /AI 今日洞察[\s\S]*650 kcal/);
+    assert.equal(select('tide-today-log-row').length, 1);
+    assert.deepEqual([foodReads, recoveryReads], [1, 1]);
+    const disposers = scope.disposerCount;
 
-    context.window.data = data;
-    context.window.dataViews.renderTodayPage.call(data);
+    primary.disabled = true;
+    primary.setAttribute('aria-busy', 'true');
+    primary.focus();
+    vm.runInContext(read('plan-ui.js'), sandbox);
+    const enhance = sandbox.window.dataPlanUi.enhanceTodayPage;
+    enhance.call(data);
+    enhance.call(data);
+    assert.equal(select('tide-today-intro')[0], hero);
+    assert.equal(select('tide-today-primary')[0], primary);
+    assert.equal(primary.getAttribute('aria-busy'), 'true');
+    assert.equal(primary.disabled, true);
+    assert.equal(document.activeElement, primary, 'enhancement preserves focused and busy controls');
+    assert.equal(surface.writes, 1);
+    assert.deepEqual([foodReads, recoveryReads], [3, 3]);
+    assert.equal(scope.disposerCount, disposers, 'enhancement reuses the mount listeners');
+    assert.equal(frameCount, 1, 'unchanged rerenders do not schedule new wave work');
 
-    assert.match(slots.todayOverview.innerHTML, /class="hero\b/);
-    assert.doesNotMatch(slots.todayOverview.innerHTML, /record-overview-card/);
-    assert.equal(ensureCount, 0);
-    assert.equal(legacyCount, 0);
+    foodLogs = [];
+    todayFeature.update({ context: featureContext });
+    assert.equal(select('tide-today-log-row').length, 0, 'clearing the last record removes the real timeline row');
+    assert.match(select('tide-today-overview')[0].textContent, /暂无饮食记录/);
+    assert.deepEqual([foodReads, recoveryReads], [4, 4]);
     assert.equal(data.db.dailyPlans.length, 0);
-    assert.match(slots.todayActivityLog.innerHTML, /timeline-ready/);
-    assert.doesNotMatch(slots.todayAiCard.innerHTML, /timeline-ready/);
-    assert.match(slots.todayAiCard.innerHTML, /AI 提醒加载中/);
-    const heroAfterFirst = slots.todayOverview.innerHTML;
-    const writesAfterFirst = { overview: overviewWrites, plan: planWrites, diet: dietWrites };
+    assert.equal(select('record-overview-card').length, 0);
 
-    // Load plan-ui and enhance (no full generation switch).
-    vm.runInContext(read('plan-ui.js'), context);
-    data.refreshModules();
-    assert.equal(data.renderPlanTodaySection, core.renderPlanTodaySection);
-    assert.equal(typeof data.enhanceTodayPage, 'function');
-    assert.notEqual(data.enhanceTodayPage, core.enhanceTodayPage);
-
-    data.enhanceTodayPage();
-    data.enhanceTodayPage(); // idempotent
-
-    assert.equal(ensureCount, 0, 'enhance must not call ensureTodayPlan');
-    assert.equal(legacyCount, 0);
-    assert.equal(data.db.dailyPlans.length, 0);
-    assert.equal(slots.todayOverview.innerHTML, heroAfterFirst, 'enhance must not rewrite hero');
-    assert.equal(overviewWrites, writesAfterFirst.overview, 'enhance must not rewrite overview slot');
-    assert.equal(planWrites, writesAfterFirst.plan, 'enhance must not rewrite plan slot');
-    assert.equal(dietWrites, writesAfterFirst.diet, 'enhance must not rewrite diet slot');
-    assert.match(slots.todayTimeline.innerHTML, /训练完成趋势/);
-    assert.match(slots.todayActivityLog.innerHTML, /timeline-ready/);
-    assert.doesNotMatch(slots.todayAiCard.innerHTML, /timeline-ready|AI 提醒加载中/);
-    assert.equal(slots.todayAiCard.innerHTML.match(/今日 AI 提醒/g)?.length, 1);
-    assert.equal(data._bound, 1, 'bindPlanQuickRepeat must be idempotent across double enhance');
-
-    // Normal re-render after enhancement still uses core V6 path.
-    context.window.dataViews.renderTodayPage.call(data);
-    assert.match(slots.todayOverview.innerHTML, /class="hero\b/);
-    assert.doesNotMatch(slots.todayOverview.innerHTML, /record-overview-card/);
-    assert.equal(ensureCount, 0, 're-render must not call ensureTodayPlan');
-    assert.equal(legacyCount, 0);
-    assert.equal(data.db.dailyPlans.length, 0);
-    assert.equal(data.renderPlanTodaySection, core.renderPlanTodaySection);
+    scope.dispose();
+    assert.deepEqual(surface.children, []);
+    assert.equal(surface.dataset.tideTodayReady, undefined);
+    data.renderTodayPage();
+    assert.deepEqual([foodReads, recoveryReads], [4, 4], 'removed Today never rerenders a hidden tree');
 });

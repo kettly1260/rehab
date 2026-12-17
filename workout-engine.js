@@ -3,6 +3,76 @@ const workoutEngine = {
     state: null,
     skipOverride: null,
     _runToken: 0,
+    get supportsCanonicalIntent() { return window.trainingRuntime?.supportsCanonicalIntent === true; },
+
+    actionKind(action = {}) {
+        const text = [action.nature, action.category, action.type, action.phase, action.name].join(' ');
+        if (/stretch|cooldown|release|拉伸|放松|伸展/i.test(text)) return 'stretch';
+        return action.prescriptionActionId || action.sourceRef?.kind === 'prescription'
+            || /recover|rehab|mobility|康复|活动度|激活/i.test(text) ? 'recovery' : 'strength';
+    },
+
+    filterFreeDraft(draft, actions, intent) {
+        if (draft?.context?.kind !== 'free' || draft.deletedAt || !Array.isArray(draft.items) || !Array.isArray(actions) || !actions.length
+            || (draft.blocks != null && !Array.isArray(draft.blocks))
+            || actions.some(a => !a || this.actionKind(a) !== intent)) return null;
+        const byId = new Map();
+        const put = (id, item) => byId.set(id, byId.has(id) ? null : item);
+        for (const item of draft.items) {
+            if (!item?.itemId || item.deleted || item.deletedAt) continue;
+            put(item.itemId, item);
+            const { kind, sourceItemId } = item.sourceRef || {};
+            // Only the original free-queue migration creates this trusted alias.
+            if (sourceItemId && ['manual', 'routine', 'prescription'].includes(kind)
+                && item.itemId === window.trainingDosePure.createStableId('item', 'free:' + sourceItemId)) put(sourceItemId, item);
+        }
+        const items = actions.map(a => {
+            const id = a.itemId || a.id;
+            const item = byId.get(id);
+            if (!item || item.name !== a.name || (a.itemId && a.id && byId.get(a.id) !== item)) return;
+            const kind = a.prescriptionActionId ? 'prescription' : a.sourceActionId ? 'routine' : 'manual';
+            return item.itemId === id || item.sourceRef?.kind === kind ? item : undefined;
+        });
+        const ids = new Set(items.map(it => it?.itemId));
+        if (ids.has(undefined) || ids.size !== items.length
+            || draft.items.filter(it => ids.has(it?.itemId)).some((it, i) => it !== items[i])) return null;
+        const blocks = (draft.blocks || []).filter(b => b?.itemIds?.some(id => ids.has(id)));
+        // Do not silently cut a circuit or drop its prescribed rest/rounds.
+        return blocks.some(b => b.itemIds.some(id => !ids.has(id))) ? null : { ...draft, items, blocks };
+    },
+
+    async prepareFreeIntent(select, stillCurrent) {
+        const mismatch = { code: 'free_intent_mismatch', error: '当前筛选与训练草稿不一致，请刷新并核对清单后重试。本次未启动训练。' };
+        const rxError = '处方已更新，请刷新并核对。本次未启动训练。';
+        const draft = select();
+        if (!draft) return mismatch;
+        const { data } = window;
+        try {
+            const revision = data.aiPrescriptionRevision();
+            const snapshot = JSON.stringify(draft);
+            const verify = async () => {
+                if (!await this.freeRxCurrent(data, draft, revision)) return rxError;
+                return !stillCurrent?.() || JSON.stringify(select()) !== snapshot ? mismatch.error : '';
+            };
+            const error = await verify();
+            return error ? { error } : { draft, verify };
+        } catch { return { error: rxError }; }
+    },
+
+    async freeRxCurrent(data, draft, revision) {
+        if (await data.checkAiPrescriptionRevision(revision)) return false;
+        const { planPolicy: policy, trainingDosePure: dose } = window;
+        const ctx = policy.buildPlanPolicyContext({ db: { health: data.db.health }, targetDate: data.logicalDateKey?.() });
+        return draft.items.every(item => {
+            const id = item.prescriptionActionId || item.sourceRef?.prescriptionActionId;
+            const rx = policy.resolvePrescriptionAction(ctx, { ...item, prescriptionActionId: id });
+            if (!rx) return !id && item.sourceRef?.kind !== 'prescription';
+            if (rx.executionPolicy === 'hard_block' || (id && rx.prescriptionActionId !== id)) return false;
+            return !rx.requiresUserConfirm || dose.evaluateItemRiskAcknowledgement({
+                ...item, policy: { ...item.policy, riskConfirmRequired: true }
+            }, data.db.rehabPolicy).acknowledged;
+        });
+    },
 
     isRunActive(runToken) {
         return (
@@ -20,20 +90,9 @@ const workoutEngine = {
             return workout._workoutActionsSnapshot;
         }
         const list = (data._planActions ? data._planActions() : data.activeRecords(data.db.actions || [])).filter(a => !a.libOnly);
-        const filter = window.data?._activeWorkoutIntentFilter;
-        if (filter === 'recovery' || filter === 'stretch') {
-            const kindFn = window.actionKind || window.data?.actionKind || ((action = {}) => {
-                const text = [action.nature, action.category, action.type, action.phase, action.name].filter(Boolean).join(' ');
-                if (/stretch|cooldown|release|拉伸|放松|伸展/i.test(text) || action.phase === 'cooldown') return 'stretch';
-                if (/recover|rehab|mobility|康复|活动度|激活/i.test(text)) return 'recovery';
-                return 'strength';
-            });
-            if (typeof window !== 'undefined' && !window.actionKind) window.actionKind = kindFn;
-            if (typeof kindFn === 'function') {
-                return list.filter(a => kindFn(a) === filter);
-            }
-        }
-        return list;
+        const filter = data._activeWorkoutIntentFilter;
+        return !window.workout?.planContext && !data.activeRun && ['strength', 'recovery', 'stretch'].includes(filter)
+            ? list.filter(a => !a.deletedAt && this.actionKind(a) === filter) : list;
     },
 
     createInitialState() {
@@ -202,7 +261,8 @@ const workoutEngine = {
         return true;
     },
 
-    async start(token) {
+    async start(token, scopedSession) {
+        if (scopedSession && window.trainingRuntime?.getSession?.() !== scopedSession) return;
         if (!token || token !== this._runToken || !this.state) {
             this._runToken = (this._runToken || 0) + 1;
             if (typeof workout !== 'undefined') workout._runToken = this._runToken;

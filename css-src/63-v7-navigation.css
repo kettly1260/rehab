@@ -243,10 +243,8 @@
     display: inline-flex;
 }
 
-:root.rehab-v7-shell[data-v7-active-page="workout"] .v7-fab-quick-record,
 :root.rehab-v7-shell[data-v7-active-page="ai-coach"] .v7-fab-quick-record,
 :root.rehab-v7-shell[data-v7-active-page="profile"] .v7-fab-quick-record,
-:root.rehab-v7-shell[data-active-page="workout"] .v7-fab-quick-record,
 :root.rehab-v7-shell[data-active-page="ai-coach"] .v7-fab-quick-record,
 :root.rehab-v7-shell[data-active-page="profile"] .v7-fab-quick-record {
     display: none !important;

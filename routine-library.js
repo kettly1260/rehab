@@ -1,9 +1,5 @@
 // @ts-nocheck
 (function () {
-    function renderLegacyProfileBackRow(title) {
-        return `<div class="profile-v6-back-row"><button class="profile-v6-back-btn" onclick="data.backToProfileHome?.()" type="button" aria-label="返回"><span class="material-symbols-rounded">arrow_back</span></button><strong class="profile-v6-back-title">${title}</strong></div>`;
-    }
-
     window.dataRoutineLibrary = {
         _textPromptModal({
             title,
@@ -492,226 +488,12 @@
             });
         },
 
-        renderProfileIdentityCard() {
-            const history = this.activeRecords(this.db.history || []);
-            const totalSessions = history.length;
-
-            let firstDate = null;
-            for (const h of history) {
-                const d = this.parseHistoryDate(h.date);
-                if (d && (!firstDate || d < firstDate)) firstDate = d;
-            }
-            const weeksTraining = firstDate
-                ? Math.max(1, Math.floor((Date.now() - firstDate.getTime()) / (7 * 86400000)))
-                : 0;
-
-            const weekStart = new Date();
-            weekStart.setHours(0, 0, 0, 0);
-            weekStart.setDate(weekStart.getDate() - 6);
-
-            const weekHistory = history.filter((h) => {
-                const d = this.parseHistoryDate(h.date);
-                return d && d >= weekStart;
-            });
-            const weekExerciseLogs = this.activeRecords(this.db.health?.exerciseLogs || []).filter(
-                (e) => {
-                    const d = e.date ? this.dateFromKey(e.date) : null;
-                    return d && d >= weekStart;
-                },
-            );
-            const cardioTypes = new Set([
-                'walk',
-                'brisk_walk',
-                'jog',
-                'run',
-                'cycling',
-                'swim',
-                'elliptical',
-                'rowing',
-                'battle_rope',
-                'spin_bike',
-                'cardio',
-            ]);
-            const cardioSessions =
-                weekHistory.filter((h) => h.type === 'cardio').length +
-                weekExerciseLogs.filter((e) => cardioTypes.has(e.type || '')).length;
-            const strengthSessions =
-                weekHistory.filter((h) => h.type !== 'cardio').length +
-                weekExerciseLogs.filter((e) => !cardioTypes.has(e.type || '')).length;
-            const weekDone = cardioSessions + strengthSessions;
-            const weekGoal = Number(this.db.health?.weeklyGoalSessions) || 5;
-            const trainPct = Math.min(100, Math.round((weekDone / weekGoal) * 100));
-
-            const goal = this.db.health?.dietGoal;
-            const isGain = goal?.goalType === 'gain';
-            // weeklyChange/weeklyLoss is stored as magnitude (positive); goalType conveys direction.
-            const target = Math.abs(Number(isGain ? goal?.weeklyChange : goal?.weeklyLoss) || 0);
-            const targetSigned = isGain ? target : -target;
-
-            // sortedWeights() returns weights sorted ascending (oldest -> newest); enforce explicitly
-            // so identity-card weight deltas don't silently flip sign if the helper sort order changes.
-            const sortedW = (this.sortedWeights?.() || [])
-                .slice()
-                .sort((a, b) => this.dateFromKey(a.date) - this.dateFromKey(b.date));
-            const weekWeights = sortedW.filter((w) => {
-                const d = this.dateFromKey(w.date);
-                return d && d >= weekStart;
-            });
-            let weightDelta = null;
-            if (weekWeights.length >= 2) {
-                const head = weekWeights.slice(0, 2);
-                const tail = weekWeights.slice(-2);
-                const avg = (list) => list.reduce((sum, w) => sum + w.weight, 0) / list.length;
-                weightDelta = avg(tail) - avg(head);
-            } else if (weekWeights.length === 1) {
-                const twoWeeksAgo = new Date(weekStart);
-                twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 7);
-                const prev = sortedW.find((w) => {
-                    const d = this.dateFromKey(w.date);
-                    return d && d >= twoWeeksAgo && d < weekStart;
-                });
-                if (prev) weightDelta = weekWeights[0].weight - prev.weight;
-            }
-
-            let weightPct = null;
-            if (weightDelta !== null && target > 0 && targetSigned !== 0) {
-                const earliestDate = weekWeights[0]?.date
-                    ? this.dateFromKey(weekWeights[0].date)
-                    : null;
-                const elapsedDays = earliestDate
-                    ? Math.min(
-                          7,
-                          Math.max(1, Math.ceil((Date.now() - earliestDate.getTime()) / 86400000)),
-                      )
-                    : 7;
-                const proRatedTarget = targetSigned * (elapsedDays / 7);
-                const towards = Math.max(0, weightDelta / proRatedTarget);
-                weightPct = Math.min(100, Math.round(towards * 100));
-            }
-
-            let weightColor = 'neutral';
-            if (weightDelta !== null && target > 0) {
-                weightColor = weightDelta * targetSigned >= 0 ? 'positive' : 'negative';
-            }
-
-            const weightArrow =
-                weightDelta === null
-                    ? ''
-                    : weightDelta > 0.1
-                      ? '↑'
-                      : weightDelta < -0.1
-                        ? '↓'
-                        : '→';
-            const weightText =
-                weightDelta === null
-                    ? '--'
-                    : `${weightDelta > 0 ? '+' : ''}${weightDelta.toFixed(2)} kg ${weightArrow}`;
-            const goalText = !goal
-                ? '未设目标'
-                : `目标 ${isGain ? '+' : '-'}${Math.abs(target).toFixed(1)}/周`;
-
-            const titleText = weeksTraining ? `坚持训练 ${weeksTraining} 周` : '开启训练之旅';
-
-            const latestWeight = sortedW.length ? sortedW[sortedW.length - 1] : null;
-            const height = this.db.profile?.height || '';
-            const goalWeight = goal?.targetWeight || '';
-            const profileSubtitle = goalWeight
-                ? `${height ? '身高 ' + height + ' cm · ' : ''}目标体重 ${goalWeight} kg`
-                : titleText;
-
-            return `<div class="profile-hero">
-                <div class="profile-hero-main">
-                    <div class="avatar"><span class="material-symbols-rounded">monitoring</span></div>
-                    <div class="profile-info">
-                        <h2>训练档案</h2>
-                        <small>${this.escapeHtml(profileSubtitle)}</small>
-                    </div>
-                </div>
-                <div class="profile-stats">
-                    <div class="ps-item"><b>${latestWeight ? Number(latestWeight.weight).toFixed(2) : '--'}</b><small>kg 当前</small></div>
-                    <div class="ps-item"><b>${weightDelta !== null ? (weightDelta > 0 ? '+' : '') + weightDelta.toFixed(2) : '--'}</b><small>kg 7天</small></div>
-                    <div class="ps-item"><b>${weekDone}/${weekGoal}</b><small>次/周</small></div>
-                    <div class="ps-item"><b>${totalSessions}</b><small>累计</small></div>
-                </div>
-            </div>`;
-        },
-
         renderProfilePage() {
-            const v7OwnsChrome = document.getElementById('profile')?.dataset?.v7Mounted === 'true';
-            const overview = document.getElementById('profileOverview');
-            const content = document.getElementById('profileContent');
-            const settings = document.getElementById('profileSettings');
-
-            this.routineView = this.normalizeRoutineView?.(this.routineView) || 'home';
-            const view = this.routineView;
-            const direction = this._routineSwipeDirection || '';
+            const root = document.getElementById('profileTideRoot');
+            if (!root) return;
             this._routineSwipeDirection = '';
-
-            if (overview) {
-                // The mounted V7 feature owns the home markup and its UI state.
-                if (view !== 'home') {
-                    if (overview.hasChildNodes()) overview.replaceChildren();
-                } else if (!v7OwnsChrome) {
-                    overview.innerHTML = this.renderProfileIdentityCard() + this.renderProfileV6Cards();
-                }
-                overview.classList.toggle('hidden', view !== 'home');
-                if (view === 'home') {
-                    Promise.resolve().then(() => this.refreshSwCacheName?.());
-                }
-            }
-
-            if (!content) return;
-
-            const showSettings = view === 'ai' || view === 'sync' || view === 'experiments';
-            const showContent = view === 'library' || view === 'weightloss';
-            if (settings) {
-                settings.classList.toggle('hidden', !showSettings);
-                const aiCard = settings.querySelector('[data-settings="ai"]');
-                const syncCard = settings.querySelector('[data-settings="sync"]');
-                const expCard = settings.querySelector('[data-settings="experiments"]');
-                aiCard?.classList.toggle('hidden', view !== 'ai');
-                syncCard?.classList.toggle('hidden', view !== 'sync');
-                expCard?.classList.toggle('hidden', view !== 'experiments');
-                settings.querySelectorAll('.profile-v6-back-row').forEach((el) => el.remove());
-            }
-
-            this.bindProfileSwipe?.(content);
-            content.classList.toggle('hidden', !showContent);
-            if (showContent) {
-                const pageTitle = view === 'weightloss' ? '目标指导' : '方案 / 动作库';
-                const backRow = v7OwnsChrome ? '' : renderLegacyProfileBackRow(pageTitle);
-                if (view === 'library') {
-                    content.innerHTML =
-                        backRow +
-                        (this.renderPlanEquipmentCard?.() || '') +
-                        this.renderLibrarySegment() +
-                        this.renderLibraryDeck();
-                    this.bindLibraryActions?.(content);
-                    requestAnimationFrame(() => {
-                        this.syncLibraryDeckPosition?.(false);
-                        this.updateLibraryTabActive?.();
-                        this.updateLibrarySwipeEffects?.();
-                    });
-                } else if (view === 'weightloss') {
-                    content.innerHTML = backRow + this.renderWeightLossPlanCard();
-                }
-            }
-            if (showSettings) {
-                if (!v7OwnsChrome) {
-                    const settingTitle =
-                        view === 'ai' ? 'AI 设置' : view === 'sync' ? '云端同步' : '实验功能';
-                    settings.insertAdjacentHTML('afterbegin', renderLegacyProfileBackRow(settingTitle));
-                }
-                this.syncExperimentSettingsUi?.();
-            }
-            clearTimeout(this._routineViewAnimationTimer);
-            this._routineViewAnimationTimer = setTimeout(() => {
-                content.classList.remove('profile-view-forward', 'profile-view-back');
-                settings?.classList.remove('profile-view-forward', 'profile-view-back');
-            }, 360);
-            if (typeof CustomEvent === 'function' && typeof window !== 'undefined') {
-                window.dispatchEvent?.(new CustomEvent('rehab:subroute'));
-            }
+            root.dispatchEvent(new Event('rehab:profile-render'));
+            window.dispatchEvent(new CustomEvent('rehab:subroute'));
         },
 
         bindLibraryActions(root) {
@@ -749,86 +531,6 @@
             });
         },
 
-        renderProfileV6Cards() {
-            const goal = this.db.health?.dietGoal;
-            const goalType = goal?.goalType || this.db.health?.goalType || 'loss';
-            const goalLabel =
-                goalType === 'gain' ? '增肌' : goalType === 'maintain' ? '维持体重' : '减脂';
-            const goalCal = goal?.dailyCal || 0;
-            return `<div class="sect-head"><span class="t">设置</span></div>
-            <div class="glass-card setting-list">
-                <div class="setting-row" onclick="data.openProfileModal?.()" role="button" tabindex="0">
-                    <span class="material-symbols-rounded ico">health_and_safety</span>
-                    <div class="copy"><strong>健康档案</strong><small>基础信息 / 诊断 / 检查结果 / 偏好</small></div>
-                    <span class="material-symbols-rounded arrow">chevron_right</span>
-                </div>
-                <div class="setting-row" onclick="data.setRoutineView('ai')" role="button" tabindex="0">
-                    <span class="material-symbols-rounded ico">psychology</span>
-                    <div class="copy"><strong>AI 设置</strong><small>模型 / API Key</small></div>
-                    <span class="material-symbols-rounded arrow">chevron_right</span>
-                </div>
-                <div class="setting-row" onclick="data.setRoutineView('sync')" role="button" tabindex="0">
-                    <span class="material-symbols-rounded ico">cloud_sync</span>
-                    <div class="copy"><strong>云端同步</strong><small>S3 / WebDAV</small></div>
-                    <span class="material-symbols-rounded arrow">chevron_right</span>
-                </div>
-                <div class="setting-row" onclick="data.setRoutineView('experiments')" role="button" tabindex="0">
-                    <span class="material-symbols-rounded ico">science</span>
-                    <div class="copy"><strong>实验功能</strong><small>小米体重秤网页读取等不稳定能力</small></div>
-                    <span class="material-symbols-rounded arrow">chevron_right</span>
-                </div>
-                <div class="setting-row" onclick="data.setRoutineView('weightloss')" role="button" tabindex="0">
-                    <span class="material-symbols-rounded ico">flag</span>
-                    <div class="copy"><strong>目标 &amp; 体型</strong><small>${this.escapeHtml(goalLabel)}${goalCal ? ' · ' + goalCal + ' kcal/日' : ''}</small></div>
-                    <span class="material-symbols-rounded arrow">chevron_right</span>
-                </div>
-                <div class="setting-row" onclick="data.setRoutineView('library')" role="button" tabindex="0">
-                    <span class="material-symbols-rounded ico">library_books</span>
-                    <div class="copy"><strong>方案 / 动作库</strong><small>自定义动作与计划</small></div>
-                    <span class="material-symbols-rounded arrow">chevron_right</span>
-                </div>
-                <div class="setting-row" onclick="workoutVoice.openSettings()" role="button" tabindex="0">
-                    <span class="material-symbols-rounded ico">record_voice_over</span>
-                    <div class="copy"><strong>语音</strong><small>本地语音 / 在线音源 / 缓存</small></div>
-                    <span class="material-symbols-rounded arrow">chevron_right</span>
-                </div>
-                <div class="setting-row" onclick="theme.openSheet()" role="button" tabindex="0">
-                    <span class="material-symbols-rounded ico">palette</span>
-                    <div class="copy"><strong>外观与偏好</strong><small>主题 / 深色模式 / 语言 / 触感</small></div>
-                    <span class="material-symbols-rounded arrow">chevron_right</span>
-                </div>
-                <div class="setting-row" onclick="data.toggleDebugTools?.()" role="button" tabindex="0">
-                    <span class="material-symbols-rounded ico">bug_report</span>
-                    <div class="copy"><strong>调试工具</strong><small>${this._debugToolsEnabled ? '已启用 · 全局错误 / console / 网络 / 导航 / 布局变化' : '点击启用全局诊断'}</small></div>
-                    <span class="material-symbols-rounded arrow">chevron_right</span>
-                </div>
-            </div>
-            ${this.renderProfileVersionFooter ? this.renderProfileVersionFooter() : ''}`;
-        },
-
-        renderProfileVersionFooter() {
-            const version = this.detectAppVersion?.() || (typeof window !== 'undefined' && window.appUpdate?.version ? ('v' + window.appUpdate.version) : '');
-            const cache =
-                typeof caches !== 'undefined' && this._cachedSwName ? this._cachedSwName : '';
-            const sub = cache
-                ? `Service Worker · ${this.escapeHtml(cache)}`
-                : (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller
-                    ? `Service Worker · training-assistant-${version || 'v455'}`
-                    : 'Service Worker · 离线缓存就绪');
-            const checking = !!window.appUpdate?.checking;
-            const unsupported = typeof navigator === 'undefined' || !('serviceWorker' in navigator);
-            return `<div class="profile-version-footer" id="profileVersionFooter">
-                <div class="pvf-title">当前版本 ${this.escapeHtml(version || '--')}</div>
-                <div class="pvf-sub">${sub}</div>
-                <div class="pvf-actions">
-                    <button type="button" class="pvf-action pvf-check" id="profileUpdateCheckBtn" onclick="data.checkAppUpdate?.()" ${checking || unsupported ? 'disabled' : ''}>
-                        <span class="material-symbols-rounded">system_update</span><span class="pvf-check-label">${checking ? '检测中...' : '检测更新'}</span>
-                    </button>
-                    <button type="button" class="pvf-action pvf-copy" onclick="data.copyAppVersionInfo?.()">复制版本信息</button>
-                </div>
-            </div>`;
-        },
-
         detectAppVersion() {
             if (typeof window !== 'undefined' && window.appUpdate?.version) {
                 return 'v' + window.appUpdate.version;
@@ -852,8 +554,6 @@
                     const main = names.find((n) => /training-assistant-/.test(n)) || names[0] || '';
                     if (main && main !== this._cachedSwName) {
                         this._cachedSwName = main;
-                        const footer = document.getElementById('profileVersionFooter');
-                        if (footer) footer.outerHTML = this.renderProfileVersionFooter();
                     }
                 }
             } catch {}
@@ -907,26 +607,6 @@
             return `<div class="library-tag-chips">
                 <button class="routine-tag-chip md-btn md-btn-tonal${!activeTag ? ' active' : ''}" data-rl-action="set-library-tag" data-library-tag="" type="button">全部</button>
                 ${tags.map((t) => `<button class="routine-tag-chip md-btn md-btn-tonal${activeTag === t ? ' active' : ''}" data-rl-action="set-library-tag" data-library-tag="${this.escapeHtml(t)}" type="button">${this.escapeHtml(t)}</button>`).join('')}
-            </div>`;
-        },
-
-        renderLibrarySegment() {
-            const view = this.normalizeLibraryView?.(this.db.libraryView) || 'actions';
-            return `<div class="library-segment-wrap">
-                <div class="library-segment" role="tablist" aria-label="库视图">
-                    <button class="library-segment-btn ${view === 'actions' ? 'active' : ''}" data-library-view="actions" role="tab" aria-selected="${view === 'actions'}" onclick="data.setLibraryView('actions')" type="button"><span class="material-symbols-rounded">inventory_2</span><span class="library-segment-label">动作库</span></button>
-                    <button class="library-segment-btn ${view === 'prescriptionActions' ? 'active' : ''}" data-library-view="prescriptionActions" role="tab" aria-selected="${view === 'prescriptionActions'}" onclick="data.setLibraryView('prescriptionActions')" type="button"><span class="material-symbols-rounded">clinical_notes</span><span class="library-segment-label">处方动作</span></button>
-                    <button class="library-segment-btn ${view === 'routines' ? 'active' : ''}" data-library-view="routines" role="tab" aria-selected="${view === 'routines'}" onclick="data.setLibraryView('routines')" type="button"><span class="material-symbols-rounded">library_books</span><span class="library-segment-label">方案库</span></button>
-                    <span class="library-segment-indicator ${view === 'routines' ? 'is-routines' : view === 'prescriptionActions' ? 'is-prescription-actions' : 'is-actions'}" aria-hidden="true"></span>
-                </div>
-            </div>`;
-        },
-
-        renderLibraryDeck() {
-            return `<div id="librarySwipeDeck" class="library-swipe-deck" onscroll="data.onLibraryDeckScroll(this)">
-                <section class="library-swipe-page" data-library-page="actions">${this.renderActionLibrary()}</section>
-                <section class="library-swipe-page" data-library-page="prescriptionActions">${this.renderPrescriptionActionLibrary()}</section>
-                <section class="library-swipe-page" data-library-page="routines">${this.renderRoutineLibraryPane()}</section>
             </div>`;
         },
 

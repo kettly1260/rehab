@@ -73,11 +73,13 @@ test('V7 Records owns one active subview and releases chart interaction on route
     const { browser } = await launchAuditBrowser(pw.chromium);
     try {
         const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+        await context.route('**/*', route => new URL(route.request().url()).origin === http.base ? route.continue() : route.abort());
         const page = await context.newPage();
         const errors = [];
-        page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+        page.on('pageerror', error => errors.push(error.message));
+        page.on('console', (message) => { if (message.type() === 'error' && message.location().url.startsWith(http.base)) errors.push(message.text()); });
         await page.goto(`${http.base}/index.html#/records`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-        await page.waitForFunction(() => document.querySelector('#records.v7-feature-records') && window.rehabV7?.lifecycle?.activeId === 'records', null, { timeout: 45000 });
+        await page.waitForFunction(() => document.querySelector('#records[data-tide-records-ready="true"]') && window.rehabV7?.lifecycle?.activeId === 'records', null, { timeout: 45000 });
 
         await page.evaluate(() => {
             const day = window.data.logicalDateKey();
@@ -107,11 +109,11 @@ test('V7 Records owns one active subview and releases chart interaction on route
         const landing = await page.evaluate(() => ({
             active: window.rehabV7?.lifecycle?.activeId,
             view: document.querySelector('#records')?.dataset.v7RecordsView,
-            pages: document.querySelectorAll('#records .health-swipe-page').length,
-            tabs: document.querySelectorAll('#records .v7-records-subnav [role="tab"]').length,
+            pages: document.querySelectorAll('#records .health-swipe-page, #records #healthSwipeDeck').length,
+            tabs: document.querySelectorAll('#recordsTideRoot .tr-tabs [role="tab"]').length,
             legacyTabs: document.querySelectorAll('#records .record-tab').length,
             overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
-            backdrop: getComputedStyle(document.querySelector('#records .stat-tile')).backdropFilter
+            backdrop: getComputedStyle(document.querySelector('#recordsTideRoot .tr-card')).backdropFilter
         }));
         assert.equal(landing.active, 'records');
         assert.equal(landing.view, 'diet');
@@ -124,21 +126,24 @@ test('V7 Records owns one active subview and releases chart interaction on route
         await page.evaluate(() => window.data.scrollToHealthView('weight'));
         await page.waitForFunction(() => document.querySelector('#records')?.dataset.v7RecordsView === 'weight' && document.querySelector('.weight-chart-wrap[data-pinch-chart]')?._b === true);
         const weight = await page.evaluate(() => ({
-            pages: document.querySelectorAll('#records .health-swipe-page').length,
-            activePage: document.querySelector('#records .health-swipe-page')?.dataset.healthPage,
+            pages: document.querySelectorAll('#recordsTideRoot [role="tabpanel"]').length,
+            activeTab: document.querySelector('#recordsTideRoot [role="tab"][aria-selected="true"]')?.dataset.rcView,
+            oldDeck: document.querySelectorAll('#records .health-swipe-page, #records #healthSwipeDeck').length,
             chartPaths: document.querySelectorAll('#records .weight-chart-wrap path').length,
             chartBackdrop: getComputedStyle(document.querySelector('#records .weight-chart-wrap')).backdropFilter,
             reportEntry: !!document.querySelector('#records .weight-report-btn')
         }));
         assert.equal(weight.pages, 1);
-        assert.equal(weight.activePage, 'weight');
+        assert.equal(weight.activeTab, 'weight');
+        assert.equal(weight.oldDeck, 0);
         assert.ok(weight.chartPaths > 0);
         assert.equal(weight.chartBackdrop, 'none');
         assert.equal(weight.reportEntry, true);
 
         await page.evaluate(() => window.data.scrollToHealthView('training'));
-        await page.waitForFunction(() => document.querySelector('#records .health-swipe-page')?.dataset.healthPage === 'training');
-        assert.equal(await page.locator('#records .manual-exercise-card, #records .health-profile-card').count() > 0, true);
+        await page.waitForFunction(() => document.getElementById('tr-tab-training')?.getAttribute('aria-selected') === 'true');
+        assert.equal(await page.locator('#recordsTideRoot .tr-main h2').filter({ hasText: '当天手动运动' }).count(), 1);
+        assert.equal(await page.locator('#recordsTideRoot .tr-main').getByText('深蹲', { exact: true }).count(), 1);
 
         await page.evaluate(() => {
             window.data.scrollToHealthView('calendar');

@@ -85,7 +85,12 @@
     }
 
     const RX_CHANGED = '处方已更新，请重新加载并核对计划，原训练进度已保留。';
+    const DATE_CHANGED = '计划日期或任务已变化，请回到今天核对。';
     const ACTIVE_TRAINING = '已有训练正在进行，请先回到原训练并结束后再开始。';
+
+    function wrongDate(data, plan, date) {
+        return date !== undefined && (!date || date !== plan?.date || date !== data.logicalDateKey?.());
+    }
 
     function rejectLaunch(message) {
         window.toast?.show?.(message, 'warning');
@@ -134,12 +139,13 @@
     }
 
     // Read Rx without hydrating or writing the DB.
-    function planExecutionError(data, tasks, persisted = null, cache = {}) {
+    function planExecutionError(data, tasks, persisted, cache = {}, scope) {
         if (data._dbWriteBlocked) return '其他页面已更新数据，请重新加载后再开始。';
         const policy = window.planPolicy;
         const db = data.db || {};
         try {
             const day = data.logicalDateKey?.() || data.dateKey?.(new Date());
+            if (scope && (scope.date !== day || !scope.matches(db))) return DATE_CHANGED;
             const context = effectiveRx(db, day);
             if (data.DB_KEY) {
                 const raw = window.localStorage?.getItem?.(data.DB_KEY);
@@ -149,7 +155,10 @@
                     cache.day = day;
                     cache.revision = rxRevision(effectiveRx(shared, day));
                     cache.modified = Number(shared.lastModified || 0);
+                    if (scope) cache.planMatches = scope.matches(shared);
                 }
+                if (scope && ((raw && !cache.planMatches) || (persisted !== undefined
+                    && (data._storageMode === 'idb' ? !scope.matches(persisted) : !raw)))) return DATE_CHANGED;
                 const reference = rxRevision(context);
                 if (raw && cache.revision !== reference) return RX_CHANGED;
                 if (persisted && (!raw || Number(persisted.lastModified || 0) >= cache.modified)
@@ -178,7 +187,7 @@
                         .some((key) => expected[key] != null && Number(actual[key] ?? 0) !== Number(expected[key]))
                     || (expected.weight && (actual.weightUnit || 'kg') !== (expected.weightUnit || 'kg'))) return RX_CHANGED;
             }
-            return '';
+            return scope && data.logicalDateKey?.() !== day ? DATE_CHANGED : '';
         } catch {
             return '无法核实最新处方，请重新加载后再试。';
         }
@@ -195,29 +204,12 @@
         return normalized.length ? [...new Set(normalized)] : ['rehab'];
     }
 
-    function n0(v){return +v||0}
-    function ths(ctx,s){
-        if(s&&typeof s==='object')return s;
-        if(ctx?._ths)return ctx._ths;
-        const today=ctx.logicalDateKey?.()||ctx.dateKey?.(new Date())||'';
-        s=window.healthSummaryPure?.summarizeToday?.(ctx.db,today,{historyDayKey:r=>ctx.historyDayKey?.(r)||r?.dayKey||r?.date||''});
-        if(s)return s;
-        const m=ctx.todayMacros?.()||{},g=ctx.defaultDietGoals?.()||{};
-        return{intake:n0(ctx.todayCalories?.()),macros:{pro:n0(m.pro),carb:n0(m.carb),fat:n0(m.fat)},goals:{cal:n0(g.cal||ctx.db?.health?.dietGoal?.dailyCal),pro:n0(g.pro),carb:n0(g.carb),fat:n0(g.fat)}};
-    }
-
     window.dataPlanUi = Object.assign(window.dataPlanUi || {}, {
-        renderTodayPage(){this._ths=ths(this);try{return window.dataViews.renderTodayPage.call(this)}finally{this._ths=null}},
+        planStudioDateGuard: true,
+        renderTodayPage() { return window.dataViews.renderTodayPage.call(this); },
 
         enhanceTodayPage() {
-            const aiCard = document.getElementById('todayAiCard');
-            if (aiCard && !aiCard.querySelector('.today-ai-reminder, [data-ai-card="today"]')) {
-                aiCard.querySelector('.today-shell-skeleton')?.remove();
-                aiCard.insertAdjacentHTML('afterbegin', this.renderTodayAiReminder());
-                aiCard.dataset.todayShell = 'ready';
-            }
-            this.bindPlanQuickRepeat?.();
-            this.updateTodayV6Greet?.();
+            this.renderTodayPage?.();
         },
 
         selectTodayPlan(planId) {
@@ -276,14 +268,24 @@
             if (body) body.innerHTML = this.renderNewPlanSheetBody(['rehab', 'cut', 'bulk', 'maintenance', 'custom']);
         },
 
-        createSelectedPlans(openAi = true) {
+        async createSelectedPlans(openAi = true) {
             const types = normalizePlanTypes(this._newPlanTypes || ['rehab']);
-            const today = this.logicalDateKey?.() || this.dateKey(new Date());
             if (openAi) {
-                this._closeActiveModal();
-                this.openPlanAiSheet?.(openAi === 'week' ? 'week' : 'today', types);
+                const picker = this._activeModalEl;
+                if (!picker?.querySelector('#planCreateSheetBody')) return;
+                const from = { picker, entry: window.navStack?.top?.() };
+                const failed = () => {
+                    if (picker.isConnected) window.toast?.show?.('AI 计划暂时无法打开，请重试。', 'error');
+                };
+                try {
+                    if (!this.openPlanAiSheet || await this.openPlanAiSheet(openAi === 'week' ? 'week' : 'today', types, from) === false) failed();
+                } catch (error) {
+                    window.errorBus?.report?.('plan-ai.handoff', error);
+                    failed();
+                }
                 return;
             }
+            const today = this.logicalDateKey?.() || this.dateKey(new Date());
             const created = types.map((type) => {
                 const meta = this.planTypeMeta?.(type) || { label: '训练计划' };
                 const existing = this.getDailyPlans?.(today)?.find((plan) => (plan.type || 'rehab') === type);
@@ -452,19 +454,6 @@
         togglePlanTodayExpanded() {
             this.planTodayExpanded = !this.planTodayExpanded;
             this.renderTodayPage?.();
-        },
-
-        openPlanQuickRecord(type) {
-            if (type === 'weight') return this.openWeightModal?.();
-            if (type === 'diet') return this.openDietModal?.();
-            if (type === 'cardio') return this.openExerciseModal?.();
-            if (type === 'strength') {
-                ui.tab('workout', navButton('workout'));
-                requestAnimationFrame(() => {
-                    window.workout?.setMode?.('strengthLog');
-                    document.getElementById('slName')?.focus?.();
-                });
-            }
         },
 
         async openPlanTaskEdit(planId, taskId) {
@@ -967,8 +956,9 @@
             this.render?.();
         },
 
-        async handlePlanTaskTap(planId, taskId) {
-            const { task } = this.findTask?.(planId, taskId) || {};
+        async handlePlanTaskTap(planId, taskId, { expectedPlanDate } = {}) {
+            const { plan, task } = this.findTask?.(planId, taskId) || {};
+            if (wrongDate(this, plan, expectedPlanDate)) return rejectLaunch(DATE_CHANGED);
             if (!task) return;
             if (!hasTaskValidDose(task)) {
                 window.toast?.show?.('请先补充动作剂量参数', 'info');
@@ -986,7 +976,7 @@
                     onOk: async () => {
                         // Close the old dialog before opening another.
                         await Promise.resolve();
-                        await this.runPlanTask(planId, taskId, { confirmedSuggestion: true });
+                        await this.runPlanTask(planId, taskId, { confirmedSuggestion: true, expectedPlanDate });
                     }
                 });
                 return;
@@ -996,7 +986,7 @@
                 await ui.tab?.('workout', navBtn);
                 return;
             }
-            return this.runPlanTask(planId, taskId);
+            return this.runPlanTask(planId, taskId, { expectedPlanDate });
         },
 
         skipPlanTask(planId, taskId, options = {}) {
@@ -1067,10 +1057,11 @@
 
         async runPlanTask(planId, taskId, options = {}) {
             const { plan, task } = this.findTask?.(planId, taskId) || {};
+            const date = options.expectedPlanDate;
+            if (wrongDate(this, plan, date)) return rejectLaunch(DATE_CHANGED);
             if (!plan || !task) return false;
             const continuous = !!options.continuous;
-            const select = () => {
-                const found = this.findTask?.(planId, taskId) || {};
+            const select = (found = this.findTask?.(planId, taskId) || {}) => {
                 if (!found.task || !found.plan) return [];
                 return continuous ? found.plan.items.filter((t) => t && !t.deleted && ['todo', 'in-progress'].includes(t.status)) : [found.task];
             };
@@ -1091,11 +1082,18 @@
             const fingerprint = (list) => JSON.stringify(list.map((t) => [t.id, t.status, t.name, t.spec, t.category, t.userConfirmed,
                 t.requiresUserConfirm, t.prescriptionActionId, t.prescriptionDose?.revision, t.updatedAt, t.doneSets]));
             const baseline = fingerprint(tasks);
+            const scope = date === undefined ? null : { date, matches: (db) => {
+                const plans = (db?.dailyPlans || []).filter((p) => p?.id === planId && !p.deleted && !p.deletedAt);
+                const current = plans[0];
+                if (plans.length !== 1 || current.date !== date) return false;
+                const matches = current.items.filter((t) => t?.id === taskId && !t.deleted && !t.deletedAt);
+                return matches.length === 1 && fingerprint(select({ plan: current, task: matches[0] })) === baseline;
+            } };
             const rxCache = {};
             const validate = (persisted) => {
                 const latest = select();
                 if (fingerprint(latest) !== baseline) return '计划已变更，请重新核对。';
-                return planExecutionError(this, latest, persisted, rxCache);
+                return planExecutionError(this, latest, persisted, rxCache, scope);
             };
             const error = validate();
             if (error) return rejectLaunch(error);
@@ -1142,7 +1140,7 @@
                 this.save({ render: !replacement });
                 committed = true;
             };
-            const staged = Boolean(window.loadAppScript || window.trainingRuntime || window.workoutTabLock);
+            const staged = Boolean(scope || window.loadAppScript || window.trainingRuntime || window.workoutTabLock);
             const nav = window.navStack;
             const drawerId = 'planTaskDrawer';
             const fromDrawer = nav?.top?.()?.id === drawerId;
@@ -1355,75 +1353,6 @@
             this.touchRecord(plan, ['planRoutineSavedAt', 'planRoutineId']);
             this.save();
             window.toast?.show?.(`已存入方案库：${routineName}`, 'success');
-        },
-
-        bindPlanQuickRepeat() {
-            if (this._planQuickRepeatBound) return;
-            this._planQuickRepeatBound = true;
-            let timer = 0;
-            let targetType = '';
-            document.addEventListener('pointerdown', (event) => {
-                const btn = event.target?.closest?.('[data-plan-quick]');
-                if (!btn) return;
-                targetType = btn.getAttribute('data-plan-quick') || '';
-                timer = window.setTimeout(() => this.openPlanQuickRepeat(targetType), 1000);
-            }, true);
-            const clear = () => {
-                clearTimeout(timer);
-                timer = 0;
-                targetType = '';
-            };
-            document.addEventListener('pointerup', clear, true);
-            document.addEventListener('pointercancel', clear, true);
-            document.addEventListener('pointerleave', clear, true);
-        },
-
-        openPlanQuickRepeat(type) {
-            if (!type) return;
-            const rows = type === 'weight'
-                ? this.sortedWeights?.().slice(-5).reverse().map((item) => ({
-                    title: `${Number(item.weight || 0).toFixed(2)} kg`,
-                    meta: item.note || item.date,
-                    onClick: () => {
-                        this.openWeightModal?.();
-                        setTimeout(() => {
-                            const input = document.getElementById('weightInput');
-                            if (input) input.value = String(item.weight || '');
-                        }, 80);
-                    }
-                }))
-                : type === 'diet'
-                    ? this.activeRecords(this.db.health.foodLogs || []).slice(-5).reverse().map((item) => ({
-                        title: item.name || '饮食记录',
-                        meta: `${item.cal || 0} kcal`,
-                        onClick: () => this.openDietModal?.()
-                    }))
-                    : type === 'cardio'
-                        ? this.activeRecords(this.db.health.exerciseLogs || []).slice(-5).reverse().map((item) => ({
-                            title: this.exerciseLabel?.(item.type, item) || '有氧',
-                            meta: `${item.minutes || 0} 分钟`,
-                            onClick: () => this.openExerciseModal?.()
-                        }))
-                        : this.activeRecords(this.db.history || []).slice(-5).reverse().map((item) => ({
-                            title: this.historyNames?.(item)?.[0] || '力量记录',
-                            meta: `${Math.round((item.duration || 0) / 60)} 分钟`,
-                            onClick: () => this.openPlanQuickRecord('strength')
-                        }));
-            if (!rows.length) return;
-            return this._openModal({
-                title: '快速重复',
-                icon: 'history',
-                bodyHtml: rows.map((row) => `<button class="model-picker-row" type="button"><span class="material-symbols-rounded">history</span><span class="model-picker-main"><strong>${this.escapeHtml(row.title || '')}</strong><small>${this.escapeHtml(row.meta || '')}</small></span></button>`).join(''),
-                actionsHtml: '<button class="md-btn" type="button" data-modal-close>关闭</button>',
-                onMount: (root, close) => {
-                    root.querySelectorAll('.model-picker-row').forEach((btn, index) => {
-                        btn.addEventListener('click', () => {
-                            rows[index]?.onClick?.();
-                            close();
-                        });
-                    });
-                }
-            });
         }
     });
 })();

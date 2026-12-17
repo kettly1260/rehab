@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { readPlanStudioWeek } from '../src/features/plan-studio/model.js';
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -100,94 +101,47 @@ test('routine library delegates untrusted tags and routine ids instead of inline
     assert.equal(event.prevented, true);
 });
 
-test('weekly plan delegates untrusted plan and task ids instead of inline JS', () => {
-    const calls = [];
+test('Plan Studio projection preserves opaque plan/task ids and label text', () => {
+    const date = '2026-07-05';
+    const planId = 'plan "甲" & 乙';
+    const taskId = "task '丙' < 丁";
+    const name = '侧步 < 测试 >';
     const data = {
-        dateKey() { return '2026-06-01'; },
-        getDailyPlans() {
-            return [{
-                id: `plan');globalThis.pwned=1;//`,
-                date: '2026-06-01',
-                items: [{ id: `task');globalThis.pwned=1;//`, name: 'Task', status: 'todo' }]
-            }];
-        },
-        aggregateCompletionRate() { return { done: 0, total: 1, rate: 0 }; },
-        escapeHtml,
-        handlePlanTaskTap(planId, taskId) { calls.push(['tap', planId, taskId]); },
-        openPlanTaskMenu(planId, taskId) { calls.push(['menu', planId, taskId]); }
+        logicalDateKey: () => date,
+        db: { dailyPlans: [{ id: planId, date, items: [{
+            id: taskId, name, status: 'todo', category: 'main',
+            spec: { mode: 'hold', sets: 1, reps: 1, work: 12 }
+        }] }] }
     };
-    const { api } = loadWindowModule('plan-weekly.js', 'window.planWeekly', { data });
-
-    const html = api.render();
-
-    assert.doesNotMatch(html, /handlePlanTaskTap\('/);
-    assert.doesNotMatch(html, /openPlanTaskMenu\('/);
-    assert.match(html, /data-plan-id="plan&#39;\);globalThis\.pwned=1;\/\//);
-    assert.match(html, /data-task-id="task&#39;\);globalThis\.pwned=1;\/\//);
-
-    const root = fakeRoot();
-    api.bindActions(root);
-    const listener = root.listener;
-    assert.ok(listener);
-    listener(fakeEvent({
-        'data-plan-weekly-action': 'task-menu',
-        'data-plan-id': `plan');globalThis.pwned=1;//`,
-        'data-task-id': `task');globalThis.pwned=1;//`
-    }));
-
-    assert.deepEqual(calls, [['menu', `plan');globalThis.pwned=1;//`, `task');globalThis.pwned=1;//`]]);
+    const before = JSON.stringify(data.db);
+    const day = readPlanStudioWeek({ data }).days.find(({ key }) => key === date);
+    assert.ok(day);
+    assert.equal(day.plans[0].id, planId);
+    assert.deepEqual(day.plans[0].rows.map((row) => [row.id, row.name, row.state]), [[taskId, name, 'ready']]);
+    assert.equal(JSON.stringify(data.db), before);
+    // See the production browser gate for DOM event ownership and exact ids after a tap.
 });
 
-test('weekly plan shows recent past and future days across natural week boundary', () => {
-    const localDateKey = (date) => [
-        date.getFullYear(),
-        String(date.getMonth() + 1).padStart(2, '0'),
-        String(date.getDate()).padStart(2, '0')
-    ].join('-');
+test('Plan Studio can read recent and future plans across a natural week boundary', () => {
     const data = {
-        logicalDateKey() { return '2026-07-05'; },
-        dateKey(date) {
-            return localDateKey(date);
-        },
-        dateFromKey(value) {
-            return new Date(`${value}T00:00:00`);
-        },
-        getDailyPlans(date) {
-            if (date === '2026-07-03') {
-                return [{ id: 'recent-plan', date, items: [{ id: 'task-past', name: 'Recent missed task', status: 'todo' }] }];
-            }
-            return date === '2026-07-06'
-                ? [{ id: 'next-week-plan', date, items: [{ id: 'task-next', name: 'Next week task', status: 'todo' }] }]
-                : [];
-        },
-        aggregateCompletionRate(plans) {
-            return plans.length ? { done: 0, total: 1, rate: 0 } : { done: 0, total: 0, rate: 0 };
-        },
-        escapeHtml,
-        handlePlanTaskTap() {},
-        openPlanTaskMenu() {}
+        logicalDateKey: () => '2026-07-05',
+        db: { dailyPlans: [
+            { id: 'recent-plan', date: '2026-07-03', items: [{ id: 'task-past', name: 'Recent planned task', status: 'todo' }] },
+            { id: 'next-week-plan', date: '2026-07-06', items: [{ id: 'task-next', name: 'Next week task', status: 'todo' }] }
+        ] }
     };
-    const { api } = loadWindowModule('plan-weekly.js', 'window.planWeekly', { data });
-
-    const range = api.range();
-
-    assert.deepEqual(JSON.parse(JSON.stringify(range.map((item) => item.key))), [
-        '2026-07-02',
-        '2026-07-03',
-        '2026-07-04',
-        '2026-07-05',
-        '2026-07-06',
-        '2026-07-07',
-        '2026-07-08',
-        '2026-07-09',
-        '2026-07-10',
-        '2026-07-11',
-        '2026-07-12'
+    const current = readPlanStudioWeek({ data });
+    assert.deepEqual(current.days.map(({ key }) => key), [
+        '2026-06-29', '2026-06-30', '2026-07-01', '2026-07-02', '2026-07-03', '2026-07-04', '2026-07-05'
     ]);
-    api.selectedDate = '2026-07-03';
-    assert.match(api.render(), /Recent missed task/);
-    api.selectedDate = '2026-07-06';
-    assert.match(api.render(), /Next week task/);
+    const prior = current.days.find(({ key }) => key === '2026-07-03');
+    assert.ok(prior);
+    assert.equal(prior.plans[0].rows[0].name, 'Recent planned task');
+    assert.equal(current.days.flatMap(({ plans }) => plans).some(({ id }) => id === 'next-week-plan'), false);
+    const next = readPlanStudioWeek({ data, date: '2026-07-06' });
+    assert.equal(next.start, '2026-07-06');
+    assert.equal(next.end, '2026-07-12');
+    assert.equal(next.days[0].plans[0].rows[0].name, 'Next week task');
 });
 
 test('template manager delegates untrusted template ids instead of inline JS', () => {

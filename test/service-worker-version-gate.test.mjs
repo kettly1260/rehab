@@ -108,21 +108,36 @@ test('release assets and controller reload keys are consistently versioned', () 
     assert.match(appUpdate, new RegExp(`rehab-sw-controller-reload-v${v}`));
 });
 
-test('plan precache membership stays unchanged while query versions advance', () => {
-    const expected = [
+test('plan precache keeps versioned classic scripts and the unversioned Studio ESM graph', () => {
+    const classic = [
         'plan-chains.js',
         'plan-progression.js',
         'rehab-policy.js',
         'plan-store.js',
         'plan-feedback.js',
         'plan-cooldown.js',
-        'plan-weekly.js',
         'plan-equipment.js',
         'plan-ui.js'
     ];
     const assetsBlock = sw.match(/const ASSETS = \[([\s\S]*?)\];/)?.[1] || '';
-    const actual = expected.filter((asset) => assetsBlock.includes(`'${asset}?v=${v}'`));
-    assert.deepEqual(actual, expected);
+    const cached = new Set(Array.from(assetsBlock.matchAll(/['"]([^'"]+)['"]/g), (match) => match[1]));
+    for (const asset of classic) assert.ok(cached.has(`${asset}?v=${v}`), 'missing versioned asset ' + asset);
+    assert.equal(cached.has(`plan-weekly.js?v=${v}`), false, 'old weekly sheet must not stay in the precache');
+
+    const entry = 'src/features/plan-studio/host.js';
+    const queue = [entry];
+    const visited = new Set();
+    for (const asset of queue) {
+        if (visited.has(asset)) continue;
+        visited.add(asset);
+        assert.ok(cached.has(asset), 'missing exact unversioned ESM cache key ' + asset);
+        const module = fs.readFileSync(path.join(root, asset), 'utf8');
+        for (const item of module.matchAll(/^\s*(?:import|export)\s+(?:[^'"\n]*?\bfrom\s*)?['"](\.{1,2}\/[^'"\n]+)['"]/gm)) {
+            queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(asset), item[1])));
+        }
+    }
+    assert.ok(visited.has('src/features/plan-studio/rooms.js'));
+    assert.ok(visited.has('training-compiler-pure.js') && visited.has('training-dose-pure.js'));
 });
 
 test('quiet post-render registration does not auto-reload or force app-update', async () => {

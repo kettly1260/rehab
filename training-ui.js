@@ -1,7 +1,8 @@
 // @ts-nocheck
 (function () {
     const ROOT_ID = 'trainingTaskShellRoot';
-    const BG_IDS = ['today', 'workout', 'records', 'ai-coach', 'profile'];
+    const BACKGROUND = '#today, #workout, #records, #ai-coach, #profile, nav.md-nav-rail, .v7-bottom-nav, .v7-fab-quick-record, .quick-record-fab';
+    const backgroundAttrs = new Map();
 
     const esc = (value) => {
         if (window.renderSafe?.escapeHtml) return window.renderSafe.escapeHtml(value ?? '');
@@ -188,29 +189,22 @@
     };
 
     function setBackgroundInert(inert) {
-        if (document.body) {
-            document.body.classList.toggle('tu-shell-open', Boolean(inert));
-        }
-        for (const id of BG_IDS) {
-            const el = document.getElementById(id);
-            if (!el) continue;
-            if (inert) {
+        document.body?.classList.toggle('tu-shell-open', inert);
+        if (inert) {
+            for (const el of document.querySelectorAll(BACKGROUND)) {
+                if (!backgroundAttrs.has(el)) backgroundAttrs.set(el, [el.getAttribute('inert'), el.getAttribute('aria-hidden')]);
                 el.setAttribute('inert', '');
                 el.setAttribute('aria-hidden', 'true');
-            } else {
-                el.removeAttribute('inert');
-                el.removeAttribute('aria-hidden');
+            }
+            return;
+        }
+        for (const [el, [priorInert, priorHidden]] of backgroundAttrs) {
+            for (const [attr, value] of [['inert', priorInert], ['aria-hidden', priorHidden]]) {
+                if (value === null) el.removeAttribute(attr);
+                else el.setAttribute(attr, value);
             }
         }
-        document.querySelectorAll('nav.md-nav-rail, .v7-bottom-nav, .v7-fab-quick-record, .quick-record-fab').forEach((nav) => {
-            if (inert) {
-                nav.setAttribute('inert', '');
-                nav.setAttribute('aria-hidden', 'true');
-            } else {
-                nav.removeAttribute('inert');
-                nav.removeAttribute('aria-hidden');
-            }
-        });
+        backgroundAttrs.clear();
     }
 
     function ensureRoot() {
@@ -252,7 +246,6 @@
     function closeShellInternal(force = false) {
         const root = document.getElementById(ROOT_ID);
         if (!force && shellState.dirty) {
-            // Confirm only on interactive back/close when unsaved changes exist
             const ok = typeof window.confirm === 'function' ? window.confirm('有尚未保存的修改，确定放弃并返回？') : true;
             if (!ok) return false;
         }
@@ -364,7 +357,6 @@
         });
     }
 
-    // ==================== V02: Unified Action Picker ====================
     function openActionPicker({
         context = shellState.activeContext,
         onConfirmItems = null,
@@ -535,7 +527,6 @@
         });
     }
 
-    // ==================== V03: Unified Dose & Exercise Editor ====================
     function openDoseEditor({
         item,
         context = shellState.activeContext,
@@ -894,7 +885,6 @@
         });
     }
 
-    // ==================== V04: Import Preview ====================
     function openImportPreview({ title = '导入预览', choices = [], context = shellState.activeContext, onCommitted = null } = {}) {
         const catApi = getCatalogApi();
         const draft = activeDraftForContext(window.data?.db, context);
@@ -963,7 +953,6 @@
         });
     }
 
-    // ==================== V01: Workbench & Batch Edit ====================
     function openBatchEditModal(context = shellState.activeContext) {
         const doseApi = getDoseApi();
         const draft = activeDraftForContext(window.data?.db, context);

@@ -1075,34 +1075,39 @@
             ].filter(Boolean).join('\n');
         },
 
-        openPlanAiSheet(mode = 'today', typesInput = '') {
+        openPlanAiSheet(mode = 'today', typesInput = '', from = null) {
+            const nav = window.navStack;
+            if (from && (!from.picker?.isConnected || this._activeModalEl !== from.picker || nav?.top?.() !== from.entry)) return false;
             const draft = this._planAiDraft || {};
             mode = mode === 'week' ? 'week' : (mode === 'today' ? 'today' : (draft.mode || 'today'));
             const sheet = document.getElementById?.('planAiSheet');
             const body = document.getElementById?.('planAiSheetBody');
-            if (!sheet || !body) return;
+            if (!sheet || !body) return from ? false : undefined;
             const types = normalizePlanTypes(typesInput || draft.types || 'rehab');
             const meta = this.planTypeMeta?.(types[0]) || { label: '训练计划', icon: 'event_note' };
-            this._planAiTypes = types;
-            this._planAiMode = mode;
             const profile = profileContext(this.db.health?.profile || {});
-            this._planAiConditionIds = Array.isArray(draft.conditionIds) && draft.conditionIds.length
+            const conditionIds = Array.isArray(draft.conditionIds) && draft.conditionIds.length
                 ? draft.conditionIds
                 : currentSelectedConditionIds(this, profile);
-            this._planAiTemporaryConditions = draft.tempConditions ? splitTags(draft.tempConditions) : null;
-            this._planAiDraft = {
-                ...draft,
-                mode,
-                types,
-                conditionIds: [...this._planAiConditionIds],
-                tempConditions: draft.tempConditions || '',
-                prompt: draft.prompt || '',
-                startTab: draft.startTab || 'blank',
-                preselectedItems: Array.isArray(draft.preselectedItems) ? draft.preselectedItems : []
+            const state = {
+                _planAiTypes: types, _planAiMode: mode, _planAiConditionIds: conditionIds, _planAiReplaceIndex: -1,
+                _planAiTemporaryConditions: draft.tempConditions ? splitTags(draft.tempConditions) : null,
+                _planAiDraft: {
+                    ...draft,
+                    mode,
+                    types,
+                    conditionIds: [...conditionIds],
+                    tempConditions: draft.tempConditions || '',
+                    prompt: draft.prompt || '',
+                    startTab: draft.startTab || 'blank',
+                    preselectedItems: Array.isArray(draft.preselectedItems) ? draft.preselectedItems : []
+                }
             };
-            this._planAiReplaceIndex = -1;
-            const hasPreselect = this._planAiDraft.preselectedItems.length > 0;
-            body.innerHTML = `
+            // Prepare the replacement offscreen before removing the original choice or changing its draft.
+            const view = Object.assign(from ? Object.create(this) : this, state);
+            const target = from ? document.createElement('template') : body;
+            const hasPreselect = state._planAiDraft.preselectedItems.length > 0;
+            target.innerHTML = `
                 <div class="plan-ai-sheet">
                     <div class="plan-sheet-head">
                         <span class="material-symbols-rounded plan-head-icon">${meta.icon}</span>
@@ -1120,7 +1125,7 @@
                         ${this.renderPlanAiModeChips(mode)}
                     </div>
                     <div id="planAiDraftBox" class="plan-ai-start-box">
-                        ${this.renderPlanAiDraftSection?.() || ''}
+                        ${view.renderPlanAiDraftSection?.() || ''}
                     </div>
                     <div class="plan-ai-chip-row">
                         ${this.planAiQuickPrompts().map((text) => `<button class="md-chip" type="button" onclick="data.handlePlanAiQuickPrompt('${this.escapeHtml(text)}')">${this.escapeHtml(text)}</button>`).join('')}
@@ -1128,15 +1133,15 @@
                     <div class="plan-ai-condition-box">
                         <div class="plan-ai-condition-head"><span>本次康复目标病症</span><small>未选中病症仅作为安全限制</small></div>
                         <div id="planAiConditionChipRow" class="plan-ai-chip-row plan-ai-condition-row">
-                            ${this.renderPlanAiConditionChips()}
+                            ${view.renderPlanAiConditionChips()}
                         </div>
                         <div class="md-field">
-                            <input id="planAiTempConditions" type="text" value="${this.escapeHtml(this._planAiDraft.tempConditions)}" placeholder=" " oninput="data._syncPlanAiDraftFromDom?.()">
+                            <input id="planAiTempConditions" type="text" value="${this.escapeHtml(state._planAiDraft.tempConditions)}" placeholder=" " oninput="data._syncPlanAiDraftFromDom?.()">
                             <label>临时病症/部位（可选，用「、」分隔）</label>
                         </div>
                     </div>
                     <div class="md-field">
-                        <textarea id="planAiPrompt" rows="4" placeholder=" " oninput="data._syncPlanAiDraftFromDom?.()">${this.escapeHtml(this._planAiDraft.prompt)}</textarea>
+                        <textarea id="planAiPrompt" rows="4" placeholder=" " oninput="data._syncPlanAiDraftFromDom?.()">${this.escapeHtml(state._planAiDraft.prompt)}</textarea>
                         <label>告诉 AI 目标、疼痛点、保留动作或次数/时长调整</label>
                     </div>
                     <div id="planAiStatus" class="plan-ai-status" aria-live="polite">填写补充要求后点击生成，AI 会返回可编辑的计划草稿。</div>
@@ -1146,10 +1151,17 @@
                         <button id="planAiSubmitBtn" class="md-btn md-btn-filled" type="button" onclick="data.submitPlanAi()">生成</button>
                     </div>
                 </div>`;
+            const close = () => this.closePlanAiSheetInternal();
+            if (from) {
+                if (!nav?.replaceTopModal?.(from.entry, 'planAiSheet', close)) return false;
+                Object.assign(this, state);
+                body.replaceChildren(target.content);
+            }
             sheet.classList.remove('hidden');
             sheet.setAttribute('aria-hidden', 'false');
-            window.navStack?.open?.('modal', 'planAiSheet', () => this.closePlanAiSheetInternal());
+            if (!from) nav?.open?.('modal', 'planAiSheet', close);
             void this.mountPlanAiPickerReady?.();
+            if (from) return true;
         },
 
         /**

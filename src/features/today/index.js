@@ -1,44 +1,29 @@
-function enhanceToday(root) {
-    root.classList.add('v7-feature-today');
-    root.querySelectorAll('.hero, .glass-card').forEach((element) => element.classList.add('today-v7-surface'));
-    root.querySelectorAll('.hero-motion-aura, .ring-motion-aura').forEach((element) => element.setAttribute('aria-hidden', 'true'));
-    const primary = root.querySelector('.today-primary-launch');
-    root.querySelectorAll('.v7-today-primary-cta').forEach((element) => {
-        if (element !== primary) {
-            element.classList.remove('v7-today-primary-cta', 'v7-liquid-control');
-            element.removeAttribute('data-v7-liquid');
-        }
-    });
-    if (primary) {
-        primary.classList.add('v7-today-primary-cta', 'v7-liquid-control');
-        primary.setAttribute('data-v7-liquid', 'primary');
-    }
-}
+const renders = new WeakMap();
 
 export const todayFeature = Object.freeze({
     id: 'today',
-    mount({ context, scope }) {
-        const root = context.document?.getElementById?.('today');
-        if (!root) throw new Error('V7 Today root missing');
-        root.classList.add('v7-page-shell', 'v7-page-mounted');
-        root.dataset.v7Feature = 'today';
-        enhanceToday(root);
-        const Observer = context.document?.defaultView?.MutationObserver;
-        if (Observer) {
-            const observer = new Observer(() => enhanceToday(root));
-            scope.observe(observer, root, { childList: true, subtree: true });
-        }
+    async mount({ context, scope }) {
+        const page = context.document?.getElementById?.('today');
+        const surface = context.document?.getElementById?.('todayTideRoot');
+        if (!page || !surface) return;
+        const { createTodayView } = await import('./view.js');
+        if (scope.disposed) return;
+        page.classList.add('v7-page-shell', 'v7-page-mounted', 'tide-today-page');
+        page.dataset.v7Feature = 'today';
+        const render = createTodayView(page, surface, context, scope);
+        surface.dataset.tideTodayReady = 'true';
+        renders.set(surface, render);
+        scope.listen(surface, 'rehab:today-render', render);
         return () => {
-            root.classList.remove('v7-page-mounted', 'v7-feature-today');
-            root.querySelectorAll('.v7-today-primary-cta').forEach((element) => {
-                element.classList.remove('v7-today-primary-cta', 'v7-liquid-control');
-                element.removeAttribute('data-v7-liquid');
-            });
+            renders.delete(surface);
+            delete surface.dataset.tideTodayReady;
+            page.classList.remove('v7-page-mounted', 'tide-today-page');
+            surface.replaceChildren();
         };
     },
     update({ context }) {
-        const root = context.document?.getElementById?.('today');
-        if (root) enhanceToday(root);
+        const surface = context.document?.getElementById?.('todayTideRoot');
+        if (surface) renders.get(surface)?.();
     }
 });
 

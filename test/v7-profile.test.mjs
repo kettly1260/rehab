@@ -2,112 +2,94 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { profileFeature, resolveProfileView } from '../src/features/profile/index.js';
+import { PROFILE_ENTRIES, PROFILE_GROUPS, profileIdentity, profileTrainingSummary, searchProfileSettings, sectionForLegacy } from '../src/features/profile/tide-catalog.js';
 
-const featureSource = readFileSync(new URL('../src/features/profile/index.js', import.meta.url), 'utf8');
-const cssSource = readFileSync(new URL('../css-src/68-v7-profile.css', import.meta.url), 'utf8');
-const profileSource = readFileSync(new URL('../routine-library.js', import.meta.url), 'utf8');
-const indexSource = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
-test('V7 Profile owns every existing nested profile view', () => {
+test('Tide Profile keeps the old hashes, normalizes unknown routes and restores the selected library pane', () => {
     for (const view of ['home', 'library', 'weightloss', 'ai', 'sync', 'experiments']) {
         assert.equal(resolveProfileView({ routineView: view }), view);
     }
     assert.equal(resolveProfileView({ routineView: 'unknown' }), 'home');
+    assert.equal(resolveProfileView(null), 'home');
     assert.equal(profileFeature.id, 'profile');
-    assert.doesNotMatch(featureSource, /createLegacyShellFeature/);
-    assert.match(featureSource, /renderProfilePage/);
+    assert.equal(sectionForLegacy({ routineView: 'library', db: { libraryView: 'prescriptionActions' } }), 'prescription-actions');
+    assert.equal(sectionForLegacy({ routineView: 'library', db: { libraryView: 'routines' } }), 'routines');
+    assert.equal(sectionForLegacy({ routineView: 'ai' }), 'ai-overview');
+    assert.match(source('src/features/profile/index.js'), /await import\('\.\/tide-view\.js'\)/);
 });
 
-test('Profile home keeps health, goals, library, AI, sync, voice, appearance and diagnostics reachable', () => {
-    for (const label of ['健康档案', 'AI 设置', '云端同步', '实验功能', '目标 &amp; 体型', '方案 / 动作库', '语音', '外观与偏好', '调试工具']) {
-        assert.match(profileSource, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-    }
-    assert.match(indexSource, /profile: \[[^\]]*'health-profile'/);
-    assert.match(indexSource, /profile: \['42-health-profile'\]/);
+test('Settings Studio searches fixed metadata across its complete inventory, not profile data or credentials', () => {
+    assert.deepEqual(PROFILE_GROUPS.map(group => group.key), ['A', 'B', 'C', 'D', 'E', 'F']);
+    const expected = ['health-profile', 'goals', 'prescriptions', 'actions', 'routines', 'equipment', 'ai-overview', 'ai-providers',
+        'ai-tasks', 'ai-search', 'ai-prompts', 'ai-usage', 'appearance', 'voice', 'sync', 'backup', 'system'];
+    assert.deepEqual([...PROFILE_ENTRIES.keys()], expected);
+    assert.deepEqual(searchProfileSettings('ＷｅｂＤＡＶ 同步').map(item => item.id), ['sync']);
+    assert.deepEqual(searchProfileSettings('GNMXL 推理').map(item => item.id), ['ai-tasks']);
+    assert.deepEqual(searchProfileSettings('私人备份里的邮箱秘密'), []);
+    assert.deepEqual(searchProfileSettings('  '), []);
 });
 
-test('Profile V7 styling uses stable tool surfaces without persistent blur or animation', () => {
-    assert.match(cssSource, /\.v7-feature-profile/);
-    assert.match(cssSource, /\.v7-profile-service-row/);
-    assert.match(cssSource, /\.v7-profile-surface/);
-    assert.doesNotMatch(cssSource, /backdrop-filter:\s*blur/);
-    assert.doesNotMatch(cssSource, /animation\s*:[^;]*\binfinite\b/);
-    assert.doesNotMatch(cssSource, /transition\s*:\s*all/);
-    assert.doesNotMatch(cssSource, /will-change/);
-});
-
-test('Profile mount renders through the legacy data adapter and releases route timers', async () => {
-    const classes = new Set();
-    const root = {
-        dataset: {},
-        classList: {
-            add(...names) { names.forEach((name) => classes.add(name)); },
-            remove(...names) { names.forEach((name) => classes.delete(name)); }
-        },
-        querySelectorAll() { return []; },
-        addEventListener() {},
-        removeEventListener() {}
-    };
-    let rendered = 0;
-    let reset = 0;
+test('Tide Profile projects original measurements, recorded Rx and prior training summaries without mutating them', () => {
+    const today = '2026-12-17';
     const data = {
-        routineView: 'library',
-        renderProfilePage() { rendered += 1; },
-        resetProfileSwipe() { reset += 1; },
-        syncExperimentSettingsUi() {},
-        refreshSwCacheName() {},
-        syncRoutineSubpageNav() {},
-        _routineViewAnimationTimer: 1,
-        _libraryDeckScrollTimer: 2,
-        _libraryDeckScrollFrame: 3
+        logicalDateKey: () => today,
+        recoveryIndex: () => 76,
+        cfg: { mode: 'webdav' },
+        db: {
+            profile: { name: '档案 <仅文字>', height: 175 },
+            health: {
+                profile: { conditions: [{ label: '自述保留', source: 'self' }] },
+                weights: [{ date: '2026-12-16', weight: 69.9 }, { date: today, weight: 65, deleted: 1 }],
+                rehabWeekly: [
+                    { weekStart: '2026-12-21', rxVersion: 'future' },
+                    { weekStart: '2026-12-14', rxVersion: 'R9' },
+                    { weekStart: '2026-12-15', rxVersion: 'deleted', deleted: 1 }
+                ]
+            },
+            history: [
+                { date: '2026-12-15 10:00', sessionId: 's1', duration: 1800, type: 'strength' },
+                { date: '2026-12-16 10:00', sessionId: 's2', duration: 1800, type: 'strength' },
+                { date: '2026-12-09 10:00', sessionId: 's3', duration: 1800, type: 'strength' }
+            ],
+            dailyPlans: [{ type: 'rehab', date: today, items: [{ feedback: { painScore: 2, doneAt: 50 } }] }]
+        }
     };
-    const document = { getElementById: (id) => id === 'profile' ? root : null };
-    const host = {
-        document,
-        data,
-        addEventListener() {},
-        removeEventListener() {},
-        setTimeout,
-        clearTimeout() {},
-        requestAnimationFrame(fn) { fn(); return 4; },
-        cancelAnimationFrame() {},
-        MutationObserver: class { observe() {} disconnect() {} }
-    };
-    document.defaultView = host;
-    const scope = {
-        disposed: false,
-        listen() {},
-        observe(observer, target, options) { observer.observe(target, options); },
-        raf(fn) { fn(); },
-        add(disposer) { this.disposer = disposer; return disposer; }
-    };
-    const cleanup = await profileFeature.mount({ context: { document, legacy: { getData: () => data } }, scope });
-    assert.equal(rendered, 1);
-    assert.equal(root.dataset.v7ProfileView, 'library');
-    assert.equal(classes.has('v7-feature-profile'), true);
-    cleanup();
-    assert.equal(reset, 1);
-    assert.equal(data._routineViewAnimationTimer, 0);
-    assert.equal(data._libraryDeckScrollTimer, 0);
-    assert.equal(data._libraryDeckScrollFrame, 0);
-    assert.equal(root.dataset.v7Mounted, 'false');
+    const before = JSON.stringify(data.db);
+    const model = profileIdentity(data, {});
+    assert.equal(model.name, '档案 <仅文字>');
+    assert.equal(model.weight, 69.9);
+    assert.equal(model.bmi, '22.8');
+    assert.equal(model.rxVersion, 'R9');
+    assert.equal(model.syncLabel, 'WebDAV · 旧空间只读');
+    assert.equal(model.conditions[0].source, 'self');
+    assert.deepEqual(profileTrainingSummary(data, {}), {
+        goalLabel: '恢复训练', recovery: '稳定', pain: 2, total: 3, weekDone: 2, weekGoal: 5
+    });
+    assert.equal(JSON.stringify(data.db), before);
+    assert.equal(profileIdentity({ db: {} }, {}).weight, null);
+    assert.equal(profileIdentity({ db: {} }, {}).rx, null);
 });
 
-test('failed Profile mount relinquishes chrome ownership before drawing legacy fallback', () => {
-    const root = {
-        dataset: /** @type {Record<string, string>} */ ({}),
-        classList: { add() {}, remove() {} },
-        querySelectorAll() { return []; }
-    };
-    const rendered = [];
-    const data = {
-        routineView: 'sync',
-        renderProfilePage() { rendered.push(root.dataset.v7Mounted); }
-    };
-    const document = { getElementById: () => root };
-    const scope = { listen() { throw new Error('Profile setup failed'); } };
-    assert.throws(() => profileFeature.mount({ context: { document, legacy: { getData: () => data } }, scope }), /Profile setup failed/);
-    assert.deepEqual(rendered, ['true', 'false']);
-    assert.equal(root.dataset.v7Mounted, 'false');
-    assert.equal(root.dataset.v7ProfileView, undefined);
+test('Profile settings are inert until selected and only the real layout owns the active pane', () => {
+    const entry = source('index.html');
+    const profileMarkup = entry.slice(entry.indexOf('id="profile"'), entry.indexOf('</template>', entry.indexOf('id="profileSettingsTemplates"')));
+    assert.match(profileMarkup, /id="profileTideRoot"/);
+    assert.match(profileMarkup, /<template id="profileSettingsTemplates">/);
+    for (const id of ['ai', 'sync', 'experiments']) assert.match(profileMarkup, new RegExp('data-settings="' + id + '"'));
+    assert.doesNotMatch(profileMarkup, /id="profileOverview"|id="profileLibraryDeck"|id="profileSettings"/);
+    assert.match(entry, /profile: \[[^\]]*'health-profile'/);
+    assert.match(entry, /profile: \['42-health-profile'\]/);
+    assert.match(source('routine-library.js'), /rehab:profile-render/);
+    assert.doesNotMatch(source('src/features/profile/index.js'), /renderProfileV6Cards|MutationObserver/);
+});
+
+test('Profile forms use stable card surfaces, one glass header and no persistent animations', () => {
+    const css = source('css-src/68-tide-profile.css');
+    assert.match(css, /\.tide-profile-group-list/);
+    assert.match(css, /\.tide-profile-identity/);
+    assert.match(css, /\.tide-profile-header[\s\S]*?backdrop-filter: var\(--tp-header-filter\)/);
+    assert.equal((css.match(/--tp-header-filter:\s*blur/g) || []).length, 1);
+    assert.match(css, /data-v7-effects="economy"[\s\S]*?--tp-header-filter: none/);
+    assert.doesNotMatch(css, /animation\s*:[^;]*\binfinite\b|transition\s*:\s*all|will-change/);
 });

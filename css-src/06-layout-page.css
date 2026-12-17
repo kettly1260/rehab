@@ -1,6 +1,6 @@
 /* --- App Shell / Page --- */
 .app-shell-v6 {
-    width: min(100vw, 412px);
+    width: 100%;
     height: 100dvh;
     margin: 0 auto;
     position: relative;
@@ -47,23 +47,5 @@
 @keyframes fadeSlideIn {
     from { opacity: 0; }
     to { opacity: 1; }
-}
-
-@media (min-width: 600px) {
-    body {
-        min-height: 100vh;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-    }
-
-    .app-shell-v6 {
-        width: 412px;
-        height: 760px;
-        border: 10px solid #1d212b;
-        border-radius: 40px;
-        box-shadow: 0 30px 70px rgba(20,30,60,0.22), 0 6px 16px rgba(20,30,60,0.08);
-    }
 }
 

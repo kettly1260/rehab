@@ -1,82 +1,4 @@
 (function () {
-    const TODAY_SLOT_IDS = [
-        'todayOverview',
-        'todayPlanStatus',
-        'todayTimeline',
-        'todayAiCard'
-    ];
-
-    function isBlank(value) {
-        return !String(value || '').trim();
-    }
-
-    function slotMeta(el) {
-        if (!el) return null;
-        if (!el.dataset || typeof el.dataset !== 'object') el.dataset = {};
-        return el.dataset;
-    }
-
-    function staticTodaySkeleton(slotId) {
-        if (slotId === 'todayOverview') {
-            return `<div class="hero today-shell-skeleton" aria-busy="true">
-                <div class="hero-label">今日恢复</div><div class="today-readiness-main"><strong class="today-readiness-score">--</strong><span class="today-readiness-status">加载中</span></div>
-                <div class="today-readiness-meta"><span><small>连续训练</small><b>--</b></span><span><small>疼痛反馈</small><b>--</b></span><span><small>计划完成</small><b>--</b></span></div>
-            </div>`;
-        }
-        if (slotId === 'todayPlanStatus') {
-            return `<div class="sect-head"><span class="t">当前训练计划</span></div>
-                <div class="glass-card plan-card today-shell-skeleton" aria-busy="true">
-                    <div class="plan-head"><div><div class="pt">准备中</div><div class="pn">训练区加载中</div></div></div>
-                    <div class="plan-meta"><span>计划模块到达后显示任务</span></div>
-                </div>`;
-        }
-        if (slotId === 'todayTimeline') {
-            return `<div class="glass-card today-trend-card today-shell-skeleton" aria-busy="true"><div class="today-trend-head"><b>训练完成趋势</b><span>加载中</span></div><div class="today-trend-empty">准备趋势数据</div></div>`;
-        }
-        if (slotId === 'todayAiCard') {
-            return `<div class="md-card today-shell-skeleton" aria-busy="true" style="padding:16px">
-                <div class="plan-meta"><span>AI 提醒加载中</span></div>
-            </div>`;
-        }
-        return '';
-    }
-
-    function isV7TodayShell() {
-        const root = document.documentElement;
-        // The HTML selects V7 before first paint, so healthy startup never builds the fallback.
-        return root?.classList?.contains('rehab-v7-shell') && root.dataset?.todayLegacyFallback !== 'true';
-    }
-
-    function enableTodayLegacyFallback() {
-        const root = document.documentElement;
-        if (root?.dataset) root.dataset.todayLegacyFallback = 'true';
-        if (document.querySelector('.page.active')?.id === 'today') window.data?.renderTodayLegacyPanels?.(fillTodaySlot);
-    }
-
-    function ensureTodayShellSkeleton() {
-        TODAY_SLOT_IDS.forEach((id) => {
-            const el = document.getElementById(id);
-            if (!el || !isBlank(el.innerHTML)) return;
-            el.innerHTML = staticTodaySkeleton(id);
-            slotMeta(el).todayShell = 'skeleton';
-        });
-    }
-
-    function fillTodaySlot(el, html, slotId) {
-        if (!el) return;
-        const meta = slotMeta(el);
-        const next = String(html || '');
-        if (isBlank(next) && slotId !== 'todayActivityLog') {
-            if (isBlank(el.innerHTML) || meta.todayShell === 'skeleton') {
-                el.innerHTML = staticTodaySkeleton(slotId);
-                meta.todayShell = 'skeleton';
-            }
-            return;
-        }
-        el.innerHTML = next;
-        meta.todayShell = 'ready';
-        if (typeof el.removeAttribute === 'function') el.removeAttribute('aria-busy');
-    }
 
     window.dataViews = {
         render(pageId) {
@@ -103,33 +25,21 @@
             }
         },
 
-        ensureTodayShellSkeleton,
-        enableTodayLegacyFallback,
-
         renderTodayPage() {
-            const ctx = window.data || this;
-            ensureTodayShellSkeleton();
-            const v7 = isV7TodayShell();
-            const overview = document.getElementById('todayOverview');
-            const planStatus = document.getElementById('todayPlanStatus');
-            const timeline = document.getElementById('todayTimeline');
-            const activityLog = document.getElementById('todayActivityLog');
-            const aiCard = document.getElementById('todayAiCard');
+            document.getElementById('todayTideRoot')?.dispatchEvent(new Event('rehab:today-render'));
+        },
 
-            fillTodaySlot(overview, ctx.renderPlanTodaySection?.() || '', 'todayOverview');
-            fillTodaySlot(planStatus, ctx.renderTodayV6PlanCard?.() || '', 'todayPlanStatus');
-            fillTodaySlot(timeline, ctx.renderTodayCompletionTrend?.() || '', 'todayTimeline');
-            if (!v7) ctx.renderTodayLegacyPanels?.(fillTodaySlot);
-            if (activityLog) fillTodaySlot(activityLog, ctx.renderTodayTimeline?.({ omitEmpty: v7 }) || '', 'todayActivityLog');
-
-            if (aiCard) {
-                let aiHtml = ctx.renderTodayAiReminder?.() || (!v7 && ctx.renderContextAiCard?.('today')) || '';
-                if (ctx.renderWeeklyAiInsightCard) aiHtml += ctx.renderWeeklyAiInsightCard();
-                fillTodaySlot(aiCard, aiHtml, 'todayAiCard');
-            }
-
-            ctx.bindPlanQuickRepeat?.();
-            ctx.updateTodayV6Greet?.();
+        showTodayLoadFailure() {
+            const root = document.getElementById('todayTideRoot');
+            if (!root || root.dataset.tideTodayReady === 'true') return;
+            const message = document.createElement('p');
+            message.setAttribute('role', 'status');
+            message.textContent = '今日暂时无法加载。记录未改动。';
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.textContent = '重新加载';
+            retry.addEventListener('click', () => location.reload(), { once: true });
+            root.replaceChildren(message, retry);
         },
 
         renderDietPage() {
@@ -141,20 +51,7 @@
         },
 
         renderRecordsPage() {
-            if (typeof this.renderHealthTabs !== 'function' || typeof this.renderHealthSwipeDeck !== 'function') return;
-            const v7Owned = document.getElementById('records')?.dataset?.v7RecordsNavReady === 'true';
-            const v7Overview = v7Owned && !this.healthViewOrder().includes(this.healthView);
-            const overview = document.getElementById('recordsOverview');
-            const content = document.getElementById('recordsContent');
-            if (overview) overview.innerHTML = !v7Owned || v7Overview ? (this.renderRecordsV6Overview?.() || '') : '';
-            if (content) {
-                content.innerHTML = (v7Owned ? '' : this.renderHealthTabs()) + (v7Overview ? '' : this.renderHealthSwipeDeck());
-            }
-            requestAnimationFrame(() => {
-                this.syncHealthSwipeActive();
-                if (this.healthView === 'weight') this.scheduleWeightChartPinchBinding?.();
-                if (this.healthView === 'diet') this.autoResizeDietInput?.();
-            });
+            document.getElementById('recordsTideRoot')?.dispatchEvent(new Event('rehab:records-render'));
         },
 
         renderHealthView() {
@@ -210,15 +107,6 @@
         }
     };
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => {
-            if ((document.querySelector('.page.active')?.id || 'today') === 'today') {
-                ensureTodayShellSkeleton();
-            }
-        }, { once: true });
-    } else if ((document.querySelector('.page.active')?.id || 'today') === 'today') {
-        ensureTodayShellSkeleton();
-    }
 
     document.addEventListener('click', function (e) {
         var target = e.target;

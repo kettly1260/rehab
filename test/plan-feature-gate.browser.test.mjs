@@ -372,83 +372,100 @@ test('A-T3 browser: plan-ui 404 surfaces toast, no TypeError, recovers after unf
     }
 });
 
-test('H1-T1 browser: first click weekly dock with delayed plan-weekly opens sheet once', async () => {
-    await mkdir(evidenceRoot, { recursive: true });
-    let planWeeklyHits = 0;
-    const server = createServer(async (req, res) => {
-        try {
-            const rawUrl = new URL(req.url || '/', 'http://127.0.0.1');
-            const pathname = decodeURIComponent(rawUrl.pathname === '/' ? '/index.html' : rawUrl.pathname);
-            if (/plan-weekly\.js(?:\?|$)/.test(pathname)) {
-                planWeeklyHits += 1;
-                await delay(2500);
-            }
-            const resolved = path.resolve(root, `.${pathname}`);
-            if (!resolved.startsWith(root)) {
-                res.writeHead(403);
-                res.end('Forbidden');
-                return;
-            }
-            const info = await stat(resolved);
-            if (!info.isFile()) {
-                res.writeHead(404);
-                res.end('Not found');
-                return;
-            }
-            res.writeHead(200, {
-                'content-type': mimeFor(resolved),
-                'cache-control': 'no-store'
-            });
-            createReadStream(resolved).pipe(res);
-        } catch {
-            res.writeHead(404);
-            res.end('Not found');
-        }
-    });
-    const port = await freePort();
-    await new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(undefined)));
-    const url = `http://127.0.0.1:${port}/index.html`;
+const studioModuleRequest = /\/src\/features\/plan-studio\/host\.js(?:\?.*)?$/;
+const studioDialog = '#tidePlanStudioHost[open]';
+const recentPlans = (page) => page.locator('#today.active').getByRole('button', { name: '近期计划', exact: true });
+
+function gate() {
+    let release = () => {};
+    const reached = new Promise((resolve) => { release = () => resolve(undefined); });
+    return { reached, release };
+}
+
+async function withStudioPage(viewport, run, serviceWorkers = 'block') {
+    const http = await startServer();
     try {
         await withBrowser(async (browser) => {
-            const context = await browser.newContext({
-                serviceWorkers: 'block',
-                viewport: { width: 390, height: 844 }
+            const context = await browser.newContext({ isMobile: true, hasTouch: true, serviceWorkers, viewport });
+            const origin = new URL(http.url).origin;
+            const external = [];
+            await context.route('**/*', (route) => {
+                const request = route.request();
+                if (new URL(request.url()).origin === origin) return route.fallback();
+                if (['fetch', 'xhr'].includes(request.resourceType())) external.push(request.url());
+                return route.abort();
             });
             const page = await context.newPage();
-            const pageErrors = [];
-            page.on('pageerror', (err) => pageErrors.push(err.message));
-            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-            await waitBoot(page);
-            await page.waitForSelector('.today-weekly-plan-btn, [aria-label="近期计划"]', { timeout: 20000 });
-            await page.evaluate(() => {
-                if (window.data) window.data._activePageId = 'today';
-            });
-            await page.locator('.today-weekly-plan-btn, [aria-label="近期计划"]').first().click({ timeout: 5000 });
-            await page.waitForFunction(() => {
-                const sheet = document.getElementById('planWeeklySheet');
-                return sheet && !sheet.classList.contains('hidden');
-            }, null, { timeout: 20000 });
-            const evidence = {
-                pageErrors,
-                planWeeklyHits,
-                open: await page.evaluate(() => {
-                    const sheet = document.getElementById('planWeeklySheet');
-                    return {
-                        hidden: sheet?.classList.contains('hidden'),
-                        aria: sheet?.getAttribute('aria-hidden'),
-                        hasOpen: typeof window.planWeekly?.open
-                    };
-                })
+            page.setDefaultTimeout(10000);
+            const errors = [];
+            page.on('pageerror', (error) => errors.push(error.message));
+            const start = async () => {
+                await page.goto(http.url, { waitUntil: 'domcontentloaded' });
+                await page.waitForFunction(() => window.data?._readyState === 'ready'
+                    && (/** @type {any} */ (window)).rehabV7?.lifecycle.activeId === 'today' && !window.navStack?._suppress);
+                await recentPlans(page).waitFor();
             };
-            await writeFile(path.join(evidenceRoot, 'h1-t1-weekly.json'), JSON.stringify(evidence, null, 2));
-            assert.equal(pageErrors.filter((m) => /TypeError|is not a function/i.test(m)).length, 0, String(pageErrors));
-            assert.equal(evidence.open.hidden, false);
-            assert.ok(planWeeklyHits >= 1);
-            await context.close();
+            try {
+                await run({ page, context, start, errors, external });
+                assert.deepEqual(errors, [], 'no uncaught page errors');
+                assert.deepEqual(external, [], 'no model or other outbound requests');
+            } finally { await context.close(); }
         });
     } finally {
-        await new Promise((resolve) => server.close(resolve));
+        await new Promise((resolve) => http.server.close(resolve));
     }
+}
+
+test('H1-T1 browser: delayed Studio entry opens once from the first tap and joins rapid intents', { timeout: 45000 }, async () => {
+    await mkdir(evidenceRoot, { recursive: true });
+    await withStudioPage({ width: 390, height: 844 }, async ({ page, context, start, errors }) => {
+        const requested = gate();
+        const deliver = gate();
+        const moduleUrls = [];
+        await context.route(studioModuleRequest, async (route) => {
+            moduleUrls.push(route.request().url());
+            requested.release();
+            await deliver.reached;
+            await route.continue();
+        });
+        try {
+            await start();
+            assert.deepEqual(moduleUrls, [], 'Studio entry module is not part of initial route loading');
+            await page.evaluate(() => {
+                const probe = /** @type {any} */ (window);
+                probe.__studioMounted = 0;
+                new MutationObserver((records) => {
+                    for (const record of records) {
+                        for (const node of record.addedNodes) {
+                            if (node instanceof HTMLElement && node.id === 'tidePlanStudioHost') probe.__studioMounted++;
+                        }
+                    }
+                }).observe(document.body, { childList: true });
+            });
+            await recentPlans(page).tap();
+            await requested.reached;
+            assert.equal(await page.locator(studioDialog).count(), 0, 'first click must actually wait for the host module');
+            assert.equal(await page.evaluate(() => window.data._actionBusy?.openPlanWeeklySheet), true);
+            await recentPlans(page).evaluate((trigger) => {
+                const probe = /** @type {any} */ (window);
+                probe.__studioConcurrent = Promise.all(Array.from({ length: 4 }, () => window.data.openPlanWeeklySheet({ trigger })));
+            });
+            deliver.release();
+            await page.locator(studioDialog).getByRole('tab', { name: '周计划', exact: true }).waitFor();
+            await page.waitForFunction(() => !window.data._actionBusy?.openPlanWeeklySheet);
+            const [mounts, otherOpens, frames] = await page.evaluate(async () => {
+                const probe = /** @type {any} */ (window);
+                return [probe.__studioMounted, (await probe.__studioConcurrent).filter(Boolean).length,
+                    window.navStack.stack.filter(({ id }) => id === 'tidePlanStudioHost').length];
+            });
+            assert.equal(mounts, 1);
+            assert.equal(otherOpens, 0);
+            assert.equal(frames, 1);
+            assert.equal(moduleUrls.length, 1);
+            assert.equal(new URL(moduleUrls[0]).search, '', 'first load uses the precached canonical URL');
+            await writeFile(path.join(evidenceRoot, 'h1-t1-weekly.json'), JSON.stringify({ errors, moduleUrls, mounts, otherOpens, frames }, null, 2));
+        } finally { deliver.release(); }
+    });
 });
 
 test('H1-T2 browser: AI opener first click with delayed plan-ui opens plan modal', async () => {
@@ -487,114 +504,162 @@ test('H1-T2 browser: AI opener first click with delayed plan-ui opens plan modal
     }
 });
 
-test('H1-T3 browser: weekly load 404 shows Chinese toast and recovers', async () => {
+test('H1-T3 browser: Studio module 404 shows Chinese toast and a retry opens it in the same document', { timeout: 45000 }, async () => {
     await mkdir(evidenceRoot, { recursive: true });
-    let failWeekly = true;
-    const server = createServer(async (req, res) => {
-        try {
-            const rawUrl = new URL(req.url || '/', 'http://127.0.0.1');
-            const pathname = decodeURIComponent(rawUrl.pathname === '/' ? '/index.html' : rawUrl.pathname);
-            if (/plan-weekly\.js(?:\?|$)/.test(pathname) && failWeekly) {
-                res.writeHead(404, { 'cache-control': 'no-store' });
-                res.end('missing');
-                return;
-            }
-            // Also block plan-ui fallback while failing weekly so toast path is exercised.
-            if (/plan-ui\.js(?:\?|$)/.test(pathname) && failWeekly) {
-                res.writeHead(404, { 'cache-control': 'no-store' });
-                res.end('missing');
-                return;
-            }
-            const resolved = path.resolve(root, `.${pathname}`);
-            if (!resolved.startsWith(root)) {
-                res.writeHead(403);
-                res.end('Forbidden');
-                return;
-            }
-            const info = await stat(resolved);
-            if (!info.isFile()) {
-                res.writeHead(404);
-                res.end('Not found');
-                return;
-            }
-            res.writeHead(200, {
-                'content-type': mimeFor(resolved),
-                'cache-control': 'no-store'
-            });
-            createReadStream(resolved).pipe(res);
-        } catch {
-            res.writeHead(404);
-            res.end('Not found');
-        }
-    });
-    const port = await freePort();
-    await new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(undefined)));
-    const url = `http://127.0.0.1:${port}/index.html`;
-    try {
-        await withBrowser(async (browser) => {
-            const context = await browser.newContext({
-                serviceWorkers: 'block',
-                viewport: { width: 390, height: 844 }
-            });
-            const page = await context.newPage();
-            const pageErrors = [];
-            page.on('pageerror', (err) => pageErrors.push(err.message));
-            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-            await waitBoot(page);
-            const toastCapture = await page.evaluate(async () => {
-                const seen = [];
-                const prev = window.toast?.show?.bind(window.toast);
-                if (window.toast) {
-                    window.toast.show = (msg, type, ...rest) => {
-                        seen.push({ msg: String(msg || ''), type });
-                        return prev?.(msg, type, ...rest);
-                    };
-                } else {
-                    window.toast = {
-                        show(msg, type) { seen.push({ msg: String(msg || ''), type }); }
-                    };
-                }
-                window.planWeekly = null;
-                // Force unload so load path is exercised even if already cached in page.
-                try { delete window.planWeekly; } catch { window.planWeekly = null; }
-                await window.data.openPlanWeeklySheet();
-                return seen;
-            });
-            await delay(500);
-            const toastText = await page.evaluate(() => {
-                const el = document.getElementById('appToast');
-                return {
-                    body: document.body.innerText,
-                    toast: el?.textContent || '',
-                    toastClass: el?.className || ''
-                };
-            });
-            const joined = [
-                ...toastCapture.map((t) => t.msg),
-                toastText.toast,
-                toastText.body
-            ].join('\n');
-            assert.ok(
-                /近期计划功能暂时未加载成功|计划功能暂时未加载成功|加载失败|尚未加载/.test(joined),
-                `expected weekly fail toast, got ${JSON.stringify({ toastCapture, toastText: toastText.toast })}`
-            );
-            failWeekly = false;
-            await page.evaluate(async () => {
-                await window.data.openPlanWeeklySheet();
-            });
-            await page.waitForFunction(() => {
-                const sheet = document.getElementById('planWeeklySheet');
-                return sheet && !sheet.classList.contains('hidden');
-            }, null, { timeout: 20000 });
-            await writeFile(path.join(evidenceRoot, 'h1-t3-weekly-retry.json'), JSON.stringify({
-                pageErrors,
-                toastCapture,
-                toastSnippet: joined.slice(0, 400)
-            }, null, 2));
-            assert.equal(pageErrors.filter((m) => /TypeError|is not a function/i.test(m)).length, 0);
-            await context.close();
+    await withStudioPage({ width: 820, height: 1180 }, async ({ page, context, start, errors }) => {
+        const moduleUrls = [];
+        let fail = true;
+        await context.route(studioModuleRequest, (route) => {
+            moduleUrls.push(route.request().url());
+            return fail ? route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' }) : route.continue();
         });
-    } finally {
-        await new Promise((resolve) => server.close(resolve));
-    }
+        await start();
+        await page.evaluate(() => {
+            const probe = /** @type {any} */ (window);
+            probe.__studioNotices = [];
+            probe.__studioBootMarker = true;
+            const original = window.toast.show.bind(window.toast);
+            window.toast.show = (message, ...rest) => {
+                probe.__studioNotices.push(String(message));
+                return original(message, ...rest);
+            };
+        });
+        await recentPlans(page).tap();
+        await page.waitForFunction(() => (/** @type {any} */ (window)).__studioNotices
+            .includes('训练计划工作台暂时无法加载，请稍后重试。') && !window.data._actionBusy?.openPlanWeeklySheet);
+        assert.equal(await page.locator(studioDialog).count(), 0);
+        assert.equal(moduleUrls.length, 1);
+        fail = false;
+        await recentPlans(page).tap();
+        await page.locator(studioDialog).getByRole('tab', { name: '周计划', exact: true }).waitFor().catch(async (cause) => {
+            const notices = await page.evaluate(() => (/** @type {any} */ (window)).__studioNotices);
+            throw new Error('same-document Studio retry did not open: ' + JSON.stringify({ moduleUrls, notices }), { cause });
+        });
+        assert.equal(moduleUrls.length, 2, 'the retry must fetch a real module');
+        assert.equal(await page.evaluate(() => (/** @type {any} */ (window)).__studioBootMarker), true);
+        assert.equal(await page.locator(studioDialog).count(), 1);
+        await writeFile(path.join(evidenceRoot, 'h1-t3-weekly-retry.json'), JSON.stringify({ errors, moduleUrls, recovered: true }, null, 2));
+    });
+});
+
+test('H1-T4 browser: returning to Today does not revive the pending intent from its previous visit', { timeout: 45000 }, async () => {
+    await withStudioPage({ width: 390, height: 844 }, async ({ page, context, start }) => {
+        const requested = gate();
+        const deliver = gate();
+        let moduleHits = 0;
+        await context.route(studioModuleRequest, async (route) => {
+            moduleHits++;
+            requested.release();
+            await deliver.reached;
+            await route.continue();
+        });
+        try {
+            await start();
+            const firstToken = await page.evaluate(() => window.ui._navigationToken);
+            await recentPlans(page).tap();
+            await requested.reached;
+            await page.locator('.nav-item[data-v7-page="records"]').tap();
+            await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle.activeId === 'records');
+            assert.equal(await page.locator(studioDialog).count(), 0);
+            await page.locator('.nav-item[data-v7-page="today"]').tap();
+            await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle.activeId === 'today');
+            assert.ok(await page.evaluate((old) => window.ui._navigationToken > old, firstToken));
+            deliver.release();
+            await page.waitForFunction(() => !window.data._actionBusy?.openPlanWeeklySheet);
+            assert.equal(await page.locator(studioDialog).count(), 0);
+            assert.equal(await page.evaluate(() => window.navStack.stack.some(({ id }) => id === 'tidePlanStudioHost')), false);
+            await recentPlans(page).tap();
+            await page.locator(studioDialog).getByRole('tab', { name: '周计划', exact: true }).waitFor();
+            assert.equal(moduleHits, 1, 'a fresh intent can use the loaded module');
+        } finally { deliver.release(); }
+    });
+});
+
+test('H1-T5 browser: Studio event delegation accepts only owned buttons and their original plan/task ids', { timeout: 45000 }, async () => {
+    await withStudioPage({ width: 820, height: 1180 }, async ({ page, start }) => {
+        await start();
+        const identity = await page.evaluate(() => {
+            const data = window.data;
+            const date = data.logicalDateKey();
+            const planId = 'plan "甲" & 乙';
+            const taskId = "task '丙' < 丁";
+            data.db.dailyPlans = [{ id: planId, date, title: '标记 <甲> 的合成计划', items: [{
+                id: taskId, name: '侧步 <测试>', category: 'main', status: 'todo',
+                spec: { mode: 'hold', sets: 1, reps: 1, work: 12 }
+            }] }];
+            return { date, planId, taskId };
+        });
+        await recentPlans(page).tap();
+        const dialog = page.locator(studioDialog);
+        await dialog.getByRole('tab', { name: '单日训练', exact: true }).tap();
+        const productionStart = dialog.getByRole('button', { name: '开始', exact: true });
+        await productionStart.waitFor();
+        const dateGuardReady = await page.evaluate(() => window.data.planStudioDateGuard === true
+            && !window.data.handlePlanTaskTap?.__isPlanFeatureGateStub);
+        if (!dateGuardReady) assert.equal(await productionStart.isDisabled(), true, 'production authority must remain fail-closed');
+        await dialog.getByRole('button', { name: '返回', exact: true }).tap();
+        await dialog.waitFor({ state: 'detached' });
+
+        // Exercise the real component's DOM delegation without unlocking training in the production host.
+        await page.evaluate(async () => {
+            const entry = new URL('src/features/plan-studio/index.js', document.baseURI).href;
+            const { mountPlanStudio } = await import(entry);
+            const host = document.createElement('div');
+            host.id = 'studio-delegation-fixture';
+            Object.assign(host.style, { position: 'fixed', inset: '0', overflowY: 'auto', zIndex: '300' });
+            document.body.append(host);
+            const probe = /** @type {any} */ (window);
+            probe.__studioTaskCalls = [];
+            mountPlanStudio(host, {
+                data: window.data, policy: probe.planPolicy, view: 'day',
+                onAction: (action) => probe.__studioTaskCalls.push(action)
+            });
+        });
+        const fixture = page.locator('#studio-delegation-fixture');
+        const launch = fixture.getByRole('button', { name: '开始', exact: true });
+        await launch.waitFor();
+        assert.equal(await launch.isEnabled(), true);
+        assert.equal(await launch.getAttribute('onclick'), null);
+        assert.equal(await fixture.getByText('侧步 <测试>', { exact: true }).count(), 1);
+        const ids = await launch.evaluate((button) => {
+            const task = /** @type {HTMLElement} */ (button.closest('[data-plan-studio-task]'));
+            const plan = /** @type {HTMLElement} */ (button.closest('[data-plan-studio-plan]'));
+            const ids = { planId: plan.dataset.planStudioPlan, taskId: task.dataset.planStudioTask };
+            // Cloning copies DOM metadata, not the component's owned command.
+            const copy = /** @type {HTMLButtonElement} */ (button.cloneNode(true));
+            copy.textContent = '无归属验证按钮';
+            button.after(copy);
+            copy.click();
+            copy.remove();
+            plan.dataset.planStudioPlan = 'different-plan';
+            task.dataset.planStudioTask = 'different-task';
+            /** @type {HTMLElement} */ (button).dataset.planStudioAction = 'menu';
+            return ids;
+        });
+        assert.deepEqual(ids, { planId: identity.planId, taskId: identity.taskId });
+        assert.deepEqual(await page.evaluate(() => (/** @type {any} */ (window)).__studioTaskCalls), []);
+        await launch.tap();
+        await page.waitForFunction(() => (/** @type {any} */ (window)).__studioTaskCalls.length > 0);
+        assert.deepEqual(await page.evaluate(() => (/** @type {any} */ (window)).__studioTaskCalls), [{ kind: 'task', ...identity }]);
+    });
+});
+
+test('H1-T6 browser: a first Studio open works offline through the real service worker', { timeout: 45000 }, async () => {
+    await withStudioPage({ width: 390, height: 844 }, async ({ page, context, start }) => {
+        await start();
+        await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 });
+        assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
+            .some((entry) => entry.name.includes('/plan-studio/host.js'))), false, 'no module opened before going offline');
+        const exact = await page.evaluate(async () => Promise.all([
+            'src/features/plan-studio/host.js', 'training-dose-pure.js', 'training-compiler-pure.js'
+        ].map(async (asset) => Boolean(await caches.match(new URL(asset, document.baseURI).href)))));
+        assert.deepEqual(exact, [true, true, true], 'real precache has the unversioned import keys');
+        await context.setOffline(true);
+        try {
+            await recentPlans(page).tap();
+            const dialog = page.locator(studioDialog);
+            await dialog.getByRole('tab', { name: '周计划', exact: true }).waitFor();
+            assert.equal(await dialog.getByRole('tab').count(), 5);
+        } finally { await context.setOffline(false); }
+    }, 'allow');
 });

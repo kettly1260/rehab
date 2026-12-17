@@ -70,6 +70,21 @@
             else this.push(entry);
         },
 
+        replaceTopModal(expected, id, close) {
+            const top = this.top();
+            const index = this.stack.length - 1;
+            if (this._suppress || top !== expected || top.type !== 'modal'
+                || history.state?.navIndex !== index || history.state?.id !== top.id) return false;
+            const entry = { type: 'modal', id, close };
+            if (!writeNav('replaceState', meta(entry))) return false;
+            if (top.close() === false) {
+                writeNav('replaceState', meta(top));
+                return false;
+            }
+            this.stack[index] = entry;
+            return true;
+        },
+
         replaceTopOrPushTab(id, drawerId = '') {
             if (!id || id === 'today') return this.resetToRoot();
             const drawer = this.stack[1];

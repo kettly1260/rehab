@@ -192,10 +192,12 @@ test('today AI reminder keeps visible content without configured AI', () => {
   assert.doesNotMatch(html, /<div class="collapse-content"><\/div>/);
 });
 
-test('new plan AI entry opens generator without creating a manual placeholder', () => {
+test('new plan AI entry hands off its picker without creating a manual placeholder', async () => {
   const api = loadPlanUi();
+  const picker = { querySelector: (selector) => selector === '#planCreateSheetBody' ? {} : null };
   const ctx = {
     ...createContext(api, []),
+    _activeModalEl: picker,
     _newPlanTypes: ['rehab', 'bulk'],
     createDailyPlan() {
       this.createdPlan = true;
@@ -207,7 +209,8 @@ test('new plan AI entry opens generator without creating a manual placeholder', 
     _closeActiveModal() {
       this.closedModal = true;
     },
-    openPlanAiSheet(mode, types) {
+    openPlanAiSheet(mode, types, { picker: source }) {
+      assert.equal(source, picker);
       this.openedPlanAi = { mode, types };
     },
     renderTodayPage() {
@@ -215,13 +218,13 @@ test('new plan AI entry opens generator without creating a manual placeholder', 
     }
   };
 
-  const result = api.createSelectedPlans.call(ctx, true);
+  const result = await api.createSelectedPlans.call(ctx, true);
 
   assert.equal(result, undefined);
   assert.equal(ctx.createdPlan, undefined);
   assert.equal(ctx.saved, undefined);
   assert.equal(ctx.renderedToday, undefined);
-  assert.equal(ctx.closedModal, true);
+  assert.equal(ctx.closedModal, undefined, 'the real opener owns the atomic modal handoff');
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.openedPlanAi)), { mode: 'today', types: ['rehab', 'bulk'] });
 });
 

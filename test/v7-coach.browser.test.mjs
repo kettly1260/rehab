@@ -84,8 +84,7 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
             modelHasIcon: !!document.querySelector('#ai-coach .v7-coach-model-entry .advice-model-icon'),
             modelText: document.querySelector('#ai-coach .v7-coach-model-entry .v7-coach-model-name')?.textContent?.trim() || '',
             composerReasoning: document.querySelectorAll('#ai-coach .advice-composer-stack .advice-reasoning-chip').length,
-            promptWidths: [...document.querySelectorAll('#ai-coach .v7-coach-suggestion-controls > button')].slice(0, 3).map((button) => button.getBoundingClientRect().width),
-            promptLabels: [...document.querySelectorAll('#ai-coach .v7-coach-suggestion-controls > button')].slice(0, 3).map((button) => button.textContent.trim()),
+            promptLabels: [...document.querySelectorAll('#ai-coach #tc-more .v7-coach-suggestion-controls > button')].map((button) => button.textContent.trim()),
             actionToggles: document.querySelectorAll('#ai-coach .v7-coach-action-toggle').length,
             actionsDisplay: getComputedStyle(document.querySelector('#ai-coach .advice-bubble-actions')).display,
             composerClearance: (() => {
@@ -103,7 +102,7 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
         assert.equal(initial.modelVisible, true);
         assert.equal(initial.modelHasIcon, true);
         assert.ok(initial.modelText.length > 0);
-        assert.equal(initial.composerReasoning, 0);
+        assert.equal(initial.composerReasoning, 1);
 
         await page.evaluate(() => {
             if (window.ai?.cfg) {
@@ -135,9 +134,8 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
             const chip = document.querySelector('#ai-coach .v7-coach-model-entry');
             return chip?.style.getPropertyValue('--advice-model-color') === window.aiModelVisual.themeFor('deepseek', false).color;
         });
-        assert.equal(initial.promptWidths.length, 3);
-        assert.ok(Math.max(...initial.promptWidths) - Math.min(...initial.promptWidths) <= 1);
-        assert.ok(initial.promptLabels.every((label) => label.length > 0 && label.length <= 8));
+        assert.equal(initial.promptLabels.length, 4);
+        assert.ok(initial.promptLabels.every(label => label.length > 0));
         assert.ok(initial.actionToggles >= 2);
         assert.equal(initial.actionsDisplay, 'none');
         assert.ok(initial.composerClearance >= 6, `Coach composer/nav overlap=${-initial.composerClearance}`);
@@ -176,34 +174,34 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
         await page.waitForSelector('#aiModelPickerSheet:not(.hidden)');
         await page.evaluate(() => window.data.closeAdviceModelPicker());
 
-        assert.equal(await page.locator('#ai-coach .app-title').textContent(), '教练');
+        assert.equal(await page.locator('#ai-coach .tc-bar > strong').textContent(), 'AI 教练');
         assert.equal(await page.locator('#ai-coach .v7-coach-advanced-tools').count(), 0);
         assert.equal(await page.locator('#ai-coach .v7-coach-more-btn').count(), 0);
         assert.equal(await page.locator('#ai-coach .v7-coach-usage-btn').count(), 0);
         assert.equal(await page.locator('#profileSettings [data-settings="ai"] #profileAiUsageBtn').count(), 1);
         assert.equal(await page.locator('#ai-coach .v7-coach-model-capsule .advice-reasoning-chip').isVisible(), true);
-        assert.equal(await page.locator('#ai-coach .v7-coach-regenerate-btn').count(), 1);
-        assert.equal(await page.locator('#ai-coach .v7-coach-regenerate-btn').isVisible(), true);
+        await page.locator('#ai-coach .tc-more-trigger').click();
+        assert.equal(await page.locator('#tc-more [data-tc-action="regenerate"]').isVisible(), true);
+        await page.locator('#ai-coach .tc-more-trigger').click();
         const coachLayout = await page.evaluate(() => {
             const entry = document.querySelector('#ai-coach .v7-coach-model-entry')?.getBoundingClientRect();
             const reasoning = document.querySelector('#ai-coach .v7-coach-model-capsule .advice-reasoning-chip')?.getBoundingClientRect();
             const composer = document.querySelector('#ai-coach .advice-composer-stack');
-            const regen = document.querySelector('#ai-coach .v7-coach-regenerate-btn')?.getBoundingClientRect();
-            const chatList = document.querySelector('#ai-coach .advice-v6-chat-list')?.getBoundingClientRect();
+            const prompt = document.querySelector('#advicePrompt')?.getBoundingClientRect();
             return {
                 entryHeight: entry?.height || 0,
                 reasoningHeight: reasoning?.height || 0,
                 reasoningWidth: reasoning?.width || 0,
                 composerPosition: composer ? getComputedStyle(composer).position : '',
                 composerBottomBeforeScroll: composer?.getBoundingClientRect().bottom || 0,
-                regenTop: regen?.top || 0,
-                chatBottom: chatList?.bottom || 0
+                promptBottom: prompt?.bottom || 0,
+                modelTop: entry?.top || 0
             };
         });
         assert.ok(coachLayout.entryHeight >= 44, `coach model entry height=${coachLayout.entryHeight}`);
         assert.ok(coachLayout.reasoningHeight >= 44 && coachLayout.reasoningWidth >= 44, `coach reasoning chip=${coachLayout.reasoningWidth}x${coachLayout.reasoningHeight}`);
         assert.equal(coachLayout.composerPosition, 'fixed');
-        assert.ok(coachLayout.regenTop >= coachLayout.chatBottom - 8, `regenerate button should sit below advice list`);
+        assert.ok(coachLayout.promptBottom <= coachLayout.modelTop, 'model controls sit on the second composer row');
 
         await page.evaluate(() => {
             const pageEl = document.getElementById('ai-coach');
@@ -216,10 +214,10 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
             if (pageEl) pageEl.scrollTop = 0;
         });
 
-        // Verify '+' button opens input tools menu (images, files, context)
+        // Attachment tools contain images and files; context has one top-bar entry.
         await page.locator('#ai-coach #adviceAttachButton').click();
         await page.waitForSelector('#ai-coach .v7-coach-plus-menu:not(.hidden)');
-        assert.equal(await page.locator('#ai-coach .v7-coach-menu-item').count(), 3);
+        assert.equal(await page.locator('#ai-coach .v7-coach-menu-item').count(), 2);
         await page.locator('#ai-coach #adviceAttachButton').click();
         await page.waitForSelector('#ai-coach .v7-coach-plus-menu', { state: 'hidden' });
 
@@ -351,7 +349,8 @@ test('V7 Coach stays idle and opens one reasoning picker per touch or keyboard a
         });
         assert.deepEqual(legacyControls, { rail: 4, model: 1 });
 
-        const badge = page.locator('#ai-coach .v7-coach-menu-badge');
+        const badgeSelector = '#ai-coach .tc-bar [data-tc-action="context"] > span:last-child';
+        const badge = page.locator(badgeSelector);
         await badge.waitFor({ state: 'attached' });
         assert.equal(await badge.textContent(), '自动');
         const idleWrites = await badge.evaluate(node => new Promise(resolve => {
@@ -361,13 +360,12 @@ test('V7 Coach stays idle and opens one reasoning picker per touch or keyboard a
             setTimeout(() => { observer.disconnect(); resolve(writes); }, 1000);
         }));
         assert.equal(idleWrites, 0);
-        await page.locator('#adviceAttachButton').tap();
-        await page.locator('.v7-coach-plus-menu [data-action="context"]').tap();
+        await page.locator('#ai-coach .tc-bar [data-tc-action="context"]').tap();
         await page.locator('.advice-context-mode-row [onclick*="light"]').tap();
-        await page.waitForFunction(() => document.querySelector('.v7-coach-menu-badge')?.textContent === '轻量');
+        await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '轻量', badgeSelector);
         await page.locator('.advice-context-mode-row [onclick*="auto"]').tap();
         await page.locator('.advice-context-toggles [onclick*="diet"]').tap();
-        await page.waitForFunction(() => document.querySelector('.v7-coach-menu-badge')?.textContent === '3/4');
+        await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '3/4', badgeSelector);
         await page.locator('.advice-context-popover-head [aria-label="关闭"]').tap();
 
         const sheet = page.locator('#aiModelPickerSheet');

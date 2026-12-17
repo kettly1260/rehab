@@ -137,6 +137,8 @@
     function resolveActiveDraft(plannedActions = null, options = {}) {
         const ctx = options.planContext || workout?.planContext || window.data?.activeRun || null;
         const db = window.data?.db || {};
+        const freeDraft = (db.workoutDrafts || []).find((d) => d && !d.deleted && d.id === 'draft-free');
+        if (options.freeIntent) return ctx ? null : window.workoutEngine?.filterFreeDraft?.(freeDraft, plannedActions, options.freeIntent);
         if (ctx && ctx.planId && !Array.isArray(plannedActions)) {
             const existing = (db.workoutDrafts || []).find((d) => d && !d.deleted && (d.id === `draft-plan-${ctx.planId}` || d.draftId === `draft-plan-${ctx.planId}`));
             if (existing && Array.isArray(existing.items) && existing.items.length) return existing;
@@ -149,13 +151,11 @@
                 executionMode: ctx.executionMode || (ctx.taskId ? 'stepwise' : 'continuous')
             });
         }
-        const freeDraft = (db.workoutDrafts || []).find((d) => d && !d.deleted && d.id === 'draft-free');
         if (freeDraft && Array.isArray(freeDraft.items) && freeDraft.items.length > 0) {
             if (Array.isArray(plannedActions) && plannedActions.length > 0 && plannedActions.length < freeDraft.items.length) {
                 const allowedIds = new Set(plannedActions.map((a) => a.itemId || a.id));
-                const filtered = JSON.parse(JSON.stringify(freeDraft));
-                filtered.items = filtered.items.filter((it) => allowedIds.has(it.itemId));
-                if (filtered.items.length > 0) return filtered;
+                const items = freeDraft.items.filter((it) => allowedIds.has(it.itemId));
+                if (items.length) return { ...freeDraft, items };
             }
             return freeDraft;
         }
@@ -412,17 +412,21 @@
     async function prepareSession(plannedActions = [], options = {}) {
         const compiler = getCompiler();
         const launch = options.planLaunch;
+        const intent = !launch && options.freeIntent;
+        const strict = launch || intent;
         const replacement = launch?.replacement;
         if (replacement && !replacementStillCurrent(replacement)) return { error: '原训练已变化，请先返回核对。' };
-        if (launch && !replacement) {
-            // Reacquiring a held tab lock changes its runId. Never do this to an active workout.
+        if (strict && !replacement) {
             if (runtimeState.session || lockApi()?.hasOwnership?.() || window.workout?.isPlaying || window.cardio?.isRunning || window.cardio?._isStarting) {
                 return { error: '已有训练正在进行，请先返回原训练。' };
             }
         }
         if (!compiler) return null;
-        const draft = options.draft || resolveActiveDraft(plannedActions, options);
-        if (!draft || !Array.isArray(draft.items) || !draft.items.length) return null;
+        const scoped = intent && await window.workoutEngine?.prepareFreeIntent?.(
+            () => resolveActiveDraft(plannedActions, options), options.stillCurrent);
+        if (intent && !scoped?.draft) return scoped;
+        const draft = scoped?.draft || options.draft || resolveActiveDraft(plannedActions, options);
+        if (!draft?.items?.length) return null;
 
         const policy = window.data?.db?.rehabPolicy || {};
         const compiled = compiler.compileWorkout(draft, {
@@ -435,12 +439,12 @@
             window.toast?.show?.(firstErr, 'error');
             return { error: firstErr, compiled };
         }
-        let lock = replacement ? { ok: true, lock: replacement.ticket } : await acquireTabLock(compiled.runId, { force: !!options.forceLock });
+        let lock = replacement ? { ok: true, lock: replacement.ticket } : await acquireTabLock(compiled.runId, { force: !intent && !!options.forceLock });
         if (!lock?.ok) {
             if (lock?.reason === 'atomic-lock-unsupported') {
                 return { error: lock.error || '当前浏览器不支持安全的多标签训练互斥控制，已禁止启动训练', blockedByUnsupported: true, reason: lock.reason };
             }
-            const takeOver = options.promptTakeover !== false && typeof window.confirm === 'function'
+            const takeOver = !intent && options.promptTakeover !== false && typeof window.confirm === 'function'
                 ? window.confirm('检测到另一个标签页正在执行训练，是否接管当前会话？原标签页将自动暂停并让出控制权。')
                 : false;
             if (!takeOver) return { error: '已有其他标签页正在执行训练', blockedByLock: true, holder: lock?.holder };
@@ -472,9 +476,8 @@
             cursorAdvancedByController: false,
             _userConfirmResolve: null
         };
-        if (launch) {
-            // Only this exact lease may be released on failure. In particular, never call
-            // clearSession() here: another run may have started during asynchronous acquisition.
+        if (strict) {
+            // Release an exact candidate, never a different run.
             const ownsCandidate = () => {
                 const held = lockApi()?.getState?.()?.lock;
                 return hasOwnership() && held?.runId === compiled.runId && held.epoch === lock.lock?.epoch;
@@ -482,15 +485,15 @@
             let error;
             try {
                 const data = window.data;
-                // No automatic migration or write-back: only read the IDB metadata row once.
-                const persisted = data?._storageMode === 'idb' ? await window.storageIdb.get(data.DB_KEY) : null;
+                const persisted = launch && data?._storageMode === 'idb' ? await window.storageIdb.get(data.DB_KEY) : null;
+                const scopedError = scoped && await scoped.verify();
                 const ready = replacement ? replacementStillCurrent(replacement)
                     : ownsCandidate() && verifyOwnership({ allowSelfReclaim: false }) && !runtimeState.session
                         && !window.workout?.isPlaying && !window.cardio?.isRunning && !window.cardio?._isStarting;
                 if (!ready || !options.stillCurrent?.()) {
                     error = '训练状态已改变，请重新确认。';
                 } else {
-                    error = launch.validate(persisted);
+                    error = scoped ? scopedError : launch.validate(persisted);
                     if (!error && replacement && !lockApi()?.transferOwnedRun?.(replacement.ticket, compiled.runId)) {
                         error = '原训练控制权已变化，请先返回核对。';
                     }
@@ -502,14 +505,14 @@
                 if (!replacement && ownsCandidate()) releaseTabLock({ reason: 'plan-launch-rejected' });
                 return { error };
             }
-            // No await between final validation, plan publication and runtime publication.
+            // Publish together.
             if (replacement) {
                 const endWait = runtimeState.session?._userConfirmResolve;
                 if (endWait) endWait();
                 window.workout.detachPlaybackForTransition();
                 lock = { ok: true, lock: lockApi().getState().lock };
             }
-            launch.commit();
+            launch?.commit();
         }
         runtimeState.session = session;
         runtimeState.lastRunId = session.runId;
@@ -842,7 +845,7 @@
         return !!s && workEvents(s, true).length > 0;
     }
 
-    // This is transient finish-time evidence, not a new history or sync payload.
+    // Transient settlement evidence.
     function readPlanTaskSettlement(runId) {
         const s = runtimeState.session;
         if (!s || s.runId !== runId || !s.context?.planId) return null;
@@ -865,6 +868,7 @@
     }
 
     window.trainingRuntime = {
+        supportsCanonicalIntent: true,
         capturePlanReplacement,
         validateDraftForStart,
         acquireForRestore,

@@ -39,7 +39,7 @@ async function runTouchJourney(browser, origin, viewport) {
             if (!await page.locator('#workout.active').isVisible()) {
                 await page.locator('.nav-item[onclick*="\'workout\'"]').tap();
             }
-            await page.waitForFunction(() => document.querySelector('#workout.active .v7-workout-idle-shell') && window.trainingRuntime);
+            await page.waitForFunction(() => document.querySelector('#workout.active.tide-workout .tw-hub') && window.trainingRuntime);
         };
         await page.goto(origin + '/index.html', { waitUntil: 'domcontentloaded' });
         assert.equal(await page.title(), '训练助手');
@@ -49,6 +49,7 @@ async function runTouchJourney(browser, origin, viewport) {
 
         const workout = page.locator('#workout');
         const form = workout.locator('#strengthCard');
+        await workout.locator('.tw-manage summary').tap();
         const fillForm = async (name, work) => {
             const fields = { name, sets: 1, reps: 1, work, repRest: 0, actionRest: 0, groupRest: 0 };
             for (const [id, value] of Object.entries(fields)) {
@@ -67,8 +68,8 @@ async function runTouchJourney(browser, origin, viewport) {
 
         await fillForm(names[1], 7);
         await form.locator('button[onclick="data.addAction()"]').tap();
-        const preview = await workout.locator('.v7-workout-plan-row b').allTextContents();
-        const workbench = await workout.locator('.tu-item-card strong').allTextContents();
+        const workbench = await workout.locator('#currentActionList .tu-item-card strong').allTextContents();
+        const queueCount = await workout.locator('[data-tw-text="queueTitle"]').textContent();
         const libraryId = await page.evaluate((name) => window.data.db.actions.find((action) => action.libOnly && action.name === name)?.id, names[0]);
         assert.ok(libraryId);
 
@@ -84,7 +85,7 @@ async function runTouchJourney(browser, origin, viewport) {
         });
         assert.deepEqual(live.phases, expected,
             'Tapping Start must actually compile both visible actions in order, not only advertise them in the history');
-        assert.deepEqual(preview, names);
+        assert.match(queueCount, /2 项/);
         assert.deepEqual(workbench, names);
 
         for (const [name, seconds] of expected) {
@@ -124,7 +125,7 @@ async function runTouchJourney(browser, origin, viewport) {
         assert.equal(await page.evaluate(() => window.data._storageMode), 'idb');
         await workout.locator('.tu-item-card', { hasText: names[1] }).waitFor({ state: 'visible' });
         assert.deepEqual(await readState(), finished, 'Draft and single completion survive a cold page reload');
-        assert.deepEqual(await workout.locator('.v7-workout-plan-row b').allTextContents(), names);
+        assert.deepEqual(await workout.locator('#currentActionList .tu-item-card strong').allTextContents(), names);
         const width = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
         assert.equal(width.scroll, width.client, 'Training page must not overflow horizontally');
         assert.deepEqual(pageErrors, []);

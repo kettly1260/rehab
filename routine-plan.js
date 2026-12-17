@@ -188,11 +188,11 @@
         },
 
         renderWorkoutPlanCard() {
-            const el = document.getElementById('workoutPlanCard');
-            if (!el) return;
             const emitSync = () => {
                 try { if (typeof window !== 'undefined' && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent('training:draft-changed')); } catch {}
             };
+            const el = document.getElementById('workoutPlanCard');
+            if (!el || document.getElementById('workout')?.classList.contains('tide-workout')) return emitSync();
             const actions = this._planActions();
             const routines = this.activeRecords(this.db.routines);
             const recentRoutines = routines.slice(-3).reverse();

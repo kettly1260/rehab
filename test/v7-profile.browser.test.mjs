@@ -1,229 +1,338 @@
 // @ts-nocheck
-/* global theme */
 import assert from 'node:assert/strict';
-import { createReadStream } from 'node:fs';
-import { mkdir, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import net from 'node:net';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { launchAuditBrowser } from './helpers/browser-launch.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const evidenceRoot = path.join(root, '.tmp', 'v7-profile');
+const require = createRequire(path.join(root, 'package.json'));
+const viewports = [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1180, height: 820 }];
+const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
+    '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png' };
 
-async function freePort() {
-    return await new Promise((resolve, reject) => {
-        const server = net.createServer();
-        server.on('error', reject);
-        server.listen(0, '127.0.0.1', () => {
-            const address = server.address();
-            server.close(() => resolve(typeof address === 'object' && address ? address.port : 0));
-        });
-    });
-}
-
-async function startServer() {
+async function serve() {
+    assert.match(await readFile(path.join(root, 'index.html'), 'utf8'), /id="profileTideRoot"/);
+    assert.match(await readFile(path.join(root, 'build/generated.css'), 'utf8'), /\.tide-profile-shell/);
     const server = createServer(async (req, res) => {
         try {
-            const rawUrl = new URL(req.url || '/', 'http://127.0.0.1');
-            const pathname = decodeURIComponent(rawUrl.pathname === '/' ? '/index.html' : rawUrl.pathname);
-            const resolved = path.resolve(root, `.${pathname}`);
-            const info = await stat(resolved);
-            if (!resolved.startsWith(root) || !info.isFile()) throw new Error('not found');
-            const type = resolved.endsWith('.html') ? 'text/html; charset=utf-8'
-                : resolved.endsWith('.js') || resolved.endsWith('.mjs') ? 'text/javascript; charset=utf-8'
-                    : resolved.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/octet-stream';
-            res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
-            createReadStream(resolved).pipe(res);
+            const url = new URL(req.url || '/', 'http://127.0.0.1');
+            const name = path.resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+            const rel = path.relative(root, name);
+            if (rel.startsWith('..') || rel.split(path.sep).some(part => part.startsWith('.')) ||
+                !/^(?:src[/\\]|build[/\\]|css-src[/\\]|docs[/\\]rehab-today-tide[/\\]|lib[/\\]|assets[/\\]|storage[/\\]|i18n[/\\]|[\w.-]+$)/.test(rel)) {
+                res.writeHead(403);
+                res.end();
+                return;
+            }
+            const body = await readFile(name);
+            res.writeHead(200, { 'content-type': MIME[path.extname(name)] || 'application/octet-stream', 'cache-control': 'no-store' });
+            res.end(body);
         } catch {
             res.writeHead(404);
-            res.end('Not found');
+            res.end();
         }
     });
-    const port = await freePort();
-    await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
-    return { server, url: `http://127.0.0.1:${port}/index.html` };
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    return { server, origin: 'http://127.0.0.1:' + server.address().port };
 }
 
-test('V7 Profile exposes the full settings inventory and preserves nested back navigation', async () => {
-    await mkdir(evidenceRoot, { recursive: true });
-    const http = await startServer();
-    const pw = await import('playwright');
-    const { browser } = await launchAuditBrowser(pw.chromium);
-    try {
-        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
-        const page = await context.newPage();
-        const errors = [];
-        page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-        await page.goto(`${http.url}#/profile`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-        await page.waitForFunction(() => document.querySelector('#profile.v7-feature-profile') && window.rehabV7?.lifecycle?.activeId === 'profile', null, { timeout: 45000 });
-        await page.waitForFunction(() => typeof window.data?.openProfileModal === 'function');
+const surface = '#profileTideRoot';
+const section = (page, id) => page.locator(surface + ' .tide-profile-pane[data-profile-section="' + id + '"]');
+const entry = (page, id) => page.locator(surface + ' [data-profile-entry="' + id + '"]');
+const back = page => page.locator(surface).getByRole('button', { name: '返回我的' });
+const activeNative = (page, pane) => page.locator('#profileContent[data-native-panel="' + pane + '"]');
+const title = page => page.locator(surface + ' .tide-profile-title');
+const themeActions = page => page.locator('#themeSheet [data-v7-effects-mode]');
 
-        await page.evaluate(() => {
-            const today = window.data.logicalDateKey();
-            window.data.db.profile = { ...(window.data.db.profile || {}), name: 'R', height: 175 };
-            window.data.db.health.weights = [{ id: 'v7-profile-weight', date: today, weight: 69.9, updatedAt: 10 }];
-            window.data.db.history = [0, 1, 2].map((index) => ({
-                id: `v7-profile-history-${index}`,
-                sessionId: `v7-session-${index}`,
-                date: `${today} 1${index}:00`,
-                duration: 1800,
-                type: 'strength',
-                actions: [],
-                updatedAt: index + 1
-            }));
-            window.data.db.dailyPlans = [{
-                id: 'v7-profile-rehab-plan',
-                date: today,
-                type: 'rehab',
-                title: '康复计划',
-                items: [{
-                    id: 'v7-profile-item',
-                    name: '肩部活动',
-                    status: 'done',
-                    feedback: { painScore: 2, doneAt: Date.now() }
-                }],
-                updatedAt: Date.now()
-            }];
-            window.data.renderProfilePage();
-        });
-        await page.waitForFunction(() => document.querySelector('#profile .v7-profile-home')?.textContent?.includes('69.9'));
+async function waitSection(page, id) {
+    await section(page, id).waitFor({ state: 'visible' });
+}
 
-        const home = await page.evaluate(() => {
-            const root = document.getElementById('profile');
-            if (root) root.scrollTop = root.scrollHeight;
-            const footer = document.querySelector('#profile #profileVersionFooter');
-            const nav = document.querySelector('.v7-bottom-nav');
-            const themeTrigger = document.querySelector('#profile .md-top-app-bar .theme-trigger');
-            const out = {
-                text: document.querySelector('#profileOverview')?.textContent || '',
-                view: root?.dataset.v7ProfileView,
-                backdrop: getComputedStyle(document.querySelector('#profile .v7-profile-card')).backdropFilter,
-                themeHidden: themeTrigger ? getComputedStyle(themeTrigger).display === 'none' : true,
-                statusCardGone: !document.querySelector('#profile .v7-profile-status-card'),
-                serviceLabels: [...document.querySelectorAll('#profile .v7-profile-service-row b')].map((node) => node.textContent.trim()),
-                identityMetrics: [...document.querySelectorAll('#profile .v7-profile-identity-stats b')].map((node) => node.textContent.trim()),
-                healthMetrics: [...document.querySelectorAll('#profile .v7-profile-health-metrics b')].map((node) => node.textContent.trim()),
-                overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
-                bottomClearance: footer && nav ? nav.getBoundingClientRect().top - footer.getBoundingClientRect().bottom : -1
-            };
-            if (root) root.scrollTop = 0;
-            return out;
-        });
-        assert.equal(home.view, 'home');
-        for (const label of ['训练档案', '恢复训练', '健康档案', '训练计划', '目标 & 体型', 'AI 设置与语音', '设备与同步', '外观与偏好', '实验功能', '调试工具', '检测更新']) {
-            assert.match(home.text, new RegExp(label));
-        }
-        assert.equal(home.backdrop, 'none');
-        assert.equal(home.themeHidden, true);
-        assert.equal(home.statusCardGone, true);
-        assert.deepEqual(home.serviceLabels, ['训练计划', '目标 & 体型', 'AI 设置与语音', '设备与同步', '外观与偏好']);
-        assert.deepEqual(home.identityMetrics, ['3 次', '3/5 次', '3 次']);
-        assert.match(home.healthMetrics[0], /175/);
-        assert.match(home.healthMetrics[1], /69\.9/);
-        assert.ok(['良好', '数据不足'].includes(home.healthMetrics[2]));
-        assert.match(home.text, /2\/10/);
-        assert.ok(home.overflow <= 1);
-        assert.ok(home.bottomClearance >= 4, `Profile footer/nav overlap=${-home.bottomClearance}`);
-
-        const sameHome = await page.evaluate(() => {
-            const overview = document.getElementById('profileOverview');
-            const section = overview.querySelector('.v7-profile-home');
-            const more = section.querySelector('.v7-profile-more-settings');
-            const summary = more.querySelector('summary');
-            more.open = true;
-            summary.focus({ preventScroll: true });
-            window.data.renderProfilePage();
-            window.data.renderProfilePage();
-            const retained = overview.firstElementChild === section && more.open && document.activeElement === summary;
-            more.open = false;
-            return retained;
-        });
-        assert.equal(sameHome, true, 'unchanged home must keep its open disclosure and focused node');
-
-        await page.evaluate(() => window.data.openProfileModal());
-        await page.waitForSelector('#profileModal');
-        await page.evaluate(() => window.data.closeProfileModal());
-
-        const oldBackRows = await page.evaluate(() => {
-            const observer = new MutationObserver(() => {});
-            observer.observe(document.getElementById('profile'), { subtree: true, childList: true });
-            window.data.setRoutineView('weightloss');
-            const rows = observer.takeRecords().flatMap((record) => [...record.addedNodes])
-                .filter((node) => node.matches?.('.profile-v6-back-row') || node.querySelector?.('.profile-v6-back-row'));
-            observer.disconnect();
-            return rows.length;
-        });
-        assert.equal(oldBackRows, 0, 'must not create even a transient legacy back row after V7 mounts');
-        await page.waitForFunction(() => document.querySelector('#profile')?.dataset.v7ProfileView === 'weightloss');
-        assert.match(page.url(), /#\/profile\/weightloss$/);
-
-        await page.evaluate(() => window.data.setRoutineView('library'));
-        await page.waitForFunction(() => document.querySelector('#profile')?.dataset.v7ProfileView === 'library');
-        await page.waitForSelector('#profileContent [data-library-view]');
-        const backBtnCheck = await page.evaluate(() => {
-            const btn = document.querySelector('#profile .profile-v6-back-btn');
-            if (!btn) return null;
-            const style = getComputedStyle(btn);
-            const rect = btn.getBoundingClientRect();
-            return {
-                position: style.position,
-                overflow: style.overflow,
-                width: rect.width,
-                height: rect.height
-            };
-        });
-        assert.ok(backBtnCheck);
-        assert.equal(backBtnCheck.position, 'relative', 'Back button must have relative positioning to constrain ripple/hover');
-        assert.equal(backBtnCheck.overflow, 'hidden', 'Back button must clip overflow');
-        assert.ok(backBtnCheck.width <= 37 && backBtnCheck.height <= 37, 'Back button dimensions must stay bounded to circular target');
-
-        await page.goBack({ waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(() => document.querySelector('#profile')?.dataset.v7ProfileView === 'home');
-
-        await page.evaluate(() => window.data.setRoutineView('library'));
-        await page.waitForFunction(() => document.querySelector('#profile')?.dataset.v7ProfileView === 'library');
-        await page.evaluate(() => window.navStack.requestClose('subtab', 'routine'));
-        await page.waitForFunction(() => document.querySelector('#profile')?.dataset.v7ProfileView === 'home');
-
-        await page.evaluate(() => window.data.setRoutineView('ai'));
-        await page.waitForFunction(() => document.querySelector('#profile')?.dataset.v7ProfileView === 'ai');
-        await page.waitForSelector('#profileSettings [data-settings="ai"]:not(.hidden)');
-        assert.equal(await page.locator('#profile .md-top-app-bar .app-title').textContent(), 'AI 设置与语音');
-        assert.match(await page.locator('#profileSettings [data-settings="ai"]').textContent(), /语音播报/);
-        assert.equal(await page.locator('#profileSettings .ai-task-overrides-fold').evaluate((el) => el.hasAttribute('open')), false);
-        await page.evaluate(() => window.searchSettings.open());
-        await page.waitForSelector('#searchProviderManager:not(.hidden)');
-        await page.evaluate(() => window.searchSettings.close());
-
-        await page.evaluate(() => window.data.setRoutineView('sync'));
-        await page.waitForSelector('#profileSettings [data-settings="sync"]:not(.hidden)');
-        assert.equal(await page.locator('#profileSettings [data-settings="sync"] button').count() >= 6, true);
-
-        await page.evaluate(() => window.data.setRoutineView('experiments'));
-        await page.waitForSelector('#profileSettings [data-settings="experiments"]:not(.hidden)');
-
-        await page.evaluate(() => window.data.setRoutineView('home'));
-        await page.evaluate(() => window.workoutVoice.openSettings());
-        await page.waitForSelector('#voiceSettingsSheet:not(.hidden)');
-        await page.evaluate(() => window.workoutVoice.closeSettings());
-        await page.locator('#profile .v7-profile-service-row', { hasText: '外观与偏好' }).click();
-        await page.waitForSelector('#themeSheet:not(.hidden)');
-        const appearance = await page.evaluate(() => ({
-            presets: document.querySelectorAll('#themeSheet [data-theme]').length,
-            custom: !!document.querySelector('#themeSheet #themeColorSheet'),
-            colorModes: document.querySelectorAll('#themeSheet [data-color-mode]').length,
-            monet: !!document.querySelector('#themeSheet .theme-monet'),
-            effects: [...document.querySelectorAll('#themeSheet [data-v7-effects-mode]')].map((button) => button.dataset.v7EffectsMode)
+async function seed(page) {
+    await page.evaluate(() => {
+        const d = window.data;
+        const today = d.logicalDateKey();
+        d.db.profile = { ...d.db.profile, name: '林夏 <本地>', height: 175 };
+        d.db.health.weights = [{ id: 'profile-test-weight', date: today, weight: 69.9, updatedAt: 10 }];
+        d.db.history = [0, 1, 2].map(i => ({
+            id: 'profile-test-history-' + i, sessionId: 'profile-test-session-' + i, date: today + ' 1' + i + ':00',
+            duration: 1800, type: 'strength', actions: [], updatedAt: i + 1
         }));
-        assert.ok(appearance.presets >= 5);
-        assert.equal(appearance.custom, true);
-        assert.equal(appearance.colorModes, 3);
-        assert.equal(appearance.monet, true);
-        assert.deepEqual(appearance.effects, ['full', 'balanced', 'economy']);
-        const pickerState = await page.evaluate(() => {
+        d.db.health.profile.conditions = [{ id: 'condition-local', label: '合成状况 <文字>', source: 'self' }];
+        d.db.dailyPlans = [{
+            id: 'profile-test-plan', date: today, type: 'rehab', title: '康复计划', updatedAt: 100,
+            items: [{ id: 'profile-test-item', name: '肩部活动', status: 'done', feedback: { painScore: 2, doneAt: 100 } }]
+        }];
+        d.db.health.rehabWeekly = [{
+            id: 'profile-test-rx', rxVersion: 'R9', weekStart: today, updatedAt: 99, visitDate: today,
+            actions: [{ name: '合成康复动作', status: 'dropped', spec: { mode: 'hold', sets: 1, holdSec: 10 } }]
+        }];
+        d.renderProfilePage();
+    });
+    await page.locator(surface + ' .tide-profile-identity').filter({ hasText: '69.9' }).waitFor();
+}
+
+async function expectNoLegacy(page) {
+    assert.equal(await page.locator('#profileOverview, #profileLibraryDeck, #profileSwipeDeck, #profile .v7-profile-home, #profile .profile-v6-back-row, #profile > .md-top-app-bar, #profile [data-library-page]').count(), 0);
+}
+
+async function verifyLayout(page, reference, viewport, evidence) {
+    await page.setViewportSize(viewport);
+    await reference.setViewportSize(viewport);
+    const read = (tab, ref) => tab.evaluate(ref => {
+        const sel = ref ? ['.pfStickyHeader', '#pfIdentityCard', '.pfList', '.pfLeftRail', '.pfRightRail'] :
+            ['.tide-profile-header', '.tide-profile-identity', '.tide-profile-group-list', '.tide-profile-rail', '.tide-profile-context'];
+        const [header, identity, group, left, right] = sel.map(s => document.querySelector(s));
+        const bounds = el => {
+            const r = el.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height };
+        };
+        return {
+            header: bounds(header), identity: bounds(identity), group: bounds(group),
+            left: !!left?.getBoundingClientRect().width, right: !!right?.getBoundingClientRect().width,
+            blur: getComputedStyle(header).backdropFilter, groupBlur: getComputedStyle(group).backdropFilter,
+            overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
+            groupWidth: group.scrollWidth - group.clientWidth
+        };
+    }, ref);
+    const [live, frozen] = await Promise.all([read(page, false), read(reference, true)]);
+    assert.equal(live.left, viewport.width >= 861);
+    assert.equal(live.right, viewport.width >= 1121);
+    assert.equal(live.left, frozen.left);
+    assert.equal(live.right, frozen.right);
+    assert.ok(live.overflow <= 1 && live.groupWidth <= 1, 'no horizontal overflow');
+    assert.ok(Math.abs(live.header.width - frozen.header.width) <= 3, JSON.stringify({ viewport, live, frozen }));
+    assert.ok(Math.abs(live.header.y - frozen.header.y) <= 10, JSON.stringify({ viewport, live, frozen }));
+    assert.match(live.blur, /blur\((?:2[0-9]|3[0-9])px\)/);
+    assert.equal(live.groupBlur, 'none');
+    const size = viewport.width + 'x' + viewport.height;
+    await page.bringToFront();
+    await page.screenshot({ path: path.join(evidence, 'profile-live-' + size + '.png'), animations: 'disabled' });
+    await reference.bringToFront();
+    await reference.screenshot({ path: path.join(evidence, 'profile-frozen-' + size + '.png'), animations: 'disabled' });
+    await page.bringToFront();
+    const clearances = await page.evaluate(() => {
+        const profile = document.getElementById('profile');
+        const prior = profile.scrollTop;
+        profile.scrollTop = profile.scrollHeight;
+        const dock = document.querySelector('.md-nav-rail');
+        const item = profile.querySelector('[data-profile-entry="system"]');
+        const last = item.getBoundingClientRect();
+        const nav = dock.getBoundingClientRect();
+        profile.scrollTop = prior;
+        const head = profile.querySelector('.tide-profile-header').getBoundingClientRect();
+        return nav.top > innerHeight / 2 ? [nav.top - last.bottom] : [innerHeight - last.bottom, head.top - nav.bottom];
+    });
+    assert.ok(clearances.every(gap => gap > 4), 'Navigation must not cover the header or last setting: ' + clearances);
+    console.log('profile layout', JSON.stringify({ size, live, frozen }));
+}
+
+test('Tide Profile touch flows use one real settings pane, preserve old hashes and match the frozen layout', async () => {
+    const evidence = await mkdtemp(path.join(tmpdir(), 'rehab-tide-profile-'));
+    console.log('Profile comparison evidence: ' + evidence);
+    const http = await serve();
+    let browser;
+    try {
+        const pw = require('playwright');
+        ({ browser } = await launchAuditBrowser(pw.chromium));
+        const context = await browser.newContext({ viewport: viewports[0], hasTouch: true, isMobile: true,
+            colorScheme: 'light', reducedMotion: 'reduce', serviceWorkers: 'block' });
+        const external = [];
+        let blockedHostScripts = 0;
+        await context.route('**/*', route => {
+            const request = route.request();
+            const target = new URL(request.url());
+            if (target.origin === http.origin) return route.continue();
+            // Windows antivirus may inject its own script even into plain
+            // loopback HTML. Block it too, but do not attribute it to Rehab.
+            if (target.hostname === 'me.kis.v2.scr.kaspersky-labs.com' && request.resourceType() === 'script') blockedHostScripts++;
+            else external.push({ origin: target.origin, type: request.resourceType() });
+            return route.abort();
+        });
+        const page = await context.newPage();
+        const reference = await context.newPage();
+        page.setDefaultTimeout(6000);
+        reference.setDefaultTimeout(6000);
+        const errors = [];
+        for (const tab of [page, reference]) tab.on('pageerror', error => errors.push(error.message));
+
+        await page.goto(http.origin + '/#/profile', { waitUntil: 'domcontentloaded' });
+        await waitSection(page, 'home');
+        await page.waitForFunction(() => typeof window.data?.openProfileModal === 'function');
+        await seed(page);
+        assert.equal(await page.locator(surface + ' .tide-profile-header').evaluate(el => getComputedStyle(el).backdropFilter), 'none');
+        await page.evaluate(() => window.rehabV7.effects.setMode('balanced', false));
+        await reference.goto(http.origin + '/docs/rehab-today-tide/profile.html', { waitUntil: 'domcontentloaded' });
+        await reference.locator('#pfIdentityCard').waitFor();
+        await expectNoLegacy(page);
+        assert.equal(await page.locator('#profileSettings, #profileContent').count(), 0);
+        assert.equal(await page.locator(surface + ' .tide-profile-group').count(), 6);
+        assert.equal(await page.locator(surface + ' .tide-profile-identity h2').textContent(), '林夏 <本地>');
+        assert.match(await page.locator(surface + ' .tide-profile-identity').textContent(), /69\.9 kg.*175 cm.*22\.8.*R9/);
+        assert.ok(await page.evaluate(() => {
+            const entry = document.querySelector('[data-profile-entry="health-profile"]');
+            entry.focus();
+            window.data.renderProfilePage();
+            window.data.renderProfilePage();
+            return document.activeElement === entry && entry.isConnected;
+        }), 'rerender does not replace focused unchanged entries');
+        await page.evaluate(() => document.activeElement?.blur());
+        await verifyLayout(page, reference, viewports[0], evidence);
+
+        await entry(page, 'health-profile').tap();
+        await waitSection(page, 'health-profile');
+        assert.equal(await title(page).textContent(), '健康档案与身体数据');
+        assert.match(await section(page, 'health-profile').textContent(), /恢复训练.*本周训练 3 次.*周目标 3\/5 次.*累计训练 3 次.*最近疼痛反馈 2\/10/);
+        assert.match(await section(page, 'health-profile').textContent(), /合成状况 <文字>本人自述/);
+        await section(page, 'health-profile').getByRole('button', { name: '编辑档案' }).tap();
+        await page.locator('#profileModal').waitFor();
+        await page.evaluate(() => window.data.closeProfileModal());
+        await page.locator('#profileModal').waitFor({ state: 'detached' });
+        await back(page).tap();
+        await waitSection(page, 'home');
+        await page.waitForFunction(() => document.activeElement?.dataset.profileEntry === 'health-profile', null, { timeout: 3500, polling: 100 });
+        await entry(page, 'prescriptions').tap();
+        await waitSection(page, 'prescriptions');
+        assert.match(await section(page, 'prescriptions').textContent(), /R9.*合成康复动作/);
+        await section(page, 'prescriptions').getByRole('button', { name: '核对本周处方' }).tap();
+        await page.locator('#rehabWeeklySheet').waitFor();
+        await page.evaluate(() => window.data.closeRehabWeeklySheet());
+        await page.locator('#rehabWeeklySheet').waitFor({ state: 'detached' });
+        await back(page).tap();
+        await waitSection(page, 'home');
+
+        console.log('Profile passed: health edit, focus return and real Rx');
+        await entry(page, 'goals').tap();
+        await activeNative(page, 'goals').waitFor();
+        assert.match(page.url(), /#\/profile\/weightloss$/);
+        await expectNoLegacy(page);
+        await back(page).tap();
+        await waitSection(page, 'home');
+        await entry(page, 'actions').tap();
+        await activeNative(page, 'actions').waitFor();
+        assert.match(page.url(), /#\/profile\/library$/);
+        await page.locator(surface + ' .tide-profile-library-tabs').getByRole('button', { name: '康复处方动作' }).tap();
+        await activeNative(page, 'prescription-actions').waitFor();
+        assert.equal(await activeNative(page, 'actions').count(), 0);
+        await page.locator(surface + ' .tide-profile-library-tabs').getByRole('button', { name: '训练方案' }).tap();
+        await activeNative(page, 'routines').waitFor();
+        assert.equal(await page.locator('#profileContent').count(), 1);
+        await expectNoLegacy(page);
+        await page.goBack();
+        await waitSection(page, 'home');
+        assert.match(page.url(), /#\/profile$/);
+
+        console.log('Profile passed: Goals and the three library panes');
+        await page.locator(surface).getByRole('button', { name: '搜索设置' }).tap();
+        const input = page.locator(surface + ' input[type="search"]');
+        assert.equal(await input.count(), 1);
+        await input.fill('ＧＮＭＸＬ 推理');
+        const results = page.locator(surface + ' .tide-profile-results');
+        await results.getByRole('button', { name: /功能模型与任务路由/ }).tap();
+        await waitSection(page, 'ai-tasks');
+        assert.match(page.url(), /#\/profile\/ai$/);
+        assert.equal(await page.locator('#profileSettings [data-settings="ai"]').count(), 1);
+        assert.equal(await page.locator('#profileSettings [data-settings="sync"], #profileSettings [data-settings="experiments"], #aiEncryptPass').count(), 0);
+        await page.locator('#aiTaskSettingsMatrix').waitFor();
+        assert.equal(await page.locator('#aiRequestTimeoutSeconds').inputValue(), '300');
+        await back(page).tap();
+        await waitSection(page, 'home');
+        await entry(page, 'ai-providers').tap();
+        await section(page, 'ai-providers').getByRole('button', { name: '打开供应商管理' }).tap();
+        await page.locator('#aiProviderManager').waitFor();
+        await page.evaluate(() => window.aiProviderManager.close());
+        await page.locator('#aiProviderManager').waitFor({ state: 'hidden' });
+        await back(page).tap();
+        await waitSection(page, 'home');
+        await entry(page, 'ai-search').tap();
+        await section(page, 'ai-search').getByRole('button', { name: '打开搜索服务设置' }).tap();
+        await page.locator('#searchProviderManager').waitFor();
+        await page.evaluate(() => window.searchSettings.close());
+        await page.locator('#searchProviderManager').waitFor({ state: 'hidden' });
+        await back(page).tap();
+        await waitSection(page, 'home');
+
+        await entry(page, 'ai-prompts').tap();
+        const retryMode = page.locator('#aiRetryMode');
+        await retryMode.waitFor();
+        assert.equal(await retryMode.inputValue(), 'versioned');
+        const templateButton = page.locator('#profileSettings button[onclick*="toggleTemplateManager"]');
+        await templateButton.tap();
+        await page.locator('#aiTemplateManagerSheet:not(.hidden)').waitFor();
+        await page.evaluate(() => window.data.closeTemplateManager());
+        await page.locator('#aiTemplateManagerSheet').waitFor({ state: 'hidden' });
+        await retryMode.selectOption('replace');
+        assert.equal(await page.evaluate(() => window.data.db.aiRetryMode), 'replace');
+        await back(page).tap();
+        await waitSection(page, 'home');
+        await entry(page, 'ai-usage').tap();
+        await section(page, 'ai-usage').getByRole('button', { name: '查看用量统计' }).tap();
+        const usage = page.locator('.md-modal').filter({ has: page.locator('.ai-usage-grid') });
+        await usage.waitFor();
+        assert.match(await usage.textContent(), /AI 用量.*今日.*本周.*本月/s);
+        await usage.getByRole('button', { name: '关闭' }).last().tap();
+        await usage.waitFor({ state: 'hidden' });
+        await back(page).tap();
+        await waitSection(page, 'home');
+
+        console.log('Profile passed: task model, supplier, search, Prompt and usage settings');
+        await entry(page, 'sync').tap();
+        await waitSection(page, 'sync');
+        const syncForm = page.locator('#profileSettings [data-settings="sync"]');
+        await syncForm.waitFor();
+        assert.equal(await syncForm.locator('#syncMode').inputValue(), 'none');
+        assert.equal(await page.locator('#aiTaskSettingsMatrix, #backupImportInput, #miScaleExperimentToggle').count(), 0);
+        await syncForm.locator('#syncMode').selectOption('webdav');
+        await syncForm.locator('#davUrl').fill('https://draft.invalid/private-test/');
+        assert.equal(await page.evaluate(() => window.data.cfg.mode), 'none');
+        const cancelDiscard = page.waitForEvent('dialog').then(async dialog => {
+            assert.match(dialog.message(), /尚未保存/);
+            await dialog.dismiss();
+        });
+        await Promise.all([back(page).tap(), cancelDiscard]);
+        await waitSection(page, 'sync');
+        assert.equal(await syncForm.locator('#davUrl').inputValue(), 'https://draft.invalid/private-test/');
+        const allowDiscard = page.waitForEvent('dialog').then(dialog => dialog.accept());
+        await Promise.all([page.goBack(), allowDiscard]);
+        await waitSection(page, 'home');
+        assert.equal(await page.evaluate(() => window.data.cfg.mode), 'none');
+        await entry(page, 'backup').tap();
+        await waitSection(page, 'backup');
+        assert.equal(await page.locator('#backupImportInput, #aiEncryptPass').count(), 2);
+        assert.equal(await page.locator('#syncMode, #davPass, #aiTaskSettingsMatrix').count(), 0);
+        await back(page).tap();
+        await waitSection(page, 'home');
+        await entry(page, 'system').tap();
+        await waitSection(page, 'system');
+        assert.match(page.url(), /#\/profile\/experiments$/);
+        await page.locator('#miScaleExperimentToggle').waitFor({ state: 'attached' });
+        assert.equal(await page.locator('#acpExperimentToggle').count(), 1);
+        assert.equal(await page.locator('#profileUpdateCheckBtn').count(), 1);
+        await back(page).tap();
+        await waitSection(page, 'home');
+
+        console.log('Profile passed: sync draft guard, backup and system');
+        await entry(page, 'voice').tap();
+        await section(page, 'voice').getByRole('button', { name: '打开语音设置' }).tap();
+        await page.locator('#voiceSettingsSheet:not(.hidden)').waitFor();
+        await page.evaluate(() => window.workoutVoice.closeSettings());
+        await page.locator('#voiceSettingsSheet').waitFor({ state: 'hidden' });
+        await back(page).tap();
+        await waitSection(page, 'home');
+        await entry(page, 'appearance').tap();
+        await section(page, 'appearance').getByRole('button', { name: '打开主题设置' }).tap();
+        await page.locator('#themeSheet:not(.hidden)').waitFor();
+        assert.ok(await page.locator('#themeSheet [data-theme]').count() >= 5);
+        assert.equal(await page.locator('#themeSheet #themeColorSheet').count(), 1);
+        assert.equal(await page.locator('#themeSheet [data-color-mode]').count(), 3);
+        assert.equal(await page.locator('#themeSheet .theme-monet').count(), 1);
+        assert.deepEqual(await themeActions(page).evaluateAll(buttons => buttons.map(el => el.dataset.v7EffectsMode)), ['full', 'balanced', 'economy']);
+        const colorPicker = await page.evaluate(() => {
             const picker = document.getElementById('themeColorSheet');
             const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
             let writes = 0;
@@ -233,53 +342,84 @@ test('V7 Profile exposes the full settings inventory and preserves nested back n
                 set(value) { writes++; descriptor.set.call(this, value); }
             });
             try {
-                theme.syncUI();
-                return {
-                    writes,
-                    matchesSeed: picker.value === theme.cfg.seed,
-                    wraps: getComputedStyle(document.querySelector('#themeSheet .theme-mode-btn').parentElement).flexWrap
-                };
+                window.theme.syncUI();
+                return { writes, matchesSeed: picker.value === window.theme.cfg.seed,
+                    wraps: getComputedStyle(document.querySelector('#themeSheet .theme-mode-btn').parentElement).flexWrap };
             } finally { delete picker.value; }
         });
-        assert.deepEqual(pickerState, { writes: 1, matchesSeed: true, wraps: 'wrap' });
-        await page.locator('#themeSheet [data-v7-effects-mode="full"]').click();
-        assert.equal(await page.evaluate(() => document.documentElement.dataset.v7Effects), 'full');
-        await page.locator('#themeSheet [data-v7-effects-mode="economy"]').click();
-        assert.equal(await page.evaluate(() => document.documentElement.dataset.v7Effects), 'economy');
-        await page.locator('#themeSheet [data-v7-effects-mode="balanced"]').click();
-        assert.equal(await page.evaluate(() => document.documentElement.dataset.v7Effects), 'balanced');
-        await page.locator('#themeSheet [data-modal-close]').click();
+        assert.deepEqual(colorPicker, { writes: 1, matchesSeed: true, wraps: 'wrap' });
+        for (const mode of ['full', 'economy', 'balanced']) {
+            await page.locator('#themeSheet [data-v7-effects-mode="' + mode + '"]').tap();
+            assert.equal(await page.evaluate(() => document.documentElement.dataset.v7Effects), mode);
+        }
+        await page.locator('#themeSheet [data-modal-close]').tap();
+        await page.locator('#themeSheet').waitFor({ state: 'hidden' });
+        await back(page).tap();
+        await waitSection(page, 'home');
+
+        console.log('Profile passed: Voice and Theme controls');
+        for (const viewport of viewports.slice(1)) {
+            await page.evaluate(() => { document.getElementById('profile').scrollTop = 0; });
+            await verifyLayout(page, reference, viewport, evidence);
+            await entry(page, 'sync').tap();
+            await page.locator('#syncMode').waitFor();
+            assert.ok((await back(page).boundingBox()).height >= 44);
+            const field = await page.locator('#syncMode').boundingBox();
+            assert.ok(field.x >= 0 && field.x + field.width <= viewport.width + 1);
+            await back(page).tap();
+            await waitSection(page, 'home');
+            assert.equal(await page.locator('.nav-item').count(), 5);
+        }
 
         await page.evaluate(() => {
-            theme.setPreset('green');
-            const root = document.getElementById('profile');
-            if (root) root.scrollTop = 0;
+            window.theme.setPreset('tide');
+            window.theme.setMode('dark');
+            document.getElementById('profile').scrollTop = 0;
         });
-        await page.waitForTimeout(150);
-        await page.screenshot({ path: path.join(evidenceRoot, 'profile-390x844.png'), fullPage: true });
-        for (const viewport of [{ width: 820, height: 1180 }, { width: 1180, height: 820 }]) {
-            await page.setViewportSize(viewport);
-            await page.locator('#profile .v7-profile-service-row', { hasText: '设备与同步' }).tap();
-            await page.waitForSelector('#profileSettings [data-settings="sync"]:not(.hidden)');
-            assert.equal(await page.locator('#profile .profile-v6-back-btn').count(), 1);
-            await page.locator('#profile .v7-profile-top-back').tap();
-            await page.locator('#profile .v7-profile-service-row', { hasText: '外观与偏好' }).tap();
-            await page.waitForSelector('#themeSheet:not(.hidden)');
-            const panel = await page.locator('#themeSheet .theme-sheet-card').boundingBox();
-            assert.ok(panel && panel.x >= 0 && panel.x + panel.width <= viewport.width + 1);
-            assert.equal(await page.locator('.v7-bottom-nav .nav-item').count(), 5);
-            await page.locator('#themeSheet [data-modal-close]').tap();
-            await page.waitForSelector('#themeSheet', { state: 'hidden' });
-        }
-        await page.evaluate(() => window.rehabV7.lifecycle.dispose());
-        await page.waitForSelector('#profileOverview .profile-hero');
-        assert.equal(await page.locator('#profileOverview .v7-profile-home').count(), 0);
-        await page.locator('#profileOverview .setting-row', { hasText: '外观与偏好' }).click();
-        await page.waitForSelector('#themeSheet:not(.hidden)');
+        const header = page.locator(surface + ' .tide-profile-header');
+        assert.equal(await header.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(44, 44, 36, 0.973)');
+        assert.match(await header.evaluate(el => getComputedStyle(el).backdropFilter), /blur\(27px\)/);
+        assert.match(await entry(page, 'appearance').textContent(), /深色/);
+        await page.screenshot({ path: path.join(evidence, 'profile-live-sage-dark-1180x820.png'), animations: 'disabled' });
+        await page.evaluate(() => { window.theme.setPreset('blue'); window.theme.setMode('light'); });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await waitSection(page, 'home');
+        const blue = await header.evaluate(el => ({
+            preset: document.documentElement.dataset.tidePreset,
+            mode: window.theme.cfg.mode,
+            surface: getComputedStyle(el).backgroundColor,
+            filters: getComputedStyle(el).backdropFilter
+        }));
+        assert.equal(blue.preset, 'legacy');
+        assert.equal(blue.mode, 'blue', 'explicitly saved Blue survives a real reload');
+        assert.notEqual(blue.surface, 'rgba(251, 246, 233, 0.973)');
+        assert.equal(blue.filters, 'none', 'reduced motion chooses economy after reload');
+        await page.evaluate(() => window.rehabV7.effects.setMode('balanced', false));
+        assert.match(await header.evaluate(el => getComputedStyle(el).backdropFilter), /blur\(27px\)/);
+        await page.screenshot({ path: path.join(evidence, 'profile-live-stored-blue-1180x820.png'), animations: 'disabled' });
+        await page.evaluate(() => { window.theme.setPreset('tide'); window.theme.setMode('light'); });
+
+        // An outer-tab transition disposes the feature. A dirty Sync draft
+        // can return only as the exact same detached node, not a secret copy.
+        await entry(page, 'sync').tap();
+        await page.locator('#syncMode').selectOption('s3');
+        await page.locator('#s3Bucket').fill('draft-bucket');
+        await page.evaluate(() => { window.__profileFormForTest = document.getElementById('profileSettings'); });
+        await page.locator('[data-v7-page="today"]').first().tap();
+        await page.waitForFunction(() => !document.querySelector('#profileTideRoot [data-profile-section]'));
+        await page.locator('[data-v7-page="profile"]').first().tap();
+        await page.waitForFunction(() => document.querySelector('#profileTideRoot [data-profile-section]'));
+        if (await section(page, 'home').isVisible()) await entry(page, 'sync').tap();
+        await waitSection(page, 'sync');
+        assert.equal(await page.locator('#s3Bucket').inputValue(), 'draft-bucket');
+        assert.equal(await page.evaluate(() => window.__profileFormForTest === document.getElementById('profileSettings')), true);
         assert.deepEqual(errors, []);
+        assert.deepEqual(external, [], 'Loading, browsing or discarding settings must never contact a model or remote server');
+        console.log('Zero external app requests or page errors; blocked host antivirus script attempts: ' + blockedHostScripts);
         await context.close();
     } finally {
-        await browser.close();
-        await new Promise((resolve) => http.server.close(resolve));
+        await browser?.close();
+        http.server.closeAllConnections?.();
+        await new Promise(resolve => http.server.close(resolve));
     }
 });

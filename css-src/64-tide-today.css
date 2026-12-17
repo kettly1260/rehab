@@ -1,0 +1,487 @@
+/* --- Tide Today --- */
+#today.page.tide-today-page {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    background: var(--tide-canvas, #89a58d);
+}
+#today.page[data-tide-today-tone="dark"] { background: var(--tide-canvas, #172b21); }
+
+#todayTideRoot {
+    --td-max: 1060px;
+    --td-gutter: clamp(18px, 5.5vw, 66px);
+    --td-header: var(--tide-header-height, 78px);
+    --td-ease: cubic-bezier(.22, .78, .23, 1);
+    --td-canvas: var(--tide-canvas, #89a58d);
+    --td-surface: var(--tide-surface, #fbf6e9);
+    --td-inlay: var(--tide-inlay, #f0e2cb);
+    --td-ink: var(--tide-ink, #3a3125);
+    --td-dim: var(--tide-dim, #5f5548);
+    --td-light: var(--tide-light, #f8f1e2);
+    --td-sky: var(--tide-sky, #b9c7b4);
+    --td-sea: var(--tide-sea, #bac4b0);
+    --td-primary: var(--tide-cta, #43674d);
+    --td-primary-end: var(--tide-cta-end, #405842);
+    --td-on-primary: var(--tide-cta-ink, #fff);
+    --td-accent: var(--tide-accent, #35513d);
+    --td-secondary: var(--tide-companion, #763c25);
+    --td-warning: var(--tide-warning, #763c25);
+    --td-success: var(--tide-success, #20572e);
+    --td-rim: var(--tide-rim, #ffffffdb);
+    --td-line: var(--tide-line, #2d261d24);
+    --td-mist: var(--tide-mist, #f9f2e3d4);
+    --td-veil: var(--tide-veil, #fbf6e9e6);
+    --td-shadow: var(--tide-shade, #38443a22);
+    --td-hover: var(--tide-hover, #43674d13);
+    --td-focus: var(--tide-focus, #763c25);
+    --td-blur: var(--tide-blur, 27px);
+    --td-chart-1: var(--tide-chart-1, #5d6a5d);
+    --td-chart-2: var(--tide-chart-2, #763c25);
+    --td-chart-3: var(--tide-chart-3, #35513d);
+    --td-wave-1: var(--tide-wave-1, #abbda9);
+    --td-wave-2: var(--tide-wave-2, #5f8067);
+    --td-wave-3: var(--tide-wave-3, #43674d);
+    --td-wave-4: var(--tide-wave-4, #bd8367);
+    --td-wave-5: var(--tide-wave-5, #a25233);
+    min-height: 100%;
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+    background: var(--td-canvas);
+    color: var(--td-ink);
+    font: 15px/1.55 Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+}
+
+#today[data-tide-today-tone="dark"] #todayTideRoot {
+    --td-canvas: var(--tide-canvas, #172b21);
+    --td-surface: var(--tide-surface, #2c2c24);
+    --td-inlay: var(--tide-inlay, #443927);
+    --td-ink: var(--tide-ink, #f6ead2);
+    --td-dim: var(--tide-dim, #cdc2a6);
+    --td-light: var(--tide-light, #322f25);
+    --td-sky: var(--tide-sky, #1a2b21);
+    --td-sea: var(--tide-sea, #283023);
+    --td-primary: var(--tide-cta, #b3d3a9);
+    --td-primary-end: var(--tide-cta-end, #c6d9b4);
+    --td-on-primary: var(--tide-cta-ink, #000);
+    --td-accent: var(--tide-accent, #b3d3a9);
+    --td-secondary: var(--tide-companion, #efb28f);
+    --td-warning: var(--tide-warning, #efb28f);
+    --td-success: var(--tide-success, #8cd99a);
+    --td-rim: var(--tide-rim, #bcb19d31);
+    --td-line: var(--tide-line, #f8efdc29);
+    --td-mist: var(--tide-mist, #312f25d4);
+    --td-veil: var(--tide-veil, #2c2c24e6);
+    --td-shadow: var(--tide-shade, #05090742);
+    --td-hover: var(--tide-hover, #b3d3a913);
+    --td-focus: var(--tide-focus, #efb28f);
+    --td-chart-1: var(--tide-chart-1, #819377);
+    --td-chart-2: var(--tide-chart-2, #efb28f);
+    --td-chart-3: var(--tide-chart-3, #b3d3a9);
+    --td-wave-1: var(--tide-wave-1, #1d2b22);
+    --td-wave-2: var(--tide-wave-2, #759073);
+    --td-wave-3: var(--tide-wave-3, #b3d3a9);
+    --td-wave-4: var(--tide-wave-4, #b5896c);
+    --td-wave-5: var(--tide-wave-5, #efb28f);
+}
+
+#todayTideRoot .tide-today-wrap {
+    width: min(var(--td-max), calc(100% - 2 * var(--td-gutter)));
+    margin-inline: auto;
+}
+
+#todayTideRoot :is(h2, p) { margin: 0; }
+#todayTideRoot button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    transition: background-color .25s, color .25s, box-shadow .25s, transform .3s var(--td-ease);
+}
+#todayTideRoot [hidden] { display: none !important; }
+#todayTideRoot button:focus-visible { outline: 3px solid var(--td-focus); outline-offset: 3px; }
+#todayTideRoot button:active { transform: scale(.966); }
+#todayTideRoot svg { display: block; flex: none; }
+#todayTideRoot .tide-today-icon { width: 21px; height: 21px; }
+
+#todayTideRoot .tide-today-intro { position: relative; isolation: isolate; }
+#todayTideRoot .tide-today-field {
+    position: absolute;
+    inset: 0 0 -65px;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 85% 50%, var(--td-sea), transparent 55%),
+        linear-gradient(145deg, var(--td-light), var(--td-sky) 58%, var(--td-canvas));
+    mask-image: linear-gradient(#000 75%, transparent 97%);
+}
+#todayTideRoot .tide-today-wave { position: absolute; bottom: 0; width: 100%; height: 355px; }
+#todayTideRoot .tide-today-intro .tide-today-wrap { padding-top: calc(var(--td-header) + 15px); }
+#todayTideRoot :is(.tide-today-salute, .tide-today-meta, .tide-today-duration, .tide-today-actions) {
+    display: flex;
+    align-items: center;
+}
+#todayTideRoot .tide-today-salute { gap: 15px; font-size: 16px; font-weight: 500; }
+#todayTideRoot .tide-today-greeting { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#todayTideRoot .tide-today-date { min-height: 44px; margin-block: -5px; white-space: nowrap; }
+#todayTideRoot .tide-today-divider { width: 1px; height: 13px; flex: none; background: currentColor; opacity: .28; }
+#todayTideRoot :is(.tide-today-frost, .tide-today-mood, .tide-today-insight) {
+    background: var(--td-mist);
+    border: 1px solid var(--td-rim);
+    box-shadow: inset 0 1px 1px var(--td-rim), 0 12px 32px -9px var(--td-shadow), 0 3px 6px -3px var(--td-shadow);
+    -webkit-backdrop-filter: blur(var(--td-blur)) saturate(145%);
+    backdrop-filter: blur(var(--td-blur)) saturate(145%);
+}
+#todayTideRoot .tide-today-mood {
+    margin-inline-start: auto;
+    min-height: 38px;
+    padding: 8px 14px;
+    border-radius: 50px;
+    font-size: 14px;
+    color: var(--td-accent);
+    flex: none;
+    white-space: nowrap;
+}
+#todayTideRoot .tide-today-mood .tide-today-icon { width: 18px; height: 18px; }
+#todayTideRoot .tide-today-mood .tide-today-icon:last-child { width: 15px; height: 15px; }
+#todayTideRoot .tide-today-caution { color: var(--td-warning); }
+#todayTideRoot .tide-today-summary {
+    margin-top: 8px;
+    padding-block: 4px 12px;
+    border-bottom: 1px solid var(--td-line);
+}
+#todayTideRoot .tide-today-segment { display: flex; align-items: center; gap: 18px; }
+#todayTideRoot .tide-today-tab {
+    position: relative;
+    min-height: 44px;
+    padding-inline: 2px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+#todayTideRoot .tide-today-tab[aria-pressed="true"] { font-weight: 700; }
+#todayTideRoot .tide-today-tab[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 2px 6px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--td-chart-3);
+}
+#todayTideRoot .tide-today-overview { display: grid; gap: 2px; }
+#todayTideRoot .tide-today-metric {
+    width: 100%;
+    gap: 10px;
+    min-height: 48px;
+    justify-content: flex-start;
+    border-radius: 12px;
+    text-align: start;
+}
+#todayTideRoot .tide-today-metric strong { font-size: 17px; font-weight: 640; }
+#todayTideRoot :is(.tide-today-metric, .tide-today-task-copy) .tide-today-secondary {
+    display: block;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--td-dim);
+}
+#todayTideRoot .tide-today-metric .tide-today-secondary { font-size: 12px; }
+#todayTideRoot .tide-today-trail-icon { width: 16px; height: 16px; margin-inline-start: auto; }
+#todayTideRoot .tide-today-ring {
+    display: grid;
+    place-items: center;
+    position: relative;
+    width: 48px;
+    height: 48px;
+    flex: none;
+    font-size: 15px;
+    font-weight: 650;
+}
+#todayTideRoot .tide-today-ring-long { font-size: 13px; }
+#todayTideRoot .tide-today-ring svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    color: var(--td-chart-3);
+    transform: rotate(-90deg);
+}
+#todayTideRoot .tide-today-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#todayTideRoot .tide-today-stat {
+    flex-direction: column;
+    align-items: flex-start;
+    min-height: 44px;
+    gap: 0;
+    border-radius: 8px;
+    text-align: start;
+    font-size: 12px;
+}
+#todayTideRoot .tide-today-stat strong { font-size: 14px; font-weight: 640; overflow-wrap: anywhere; }
+
+#todayTideRoot .tide-today-project { padding-block: 32px 12px; }
+#todayTideRoot .tide-today-headline { font-size: clamp(34px, 3.8vw, 49px); line-height: 1.35; letter-spacing: -.045em; font-weight: 630; }
+#todayTideRoot .tide-today-switch-plan { justify-content: flex-start; gap: 14px; text-align: start; letter-spacing: inherit; }
+#todayTideRoot .tide-today-switch-plan span { overflow-wrap: anywhere; }
+#todayTideRoot .tide-today-switch-plan .tide-today-icon { width: 24px; height: 24px; }
+#todayTideRoot .tide-today-meta { gap: 16px; font-size: 16px; margin-top: 13px; }
+#todayTideRoot .tide-today-duration { gap: 7px; }
+#todayTideRoot .tide-today-duration .tide-today-icon { width: 18px; height: 18px; }
+#todayTideRoot .tide-today-progress { white-space: nowrap; min-height: 44px; margin-block: -10px; }
+#todayTideRoot .tide-today-progress::before {
+    content: "";
+    flex: none;
+    width: 1em;
+    height: 1em;
+    border-radius: 50%;
+    background: conic-gradient(var(--td-accent) var(--td-progress, 0%), var(--td-line) 0);
+    mask-image: radial-gradient(closest-side, transparent 58%, #000 62%);
+}
+#todayTideRoot .tide-today-actions { gap: 13px; margin-top: 33px; flex-wrap: wrap; }
+#todayTideRoot .tide-today-actions button {
+    min-height: 50px;
+    padding-inline: 23px;
+    border-radius: 50px;
+    font-size: 15px;
+    font-weight: 580;
+}
+#todayTideRoot .tide-today-actions .tide-today-primary {
+    padding-inline: 29px;
+    font-size: 16px;
+    color: var(--td-on-primary);
+    background: linear-gradient(120deg, var(--td-primary), var(--td-primary-end));
+    box-shadow: 0 10px 23px -6px color-mix(in srgb, var(--td-primary) 32%, transparent),
+        inset 0 1px 0 var(--td-rim), inset 0 -1px 3px var(--td-shadow);
+}
+#todayTideRoot .tide-today-frost { color: var(--td-secondary); background: var(--td-veil); }
+#todayTideRoot .tide-today-actions .tide-today-icon { width: 18px; height: 18px; }
+
+#todayTideRoot .tide-today-content {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1.57fr) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 5%;
+    row-gap: 34px;
+    margin-top: 24px;
+    padding: 26px 30px 34px;
+    border-radius: 31px;
+    background: var(--td-surface);
+    box-shadow: 0 16px 45px var(--td-shadow), inset 0 1px 1px var(--td-rim);
+}
+#todayTideRoot .tide-today-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px;
+    margin-bottom: 11px;
+}
+#todayTideRoot .tide-today-section-head h2,
+#todayTideRoot .tide-today-picker h2 { font-size: 22px; line-height: 1.35; font-weight: 630; letter-spacing: -.035em; }
+#todayTideRoot :is(.tide-today-link, .tide-today-more) { min-height: 40px; flex: none; color: var(--td-secondary); font-size: 14px; font-weight: 520; }
+#todayTideRoot :is(.tide-today-link, .tide-today-more) .tide-today-icon { width: 17px; height: 17px; }
+#todayTideRoot :is(.tide-today-task-row, .tide-today-log-row) {
+    position: relative;
+    width: 100%;
+    gap: 15px;
+    min-height: 80px;
+    padding-block: 16px;
+    justify-content: flex-start;
+    text-align: start;
+}
+#todayTideRoot :is(.tide-today-task-row, .tide-today-log-row) + :is(.tide-today-task-row, .tide-today-log-row)::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 61px;
+    height: 1px;
+    background: var(--td-line);
+}
+#todayTideRoot .tide-today-task-copy { min-width: 0; }
+#todayTideRoot :is(.tide-today-task-row, .tide-today-log-row) strong { display: block; overflow-wrap: anywhere; font-size: 16px; font-weight: 560; }
+#todayTideRoot .tide-today-task-row .tide-today-secondary { margin-top: 3px; }
+#todayTideRoot .tide-today-emblem-icon {
+    width: 46px;
+    height: 46px;
+    padding: 9px;
+    border-radius: 50%;
+    background: var(--td-inlay);
+    color: var(--td-accent);
+    box-shadow: inset 0 0 0 1px var(--td-rim);
+}
+#todayTideRoot [data-shade="blue"] .tide-today-emblem-icon { color: var(--tide-blue, #405e66); }
+#todayTideRoot [data-shade="cardio"] .tide-today-emblem-icon { color: var(--td-secondary); }
+#todayTideRoot .tide-today-trail { margin-inline-start: auto; flex: none; color: var(--td-dim); font-size: 13px; }
+#todayTideRoot .tide-today-row-end {
+    width: 33px;
+    height: 33px;
+    padding: 8px;
+    border-radius: 50%;
+    color: var(--td-accent);
+    background: var(--td-inlay);
+}
+#todayTideRoot .tide-today-next .tide-today-row-end { color: var(--td-on-primary); background: var(--td-accent); }
+#todayTideRoot .tide-today-done .tide-today-row-end { color: var(--td-success); }
+#todayTideRoot .tide-today-done strong { color: var(--td-dim); }
+#todayTideRoot .tide-today-more {
+    width: 100%;
+    min-height: 45px;
+    margin-top: 11px;
+    border-radius: 15px;
+    background: var(--td-inlay);
+    color: var(--td-accent);
+}
+#todayTideRoot .tide-today-empty { padding-block: 10px; color: var(--td-dim); font-size: 13px; }
+#todayTideRoot .tide-today-chart {
+    width: 100%;
+    justify-content: space-around;
+    gap: 3px;
+    align-items: flex-end;
+    color: var(--td-dim);
+    font-size: 12px;
+}
+#todayTideRoot .tide-today-chart span { display: grid; justify-items: center; gap: 10px; }
+#todayTideRoot .tide-today-chart small { font: inherit; }
+#todayTideRoot .tide-today-chart span:last-child { color: var(--td-secondary); font-weight: 650; }
+#todayTideRoot .tide-today-chart-track {
+    display: flex;
+    align-items: flex-end;
+    width: 13px;
+    height: 58px;
+    border-radius: 8px;
+    background: var(--td-hover);
+}
+#todayTideRoot .tide-today-chart-track b {
+    width: 100%;
+    min-height: 3px;
+    border-radius: 8px;
+    background: linear-gradient(var(--td-chart-3), var(--td-chart-1));
+}
+#todayTideRoot .tide-today-chart span:last-child b { background: var(--td-chart-2); }
+#todayTideRoot .tide-today-log-row { gap: 18px; min-height: 56px; padding-block: 8px; }
+#todayTideRoot .tide-today-log-row time { flex: none; min-width: 41px; color: var(--td-dim); font-size: 13px; }
+#todayTideRoot .tide-today-log-row strong { font-size: 14px; }
+#todayTideRoot .tide-today-insight {
+    display: block;
+    text-align: start;
+    padding: 21px;
+    border-radius: 26px;
+    color: var(--td-ink);
+    background: var(--td-inlay);
+    font-size: 14px;
+    line-height: 1.85;
+}
+#todayTideRoot .tide-today-insight-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--td-secondary);
+    font-size: 17px;
+    font-weight: 590;
+    margin-bottom: 10px;
+}
+#todayTideRoot .tide-today-insight-head .tide-today-icon:last-child { margin-inline-start: auto; }
+
+#todayTideRoot .tide-today-picker {
+    width: min(460px, calc(100% - 24px));
+    max-height: 88dvh;
+    padding: 16px 22px calc(14px + env(safe-area-inset-bottom));
+    color: var(--td-ink);
+    background: var(--td-veil);
+    border: 1px solid var(--td-rim);
+    border-radius: 29px;
+    box-shadow: 0 28px 100px var(--td-shadow), inset 0 1px 3px var(--td-rim);
+    -webkit-backdrop-filter: blur(var(--td-blur));
+    backdrop-filter: blur(var(--td-blur));
+}
+#todayTideRoot .tide-today-picker::backdrop { background: #0004; backdrop-filter: blur(5px); }
+#todayTideRoot .tide-today-picker-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--td-line); padding-bottom: 8px; }
+#todayTideRoot .tide-today-picker-close { width: 44px; height: 44px; border-radius: 50%; background: var(--td-hover); }
+#todayTideRoot .tide-today-picker-option {
+    justify-content: flex-start;
+    min-height: 52px;
+    width: 100%;
+    border-bottom: 1px solid var(--td-line);
+    text-align: start;
+}
+#todayTideRoot .tide-today-picker-option > span { flex: 1; overflow-wrap: anywhere; }
+#todayTideRoot .tide-today-picker-option[aria-pressed="true"] { color: var(--td-accent); font-weight: 650; }
+
+@media (min-width: 861px) {
+    #todayTideRoot .tide-today-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 28px; padding-block: 8px 14px; }
+    #todayTideRoot .tide-today-overview { grid-template-columns: minmax(0, 230px) minmax(0, 1fr); align-items: center; gap: 24px; }
+    #todayTideRoot .tide-today-stats { padding-inline-start: 20px; border-inline-start: 1px solid var(--td-line); }
+    #todayTideRoot .tide-today-training { grid-row: span 2; }
+    #todayTideRoot .tide-today-trend { padding-top: 2px; }
+    #todayTideRoot .tide-today-trend .tide-today-chart { margin-top: 10px; }
+    #todayTideRoot .tide-today-log { grid-column: 1 / -1; }
+    #todayTideRoot .tide-today-insight { grid-column: 2; grid-row: 2; align-self: stretch; }
+}
+
+@media (max-width: 860px) {
+    #todayTideRoot { --td-header: var(--tide-header-height, 66px); --td-gutter: clamp(20px, 5vw, 44px); padding-bottom: calc(118px + env(safe-area-inset-bottom)); }
+    #todayTideRoot .tide-today-wrap { max-width: 620px; }
+    #todayTideRoot .tide-today-intro .tide-today-wrap { padding-top: calc(var(--td-header) + 8px); }
+    #todayTideRoot .tide-today-project { padding-block: 24px 4px; }
+    #todayTideRoot .tide-today-content { grid-template-columns: minmax(0, 1fr); padding: 23px; row-gap: 28px; margin-top: 25px; }
+}
+
+@media (max-width: 640px) {
+    #todayTideRoot { --td-short: clamp(0px, calc(37px - 5svh), 3px); }
+    #todayTideRoot .tide-today-intro .tide-today-wrap { padding-top: calc(var(--td-header) + 8px - 4 * var(--td-short)); }
+    #todayTideRoot .tide-today-salute { gap: 10px; font-size: 13px; }
+    #todayTideRoot .tide-today-mood { min-height: 32px; padding: 6px 10px; gap: 5px; font-size: 12px; }
+    #todayTideRoot .tide-today-mood .tide-today-icon { width: 16px; height: 16px; }
+    #todayTideRoot .tide-today-mood .tide-today-icon:last-child { width: 13px; height: 13px; }
+    #todayTideRoot .tide-today-headline { font-size: clamp(29px, 8.2vw, 37px); }
+    #todayTideRoot .tide-today-switch-plan { gap: 10px; }
+    #todayTideRoot .tide-today-switch-plan .tide-today-icon { width: 20px; height: 20px; }
+    #todayTideRoot .tide-today-project { padding-block: calc(20px - var(--td-short)) calc(3px - var(--td-short)); }
+    #todayTideRoot .tide-today-meta { margin-top: 7px; gap: 10px; font-size: 14px; }
+    #todayTideRoot .tide-today-actions { margin-top: calc(21px - 2 * var(--td-short)); gap: 10px; }
+    #todayTideRoot .tide-today-actions button { font-size: 14px; min-height: 45px; padding-inline: 18px; }
+    #todayTideRoot .tide-today-actions .tide-today-primary { font-size: 15px; padding-inline: 22px; }
+    #todayTideRoot .tide-today-actions .tide-today-icon { width: 17px; height: 17px; }
+    #todayTideRoot .tide-today-wave { height: 272px; }
+    #todayTideRoot .tide-today-content { padding: calc(15px - 2 * var(--td-short)) 16px 20px; margin-top: calc(17px - var(--td-short)); border-radius: 25px; }
+    #todayTideRoot .tide-today-section-head { margin-bottom: 2px; }
+    #todayTideRoot .tide-today-section-head h2 { font-size: 20px; }
+    #todayTideRoot :is(.tide-today-link, .tide-today-more) { font-size: 13px; gap: 5px; }
+    #todayTideRoot .tide-today-task-row { gap: 10px; min-height: calc(73px - 3 * var(--td-short)); padding-block: calc(13px - var(--td-short)); }
+    #todayTideRoot .tide-today-task-row strong { font-size: 15px; }
+    #todayTideRoot :is(.tide-today-task-row .tide-today-secondary, .tide-today-trail) { font-size: 12px; }
+    #todayTideRoot .tide-today-emblem-icon { width: 38px; height: 38px; padding: 7px; }
+    #todayTideRoot .tide-today-task-row + .tide-today-task-row::before { inset-inline-start: 48px; }
+    #todayTideRoot .tide-today-row-end { width: 30px; height: 30px; padding: 7px; }
+    #todayTideRoot .tide-today-insight { padding: calc(16px - var(--td-short)) 16px; border-radius: 22px; }
+    #todayTideRoot .tide-today-picker { margin: auto auto 0; border-radius: 27px 27px 0 0; width: 100%; }
+}
+
+@media (max-width: 360px) {
+    #todayTideRoot { --td-gutter: 16px; }
+    #todayTideRoot .tide-today-salute { gap: 7px; font-size: 12px; }
+    #todayTideRoot .tide-today-mood { font-size: 11px; padding: 5px 8px; }
+    #todayTideRoot .tide-today-mood .tide-today-icon:first-child { display: none; }
+    #todayTideRoot .tide-today-content { padding-inline: 13px; }
+    #todayTideRoot .tide-today-task-row { gap: 7px; }
+    #todayTideRoot .tide-today-emblem-icon { width: 32px; height: 32px; padding: 5px; }
+    #todayTideRoot .tide-today-task-row + .tide-today-task-row::before { inset-inline-start: 39px; }
+    #todayTideRoot .tide-today-row-end { width: 26px; height: 26px; padding: 5px; }
+    #todayTideRoot .tide-today-task-row strong { font-size: 13px; }
+}
+
+@media (hover: hover) {
+    #todayTideRoot :is(.tide-today-tab, .tide-today-metric, .tide-today-stat, .tide-today-frost):hover { background: var(--td-hover); }
+    #todayTideRoot :is(.tide-today-task-row, .tide-today-log-row, .tide-today-link):hover { color: var(--td-accent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #todayTideRoot button { transition-duration: .01ms; }
+}

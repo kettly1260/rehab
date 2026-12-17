@@ -363,7 +363,7 @@ async function cycleRoutes(page) {
         }, pageId, { timeout: 10000 });
         await delay(120);
         if (pageId === 'today') {
-            await page.locator('#today .today-primary-launch[onclick*="openNewPlanSheet"]:visible').tap({ timeout: 10000 });
+            await page.locator('#todayTideRoot').getByRole('button', { name: '手动创建计划', exact: true }).tap({ timeout: 10000 });
             const plan = page.locator('.md-modal[data-rl-modal="1"]:has(#planCreateSheetBody)');
             await plan.locator('.modal-actions button[data-modal-close]:visible').tap({ timeout: 10000 });
             await plan.waitFor({ state: 'detached', timeout: 10000 });

@@ -1,0 +1,632 @@
+/* --- Tide Shared Shell --- */
+.theme-swatch.theme-tide { background: #758d69; }
+:root[data-tide-shell] {
+    --tide-canvas: #89a58d;
+    --tide-base: #cbd4c2;
+    --tide-sky: #b9c7b4;
+    --tide-surface: #fbf6e9;
+    --tide-inlay: #f0e2cb;
+    --tide-light: #f8f1e2;
+    --tide-sea: #bac4b0;
+    --tide-elevated: #fcf9f0;
+    --tide-mist: #f9f2e3d4;
+    --tide-veil: #fbf6e9e6;
+    --tide-sheet: #fbf6e9f8;
+    --tide-nav-bg: #fbf6e9ed;
+    --tide-nav-active: #cfceb7;
+    --tide-rim: #fcf9f4e6;
+    --tide-shade: #38443a22;
+    --tide-line: #2d261d24;
+    --tide-hover: #43674d13;
+    --tide-pressed: #43674d20;
+    --tide-wave-1: #abbda9;
+    --tide-wave-2: #5f8067;
+    --tide-wave-3: #43674d;
+    --tide-wave-4: #bd8367;
+    --tide-wave-5: #a25233;
+    --tide-ink: #3a3125;
+    --tide-dim: #4f4941;
+    --tide-mute: #534d43;
+    --tide-accent: #35513d;
+    --tide-companion: #763c25;
+    --tide-focus: #9b4f31;
+    --tide-cta-ink: #ffffff;
+    --tide-cta: #43674d;
+    --tide-cta-end: #405842;
+    --tide-chart-1: #5d6a5d;
+    --tide-chart-2: #763c25;
+    --tide-chart-3: #35513d;
+    --tide-chart-4: #303c2d;
+    --tide-rehab: #02574b;
+    --tide-strength: #2b4c85;
+    --tide-cardio: #7a3c1f;
+    --tide-fatloss: #5a427a;
+    --tide-success: #20572e;
+    --tide-warning: #6a4603;
+    --tide-error: #8e2443;
+    --tide-stop: #8d2a1d;
+    --tide-blur: 27px;
+    --tide-blue: var(--tide-strength);
+    --tide-shadow: 0 12px 32px -9px var(--tide-shade);
+    --tide-nav-active-ink: var(--tide-accent);
+    --tide-ease: cubic-bezier(.22, .78, .23, 1);
+    --tide-header-row: 78px;
+    --tide-header-height: calc(var(--tide-header-row) + env(safe-area-inset-top));
+    --tide-gutter: clamp(18px, 5.5vw, 66px);
+    --tide-content-max: 1060px;
+    --tide-nav-size: 51px;
+    --tide-fab-size: 58px;
+    --tide-fab-gap: 10px;
+    --tide-dock-offset: calc(14px + env(safe-area-inset-bottom));
+    --tide-dock-clearance: 0px;
+    --tide-scroll-tail: calc(80px + env(safe-area-inset-bottom));
+    --tide-inline-safe: max(env(safe-area-inset-left), env(safe-area-inset-right));
+    --tide-dock-width: min(550px, calc(100% - 28px - 2 * var(--tide-inline-safe)));
+    color-scheme: light;
+}
+
+:root[data-tide-shell][data-theme-mode="dark"] {
+    --tide-canvas: #172b21;
+    --tide-base: #1c2b22;
+    --tide-sky: #1a2b21;
+    --tide-surface: #2c2c24;
+    --tide-inlay: #443927;
+    --tide-light: #322f25;
+    --tide-sea: #283023;
+    --tide-elevated: #24241e;
+    --tide-mist: #312f25d4;
+    --tide-veil: #2c2c24e6;
+    --tide-sheet: #2c2c24f8;
+    --tide-nav-bg: #2c2c24ed;
+    --tide-nav-active: #363525;
+    --tide-rim: #b6b2ab35;
+    --tide-shade: #05090742;
+    --tide-line: #f8efdc29;
+    --tide-hover: #b3d3a913;
+    --tide-pressed: #b3d3a920;
+    --tide-wave-1: #1d2b22;
+    --tide-wave-2: #759073;
+    --tide-wave-3: #b3d3a9;
+    --tide-wave-4: #b5896c;
+    --tide-wave-5: #efb28f;
+    --tide-ink: #f6ead2;
+    --tide-dim: #bdb5a1;
+    --tide-mute: #b6ad99;
+    --tide-accent: #b3d3a9;
+    --tide-companion: #efb28f;
+    --tide-focus: #efb28f;
+    --tide-cta-ink: #000000;
+    --tide-cta: #b3d3a9;
+    --tide-cta-end: #c6d9b4;
+    --tide-chart-1: #819377;
+    --tide-chart-2: #efb28f;
+    --tide-chart-3: #b3d3a9;
+    --tide-chart-4: #cfddba;
+    --tide-rehab: #77dbc1;
+    --tide-strength: #9bc0f4;
+    --tide-cardio: #f5af80;
+    --tide-fatloss: #cfaef4;
+    --tide-success: #8cd99a;
+    --tide-warning: #facc73;
+    --tide-error: #faa0b7;
+    --tide-stop: #fa9e8b;
+    color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root[data-tide-shell]:not([data-theme-mode="light"]) {
+        --tide-canvas: #172b21;
+        --tide-base: #1c2b22;
+        --tide-sky: #1a2b21;
+        --tide-surface: #2c2c24;
+        --tide-inlay: #443927;
+        --tide-light: #322f25;
+        --tide-sea: #283023;
+        --tide-elevated: #24241e;
+        --tide-mist: #312f25d4;
+        --tide-veil: #2c2c24e6;
+        --tide-sheet: #2c2c24f8;
+        --tide-nav-bg: #2c2c24ed;
+        --tide-nav-active: #363525;
+        --tide-rim: #b6b2ab35;
+        --tide-shade: #05090742;
+        --tide-line: #f8efdc29;
+        --tide-hover: #b3d3a913;
+        --tide-pressed: #b3d3a920;
+        --tide-wave-1: #1d2b22;
+        --tide-wave-2: #759073;
+        --tide-wave-3: #b3d3a9;
+        --tide-wave-4: #b5896c;
+        --tide-wave-5: #efb28f;
+        --tide-ink: #f6ead2;
+        --tide-dim: #bdb5a1;
+        --tide-mute: #b6ad99;
+        --tide-accent: #b3d3a9;
+        --tide-companion: #efb28f;
+        --tide-focus: #efb28f;
+        --tide-cta-ink: #000000;
+        --tide-cta: #b3d3a9;
+        --tide-cta-end: #c6d9b4;
+        --tide-chart-1: #819377;
+        --tide-chart-2: #efb28f;
+        --tide-chart-3: #b3d3a9;
+        --tide-chart-4: #cfddba;
+        --tide-rehab: #77dbc1;
+        --tide-strength: #9bc0f4;
+        --tide-cardio: #f5af80;
+        --tide-fatloss: #cfaef4;
+        --tide-success: #8cd99a;
+        --tide-warning: #facc73;
+        --tide-error: #faa0b7;
+        --tide-stop: #fa9e8b;
+        color-scheme: dark;
+    }
+}
+
+/* Legacy themes remain real settings, not approximations of the six prototype
+   palettes. The theme owner opts in after resolving the saved palette choice. */
+:root[data-tide-shell][data-tide-preset="legacy"] {
+    --tide-canvas: var(--md-sys-surface-container-high);
+    --tide-base: var(--md-sys-surface-container-low);
+    --tide-sky: var(--md-sys-surface-container);
+    --tide-surface: var(--md-sys-surface-container-lowest);
+    --tide-inlay: var(--md-sys-surface-container-high);
+    --tide-light: var(--md-sys-surface-container-lowest);
+    --tide-sea: var(--md-sys-secondary-container);
+    --tide-elevated: var(--md-sys-surface-container-high);
+    --tide-mist: color-mix(in srgb, var(--tide-surface) 82%, transparent);
+    --tide-veil: color-mix(in srgb, var(--tide-surface) 90%, transparent);
+    --tide-sheet: color-mix(in srgb, var(--tide-surface) 97%, transparent);
+    --tide-nav-bg: color-mix(in srgb, var(--tide-surface) 93%, transparent);
+    --tide-nav-active: var(--md-sys-secondary-container);
+    --tide-nav-active-ink: var(--md-sys-on-secondary-container);
+    --tide-rim: color-mix(in srgb, var(--tide-surface) 65%, var(--md-sys-outline-variant));
+    --tide-line: var(--md-sys-outline-variant);
+    --tide-hover: color-mix(in srgb, var(--md-sys-primary) 8%, transparent);
+    --tide-pressed: color-mix(in srgb, var(--md-sys-primary) 13%, transparent);
+    --tide-wave-1: var(--md-sys-secondary-container);
+    --tide-wave-2: var(--md-sys-secondary);
+    --tide-wave-3: var(--md-sys-primary);
+    --tide-wave-4: var(--md-sys-tertiary-container);
+    --tide-wave-5: var(--md-sys-tertiary);
+    --tide-ink: var(--md-sys-on-surface);
+    --tide-dim: var(--md-sys-on-surface-variant);
+    --tide-mute: var(--md-sys-on-surface-variant);
+    --tide-accent: var(--md-sys-primary);
+    --tide-companion: var(--md-sys-tertiary);
+    --tide-focus: var(--md-sys-primary);
+    --tide-cta-ink: var(--md-sys-on-primary);
+    --tide-cta: var(--md-sys-primary);
+    --tide-cta-end: var(--md-sys-primary);
+    --tide-chart-1: var(--md-sys-secondary);
+    --tide-chart-2: var(--md-sys-tertiary);
+    --tide-chart-3: var(--md-sys-primary);
+    --tide-chart-4: var(--md-sys-on-surface-variant);
+}
+
+[data-tide-shell] #appShell {
+    background: var(--tide-base);
+}
+
+/* The real pages keep their independent scroll containers. Reserve clearance at
+   their tail, never as old main padding which painted a hard dock boundary. */
+[data-tide-shell] #appShell > #app {
+    padding-block: 0;
+}
+
+[data-tide-shell] #app > .page {
+    scroll-padding-block-end: var(--tide-scroll-tail);
+}
+
+/* Today uses the header-height token inside its canvas. Wide secondary pages
+   start below the shared header rather than sliding underneath its controls. */
+@media (min-width: 861px) {
+    [data-tide-shell] #appShell > #app:has(> .page.active:not(#today)) {
+        padding-block-start: var(--tide-header-height);
+    }
+}
+
+[data-tide-shell] .tide-chrome {
+    position: absolute;
+    z-index: 219;
+    inset: 0 0 auto;
+    pointer-events: none;
+    padding-block-start: env(safe-area-inset-top);
+}
+
+[data-tide-shell] .tide-chrome__inner {
+    width: min(var(--tide-content-max), calc(100% - 2 * max(var(--tide-gutter), var(--tide-inline-safe))));
+    min-width: 0;
+    height: var(--tide-header-row);
+    margin-inline: auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+[data-tide-shell] .tide-chrome :is(.tide-chrome__brand, .tide-chrome__tools > button) {
+    pointer-events: auto;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: var(--tide-ink);
+    touch-action: manipulation;
+    transition: transform .3s var(--tide-ease), box-shadow .25s;
+    -webkit-tap-highlight-color: transparent;
+}
+
+[data-tide-shell] .tide-chrome .tide-chrome__brand {
+    font: 700 25px/1 Inter, Arial, sans-serif;
+    letter-spacing: -1.2px;
+    gap: 6px;
+    min-height: 44px;
+}
+
+[data-tide-shell] .tide-chrome__brand svg {
+    width: 31px;
+    height: auto;
+    color: var(--tide-accent);
+    flex: none;
+}
+
+[data-tide-shell] .tide-chrome__tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+[data-tide-shell] .tide-chrome .tide-chrome__tools > button {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+}
+
+[data-tide-shell] .tide-chrome__tools .theme-dot {
+    display: none;
+}
+
+[data-tide-shell] .tide-chrome__tools :is(svg, .material-symbols-rounded) {
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+    line-height: 1;
+}
+
+[data-tide-shell] .tide-chrome .tide-chrome__tools > .tide-chrome__mode {
+    background: var(--tide-mist);
+    border: 1px solid var(--tide-rim);
+    box-shadow: inset 0 1px 1px var(--tide-rim), var(--tide-shadow);
+    -webkit-backdrop-filter: blur(var(--tide-blur)) saturate(145%);
+    backdrop-filter: blur(var(--tide-blur)) saturate(145%);
+}
+
+[data-tide-shell] .tide-chrome__tools [data-tide-icon="sun"],
+[data-tide-shell][data-theme-mode="dark"] .tide-chrome__tools [data-tide-icon="moon"] {
+    display: none;
+}
+
+[data-tide-shell][data-theme-mode="dark"] .tide-chrome__tools [data-tide-icon="sun"] {
+    display: inline-block;
+}
+
+@media (prefers-color-scheme: dark) {
+    [data-tide-shell]:not([data-theme-mode="light"]) .tide-chrome__tools [data-tide-icon="moon"] {
+        display: none;
+    }
+
+    [data-tide-shell]:not([data-theme-mode="light"]) .tide-chrome__tools [data-tide-icon="sun"] {
+        display: inline-block;
+    }
+}
+
+[data-tide-shell] #appShell .md-nav-rail {
+    position: absolute;
+    z-index: 220;
+    inset: calc(env(safe-area-inset-top) + (var(--tide-header-row) - var(--tide-nav-size)) / 2) auto auto 50%;
+    transform: translateX(-50%);
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: stretch;
+    box-sizing: border-box;
+    margin: 0;
+    width: min(46vw, 474px);
+    height: var(--tide-nav-size);
+    min-height: var(--tide-nav-size);
+    padding: 5px;
+    border: 1px solid var(--tide-rim);
+    border-radius: 999px;
+    background: var(--tide-nav-bg);
+    color: var(--tide-ink);
+    box-shadow: inset 0 1px 1px var(--tide-rim), 0 12px 32px -9px var(--tide-shade), 0 3px 6px -3px var(--tide-shade);
+    -webkit-backdrop-filter: blur(var(--tide-blur)) saturate(145%);
+    backdrop-filter: blur(var(--tide-blur)) saturate(145%);
+    overflow: visible;
+    contain: layout;
+    isolation: isolate;
+}
+
+[data-tide-shell] #appShell .md-nav-rail .nav-item {
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    color: var(--tide-ink);
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    touch-action: manipulation;
+}
+
+[data-tide-shell] #appShell .md-nav-rail .nav-item.active {
+    color: var(--tide-nav-active-ink);
+}
+
+[data-tide-shell] #appShell .md-nav-rail .nav-content {
+    height: 100%;
+    flex-direction: row;
+    gap: 6px;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+[data-tide-shell] #appShell .md-nav-rail .nav-content :is(svg, .material-symbols-rounded) {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    display: inline-grid;
+    place-items: center;
+    font-size: 18px;
+    line-height: 1;
+    font-variation-settings: 'FILL' 0, 'wght' 400;
+    color: inherit;
+    background: transparent !important;
+    view-transition-name: none;
+}
+
+[data-tide-shell] #appShell .md-nav-rail .nav-item small {
+    width: auto;
+    min-width: 0;
+    color: inherit;
+    font-size: 14px;
+    font-weight: 550;
+    font-variant-numeric: normal;
+    line-height: 1.2;
+}
+
+[data-tide-shell] #appShell .md-nav-rail .nav-item.active small {
+    font-weight: 650;
+}
+
+[data-tide-shell] #appShell .md-nav-rail .nav-item .ripple {
+    display: none;
+}
+
+[data-tide-shell] #appShell .v7-bottom-nav__indicator {
+    position: absolute;
+    z-index: 0;
+    inset: 5px auto 5px 5px;
+    box-sizing: border-box;
+    width: calc((100% - 10px) / 5);
+    border: 0;
+    border-radius: 999px;
+    background: var(--tide-nav-active);
+    box-shadow: 0 2px 10px var(--tide-shade), inset 0 0 0 1px var(--tide-rim);
+    transform: translateX(calc(var(--v7-nav-index, 0) * 100%));
+    transition: transform .48s var(--tide-ease), box-shadow .25s;
+    pointer-events: none;
+}
+
+[data-tide-shell] #appShell .v7-bottom-nav__indicator::before {
+    display: none;
+}
+
+[data-tide-shell] #appShell .v7-bottom-nav__indicator[data-v7-interacting="true"] {
+    box-shadow: 0 2px 12px var(--tide-shade), inset 0 0 0 1px var(--tide-line);
+}
+
+[data-tide-shell] #quickRecordFab {
+    position: fixed;
+    z-index: 221;
+    inset: auto max(calc(12px + env(safe-area-inset-right)), calc((100% - var(--tide-content-max)) / 2 - 88px)) calc(26px + env(safe-area-inset-bottom)) auto;
+    width: var(--tide-fab-size);
+    height: var(--tide-fab-size);
+    min-width: 0;
+    min-height: 0;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: linear-gradient(120deg, var(--tide-cta), var(--tide-cta-end));
+    color: var(--tide-cta-ink);
+    box-shadow: 0 6px 20px var(--tide-shade), inset 0 1px 1px var(--tide-rim);
+    display: none !important;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+    transition: transform .3s var(--tide-ease), box-shadow .25s;
+}
+
+[data-tide-shell] #quickRecordFab[aria-hidden="false"] {
+    display: inline-flex !important;
+}
+
+[data-tide-shell] #quickRecordFab :is(svg, .material-symbols-rounded) {
+    width: 28px;
+    height: 28px;
+    font-size: 28px;
+    line-height: 1;
+    color: inherit;
+}
+
+[data-tide-shell] #appShell .md-nav-rail .nav-item:focus-visible,
+[data-tide-shell] .tide-chrome :is(button):focus-visible,
+[data-tide-shell] #quickRecordFab:focus-visible {
+    outline: 3px solid var(--tide-focus);
+    outline-offset: 3px;
+}
+
+[data-tide-shell] #appShell .md-nav-rail .nav-item:focus-visible {
+    outline-offset: -3px;
+}
+
+[data-tide-shell] .tide-chrome button:active,
+[data-tide-shell] #quickRecordFab:active {
+    transform: scale(.966);
+}
+
+@media (hover: hover) {
+    [data-tide-shell] #quickRecordFab:hover {
+        box-shadow: 0 9px 24px var(--tide-shade), inset 0 1px 1px var(--tide-rim);
+    }
+}
+
+[data-tide-shell][data-v7-keyboard="visible"] #appShell .md-nav-rail,
+[data-tide-shell] body.v7-secondary-open:has(.v7-secondary-surface[aria-modal="true"]:not(.hidden, [aria-hidden="true"])) .tide-chrome,
+[data-tide-shell] body:has(#workout.active.tide-workout .tw-live:not([hidden])) .tide-chrome {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+}
+
+[data-tide-shell][data-v7-keyboard="visible"] #quickRecordFab,
+[data-tide-shell][data-v7-records-diet="true"] #quickRecordFab,
+[data-tide-shell][data-active-page="ai-coach"] #quickRecordFab,
+[data-tide-shell][data-active-page="profile"] #quickRecordFab,
+[data-tide-shell] body.v7-secondary-open:has(.v7-secondary-surface[aria-modal="true"]:not(.hidden, [aria-hidden="true"])) #quickRecordFab,
+[data-tide-shell] body:has(#workout.active.tide-workout .tw-live:not([hidden])) #quickRecordFab {
+    display: none !important;
+}
+
+@media (max-width: 860px) {
+    :root[data-tide-shell] {
+        --tide-header-row: 66px;
+        --tide-content-max: 620px;
+        --tide-gutter: clamp(20px, 5vw, 44px);
+        --tide-nav-size: 66px;
+        --tide-dock-clearance: calc(var(--tide-dock-offset) + var(--tide-nav-size));
+        --tide-scroll-tail: calc(118px + env(safe-area-inset-bottom));
+    }
+
+    [data-tide-shell]:is([data-active-page]:not([data-active-page="today"]), :not([data-active-page])[data-v7-active-page]:not([data-v7-active-page="today"]))
+        .tide-chrome__inner > :is(.tide-chrome__brand, .tide-chrome__tools) {
+        display: none;
+    }
+
+    [data-tide-shell] #app > :where(.page:not(#today, #ai-coach)) {
+        padding-block-end: var(--tide-scroll-tail);
+    }
+
+    [data-tide-shell] #appShell > #app::after {
+        content: '';
+        position: fixed;
+        z-index: 190;
+        pointer-events: none;
+        inset: auto 0 0;
+        height: calc(107px + env(safe-area-inset-bottom));
+        background: linear-gradient(transparent, var(--tide-base) 90%);
+        mask-image: linear-gradient(transparent, black 50%);
+        -webkit-backdrop-filter: blur(6px);
+        backdrop-filter: blur(6px);
+    }
+
+    [data-tide-shell][data-v7-keyboard="visible"] #appShell > #app::after,
+    [data-tide-shell] body.v7-secondary-open #appShell > #app::after,
+    [data-tide-shell] body:has(#workout.active.tide-workout .tw-live:not([hidden])) #appShell > #app::after {
+        content: none;
+    }
+
+    [data-tide-shell] .tide-chrome .tide-chrome__brand {
+        font-size: 22px;
+        gap: 4px;
+    }
+
+    [data-tide-shell] .tide-chrome__brand svg {
+        width: 28px;
+    }
+
+    [data-tide-shell] #appShell .md-nav-rail {
+        inset: auto auto var(--tide-dock-offset) calc((100% - var(--tide-dock-width)) / 2);
+        width: calc(var(--tide-dock-width) - var(--tide-fab-size) - var(--tide-fab-gap));
+        transform: none;
+        box-shadow: 0 9px 30px var(--tide-shade), 0 1px 6px var(--tide-shade), inset 0 1px 2px var(--tide-rim);
+        -webkit-backdrop-filter: blur(var(--tide-blur)) saturate(165%);
+        backdrop-filter: blur(var(--tide-blur)) saturate(165%);
+    }
+
+    [data-tide-shell]:is([data-v7-active-page="ai-coach"], [data-active-page="ai-coach"]) #appShell .md-nav-rail {
+        width: var(--tide-dock-width);
+    }
+
+    [data-tide-shell] #appShell .md-nav-rail .nav-content {
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    [data-tide-shell] #appShell .md-nav-rail .nav-content :is(svg, .material-symbols-rounded) {
+        width: 22px;
+        height: 22px;
+        font-size: 22px;
+    }
+
+    [data-tide-shell] #appShell .md-nav-rail .nav-item small {
+        font-size: 11px;
+        font-weight: 520;
+    }
+
+    [data-tide-shell] #appShell .md-nav-rail .nav-item.active small {
+        font-weight: 650;
+    }
+
+    [data-tide-shell] #quickRecordFab {
+        inset: auto calc((100% - var(--tide-dock-width)) / 2) calc(var(--tide-dock-offset) + (var(--tide-nav-size) - var(--tide-fab-size)) / 2) auto;
+    }
+}
+
+@media (max-width: 640px) {
+    :root[data-tide-shell] {
+        --tide-short: clamp(0px, calc(37px - 5svh), 3px);
+        --tide-header-row: calc(66px - 3 * var(--tide-short));
+    }
+
+    [data-tide-shell] .tide-chrome__tools {
+        gap: 7px;
+    }
+
+    [data-tide-shell] .tide-chrome .tide-chrome__tools > button {
+        width: 36px;
+        height: 36px;
+    }
+}
+
+@media (max-width: 360px) {
+    :root[data-tide-shell] {
+        --tide-gutter: 16px;
+        --tide-fab-size: 51px;
+        --tide-fab-gap: 7px;
+        --tide-dock-width: calc(100% - 20px - 2 * var(--tide-inline-safe));
+    }
+}
+
+[data-tide-shell][data-v7-effects="economy"] #appShell :is(.md-nav-rail, .tide-chrome__mode, #app::after) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-tide-shell] #appShell .md-nav-rail,
+    [data-tide-shell] #appShell .v7-bottom-nav__indicator,
+    [data-tide-shell] .tide-chrome button,
+    [data-tide-shell] #quickRecordFab {
+        transition: none;
+    }
+}

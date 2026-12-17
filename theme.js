@@ -2,6 +2,7 @@
 const theme = {
     KEY: 'rehab_pro_theme_cfg',
     presets: {
+        tide: '#43674d',
         blue: '#0061a4',
         purple: '#7B4F9D',
         green: '#386a20',
@@ -11,7 +12,7 @@ const theme = {
         orange: '#9a4600'
     },
     seedMap: { blue: '', purple: 'purple', green: 'green', amber: 'amber', rose: 'rose', teal: 'teal', orange: '' },
-    cfg: { mode: 'blue', seed: '#0061a4', colorMode: 'auto' },
+    cfg: { mode: 'tide', seed: '#43674d', colorMode: 'auto' },
 
     init() {
         const saved = localStorage.getItem(this.KEY);
@@ -34,6 +35,12 @@ const theme = {
         this.apply(this.cfg.seed);
         this.syncUI();
         this._syncDot();
+    },
+
+    toggleTideColorMode() {
+        const mode = this.cfg.colorMode || 'auto';
+        const dark = mode === 'dark' || (mode === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+        this.setMode(dark ? 'light' : 'dark');
     },
 
     applyColorMode(colorMode) {
@@ -129,6 +136,10 @@ const theme = {
             '--theme-seed': seed
         };
         const run = () => {
+            const root = document.documentElement;
+            if (this.cfg.mode === 'tide') delete root.dataset.tidePreset;
+            else root.dataset.tidePreset = 'legacy';
+            document.querySelector('.tide-chrome__mode')?.setAttribute('aria-label', dark ? '切换浅色主题' : '切换深色主题');
             if (themeName) {
                 document.documentElement.setAttribute('data-theme', themeName);
             } else {

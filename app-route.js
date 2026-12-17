@@ -88,6 +88,7 @@
         async apply(route, options = {}) {
             const d = window.data;
             if (!window.ui || !d) return;
+            if (window.closeTidePlanStudioBeforeRouting && !await window.closeTidePlanStudioBeforeRouting()) return false;
             const intentToken = options.intentToken ?? this.beginNavigation();
             const navigationToken = window.ui.beginNavigation?.();
             const next = route || parseHash(window.location.hash);

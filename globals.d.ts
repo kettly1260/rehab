@@ -26,6 +26,9 @@ declare const acpProtocolPure: any;
 declare const acpClient: any;
 
 interface Window {
+  resolveAssetUrl?: (path: string) => string;
+  closeTidePlanStudioBeforeRouting?: () => Promise<boolean>;
+  appRoute?: { apply(route: { page: string; routineView?: string }): Promise<boolean | undefined> };
   data: any;
   ai: any;
   sync: any;
@@ -86,7 +89,6 @@ interface Window {
   dataPlanAi: any;
   dataPlanUi: any;
   planAiPure: any;
-  planWeekly: any;
   debugTools: any;
   aiDebug: any;
   backupRingPure: any;

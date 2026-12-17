@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="rehab-v7-shell" data-v7-effects="balanced">
+<html lang="zh-CN" class="rehab-v7-shell" data-v7-effects="balanced" data-tide-shell>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -462,6 +462,20 @@
 
     <div id="globalTrainingBar" class="global-training-bar hidden"><span></span></div>
     <div id="appShell" class="app-shell-v6" hidden>
+    <header class="tide-chrome">
+        <div class="tide-chrome__inner">
+            <button type="button" class="tide-chrome__brand" onclick="ui.tab('today')" aria-label="Rehab 今日">
+                <svg viewBox="0 0 38 36" width="36" height="36" fill="currentColor" aria-hidden="true">
+                    <path d="M1 26 11 7C13 3 16 2 20 2h11a5 5 0 0 1 4.4 7.4L32 16H21l3.3-6h-4.4L9.6 29A5 5 0 0 1 1 26Z"/>
+                    <path d="M13 28c4-8 7-10 13-10h5l-1.9 3.6c-1 2-3 3-5.6 3H23l6.4 9.2H22c-2 0-3.3-.9-4.4-2.4l-2.5-3.6-3.3 6H10Z" opacity=".7"/>
+                </svg><span>Rehab</span>
+            </button>
+            <div class="tide-chrome__tools">
+                <button type="button" class="tide-chrome__appearance theme-trigger" onclick="theme.openSheet()" aria-label="主题与材质" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="palette" aria-hidden="true"><path d="M20.7 9C18.8 2 10 1 5 5.7 0 10.5 2.8 20.9 10.9 21.4c2.7.2 3.9-1.4 2.8-3.2-1.4-2.4-.2-4.1 2.2-4.1h2.2Q22 14 20.7 9ZM7.6 9h.1m3.7-2.3h.1m4.4 1.9h.1M7 14h.1"/></svg></button>
+                <button type="button" class="tide-chrome__mode" onclick="theme.toggleTideColorMode()" aria-label="切换深色主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="moon" aria-hidden="true"><path d="M21 14A9.2 9.2 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="sun" aria-hidden="true"><path d="M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M19 5l-1.4 1.4M6.4 17.6 5 19"/></svg></button>
+            </div>
+        </div>
+    </header>
     <main id="app">
         <!-- Workout -->
         <section id="workout" class="page" aria-labelledby="workoutPageTitle">
@@ -627,53 +641,30 @@
         <!-- Today page -->
         <section id="today" class="page active" aria-labelledby="todayPageTitle">
             <h1 id="todayPageTitle" class="visually-hidden">今日</h1>
-            <header class="md-top-app-bar today-v6-appbar">
-                <div class="bar-leading"><div class="today-v6-greet"><span class="today-v6-greet-line"></span><span class="today-v6-greet-sub"></span></div></div>
-                <div class="bar-trailing"><div id="syncStatus" class="md-chip"><span class="material-symbols-rounded" style="font-size:14px">cloud_off</span> &#26412;&#22320;</div></div>
-            </header>
-            <div id="todayOverview"></div>
-            <div id="todayPlanStatus"></div>
-            <div id="todayTimeline"></div>
-            <div id="todayActivityLog"></div>
-            <div id="todayAiCard"></div>
+            <div id="syncStatus" class="visually-hidden" role="status"></div>
+            <div id="todayTideRoot">
+                <p class="tide-today-loading" role="status">正在加载今日概览…</p>
+                <noscript>需要启用 JavaScript 才能使用 Rehab；你的本地记录没有被修改。</noscript>
+            </div>
         </section>
 
         <!-- Records page -->
         <section id="records" class="page" aria-labelledby="recordsPageTitle">
             <h1 id="recordsPageTitle" class="visually-hidden">记录</h1>
-            <header class="md-top-app-bar">
-                <div class="bar-leading"><span class="material-symbols-rounded app-icon">monitoring</span><span class="app-title">&#35760;&#24405;</span></div>
-            </header>
-            <div id="recordsOverview"></div>
-            <div id="recordsContent"></div>
+            <div id="recordsTideRoot"><p role="status">正在加载记录…</p></div>
         </section>
 
         <!-- AI coach page -->
         <section id="ai-coach" class="page ai-coach-page" aria-labelledby="aiCoachPageTitle">
             <h1 id="aiCoachPageTitle" class="visually-hidden">教练</h1>
-            <header class="md-top-app-bar">
-                <div class="bar-leading"><span class="material-symbols-rounded app-icon">psychology</span><span class="app-title">&#25945;&#32451;</span></div>
-                <div class="bar-trailing"></div>
-            </header>
             <div id="aiCoachContent"></div>
         </section>
 
         <!-- Profile page -->
         <section id="profile" class="page" aria-labelledby="profilePageTitle">
             <h1 id="profilePageTitle" class="visually-hidden">我的</h1>
-            <header class="md-top-app-bar">
-                <div class="bar-leading"><span class="material-symbols-rounded app-icon">person</span><span class="app-title" data-i18n="nav.profile">&#25105;&#30340;</span></div>
-                <button class="theme-trigger"
-                        onclick="theme.openSheet()"
-                        aria-label="&#20010;&#24615;&#21270;"
-                        aria-haspopup="dialog">
-                    <span class="material-symbols-rounded">palette</span>
-                    <span class="theme-dot" aria-hidden="true"></span>
-                </button>
-            </header>
-            <div id="profileOverview"></div>
-            <div id="profileContent"></div>
-            <div id="profileSettings" class="hidden">
+            <div id="profileTideRoot"><p role="status">正在加载档案和设置…</p></div>
+            <template id="profileSettingsTemplates">
                 <div class="md-card sync-card" data-settings="ai">
                     <div class="ai-card-header"><span class="material-symbols-rounded">psychology</span><strong>连接与语音</strong><span id="aiStatus" class="ai-status ai-off">&#26410;&#37197;&#32622;</span></div>
                     <button class="ai-provider-summary" type="button" onclick="window.aiProviderManager?.open()">
@@ -842,7 +833,7 @@
                         <div id="syncPwaHealth" class="sync-detail-status sync-pwa-health"></div>
                     </div>
                 </div>
-            </div>
+            </template>
         </section>
         <section id="aiProviderManager" class="ai-provider-manager hidden" aria-hidden="true" aria-label="AI &#20379;&#24212;&#21830;&#31649;&#29702;">
             <header class="ai-provider-manager-bar">
@@ -866,12 +857,12 @@
     <button type="button"
             id="quickRecordFab"
             class="v7-fab-quick-record"
-            onclick="window.quickRecord?.open()"
+            onclick="window.quickRecord?.open(this)"
             aria-label="快捷记录"
             aria-haspopup="dialog"
             aria-expanded="false"
             aria-controls="quickRecordSheet">
-        <span class="material-symbols-rounded">add</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="plus" aria-hidden="true"><path d="M12 3v18M3 12h18"/></svg>
     </button>
 
     <!-- Quick Record Bottom Sheet Modal -->
@@ -909,21 +900,21 @@
         </div>
     </div>
 
-    <nav class="md-nav-rail">
+    <nav class="md-nav-rail" aria-label="主导航">
         <button class="nav-item active" onclick="ui.tab('today', this)">
-            <span class="nav-content"><span class="material-symbols-rounded">today</span><small>&#20170;&#26085;</small></span>
+            <span class="nav-content"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="home" aria-hidden="true"><path d="M3 10 10.4 3.7Q12 2.5 13.6 3.7L21 10v8a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z M9 16h6"/></svg><small>&#20170;&#26085;</small></span>
         </button>
         <button class="nav-item" onclick="ui.tab('workout', this)">
-            <span class="nav-content"><span class="material-symbols-rounded">exercise</span><small>&#35757;&#32451;</small></span>
+            <span class="nav-content"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="dumbbell" aria-hidden="true"><path d="m6 18 12-12M3 14l7 7M14 3l7 7M2 17l5 5M17 2l5 5M5 12l7 7M12 5l7 7"/></svg><small>&#35757;&#32451;</small></span>
         </button>
         <button class="nav-item" onclick="ui.tab('records', this)">
-            <span class="nav-content"><span class="material-symbols-rounded">monitoring</span><small>&#35760;&#24405;</small></span>
+            <span class="nav-content"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="bars" aria-hidden="true"><path d="M4 20V10M12 20V4M20 20v-7"/></svg><small>&#35760;&#24405;</small></span>
         </button>
         <button class="nav-item" onclick="ui.tab('ai-coach', this)">
-            <span class="nav-content"><span class="material-symbols-rounded">psychology</span><small>教练</small></span>
+            <span class="nav-content"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="spark" aria-hidden="true"><path d="M10 3c.9 6.2 2.3 7.6 8 9-5.7 1.4-7.1 2.8-8 9-1-6.2-2.4-7.6-8-9 5.6-1.4 7-2.8 8-9ZM19 2v5m-2.5-2.5h5M19 17v4m-2-2h4"/></svg><small>AI 教练</small></span>
         </button>
         <button class="nav-item" onclick="ui.tab('profile', this)">
-            <span class="nav-content"><span class="material-symbols-rounded">person</span><small>&#25105;&#30340;</small></span>
+            <span class="nav-content"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="user" aria-hidden="true"><path d="M16.2 7a4.2 4.2 0 1 1-8.4 0 4.2 4.2 0 1 1 8.4 0ZM4 21a8 7 0 0 1 16 0Z"/></svg><small>&#25105;&#30340;</small></span>
         </button>
     </nav>
     </div>
@@ -1039,16 +1030,6 @@
                 <button class="icon-btn" onclick="data.closePlanFeedback?.()" type="button"><span class="material-symbols-rounded">close</span></button>
             </div>
             <div class="md-modal-body" id="planFeedbackSheetBody"></div>
-        </div>
-    </div>
-    <div id="planWeeklySheet" class="md-modal md-modal-sheet hidden" aria-hidden="true">
-        <div class="md-modal-backdrop" onclick="planWeekly.close?.()"></div>
-        <div class="md-modal-card md-modal-sheet-card">
-            <div class="md-modal-head">
-                <strong>近期计划</strong>
-                <button class="icon-btn" onclick="planWeekly.close?.()" type="button"><span class="material-symbols-rounded">close</span></button>
-            </div>
-            <div class="md-modal-body" id="planWeeklySheetBody"></div>
         </div>
     </div>
     <div id="planAiSheet" class="md-modal md-modal-sheet hidden" aria-hidden="true">
@@ -1270,7 +1251,8 @@
                     <span class="material-symbols-rounded">palette</span> &#20027;&#39064;&#39068;&#33394;
                 </div>
                 <div class="theme-actions">
-                    <button class="theme-swatch theme-blue active" data-theme="blue" aria-pressed="true" onclick="theme.setPreset('blue')" aria-label="&#34013;&#33394;&#20027;&#39064;"></button>
+                    <button class="theme-swatch theme-tide active" data-theme="tide" aria-pressed="true" onclick="theme.setPreset('tide')" aria-label="潮汐鼠尾草主题"></button>
+                    <button class="theme-swatch theme-blue" data-theme="blue" aria-pressed="false" onclick="theme.setPreset('blue')" aria-label="&#34013;&#33394;&#20027;&#39064;"></button>
                     <button class="theme-swatch theme-purple" data-theme="purple" aria-pressed="false" onclick="theme.setPreset('purple')" aria-label="&#32043;&#33394;&#20027;&#39064;"></button>
                     <button class="theme-swatch theme-green" data-theme="green" aria-pressed="false" onclick="theme.setPreset('green')" aria-label="&#32511;&#33394;&#20027;&#39064;"></button>
                     <button class="theme-swatch theme-orange" data-theme="orange" aria-pressed="false" onclick="theme.setPreset('orange')" aria-label="&#27225;&#33394;&#20027;&#39064;"></button>
@@ -1330,10 +1312,10 @@
     </div>
     <script type="text/plain" id="rehab-app-main">
         const PAGE_DEPS = {
-            workout: ['voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','workout-readiness','strength-form','weekly-plan','action-history','plan-chains','plan-progression','plan-store','plan-feedback','plan-cooldown','plan-auto-adjust','plan-weekly','plan-equipment','plan-ui','workout-system','workout-pip','workout-core','workout-cardio-pure','workout-cardio','workout-engine','workout-tab-lock','workout-state','swipe-actions','training-dose-pure','training-catalog-pure','training-migration-pure','training-compiler-pure','training-ui','training-runtime','routine-plan','routine-library','workout-wakelock','workout-media-session','ai-store','ai-profile','ai-reasoning-pure','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
+            workout: ['voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','workout-readiness','strength-form','weekly-plan','action-history','plan-chains','plan-progression','plan-store','plan-feedback','plan-cooldown','plan-auto-adjust','plan-equipment','plan-ui','workout-system','workout-pip','workout-core','workout-cardio-pure','workout-cardio','workout-engine','workout-tab-lock','workout-state','swipe-actions','training-dose-pure','training-catalog-pure','training-migration-pure','training-compiler-pure','training-ui','training-runtime','routine-plan','routine-library','workout-wakelock','workout-media-session','ai-store','ai-profile','ai-reasoning-pure','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
             'ai-coach': ['lib/virtual-core.umd','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-evidence-ui','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings','search-settings','ai-provider-manager','ai-pricing','ai-templates','advice-template-manager','advice-rules','plan-analytics','advice-panel','coach-context','advice-attachments','advice-render','advice-prompt','advice-stream-renderer','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','plan-chains','plan-progression','plan-store','plan-ai-pure','plan-ai'],
             profile: ['data-ui-state','voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','credential-fields','weekly-plan','backup','sync-ui','sync-adapters','sync','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','health-profile','goal-plan','report-version-pure','weekly-summary','plan-chains','plan-progression','plan-store','plan-equipment','plan-ui','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-evidence-ui','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings','search-settings','ai-provider-manager'],
-            records: ['data-ui-state','history-view','report-version-pure','weekly-summary','search-evidence-ui','health-diet','health-weight','health-profile','health-exercise','goal-plan','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','food-ai-normalizer-pure','food-evidence-pure','food-evidence','food-log','pr-tracker','volume-heatmap','action-history','report-metrics-pure','report-panel','plan-chains','plan-progression','plan-store','plan-weekly','plan-ui','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
+            records: ['data-ui-state','history-view','report-version-pure','weekly-summary','search-evidence-ui','health-diet','health-weight','health-profile','health-exercise','goal-plan','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','food-ai-normalizer-pure','food-evidence-pure','food-evidence','food-log','pr-tracker','volume-heatmap','action-history','report-metrics-pure','report-panel','plan-chains','plan-progression','plan-store','plan-ui','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
             today: ['history-view', 'today-view-core']
         };
         const CSS_DEPS = {
@@ -1414,10 +1396,9 @@
             'plan-feedback': ['plan-store'],
             'plan-cooldown': ['plan-store','plan-feedback'],
             'plan-auto-adjust': ['plan-store','plan-feedback','plan-cooldown','storage/prescription-revision','ai-api'],
-            'plan-weekly': ['plan-store'],
             'plan-equipment': ['plan-store'],
             'plan-ai': ['plan-store','storage/prescription-revision','ai-api','search-settings','ai-task-settings','plan-ai-pure','search-evidence-ui','routine-plan'],
-            'plan-ui': ['plan-store','plan-feedback','plan-cooldown','plan-weekly','plan-equipment','routine-plan'],
+            'plan-ui': ['plan-store','plan-feedback','plan-cooldown','plan-equipment','routine-plan'],
             'debug-tools': [],
             'debug-ai': [],
             'debug-plan-ai': []
@@ -1893,6 +1874,7 @@
                 return true;
             },
             async tab(id, el) {
+                if (window.closeTidePlanStudioBeforeRouting && !await window.closeTidePlanStudioBeforeRouting()) return false;
                 const routeToken = window.appRoute?.beginNavigation?.();
                 const navigationToken = this.beginNavigation();
                 if (id === 'today') window.navStack?.resetToRoot?.();
@@ -1980,7 +1962,7 @@
             } catch (e) {
                 errorBus?.report?.('v7.bootstrap', e);
                 console.error('[v7] app shell bootstrap failed', e);
-                if (!window.quickRecord?.open) window.dataViews?.enableTodayLegacyFallback?.();
+                window.dataViews?.showTodayLoadFailure?.();
             }
             window.addEventListener('scroll', () => {
                 document.querySelector('.md-top-app-bar')?.classList.toggle('scrolled', window.scrollY > 8);

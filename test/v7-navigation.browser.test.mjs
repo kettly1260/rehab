@@ -87,7 +87,7 @@ async function geometry(page, themeTarget = {}) {
             animation instanceof window.CSSTransition && (animation.pending || animation.playState === 'running')
         );
         if (transitioning) return false;
-        const icons = [...document.querySelectorAll('.v7-bottom-nav .material-symbols-rounded')];
+        const icons = [...document.querySelectorAll('.v7-bottom-nav .nav-content > svg[data-tide-icon]')];
         const labels = [...document.querySelectorAll('.v7-bottom-nav small')];
         const navStyle = getComputedStyle(nav);
         const indicatorStyle = getComputedStyle(indicator);
@@ -112,13 +112,28 @@ async function geometry(page, themeTarget = {}) {
     return sample;
 }
 
-test('V7 bottom navigation matches compact reference geometry and interaction states', async () => {
+test('Tide dock matches frozen mobile geometry and preserves navigation interaction states', async () => {
     await mkdir(evidenceRoot, { recursive: true });
     const http = await startServer();
     const pw = loadPlaywright();
     const { browser } = await launchAuditBrowser(pw.chromium);
     try {
         const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+        const prototype = await context.newPage();
+        await prototype.goto(`${http.base}/docs/rehab-today-tide/index.html`, { waitUntil: 'load' });
+        await prototype.waitForFunction(() => !!getComputedStyle(document.documentElement).getPropertyValue('--nav-bg').trim());
+        const reference = await prototype.evaluate(() => {
+            const nav = document.querySelector('#bar nav')?.getBoundingClientRect();
+            const lens = document.getElementById('navLens')?.getBoundingClientRect();
+            if (!nav || !lens) return null;
+            return {
+                x: nav.x, width: nav.width, height: nav.height, bottom: innerHeight - nav.bottom,
+                lensWidth: lens.width, lensHeight: lens.height, recordsX: lens.x + 2 * lens.width
+            };
+        });
+        assert.ok(reference);
+        await prototype.close();
+
         const page = await context.newPage();
         const errors = [];
         page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
@@ -129,15 +144,14 @@ test('V7 bottom navigation matches compact reference geometry and interaction st
 
         const initial = await geometry(page);
         assert.ok(initial);
-        assert.ok(initial.nav.x >= 17 && initial.nav.x <= 19, `nav x=${initial.nav.x}`);
-        assert.ok(initial.nav.width >= 352 && initial.nav.width <= 356, `nav width=${initial.nav.width}`);
-        assert.ok(initial.nav.height >= 70 && initial.nav.height <= 76, `nav height=${initial.nav.height}`);
-        assert.ok(initial.nav.bottom >= 4 && initial.nav.bottom <= 12, `nav bottom=${initial.nav.bottom}`);
-        assert.ok(initial.indicator.width >= 58 && initial.indicator.width <= 66, `indicator width=${initial.indicator.width}`);
-        assert.ok(initial.indicator.height >= 60 && initial.indicator.height <= 66, `indicator height=${initial.indicator.height}`);
+        for (const axis of ['x', 'width', 'height', 'bottom']) {
+            assert.ok(Math.abs(initial.nav[axis] - reference[axis]) < 1.2, `nav ${axis}=${initial.nav[axis]}, expected ${reference[axis]}`);
+        }
+        assert.ok(Math.abs(initial.indicator.width - reference.lensWidth) < 1.2, `indicator width=${initial.indicator.width}`);
+        assert.ok(Math.abs(initial.indicator.height - reference.lensHeight) < 1.2, `indicator height=${initial.indicator.height}`);
         assert.ok(initial.iconDisplays.every((display) => display !== 'none'), `icons must be visible, got ${JSON.stringify(initial.iconDisplays)}`);
         assert.equal(initial.iconDisplays.length, 5);
-        assert.deepEqual(initial.labels, ['今日', '训练', '记录', '教练', '我的']);
+        assert.deepEqual(initial.labels, ['今日', '训练', '记录', 'AI 教练', '我的']);
 
         await page.evaluate(() => {
             const runtime = (/** @type {any} */ (window)).rehabV7;
@@ -148,7 +162,7 @@ test('V7 bottom navigation matches compact reference geometry and interaction st
 
         await page.evaluate(() => (/** @type {any} */ (window)).rehabV7.bottomNavigation.update('records'));
         const recordsPosition = await geometry(page);
-        assert.ok(recordsPosition.indicator.x >= 158 && recordsPosition.indicator.x <= 164, `records indicator x=${recordsPosition.indicator.x}`);
+        assert.ok(Math.abs(recordsPosition.indicator.x - reference.recordsX) < 1.2, `records indicator x=${recordsPosition.indicator.x}, expected ${reference.recordsX}`);
         await page.evaluate(() => (/** @type {any} */ (window)).rehabV7.bottomNavigation.update('today'));
 
         await page.evaluate(() => theme.setPreset('green'));

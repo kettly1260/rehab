@@ -394,8 +394,6 @@
 .plan-pref-grid,
 .plan-pref-switches,
 .plan-equipment-chips,
-.plan-weekly-list,
-.plan-weekly-detail,
 .plan-queue-list,
 .plan-ai-preview-items,
 .plan-ai-chip-row {
@@ -462,7 +460,6 @@
 
 .plan-section-head,
 .plan-task-row,
-.plan-weekly-task,
 .plan-cooldown-actions {
     display: flex;
     align-items: center;
@@ -491,8 +488,7 @@
     font-weight: 800;
 }
 
-.plan-task-row,
-.plan-weekly-task {
+.plan-task-row {
     position: relative;
     min-height: 56px;
     border: 1px solid transparent;
@@ -507,29 +503,24 @@
         box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-emphasized);
 }
 
-.plan-task-row:active,
-.plan-weekly-task:active {
+.plan-task-row:active {
     transform: scale(.985);
 }
 
-.plan-task-row.is-current,
-.plan-weekly-task.is-current {
+.plan-task-row.is-current {
     border-color: color-mix(in srgb, var(--md-sys-primary) 30%, var(--md-sys-outline-variant));
     background: color-mix(in srgb, var(--md-sys-primary-container) 62%, var(--md-sys-surface-container-lowest));
 }
 
-.plan-task-row.is-done,
-.plan-weekly-task.is-done {
+.plan-task-row.is-done {
     background: color-mix(in srgb, var(--md-sys-secondary-container) 42%, var(--md-sys-surface-container-lowest));
 }
 
-.plan-task-row.is-skipped,
-.plan-weekly-task.is-skipped {
+.plan-task-row.is-skipped {
     opacity: .72;
 }
 
-.plan-task-main,
-.plan-weekly-task-main {
+.plan-task-main {
     flex: 1;
     min-width: 0;
     min-height: 44px;
@@ -596,22 +587,18 @@
     font-size: 15px;
 }
 
-.plan-task-row.is-current .plan-task-title em,
-.plan-weekly-task.is-current .plan-weekly-task-main small {
+.plan-task-row.is-current .plan-task-title em {
     background: var(--md-sys-primary);
     color: var(--md-sys-on-primary);
 }
 
-.plan-task-row.is-done .plan-task-title em,
-.plan-weekly-task.is-done .plan-weekly-task-main small {
+.plan-task-row.is-done .plan-task-title em {
     background: var(--md-sys-secondary-container);
     color: var(--md-sys-on-secondary-container);
 }
 
 .plan-task-body strong,
 .plan-task-body small,
-.plan-weekly-task-main strong,
-.plan-weekly-task-main small,
 .plan-current-block strong,
 .plan-current-block small {
     overflow: hidden;
@@ -620,7 +607,6 @@
 }
 
 .plan-task-body small,
-.plan-weekly-task-main small,
 .plan-current-block small {
     color: var(--md-sys-on-surface-variant);
 }
@@ -636,7 +622,6 @@
 }
 
 .plan-task-actions .md-icon-btn,
-.plan-weekly-task > .md-icon-btn,
 .plan-ai-preview-item > .md-icon-btn,
 .plan-ai-preview-plan-head > .md-icon-btn {
     position: relative;
@@ -658,7 +643,6 @@
 }
 
 .plan-task-actions .md-icon-btn::after,
-.plan-weekly-task > .md-icon-btn::after,
 .plan-ai-preview-item > .md-icon-btn::after,
 .plan-ai-preview-plan-head > .md-icon-btn::after {
     content: '';
@@ -671,28 +655,24 @@
 }
 
 .plan-task-actions .md-icon-btn:hover::after,
-.plan-weekly-task > .md-icon-btn:hover::after,
 .plan-ai-preview-item > .md-icon-btn:hover::after,
 .plan-ai-preview-plan-head > .md-icon-btn:hover::after {
     opacity: var(--md-state-hover);
 }
 
 .plan-task-actions .md-icon-btn:active,
-.plan-weekly-task > .md-icon-btn:active,
 .plan-ai-preview-item > .md-icon-btn:active,
 .plan-ai-preview-plan-head > .md-icon-btn:active {
     transform: scale(.92);
 }
 
 .plan-task-actions .md-icon-btn:active::after,
-.plan-weekly-task > .md-icon-btn:active::after,
 .plan-ai-preview-item > .md-icon-btn:active::after,
 .plan-ai-preview-plan-head > .md-icon-btn:active::after {
     opacity: var(--md-state-press);
 }
 
 .plan-task-actions .material-symbols-rounded,
-.plan-weekly-task > .md-icon-btn .material-symbols-rounded,
 .plan-ai-preview-item > .md-icon-btn .material-symbols-rounded,
 .plan-ai-preview-plan-head > .md-icon-btn .material-symbols-rounded {
     position: relative;

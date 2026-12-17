@@ -68,7 +68,7 @@ function loadPlaywright() {
     return createRequire(path.join(root, 'package.json'))('playwright');
 }
 
-test('V7 Workout keeps a running session across route unmount and rebuilds the visible UI', async () => {
+test('Tide Workout keeps a running session across route unmount with one production view', async () => {
     await mkdir(evidenceRoot, { recursive: true });
     const http = await startServer();
     const pw = loadPlaywright();
@@ -79,7 +79,7 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
         const errors = [];
         page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
         await page.goto(`${http.base}/index.html#/workout`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-        await page.waitForFunction(() => document.querySelector('#workout.v7-feature-workout') && window.rehabV7?.lifecycle?.activeId === 'workout', null, { timeout: 45000 });
+        await page.waitForFunction(() => document.querySelector('#workout.tide-workout') && window.rehabV7?.lifecycle?.activeId === 'workout', null, { timeout: 45000 });
 
         const visual = await page.evaluate(() => {
             const timer = document.querySelector('#workout .timer-panel');
@@ -89,10 +89,11 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
                 state: document.querySelector('#workout')?.dataset.v7WorkoutState,
                 timerBackdrop: timer ? getComputedStyle(timer).backdropFilter : '',
                 listBackdrop: list ? getComputedStyle(list).backdropFilter : '',
-                liquidControls: document.querySelectorAll('#workout .v7-workout-primary-cta[data-v7-liquid]').length,
-                pipVisible: !document.getElementById('pipBtn')?.classList.contains('hidden'),
+                liquidControls: document.querySelectorAll('#workout #playBtn[data-v7-liquid]').length,
+                pipCount: document.querySelectorAll('#workout .tw-live #pipBtn').length,
+                retiredTrees: document.querySelectorAll('#workout .mode-tabs,#workout .v7-workout-idle-shell,#workout #workoutPlanCard').length,
                 recoveryEntry: !!document.querySelector('#actionPhase option[value="cooldown"]'),
-                emptyStatus: document.querySelector('#workout .v7-workout-readiness-main b')?.textContent?.trim() || '',
+                emptyStatus: document.querySelector('#workout .tw-top [data-tw="prepare"] span:not(.material-symbols-rounded)')?.textContent?.trim() || '',
                 emptyCta: document.querySelector('#playBtn .fab-label')?.textContent?.trim() || '',
                 overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth
             };
@@ -102,15 +103,17 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
         assert.equal(visual.timerBackdrop, 'none');
         assert.equal(visual.listBackdrop, 'none');
         assert.equal(visual.liquidControls, 1);
-        assert.equal(visual.pipVisible, true);
+        assert.equal(visual.pipCount, 1);
+        assert.equal(visual.retiredTrees, 0);
         assert.equal(visual.recoveryEntry, true);
-        assert.equal(visual.emptyStatus, '数据不足');
+        assert.match(visual.emptyStatus, /数据不足/);
         assert.equal(visual.emptyCta, '添加训练动作');
         assert.ok(visual.overflow <= 1);
 
         await page.evaluate(() => {
             theme.setPreset('green');
             theme.setMode('light');
+            window.data.db.workoutDrafts = [];
             window.data.db.actions = [
                 { id: 'v7-idle-1', name: '深蹲', phase: 'main', nature: 'training', sets: 3, reps: 8, work: 5, repRest: 0, actionRest: 45, groupRest: 0, isAlt: false, libOnly: false, deleted: false, updatedAt: Date.now() },
                 { id: 'v7-idle-2', name: '坐姿划船', phase: 'main', nature: 'training', sets: 3, reps: 10, work: 5, repRest: 0, actionRest: 45, groupRest: 0, isAlt: false, libOnly: false, deleted: false, updatedAt: Date.now() + 1 },
@@ -119,7 +122,7 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
             window.data.render('workout');
             window.dispatchEvent(new CustomEvent('workout:state', { detail: { status: 'idle' } }));
         });
-        await page.waitForFunction(() => document.querySelectorAll('#workout .v7-workout-plan-row').length === 3, null, { timeout: 10000 });
+        await page.waitForFunction(() => document.querySelectorAll('#workout #currentActionList .tu-item-card').length === 3, null, { timeout: 10000 });
         await page.evaluate(() => {
             const root = document.getElementById('workout');
             if (root) root.scrollTop = 0;
@@ -127,9 +130,9 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
         await page.waitForTimeout(300);
         const idleVisual = await page.evaluate(() => {
             const root = document.getElementById('workout');
-            const readiness = document.querySelector('#workout .v7-workout-readiness-card');
-            const plan = document.querySelector('#workout .v7-workout-plan-card');
-            const strip = document.querySelector('#workout .v7-workout-session-strip');
+            const readiness = document.querySelector('#workout .tw-top [data-tw="prepare"]');
+            const plan = document.querySelector('#workout .tw-queue');
+            const strip = document.querySelector('#workout .tw-queue [data-tw="resume"]');
             const play = document.getElementById('playBtn');
             const nav = document.querySelector('.md-nav-rail.v7-bottom-nav');
             const timer = document.querySelector('#workout .timer-panel');
@@ -143,30 +146,28 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
                 strip: rect(strip),
                 play: playRect,
                 nav: navRect,
-                timerDisplay: timer ? getComputedStyle(timer).display : '',
-                modeLabels: [...document.querySelectorAll('#workout .v7-workout-mode-tabs button')].map((button) => button.textContent?.trim()),
-                filterLabels: [...document.querySelectorAll('#workout .v7-workout-filter-chips button')].map((button) => button.textContent?.trim()),
-                planRows: document.querySelectorAll('#workout .v7-workout-plan-row').length,
+                timerVisible: !!timer?.getClientRects().length,
+                modeLabels: [...document.querySelectorAll('#workout .tw-modes button')].map((button) => button.textContent?.trim()),
+                planRows: document.querySelectorAll('#workout #currentActionList .tu-item-card:not([hidden])').length,
                 overlap: playRect && navRect ? Math.max(0, playRect.bottom - navRect.top) : 0,
                 overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth
             };
         });
         assert.equal(idleVisual.state, 'idle');
-        assert.equal(idleVisual.timerDisplay, 'none');
-        assert.equal(idleVisual.strip, null);
-        assert.deepEqual(idleVisual.modeLabels, ['计时训练', '有氧', '补录']);
-        assert.deepEqual(idleVisual.filterLabels, ['全部', '康复', '拉伸']);
+        assert.equal(idleVisual.timerVisible, false);
+        assert.equal(idleVisual.strip?.height, 0);
+        assert.deepEqual(idleVisual.modeLabels, ['全部', '力量', '康复', '有氧', '拉伸']);
         assert.equal(idleVisual.planRows, 3);
-        assert.ok(idleVisual.readiness?.height >= 128 && idleVisual.readiness?.height <= 142, `idle readiness height=${idleVisual.readiness?.height}`);
-        assert.ok(idleVisual.plan?.height >= 246 && idleVisual.plan?.height <= 258, `idle plan height=${idleVisual.plan?.height}`);
+        assert.ok(idleVisual.readiness?.height >= 44 && idleVisual.readiness?.height <= 50, `compact readiness height=${idleVisual.readiness?.height}`);
+        assert.ok(idleVisual.plan?.top >= idleVisual.play?.bottom, 'queue must start below hero controls');
         assert.ok(idleVisual.overlap <= 1, `idle play/nav overlap=${idleVisual.overlap}`);
         assert.ok(idleVisual.overflow <= 1);
         await page.screenshot({ path: path.join(evidenceRoot, 'workout-idle-390x844.png'), fullPage: false });
 
-        await page.locator('#workout .v7-workout-filter-chips button[data-v7-workout-filter="recovery"]').click();
-        await page.waitForFunction(() => document.querySelector('#workout .v7-workout-filter-chips button[data-v7-workout-filter="recovery"]')?.getAttribute('aria-pressed') === 'true');
-        await page.locator('#workout .v7-workout-filter-chips button[data-v7-workout-filter="all"]').click();
-        await page.waitForFunction(() => document.querySelector('#workout .v7-workout-filter-chips button[data-v7-workout-filter="all"]')?.getAttribute('aria-pressed') === 'true');
+        await page.locator('#workout .tw-modes button[data-tw-mode="recovery"]').click();
+        await page.waitForFunction(() => document.querySelector('#workout .tw-modes button[data-tw-mode="recovery"]')?.getAttribute('aria-pressed') === 'true');
+        await page.locator('#workout .tw-modes button[data-tw-mode="all"]').click();
+        await page.waitForFunction(() => document.querySelector('#workout .tw-modes button[data-tw-mode="all"]')?.getAttribute('aria-pressed') === 'true');
 
         await page.locator('#workout [data-v7-workout-editor-toggle]').click();
         await page.waitForSelector('[data-testid="training-task-shell"] [data-testid="training-action-picker"]');
@@ -204,6 +205,7 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
                 initBackGuard: () => {},
                 closePip: () => {}
             });
+            window.data.db.workoutDrafts = [];
             window.data.db.actions = [{
                 id: 'v7-browser-action',
                 name: 'V7 测试动作',
@@ -267,27 +269,24 @@ test('V7 Workout keeps a running session across route unmount and rebuilds the v
         assert.ok(returned.state === 'running' || returned.state === 'resting');
         assert.equal(returned.label, '暂停训练');
         assert.equal(returned.hotkeys, true);
-        await page.waitForTimeout(350);
-        const bottomClearance = await page.evaluate(() => {
-            const root = document.querySelector('#workout');
-            if (root) root.scrollTop = root.scrollHeight;
-            const controls = document.querySelector('#workout .workout-controls');
-            const candidates = [...document.querySelectorAll([
-                '#workout button',
-                '#workout input',
-                '#workout select',
-                '#workout textarea',
-                '#workout .list-item',
-                '#workout .v7-workout-surface'
-            ].join(','))].filter((element) => {
-                if (element.closest('.workout-controls')) return false;
-                const style = getComputedStyle(element);
-                return style.display !== 'none' && style.visibility !== 'hidden' && element.getClientRects().length > 0;
-            });
-            const lastBottom = candidates.reduce((bottom, element) => Math.max(bottom, element.getBoundingClientRect().bottom), 0);
-            return controls ? controls.getBoundingClientRect().top - lastBottom : 0;
+        await page.locator('#workout .tw-live #playBtn').click({ trial: true, timeout: 3000 });
+        const liveLayout = await page.evaluate(() => {
+            const live = document.querySelector('#workout .tw-live');
+            const controls = document.querySelector('#workout .tw-live-controls');
+            const footer = document.querySelector('#workout .tw-live-foot');
+            const play = document.getElementById('playBtn');
+            const button = play.getBoundingClientRect();
+            const picked = document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2);
+            return {
+                fixed: getComputedStyle(live).position === 'fixed',
+                hit: picked?.closest('button') === play,
+                hitTarget: picked ? [picked.tagName, picked.id, picked.className, button.toJSON()] : [button.toJSON()],
+                safeFooter: footer.getBoundingClientRect().top >= controls.getBoundingClientRect().bottom,
+                timers: document.querySelectorAll('#mainTime').length
+            };
         });
-        assert.ok(bottomClearance >= 8, `fixed workout controls cover the final interactive content: ${bottomClearance}px`);
+        const { hitTarget, ...geometry } = liveLayout;
+        assert.deepEqual(geometry, { fixed: true, hit: true, safeFooter: true, timers: 1 }, JSON.stringify(hitTarget));
         await page.screenshot({ path: path.join(evidenceRoot, 'workout-running-390x844.png'), fullPage: true });
 
         const finished = await page.evaluate(() => {

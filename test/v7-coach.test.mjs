@@ -91,6 +91,8 @@ test('Coach feature mount restores route bindings and cleans them on exit', asyn
     assert.equal(rendered, 1);
     assert.equal(root.dataset.v7Mounted, 'true');
     assert.equal(classes.has('v7-feature-coach'), true);
+    assert.equal(typeof cleanup, 'function', 'successful mount must return a cleanup function');
+    if (!cleanup) throw new Error('Coach failed to mount');
     cleanup();
     assert.ok(unbound >= 1);
     assert.equal(rendererDestroyed, 1);

@@ -1,7 +1,7 @@
 /**
  * Quick Record FAB and Bottom Sheet Controller
  * Manages the floating action button and the quick record action sheet
- * for Today and Records pages.
+ * for Today and Records pages, or the real action picker on Workout.
  * @param {{ host?: any, documentRef?: any, events?: any }} [options]
  */
 export function createQuickRecordController(options = {}) {
@@ -13,6 +13,12 @@ export function createQuickRecordController(options = {}) {
     let isOpen = false;
     let isBusy = false;
     let lastActiveElement = null;
+    let focusFrame = 0;
+
+    function routePage() {
+        const root = documentRef.documentElement;
+        return root.dataset.v7ActivePage || root.dataset.activePage || 'today';
+    }
 
     function ensureElements() {
         if (!sheetEl) sheetEl = documentRef.getElementById('quickRecordSheet');
@@ -22,7 +28,7 @@ export function createQuickRecordController(options = {}) {
 
     function updateFabVisibility(activePage) {
         if (!ensureElements()) return;
-        const page = activePage || documentRef.documentElement.dataset.v7ActivePage || documentRef.documentElement.dataset.activePage || 'today';
+        const page = activePage || routePage();
         const recordsEl = documentRef.getElementById('records');
         const rawHash = String(host.location?.hash || '');
         const isRecordsDiet = page === 'records' && (
@@ -33,20 +39,78 @@ export function createQuickRecordController(options = {}) {
             if (isRecordsDiet) documentRef.documentElement.dataset.v7RecordsDiet = 'true';
             else delete documentRef.documentElement.dataset.v7RecordsDiet;
         }
-        const shouldShow = page === 'today' || (page === 'records' && !isRecordsDiet);
+        const addsWorkout = page === 'workout';
+        const shouldShow = addsWorkout || page === 'today' || (page === 'records' && !isRecordsDiet);
         fabEl.classList.toggle('is-visible', shouldShow);
         fabEl.setAttribute('aria-hidden', shouldShow ? 'false' : 'true');
-        if (!shouldShow && isOpen) {
-            closeInternal({ restoreFocus: false, popNav: true });
+        fabEl.setAttribute('aria-label', addsWorkout ? '添加训练动作' : '快捷记录');
+        if (addsWorkout) fabEl.removeAttribute('aria-controls');
+        else fabEl.setAttribute('aria-controls', 'quickRecordSheet');
+        if (addsWorkout && isOpen) closeInternal({ restoreFocus: false, popNav: true });
+        if (!shouldShow) {
+            cancelFocusRestore();
+            if (isOpen) closeInternal({ restoreFocus: false, popNav: true });
         }
     }
 
-    function open() {
+    function canRestoreFocus(element) {
+        if (!element || element === documentRef.body || element === documentRef.documentElement ||
+            (element.ownerDocument && element.ownerDocument !== documentRef) ||
+            element.isConnected === false || typeof element.focus !== 'function' || element.disabled ||
+            element.closest?.('[hidden], [inert], [aria-hidden="true"]') ||
+            (element.getClientRects && !element.getClientRects().length)) return false;
+        return typeof element.tabIndex !== 'number' || element.tabIndex >= 0 ||
+            element.hasAttribute?.('tabindex') || element.isContentEditable;
+    }
+
+    function cancelFocusRestore() {
+        if (focusFrame) host.cancelAnimationFrame?.(focusFrame);
+        focusFrame = 0;
+    }
+
+    function restoreCloseFocus(previous) {
+        cancelFocusRestore();
+        const target = previous?.isConnected === false ? fabEl : (previous || fabEl);
+        const dismissedFocus = documentRef.activeElement;
+        const page = () => documentRef.documentElement?.dataset?.v7ActivePage || documentRef.documentElement?.dataset?.activePage;
+        const dismissPage = page();
+        let remainingFrames = 2;
+        function restore() {
+            focusFrame = 0;
+            if (isOpen || page() !== dismissPage || target?.isConnected === false) return;
+            const active = documentRef.activeElement;
+            if (active && active !== dismissedFocus && active !== target && active !== documentRef.body &&
+                active !== documentRef.documentElement && !sheetEl?.contains?.(active)) return;
+            // The secondary-surface controller releases the FAB after its
+            // next paint. Never focus a still-hidden control or another sheet.
+            if (documentRef.body?.classList?.contains('v7-secondary-open')) {
+                if (remainingFrames-- > 0 && host.requestAnimationFrame) focusFrame = host.requestAnimationFrame(restore);
+                return;
+            }
+            if (canRestoreFocus(target)) {
+                try { target.focus({ preventScroll: true }); } catch {}
+            }
+        }
+        restore();
+    }
+
+    /** @param {HTMLElement|null} [trigger] */
+    function open(trigger = null) {
         if (isBusy || isOpen) return;
         if (!ensureElements()) return;
+        if (routePage() === 'workout') {
+            if (host.CustomEvent) host.dispatchEvent?.(new host.CustomEvent('workout:open-adder', {
+                cancelable: true,
+                detail: { trigger: fabEl }
+            }));
+            return;
+        }
+        cancelFocusRestore();
         isBusy = true;
         isOpen = true;
-        lastActiveElement = documentRef.activeElement;
+        // Mobile taps don't always focus their button before the click event.
+        const previous = documentRef.activeElement;
+        lastActiveElement = canRestoreFocus(trigger) ? trigger : canRestoreFocus(previous) ? previous : fabEl;
 
         fabEl.setAttribute('aria-expanded', 'true');
         sheetEl.classList.remove('hidden');
@@ -80,9 +144,7 @@ export function createQuickRecordController(options = {}) {
         if (popNav && host.navStack?.popType) {
             try { host.navStack.popType('sheet', 'quick-record'); } catch {}
         }
-        if (restoreFocus && lastActiveElement && typeof lastActiveElement.focus === 'function') {
-            try { lastActiveElement.focus(); } catch {}
-        }
+        if (restoreFocus) restoreCloseFocus(lastActiveElement);
         lastActiveElement = null;
     }
 
@@ -161,6 +223,7 @@ export function createQuickRecordController(options = {}) {
         updateVisibility: updateFabVisibility,
         isOpen: () => isOpen,
         dispose() {
+            cancelFocusRestore();
             documentRef.removeEventListener('keydown', onKeyDown);
             host.removeEventListener?.('rehab:subroute', onRouteSync);
             host.removeEventListener?.('hashchange', onRouteSync);

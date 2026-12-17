@@ -160,47 +160,20 @@ test('does not open plan modal after leaving Today', async () => {
     assert.equal(h.openCalls, 0);
 });
 
-test('FIND-07: openPlanWeeklySheet loads plan-weekly without silent no-op', async () => {
+test('FIND-07: the weekly compatibility entry is registered without eager loading', () => {
     const h = createGateContext();
-    let weeklyOpenCalls = 0;
-    h.context.window.planWeekly = null;
-    const originalLoad = h.context.window.loadAppScript;
-    h.context.window.loadAppScript = async (name) => {
-        h.loadLog.push(name);
-        if (name === 'plan-weekly' || name === 'plan-ui') {
-            h.context.window.planWeekly = {
-                open(...args) {
-                    weeklyOpenCalls += 1;
-                    return { weekly: true, args };
-                }
-            };
-            return;
-        }
-        return originalLoad(name);
-    };
+    // The actual ESM fetch, fault and same-tab retry are covered by the browser gate.
     assert.equal(typeof h.data.openPlanWeeklySheet, 'function');
-    const result = await h.data.openPlanWeeklySheet();
-    assert.deepEqual(result, { weekly: true, args: [] });
-    assert.equal(weeklyOpenCalls, 1);
-    assert.ok(h.loadLog.some((n) => n === 'plan-weekly' || n === 'plan-ui'));
+    assert.deepEqual(h.loadLog, []);
 });
 
-test('FIND-07: openPlanWeeklySheet failure shows Chinese toast', async () => {
-    const h = createGateContext();
-    h.context.window.planWeekly = null;
-    h.context.window.loadAppScript = async () => {
-        throw new Error('network');
-    };
-    const result = await h.data.openPlanWeeklySheet();
-    assert.equal(result, undefined);
-    assert.ok(h.toasts.some((t) => /近期计划功能暂时未加载成功|计划/.test(t.msg)));
-});
-
-test('FIND-07: Today hard buttons do not use silent optional chaining', () => {
+test('FIND-07: Today buttons route through the plan feature owners', () => {
+    const today = read('src/features/today/view.js');
+    assert.match(today, /call\('openPlanWeeklySheet', \{ trigger: event\.currentTarget \}\)/);
+    assert.match(today, /call\('openPlanTodayAiSheet'\)/);
     const core = read('today-view-core.js');
     assert.match(core, /data\.openPlanWeeklySheet\(\)/);
     assert.match(core, /data\.openPlanTodayAiSheet\(\)/);
-    assert.doesNotMatch(core, /planWeekly\?\.open\?\.?\(/);
     assert.doesNotMatch(core, /openPlanTodayAiSheet\?\./);
 });
 

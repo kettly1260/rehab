@@ -82,7 +82,16 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
 
         // 1. Multi-viewport and basic navigation check
         for (const vp of viewports) {
-            const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, serviceWorkers: 'block' });
+            const mobileDock = vp.width <= 860;
+            const context = await browser.newContext({
+                viewport: { width: vp.width, height: vp.height }, serviceWorkers: 'block',
+                isMobile: mobileDock, hasTouch: mobileDock, colorScheme: 'light'
+            });
+            const prototype = await context.newPage();
+            await prototype.goto(`${http.base}/docs/rehab-today-tide/index.html`, { waitUntil: 'load' });
+            const frozen = await prototype.locator('#bar nav').boundingBox();
+            assert.ok(frozen, 'frozen Tide navigation must render');
+            await prototype.close();
             const page = await context.newPage();
             await page.goto(`${http.base}/index.html#/today`, { waitUntil: 'domcontentloaded', timeout: 60000 });
             await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'today', null, { timeout: 45000 });
@@ -90,12 +99,14 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
             const navInfo = await page.evaluate(() => {
                 const nav = document.querySelector('.md-nav-rail.v7-bottom-nav');
                 const items = [...document.querySelectorAll('.v7-bottom-nav .nav-item')];
-                const icons = [...document.querySelectorAll('.v7-bottom-nav .material-symbols-rounded')];
+                const icons = [...document.querySelectorAll('.v7-bottom-nav .nav-content > svg[data-tide-icon]')];
                 const labels = [...document.querySelectorAll('.v7-bottom-nav small')];
                 const rect = nav ? nav.getBoundingClientRect() : null;
                 return {
                     height: rect?.height || 0,
                     width: rect?.width || 0,
+                    railCount: document.querySelectorAll('.md-nav-rail').length,
+                    fabCount: document.querySelectorAll('#quickRecordFab').length,
                     itemCount: items.length,
                     iconDisplays: icons.map(i => getComputedStyle(i).display),
                     labels: labels.map(l => l.textContent?.trim() || ''),
@@ -107,17 +118,22 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
             });
 
             assert.equal(navInfo.itemCount, 5, `Must have 5 nav items in ${vp.name}`);
-            assert.ok(navInfo.height >= 70 && navInfo.height <= 76, `Nav height must be ~72px, got ${navInfo.height} in ${vp.name}`);
+            assert.equal(navInfo.railCount, 1);
+            assert.equal(navInfo.fabCount, 1);
+            assert.ok(Math.abs(navInfo.height - frozen.height) < 1.2 && Math.abs(navInfo.width - frozen.width) < 1.2,
+                `Nav must match the frozen ${frozen.width}×${frozen.height} rail, got ${navInfo.width}×${navInfo.height} in ${vp.name}`);
+            assert.equal(navInfo.iconDisplays.length, 5);
             assert.ok(navInfo.iconDisplays.every(d => d !== 'none'), `All icons must be visible in ${vp.name}`);
-            assert.deepEqual(navInfo.labels, ['今日', '训练', '记录', '教练', '我的'], `Labels must match in ${vp.name}`);
-            assert.ok(navInfo.itemSizes.every(s => s.width >= 40 && s.height >= 48), `Touch target area must be large enough in ${vp.name}`);
+            assert.deepEqual(navInfo.labels, ['今日', '训练', '记录', 'AI 教练', '我的'], `Labels must match in ${vp.name}`);
+            assert.ok(navInfo.itemSizes.every(s => s.width >= 40 && s.height >= (mobileDock ? 48 : frozen.height - 12)),
+                `Navigation targets must retain the frozen hit area in ${vp.name}`);
 
             await page.screenshot({ path: path.join(evidenceRoot, `nav-${vp.name}.png`), fullPage: false });
             await context.close();
         }
 
         // 2. Main functional test on standard 390x844
-        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', isMobile: true, hasTouch: true });
         const page = await context.newPage();
         const errors = [];
         page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
@@ -141,14 +157,20 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         });
         assert.ok(fabToday);
         assert.ok(fabToday.display === 'flex' || fabToday.display === 'inline-flex', 'FAB must be visible on Today page');
-        assert.equal(fabToday.width, 56, 'FAB width must be 56px');
-        assert.equal(fabToday.height, 56, 'FAB height must be 56px');
+        assert.equal(fabToday.width, 58, 'FAB width must match the frozen 58px circle');
+        assert.equal(fabToday.height, 58, 'FAB height must match the frozen 58px circle');
         assert.equal(fabToday.ariaLabel, '快捷记录');
         assert.equal(fabToday.ariaHasPopup, 'dialog');
 
+        const enterTab = async (tab) => {
+            await page.locator(`.md-nav-rail [data-v7-page="${tab}"]`).tap();
+            await page.waitForFunction((id) => (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === id &&
+                document.documentElement.dataset.v7ActivePage === id &&
+                document.getElementById(id)?.classList.contains('active'), tab, { timeout: 12000 });
+        };
+
         // Check FAB visibility on Records page
-        await page.evaluate(() => (/** @type {any} */ (window)).ui.tab('records', document.querySelector('[data-v7-page="records"]')));
-        await page.waitForTimeout(300);
+        await enterTab('records');
         const fabRecords = await page.evaluate(() => {
             const fab = document.getElementById('quickRecordFab');
             return fab ? getComputedStyle(fab).display : null;
@@ -166,10 +188,22 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         await page.evaluate(() => (/** @type {any} */ (window)).data?.backToRecordsOverview?.());
         await page.waitForTimeout(200);
 
-        // Check FAB hidden on Workout, AI-coach, Profile pages
-        for (const tab of ['workout', 'ai-coach', 'profile']) {
-            await page.evaluate((t) => (/** @type {any} */ (window)).ui.tab(t, document.querySelector(`[data-v7-page="${t}"]`)), tab);
-            await page.waitForTimeout(300);
+        // The same FAB opens the real action picker on Workout, not the generic sheet.
+        await enterTab('workout');
+        const fab = page.locator('#quickRecordFab');
+        assert.equal(await fab.getAttribute('aria-label'), '添加训练动作');
+        await fab.tap();
+        const picker = page.getByTestId('training-action-picker');
+        await picker.waitFor({ state: 'visible' });
+        assert.equal(await picker.count(), 1);
+        assert.equal(await page.locator('#quickRecordSheet').isVisible(), false);
+        await page.getByTestId('training-task-shell').getByRole('button', { name: '关闭', exact: true }).tap();
+        await picker.waitFor({ state: 'detached' });
+        await page.waitForFunction(() => document.activeElement?.id === 'quickRecordFab', null, { timeout: 750 });
+
+        // Without a contextual action, AI-coach and Profile have no FAB.
+        for (const tab of ['ai-coach', 'profile']) {
+            await enterTab(tab);
             const fabHidden = await page.evaluate(() => {
                 const fab = document.getElementById('quickRecordFab');
                 return fab ? getComputedStyle(fab).display : null;
@@ -178,14 +212,13 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         }
 
         // Return to Today page
-        await page.evaluate(() => (/** @type {any} */ (window)).ui.tab('today', document.querySelector('[data-v7-page="today"]')));
-        await page.waitForTimeout(300);
+        await enterTab('today');
 
         // Verify no double circle on active bottom nav item, and primary launch button is a full pill
         const uiCheck = await page.evaluate(() => {
             const activeContent = document.querySelector('.v7-bottom-nav .nav-item.active .nav-content');
             const contentStyle = activeContent ? getComputedStyle(activeContent) : null;
-            const launchBtn = document.querySelector('#today .today-plan-empty .plan-actions .today-primary-launch');
+            const launchBtn = document.querySelector('#todayTideRoot [data-today-primary="true"]');
             const launchRect = launchBtn ? launchBtn.getBoundingClientRect() : null;
             return {
                 activeContentBg: contentStyle?.backgroundColor || '',
@@ -198,39 +231,28 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         assert.equal(uiCheck.activeContentShadow, 'none', 'Active nav-content must not have inset box-shadow');
         assert.ok(uiCheck.launchWidth >= 100 && uiCheck.launchWidth > uiCheck.launchHeight * 2, `Primary launch button must wrap text as a pill (width=${uiCheck.launchWidth}, height=${uiCheck.launchHeight})`);
 
-        // Verify Today Overview unified card default tab is status and switches smoothly with recovery
-        const initialOverviewTab = await page.evaluate(() => {
-            const card = document.querySelector('#todayOverview .today-readiness-card');
-            const statusPane = card?.querySelector('[data-overview-pane="status"]');
-            const recPane = card?.querySelector('[data-overview-pane="recovery"]');
-            return {
-                tab: card?.getAttribute('data-overview-tab'),
-                statusVisible: statusPane ? getComputedStyle(statusPane).display !== 'none' : false,
-                recHidden: recPane ? getComputedStyle(recPane).display === 'none' : false
-            };
+        // The Tide card projects one live pane: recovery by default, status for the
+        // frozen active-cut goal. Exercise both selectors without retaining hidden UI.
+        const overview = page.locator('#tideTodayOverview');
+        const recovery = page.locator('#todayTideRoot [data-overview="recovery"]');
+        const status = page.locator('#todayTideRoot [data-overview="status"]');
+        assert.equal(await recovery.getAttribute('aria-pressed'), 'true', 'Recovery is the no-goal default');
+        await page.evaluate(() => {
+            const data = (/** @type {any} */ (window)).data;
+            data.db.health.dietGoal = { goalType: 'loss', dailyCal: 2000 };
+            data.renderTodayPage();
         });
-        assert.equal(initialOverviewTab.tab, 'status', 'Overview card must default to status tab');
-        assert.equal(initialOverviewTab.statusVisible, true, 'Status pane must be visible by default');
-        assert.equal(initialOverviewTab.recHidden, true, 'Recovery pane must be hidden by default');
-
-        await page.click('#todayOverview [data-overview-tab="recovery"]');
-        await page.waitForTimeout(150);
-        const recoveryTabActive = await page.evaluate(() => {
-            const card = document.querySelector('#todayOverview .today-readiness-card');
-            const statusPane = card?.querySelector('[data-overview-pane="status"]');
-            const recPane = card?.querySelector('[data-overview-pane="recovery"]');
-            return {
-                tab: card?.getAttribute('data-overview-tab'),
-                statusHidden: statusPane ? getComputedStyle(statusPane).display === 'none' : false,
-                recVisible: recPane ? getComputedStyle(recPane).display !== 'none' : false
-            };
-        });
-        assert.equal(recoveryTabActive.tab, 'recovery', 'Overview card must switch to recovery tab');
-        assert.equal(recoveryTabActive.recVisible, true, 'Recovery pane must be visible');
-        assert.equal(recoveryTabActive.statusHidden, true, 'Status pane must be hidden');
-
-        await page.click('#todayOverview [data-overview-tab="status"]');
-        await page.waitForTimeout(150);
+        assert.equal(await status.getAttribute('aria-pressed'), 'true', 'An active cut goal defaults to status');
+        assert.equal(await recovery.getAttribute('aria-pressed'), 'false');
+        assert.match(await overview.innerText(), /目标\s*2,000\s*kcal/);
+        assert.doesNotMatch(await overview.innerText(), /恢复指数/);
+        await recovery.tap();
+        assert.equal(await recovery.getAttribute('aria-pressed'), 'true');
+        assert.equal(await status.getAttribute('aria-pressed'), 'false');
+        assert.match(await overview.innerText(), /恢复指数/);
+        assert.doesNotMatch(await overview.innerText(), /目标\s*2,000\s*kcal/);
+        await status.tap();
+        assert.equal(await status.getAttribute('aria-pressed'), 'true');
 
         // Screenshot: Today page with FAB
         await page.screenshot({ path: path.join(evidenceRoot, '01-today-page-with-fab.png'), fullPage: false });
@@ -435,12 +457,12 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
 
         // 6. Verify Homepage hierarchy & empty/populated trend card
         const hierarchyCheck = await page.evaluate(() => {
-            const emptyTrend = document.querySelector('.today-trend-compact');
-            const planPrimaryCta = document.querySelector('#todayPlanStatus .today-primary-launch');
-            const timelineTrailingCta = document.querySelector('#todayTimeline .today-primary-launch');
+            const trend = document.querySelector('#todayTideRoot .tide-today-chart');
+            const planPrimaryCta = document.querySelector('#todayTideRoot .tide-today-project [data-today-primary="true"]');
+            const timelineTrailingCta = document.querySelector('#todayTideRoot .tide-today-log [data-today-primary="true"]');
             const oldQuickSection = document.getElementById('todayQuickActions');
             return {
-                hasEmptyTrend: !!emptyTrend,
+                hasEmptyTrend: trend?.querySelectorAll('.tide-today-chart-track').length === 7 && !trend.querySelector('.tide-today-chart-track b'),
                 hasPlanCta: !!planPrimaryCta,
                 planCtaText: planPrimaryCta?.textContent?.trim() || '',
                 hasTimelineTrailingCta: !!timelineTrailingCta,

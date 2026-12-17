@@ -1,0 +1,247 @@
+// @ts-nocheck
+import assert from 'node:assert/strict';
+import { mkdir, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { launchAuditBrowser } from './helpers/browser-launch.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const evidence = path.join(root, '.tmp', 'tide-records');
+const origin = 'http://127.0.0.1:18068';
+const require = createRequire(new URL('../package.json', import.meta.url));
+const contentTypes = {
+    '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
+    '.woff2': 'font/woff2', '.png': 'image/png'
+};
+
+async function sandbox(browser, width, height) {
+    const context = await browser.newContext({
+        viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, serviceWorkers: 'block'
+    });
+    const blocked = [];
+    await context.route('**/*', async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin !== origin || request.method() !== 'GET') {
+            blocked.push(request.method() + ' ' + url.origin);
+            return route.abort('blockedbyclient');
+        }
+        const file = path.resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+        if (!file.startsWith(root + path.sep)) return route.abort('blockedbyclient');
+        try {
+            if (!(await stat(file)).isFile()) throw new Error('static file missing');
+            return route.fulfill({ path: file, contentType: contentTypes[path.extname(file)] || 'application/octet-stream' });
+        } catch {
+            return route.fulfill({ status: 404, body: 'Not found' });
+        }
+    });
+    const page = await context.newPage();
+    const errors = [];
+    const consoleErrors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => {
+        if (message.type() === 'error' && !/ERR_BLOCKED_BY_CLIENT/.test(message.text())) consoleErrors.push(message.text());
+    });
+    return { context, page, errors, consoleErrors, blocked };
+}
+
+async function ready(page, route = '/records') {
+    const url = origin + '/index.html#' + route;
+    if (page.url() === url) await page.reload({ waitUntil: 'domcontentloaded' });
+    else await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'records' &&
+        document.querySelector('#records')?.dataset.tideRecordsReady === 'true');
+}
+
+async function seed(page) {
+    return page.evaluate(() => {
+        const data = window.data;
+        const date = data.logicalDateKey();
+        const daysAgo = n => {
+            const day = data.dateFromKey(date);
+            day.setDate(day.getDate() - n);
+            return data.dateKey(day);
+        };
+        const previous = daysAgo(1);
+        const older = daysAgo(2);
+        const health = data.db.health;
+        health.weights = [
+            { id: 'tide-qa-weight1', date: older, weight: 71.8, updatedAt: 1 },
+            { id: 'tide-qa-weight2', date: previous, weight: 71.2, updatedAt: 2 },
+            { id: 'tide-qa-weight3', date, weight: 70.7, updatedAt: 3 }
+        ];
+        health.foodLogs = [
+            { id: 'tide-qa-food1', date: previous, meal: 'dinner', name: '昨天测试餐', grams: 100, cal: 340, pro: 20, carb: 39, fat: 11, updatedAt: 4 },
+            { id: 'tide-qa-food2', date, meal: 'lunch', name: '今日测试餐', grams: 110, cal: 521, pro: 33, carb: 55, fat: 9, updatedAt: 5 }
+        ];
+        health.exerciseLogs = [
+            { id: 'tide-qa-ex', date: previous, type: 'walk', minutes: 27, note: '历史步行', calories: 101, updatedAt: 6 }
+        ];
+        health.dietGoal = { goalType: 'loss', dailyCal: 1800 };
+        health.reports = [];
+        data.db.history = [{
+            id: 'tide-qa-h', dayKey: date, date: date + ' 09:30',
+            type: 'strength', duration: 900, sessionId: 'tide-qa-session',
+            actions: [{ name: '测试训练', sets: 3, reps: 8 }],
+            actualSets: [], updatedAt: 7
+        }];
+        data.renderRecordsPage();
+        return { date, previous };
+    });
+}
+
+const rootSelector = '#recordsTideRoot';
+const tabs = (page, key) => page.locator(rootSelector + ' [data-rc-view="' + key + '"]');
+const quick = (page, key) => page.locator(rootSelector + ' .tr-hero [data-rc-action="' + key + '"]');
+const hero = page => page.locator(rootSelector + ' .tr-hero');
+const dateInput = page => page.locator('#tideRecordsDate');
+
+async function hasText(locator, expected) {
+    await locator.filter({ hasText: expected }).first().waitFor({ state: 'visible' });
+}
+
+async function touchNav(page, key) {
+    await tabs(page, key).tap();
+    await page.waitForFunction(view => document.getElementById('tr-tab-' + view)?.getAttribute('aria-selected') === 'true', key);
+}
+
+const viewports = [[390, 844], [820, 1180], [1180, 820]];
+for (const [width, height] of viewports) {
+    test('Tide Records touch ' + width + '×' + height + ', one current view and real data', { timeout: 60000 }, async () => {
+        await mkdir(evidence, { recursive: true });
+        const { browser } = await launchAuditBrowser(require('playwright').chromium, {
+            args: ['--disable-background-networking', '--disable-component-update', '--disable-sync']
+        });
+        let ctx;
+        try {
+            ctx = await sandbox(browser, width, height);
+            const { page } = ctx;
+            await ready(page, width === 820 ? '/records/weight' : '/records');
+            const { date, previous } = await seed(page);
+            if (width === 820) {
+                assert.equal(await tabs(page, 'weight').getAttribute('aria-selected'), 'true');
+                await touchNav(page, 'overview');
+            }
+            await hasText(hero(page), '521 kcal');
+            assert.equal(await page.locator('#recordsTideRoot [role="tab"]').count(), 5);
+            assert.equal(await page.locator('#records #healthSwipeDeck, #records #recordsOverview, #records .record-tabs').count(), 0);
+            assert.equal(await page.locator('#quickRecordFab').count(), 1);
+            const geometry = await page.evaluate(() => {
+                const read = selector => document.querySelector(selector).getBoundingClientRect();
+                return {
+                    main: read('.tr-main').top, side: read('.tr-side').top, sideX: read('.tr-side').left,
+                    mainX: read('.tr-main').left, heroY: read('.tr-hero').bottom,
+                    overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth
+                };
+            });
+            assert.ok(geometry.overflow <= 1, 'document should not overflow horizontally');
+            assert.ok(geometry.heroY < 480, 'compact first screen, actual: ' + geometry.heroY);
+            if (width >= 900) {
+                assert.ok(Math.abs(geometry.main - geometry.side) <= 2);
+                assert.ok(geometry.sideX > geometry.mainX + 100);
+            } else {
+                assert.ok(geometry.side > geometry.main);
+            }
+            const filename = width + 'x' + height;
+            await page.screenshot({ path: path.join(evidence, 'overview-' + filename + '.png') });
+
+            await page.getByRole('button', { name: '前一天' }).tap();
+            await hasText(hero(page), '340 kcal');
+            assert.equal(await dateInput(page).inputValue(), previous);
+            await touchNav(page, 'diet');
+            await hasText(page.locator('.tr-main'), '昨天测试餐');
+            assert.equal(await page.getByText('今日测试餐', { exact: true }).count(), 0);
+            assert.match(page.url(), /#\/records\/diet$/);
+            if (width === 390) {
+                await page.screenshot({ path: path.join(evidence, 'diet-' + filename + '.png') });
+                await page.evaluate(() => history.back());
+                await page.locator('#tr-tab-overview[aria-selected="true"]').waitFor();
+                await page.waitForURL(/#\/records$/);
+                assert.equal(await dateInput(page).inputValue(), previous);
+            }
+            await touchNav(page, 'training');
+            await hasText(page.locator('.tr-main'), '历史步行');
+            await touchNav(page, 'calendar');
+            assert.equal(await page.locator('#recordsTideRoot .calendar-card').count(), 1);
+            await hasText(page.locator('#recordsTideRoot .day-detail-card'), previous);
+            await dateInput(page).fill(date);
+            await hasText(page.locator('#recordsTideRoot .day-detail-card'), date);
+
+            await touchNav(page, 'weight');
+            await hasText(hero(page), '70.70');
+            const trendWrap = page.locator('#weightTrendChartWrap');
+            await page.waitForFunction(() => document.getElementById('weightTrendChartWrap')?._b === true);
+            assert.ok(await trendWrap.locator('path').count() > 0);
+            assert.equal(await trendWrap.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
+            const still = await page.evaluate(async () => {
+                const before = document.getElementById('weightTrendChartWrap');
+                const render = window.data.renderWeightTrendCard;
+                let builds = 0;
+                try {
+                    window.data.renderWeightTrendCard = function () { builds++; return render.call(this); };
+                    for (let i = 0; i < 6; i++) window.data.renderRecordsPage();
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    return { same: before === document.getElementById('weightTrendChartWrap'), builds };
+                } finally { window.data.renderWeightTrendCard = render; }
+            });
+            assert.deepEqual(still, { same: true, builds: 0 });
+
+            const reportBtn = page.locator('.tr-header [data-rc-action="report"]');
+            await reportBtn.tap();
+            const sheet = page.locator('#weightReportSheet');
+            await sheet.waitFor({ state: 'visible' });
+            await page.getByRole('button', { name: '月报', exact: true }).tap();
+            assert.equal(await page.locator('#weightReportPeriodInput').getAttribute('type'), 'month');
+            if (width === 390) {
+                await sheet.getByRole('button', { name: '生成离线复盘' }).tap();
+                await sheet.locator('.weight-report-current').waitFor({ state: 'visible' });
+                assert.match(await sheet.locator('.weight-report-current').innerText(), /离线规则/);
+            }
+            await sheet.getByRole('button', { name: '关闭' }).tap();
+            await sheet.waitFor({ state: 'hidden' });
+            if (width === 390) {
+                const archive = page.locator('#recordsTideRoot [data-rc-report]').first();
+                await archive.tap();
+                await sheet.locator('.weight-report-current').waitFor({ state: 'visible' });
+                assert.match(await sheet.locator('.weight-report-current').innerText(), /月报/);
+                await sheet.getByRole('button', { name: '关闭' }).tap();
+            }
+
+            if (width === 390) {
+                await page.getByRole('button', { name: '前一天' }).tap();
+                await hasText(hero(page), '71.20');
+                await quick(page, 'add-weight').tap();
+                const form = page.locator('#weightModal');
+                await form.waitFor({ state: 'visible' });
+                assert.equal(await page.locator('#modalWeightDate').inputValue(), previous);
+                assert.equal(await page.locator('#modalWeightDate').getAttribute('type'), 'date');
+                await page.locator('#modalWeightValue').fill('69.8');
+                await page.locator('#modalWeightNote').fill('Tide 触屏记录闭环');
+                await form.locator('button[onclick="data.addWeight()"]').tap();
+                await form.waitFor({ state: 'hidden' });
+                await hasText(hero(page), '69.80');
+                await page.evaluate(() => window.data._pendingPersistPromise);
+                await ready(page, '/records/weight');
+                assert.equal(await dateInput(page).inputValue(), date);
+                await page.getByRole('button', { name: '前一天' }).tap();
+                await hasText(hero(page), '69.80');
+                assert.equal(await page.evaluate(expected => window.data.db.health.weights.some(row =>
+                    row.date === expected && row.weight === 69.8 && row.note === 'Tide 触屏记录闭环' && !row.deleted), previous), true);
+            }
+            await page.evaluate(() => { window.__tideRecordsChart = document.getElementById('weightTrendChartWrap'); });
+            await page.locator('.nav-item[data-v7-page="today"]').tap();
+            await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today');
+            assert.equal(await page.evaluate(() => window.__tideRecordsChart?._b === true), false);
+            assert.equal(await page.locator('#recordsTideRoot > *').count(), 0);
+            assert.deepEqual(ctx.errors, []);
+            assert.deepEqual(ctx.consoleErrors, []);
+            assert.deepEqual(ctx.blocked.filter(request => !request.startsWith('GET ')), []);
+        } finally {
+            await ctx?.context.close();
+            await browser.close();
+        }
+    });
+}
