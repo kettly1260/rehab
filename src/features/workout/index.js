@@ -466,6 +466,11 @@ export const workoutFeature = Object.freeze({
         services?.workout?.bindHotkeys?.();
         host.workoutReadiness?.mount?.();
         paint();
+        // Keep the original controls in the Workout scroll container, not above it.
+        const chrome = root.closest('#appShell')?.querySelector(':scope > .tide-chrome');
+        const chromeNext = chrome?.nextSibling;
+        const chromeParent = chrome?.parentNode;
+        if (chrome) root.prepend(chrome);
 
         scope.listen(root, 'input', (event) => handleInput(event, view));
         scope.listen(root, 'click', (event) => handleClick(event, view, services?.workout || host.workout, paint), true);
@@ -537,6 +542,9 @@ export const workoutFeature = Object.freeze({
             if (!host.workout?._isFinishing) paint();
         });
         return () => {
+            if (chrome && chromeParent && chrome.parentNode === root) {
+                chromeParent.insertBefore(chrome, chromeNext?.parentNode === chromeParent ? chromeNext : null);
+            }
             disposePlanFeedback();
             view.dismissInfo?.();
             view.dialWanted = false;

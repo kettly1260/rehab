@@ -178,6 +178,22 @@ for (const [width, height] of dims) {
             for (const name of ['dualAction', 'heroBeforeQueue', 'noOverflow', 'noLegacyTree', 'singleClock', 'canvasFits', 'waveIsDecoration']) {
                 assert.equal(visual[name], true, name);
             }
+            const scrollProof = await workout.evaluate((el) => {
+                const chrome = el.querySelector(':scope > .tide-chrome');
+                const dock = document.querySelector('.md-nav-rail');
+                const y = node => node?.getBoundingClientRect().top;
+                const start = el.scrollTop;
+                const top = y(chrome);
+                const dockTop = y(dock);
+                el.scrollTop = start + 160;
+                const moved = el.scrollTop - start;
+                const result = { moved, headerTravel: top - y(chrome), dockTravel: dockTop - y(dock) };
+                el.scrollTop = start;
+                return result;
+            });
+            assert.ok(scrollProof.moved > 30);
+            assert.ok(Math.abs(scrollProof.headerTravel - scrollProof.moved) <= 1, 'Tide header follows the actual page scroll');
+            assert.equal(scrollProof.dockTravel, 0, 'Navigation stays in its original dock');
             await shot(page, width + 'x' + height + '-hub');
             await workout.locator('[data-tw-mode="strength"]').tap();
             assert.deepEqual(await cards.allTextContents(), ['测试动作甲']);
@@ -222,6 +238,8 @@ for (const [width, height] of dims) {
             await page.locator('.tw-minibar').waitFor({ state: 'visible' });
             assert.equal(await page.evaluate(() => window.__clockObservers), 0);
             await activate(page, 'today');
+            await page.locator('#appShell > .tide-chrome').waitFor({ state: 'attached' });
+            assert.equal(await page.locator('.tide-chrome').count(), 1, 'Restore the same header after leaving Workout');
             await page.waitForFunction(() => window.rehabV7.lifecycle.activeId === 'today');
             assert.equal(await page.evaluate(() => window.workout.isPaused && !window.workout._kbdBound), true);
             await page.locator('.tw-minibar').tap();
