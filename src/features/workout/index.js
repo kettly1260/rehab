@@ -368,7 +368,15 @@ export const workoutFeature = Object.freeze({
             enhanceWorkout(root, services, host);
         });
 
-        scope.listen(host, 'workout:state', (event) => enhanceWorkout(root, services, host, event?.detail || {}));
+        scope.listen(host, 'workout:state', (event) => {
+            const detail = event?.detail || {};
+            if (!FINISHED_STATUS_PATTERN.test(detail.status || '')) return enhanceWorkout(root, services, host, detail);
+            // The stop signal precedes settlement and journal cleanup in the same turn.
+            queueMicrotask(() => {
+                if (!scope.disposed && root.classList.contains('active') && !host.workout?.isPlaying && !host.workout?._isStarting
+                    && !host.cardio?.isRunning && !host.cardio?._isStarting) enhanceWorkout(root, services, host);
+            });
+        });
         scope.listen(host, 'training:draft-changed', () => {
             if (host?.workout?._isFinishing) return;
             enhanceWorkout(root, services, host);

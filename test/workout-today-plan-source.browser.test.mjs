@@ -340,11 +340,13 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
         await page.waitForFunction(() => !window.workout?.isPlaying && window.data.getTodayDailyPlans()[0].items[0].status === 'done',
             null, { timeout: 20_000 });
         await page.waitForSelector('#planFeedbackSheet:not(.hidden)', { timeout: 10000 });
+        const completeProgress = page.locator('#workout.active .v7-workout-plan-progress').getByText('计划进度 1 / 1', { exact: true });
+        // The underlying projection must settle without relying on the feedback click.
+        await completeProgress.waitFor({ timeout: 4_000 });
         await page.locator('#planFeedbackSheet button:has-text("跳过")').click();
         await page.waitForFunction(() => document.getElementById('planFeedbackSheet')?.classList.contains('hidden'), null, { timeout: 10000 });
 
-        // The idle preview is repainted separately from the completion receipt.
-        await page.locator('#workout.active .v7-workout-plan-progress').getByText('计划进度 1 / 1', { exact: true }).waitFor();
+        await completeProgress.waitFor({ timeout: 4_000 });
         const naturalFinish = await page.evaluate(({ planId, runId }) => ({
             sets: window.data.getTodayDailyPlans()[0].items[0].doneSets,
             cta: document.querySelector('#playBtn .fab-label')?.textContent?.trim(),
