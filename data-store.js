@@ -10,6 +10,7 @@
         _flushHooksBound: false,
         _persistTimer: null,
         _pendingPersistPromise: null,
+        _persisting: false,
         _resolvePersist: null,
         _rejectPersist: null,
         _dbDirty: false,
@@ -367,14 +368,15 @@
         _initHistoryApi() {
             const self = this;
             this.history = {
+                get store() { return self._storageMode === 'idb' ? window.storageCollections : null; },
                 append(record) {
                     if (!record || typeof record !== 'object') return;
                     if (!record.id) record.id = self.generateRecordId('history');
                     if (!record.updatedAt) record.updatedAt = Date.now();
                     if (typeof record.deleted !== 'boolean') record.deleted = false;
                     self.db.history.unshift(record);
-                    if (window.storageCollections) {
-                        window.storageCollections.append(record).catch(function (e) {
+                    if (this.store) {
+                        this.store.append(record).catch(function (e) {
                             console.warn('history.append store write failed', e);
                         });
                     }
@@ -383,8 +385,8 @@
                     if (!record || !record.id) return;
                     const idx = self.db.history.findIndex(function (r) { return r && r.id === record.id; });
                     if (idx >= 0) self.db.history[idx] = record;
-                    if (window.storageCollections) {
-                        window.storageCollections.update(record).catch(function (e) {
+                    if (this.store) {
+                        this.store.update(record).catch(function (e) {
                             console.warn('history.update store write failed', e);
                         });
                     }
@@ -394,8 +396,8 @@
                     if (!record || record.deleted) return false;
                     record.deleted = true;
                     record.updatedAt = Date.now();
-                    if (window.storageCollections) {
-                        window.storageCollections.update(record).catch(function (e) {
+                    if (this.store) {
+                        this.store.update(record).catch(function (e) {
                             console.warn('history.deleteById store write failed', e);
                         });
                     }
@@ -403,24 +405,24 @@
                 },
                 queryRecent(limit) {
                     limit = typeof limit === 'number' ? limit : 10;
-                    if (window.storageCollections) {
-                        return window.storageCollections.getPage(0, limit).catch(function () {
+                    if (this.store) {
+                        return this.store.getPage(0, limit).catch(function () {
                             return self.activeRecords(self.db.history).slice(0, limit);
                         });
                     }
                     return Promise.resolve(self.activeRecords(self.db.history).slice(0, limit));
                 },
                 getAll() {
-                    if (window.storageCollections) {
-                        return window.storageCollections.getAll().catch(function () {
+                    if (this.store) {
+                        return this.store.getAll().catch(function () {
                             return self.db.history || [];
                         });
                     }
                     return Promise.resolve(self.db.history || []);
                 },
                 count() {
-                    if (window.storageCollections) {
-                        return window.storageCollections.count().catch(function () {
+                    if (this.store) {
+                        return this.store.count().catch(function () {
                             return (self.db.history || []).length;
                         });
                     }
@@ -475,6 +477,7 @@
             const searchClient = window.adviceVirtualList?.createSearchWorkerClient?.({ workerUrl: 'advice-search.worker.js' }) || null;
 
             adviceApi = {
+                get store() { return self._storageMode === 'idb' ? window.adviceCollections : null; },
                 workingSet: self.db.health.aiAdviceChat || [],
                 mode: virtualStore?.mode || 'recent',
                 version: virtualStore?.version || 0,
@@ -525,8 +528,8 @@
                     self.db.health.aiAdviceChat = this.workingSet;
                     this._syncVirtualSnapshot(this.virtualStore?.upsertRecord?.(record));
                     this.searchClient?.add?.(record);
-                    if (window.adviceCollections) {
-                        window.adviceCollections.append(record).catch(function (e) {
+                    if (this.store) {
+                        this.store.append(record).catch(function (e) {
                             console.warn('advice.append store write failed', e);
                         });
                     }
@@ -539,8 +542,8 @@
                     self.db.health.aiAdviceChat = this.workingSet;
                     this._syncVirtualSnapshot(this.virtualStore?.upsertRecord?.(record));
                     this.searchClient?.update?.(record);
-                    if (window.adviceCollections) {
-                        window.adviceCollections.update(record).catch(function (e) {
+                    if (this.store) {
+                        this.store.update(record).catch(function (e) {
                             console.warn('advice.update store write failed', e);
                         });
                     }
@@ -552,8 +555,8 @@
                     record.updatedAt = Date.now();
                     this._syncVirtualSnapshot(this.virtualStore?.deleteId?.(id));
                     this.searchClient?.remove?.(id);
-                    if (window.adviceCollections) {
-                        window.adviceCollections.update(record).catch(function (e) {
+                    if (this.store) {
+                        this.store.update(record).catch(function (e) {
                             console.warn('advice.deleteById store write failed', e);
                         });
                     }
@@ -561,20 +564,20 @@
                 },
                 getRecent(limit) {
                     limit = typeof limit === 'number' ? limit : 50;
-                    if (window.adviceCollections) {
-                        return window.adviceCollections.getPage(0, limit).catch(function () {
+                    if (this.store) {
+                        return this.store.getPage(0, limit).catch(function () {
                             return self.activeRecords(adviceApi.workingSet).slice(-limit).reverse();
                         });
                     }
                     return Promise.resolve(self.activeRecords(this.workingSet).slice(-limit).reverse());
                 },
                 getPage(offset, limit) {
-                    if (window.adviceCollections) return window.adviceCollections.getPage(offset, limit);
+                    if (this.store) return this.store.getPage(offset, limit);
                     return Promise.resolve([]);
                 },
                 getAllIds() {
-                    if (window.adviceCollections?.getAllIds) {
-                        return window.adviceCollections.getAllIds().catch(function () {
+                    if (this.store?.getAllIds) {
+                        return this.store.getAllIds().catch(function () {
                             return self.activeRecords(adviceApi.workingSet).sort(function (a, b) { return adviceTimestamp(a) - adviceTimestamp(b); }).map(function (record) { return record.id; });
                         });
                     }
@@ -587,8 +590,8 @@
                     self.activeRecords(this.workingSet || []).forEach(function (record) { byId.set(record.id, record); });
                     const missing = requested.filter(function (id) { return !byId.has(id); });
                     const finish = function () { return requested.map(function (id) { return byId.get(id); }).filter(Boolean); };
-                    if (!missing.length || !window.adviceCollections?.getByIds) return Promise.resolve(finish());
-                    return window.adviceCollections.getByIds(missing).then(function (records) {
+                    if (!missing.length || !this.store?.getByIds) return Promise.resolve(finish());
+                    return this.store.getByIds(missing).then(function (records) {
                         self.activeRecords(records || []).forEach(function (record) { byId.set(record.id, record); });
                         return finish();
                     }).catch(function () { return finish(); });
@@ -597,14 +600,14 @@
                     return this.getByIds([id]).then(function (records) { return records[0] || null; });
                 },
                 getAll() {
-                    if (window.adviceCollections) {
-                        return window.adviceCollections.getAll().catch(function () { return adviceApi.workingSet || []; });
+                    if (this.store) {
+                        return this.store.getAll().catch(function () { return adviceApi.workingSet || []; });
                     }
                     return Promise.resolve(this.workingSet || []);
                 },
                 count() {
-                    if (window.adviceCollections) {
-                        return window.adviceCollections.count().catch(function () { return (adviceApi.workingSet || []).length; });
+                    if (this.store) {
+                        return this.store.count().catch(function () { return (adviceApi.workingSet || []).length; });
                     }
                     return Promise.resolve((this.workingSet || []).length);
                 },
@@ -623,16 +626,16 @@
                     return records.map(function (record) { return record.id; });
                 },
                 search(keyword, limit) {
-                    if (window.adviceCollections) {
-                        return window.adviceCollections.search(keyword, limit).catch(function () {
+                    if (this.store) {
+                        return this.store.search(keyword, limit).catch(function () {
                             return localSearch(adviceApi.workingSet, keyword, limit);
                         });
                     }
                     return Promise.resolve(localSearch(this.workingSet, keyword, limit));
                 },
                 flush() {
-                    if (!window.adviceCollections || !this.workingSet || !this.workingSet.length) return Promise.resolve();
-                    return window.adviceCollections.putMany(this.workingSet).catch(function (e) {
+                    if (!this.store || !this.workingSet?.length) return Promise.resolve();
+                    return this.store.putMany(this.workingSet).catch(function (e) {
                         console.warn('advice.flush store write failed', e);
                     });
                 }
@@ -708,7 +711,7 @@
         bindFlushHooks() {
             if (this._flushHooksBound || typeof window === 'undefined') return;
             this._flushHooksBound = true;
-            const flushDirty = () => this._dbDirty && this.flushSync();
+            const flushDirty = () => (this._dbDirty || this._persisting) && this.flushSync();
             window.addEventListener('pagehide', flushDirty);
             document.addEventListener('visibilitychange', () => {
                 if (document.visibilityState === 'hidden') flushDirty();
@@ -727,6 +730,7 @@
         },
 
         clearPersistState() {
+            this._persisting = false;
             this._pendingPersistPromise = null;
             this._resolvePersist = null;
             this._rejectPersist = null;
@@ -766,7 +770,7 @@
             this.flushSync();
             this.schedulePersist();
             if (shouldRender) this.render();
-            if (options.sync !== false && window.sync && typeof sync.scheduleAutoPush === 'function') {
+            if (options.sync !== false && !this._storage?.isolated && window.sync && typeof sync.scheduleAutoPush === 'function') {
                 try { sync.scheduleAutoPush(); } catch (e) { console.warn('scheduleAutoPush failed', e); }
             }
         },
@@ -791,22 +795,26 @@
         },
 
         async flush() {
+            if (this._persisting) return this._pendingPersistPromise;
             if (!this._dbDirty && !this._pendingPersistPromise) return;
             const started = Date.now();
-            clearTimeout(this._persistTimer);
-            this._persistTimer = null;
             this.ensurePersistPromise();
+            this._persisting = true;
             try {
-                if (this._dbDirty) {
-                    await Promise.resolve(this.resolveStorageAdapter().write(this.DB_KEY, this.db));
-                    this._dbDirty = false;
-                    window.errorBus?.event?.('storage', 'flush:success', { mode: this._storageMode, elapsedMs: Date.now() - started, counts: this.storageDebugCounts?.() });
-                    if (window.sync && typeof sync.scheduleAutoPush === 'function') {
-                        try { sync.scheduleAutoPush(); } catch {}
+                do {
+                    clearTimeout(this._persistTimer);
+                    this._persistTimer = null;
+                    if (this._dbDirty) {
+                        // Take this pass's dirty bit before waiting on storage.
+                        this._dbDirty = false;
+                        try { await this.resolveStorageAdapter().write(this.DB_KEY, this.db); }
+                        catch (error) { this._dbDirty = true; throw error; }
+                        window.errorBus?.event?.('storage', 'flush:success', { mode: this._storageMode, elapsedMs: Date.now() - started, counts: this.storageDebugCounts?.() });
                     }
-                }
-                if (this.advice && typeof this.advice.flush === 'function') {
-                    await this.advice.flush();
+                    await this.advice?.flush?.();
+                } while (this._dbDirty);
+                if (!this._storage?.isolated) {
+                    try { window.sync?.scheduleAutoPush?.(); } catch {}
                 }
                 this._resolvePersist?.();
             } catch (e) {
@@ -821,7 +829,7 @@
         async saveAndBackup() {
             this.save();
             await this.flush();
-            if (window.sync && typeof sync.scheduleAutoPush === 'function') {
+            if (!this._storage?.isolated && window.sync && typeof sync.scheduleAutoPush === 'function') {
                 try { sync.scheduleAutoPush({ debounceMs: 0 }); } catch (e) { console.warn('scheduleAutoPush skipped', e); }
             }
         }
@@ -834,6 +842,7 @@
             '_flushHooksBound',
             '_persistTimer',
             '_pendingPersistPromise',
+            '_persisting',
             '_resolvePersist',
             '_rejectPersist',
             '_dbDirty',

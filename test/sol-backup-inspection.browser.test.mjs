@@ -324,7 +324,7 @@ test('Sol recovered boot: real Records, Profile and Coach read the bound generat
             await restored.locator('#adviceSendBtn').tap();
             await restored.getByText('恢复后新增教练回复验收', { exact: true }).waitFor();
             await restored.waitForFunction(() => !window.data._adviceSending);
-            await restored.evaluate(() => window.data.flush());
+            await restored.waitForFunction(() => !window.data._dbDirty && !window.data._pendingPersistPromise);
             const working = await importer.evaluate(() => window.__solImporter.read());
             assert.equal(working.snapshot.health.aiAdviceChat.length, 4);
             assert.ok(working.snapshot.health.aiAdviceChat.some((row) => row.content === '恢复后教练答复验收'));

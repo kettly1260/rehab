@@ -11,6 +11,7 @@ export async function createRecoveryBootAdapter(options, factory = indexedDB) {
     let reads = 0;
     const adapter = {
         mode: 'sol-recovery-pilot',
+        isolated: true,
         read(key) {
             if (key === options.dbKey) {
                 reads++;
