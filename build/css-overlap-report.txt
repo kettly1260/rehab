@@ -825,28 +825,28 @@
 
 .tide-workout .tw-meta
   files: 65-tide-workout.css
-    gap: 8px (65-tide-workout.css:58) | 0 7px (65-tide-workout.css:166)
+    gap: 8px (65-tide-workout.css:62) | 0 7px (65-tide-workout.css:170)
 
 .tide-workout .tw-actions
   files: 65-tide-workout.css
-    gap: 8px (65-tide-workout.css:58) | 13px (65-tide-workout.css:177)
+    gap: 8px (65-tide-workout.css:62) | 13px (65-tide-workout.css:181)
 
 .tide-workout .tw-top button[data-tw]
   files: 65-tide-workout.css
-    color: var(--tide-companion) (65-tide-workout.css:92) | var(--tw-accent) (65-tide-workout.css:102)
-    font-weight: 580 (65-tide-workout.css:92) | 500 (65-tide-workout.css:102)
+    color: var(--tide-companion) (65-tide-workout.css:96) | var(--tw-accent) (65-tide-workout.css:106)
+    font-weight: 580 (65-tide-workout.css:96) | 500 (65-tide-workout.css:106)
 
 .tide-workout .tw-actions button[data-tw]
   files: 65-tide-workout.css
-    padding: 0 13px (65-tide-workout.css:92) | 0 23px (65-tide-workout.css:113)
+    padding: 0 13px (65-tide-workout.css:96) | 0 23px (65-tide-workout.css:117)
 
 .tide-workout .tw-lib-tabs
   files: 65-tide-workout.css
-    gap: clamp(12px, 3vw, 22px) (65-tide-workout.css:115) | 16px (65-tide-workout.css:125)
+    gap: clamp(12px, 3vw, 22px) (65-tide-workout.css:119) | 16px (65-tide-workout.css:129)
 
 .tide-workout .tw-lib-tabs button
   files: 65-tide-workout.css
-    font-size: 13px (65-tide-workout.css:124) | 13.5px (65-tide-workout.css:126)
+    font-size: 13px (65-tide-workout.css:128) | 13.5px (65-tide-workout.css:130)
 
 .tr-date
   files: 66-tide-records.css
@@ -1774,97 +1774,97 @@
 
 .tide-workout .tw-ambient
   files: 65-tide-workout.css
-    height: 390px (65-tide-workout.css:22) | 325px (65-tide-workout.css:656 @media (max-width: 640px))
+    height: 390px (65-tide-workout.css:22) | 325px (65-tide-workout.css:660 @media (max-width: 640px))
 
 .tide-workout .tw-ambient canvas
   files: 65-tide-workout.css
-    height: 355px (65-tide-workout.css:33) | 272px (65-tide-workout.css:657 @media (max-width: 640px))
+    height: 355px (65-tide-workout.css:33) | 272px (65-tide-workout.css:661 @media (max-width: 640px))
 
 .tide-workout .tw-top
   files: 65-tide-workout.css
-    min-height: 38px (65-tide-workout.css:66) | 34px (65-tide-workout.css:659 @media (max-width: 640px))
+    min-height: 38px (65-tide-workout.css:70) | 34px (65-tide-workout.css:663 @media (max-width: 640px))
 
 .tide-workout .tw-section-head
   files: 65-tide-workout.css
-    gap: 8px (65-tide-workout.css:58) | 4px (65-tide-workout.css:675 @media (max-width: 360px))
-    margin-bottom: 11px (65-tide-workout.css:67) | 2px (65-tide-workout.css:671 @media (max-width: 640px))
+    gap: 8px (65-tide-workout.css:62) | 4px (65-tide-workout.css:679 @media (max-width: 360px))
+    margin-bottom: 11px (65-tide-workout.css:71) | 2px (65-tide-workout.css:675 @media (max-width: 640px))
 
 .tide-workout .tw-meta
   files: 65-tide-workout.css
-    font-size: 16px (65-tide-workout.css:111) | 14px (65-tide-workout.css:665 @media (max-width: 640px))
-    margin-top: 13px (65-tide-workout.css:166) | 7px (65-tide-workout.css:665 @media (max-width: 640px))
+    font-size: 16px (65-tide-workout.css:115) | 14px (65-tide-workout.css:669 @media (max-width: 640px))
+    margin-top: 13px (65-tide-workout.css:170) | 7px (65-tide-workout.css:669 @media (max-width: 640px))
 
 .tide-workout .tw-actions
   files: 65-tide-workout.css
-    gap: 8px (65-tide-workout.css:58) | 10px (65-tide-workout.css:666 @media (max-width: 640px))
-    gap: 13px (65-tide-workout.css:177) | 10px (65-tide-workout.css:666 @media (max-width: 640px))
-    margin-top: 20px (65-tide-workout.css:177) | 14px (65-tide-workout.css:666 @media (max-width: 640px))
+    gap: 8px (65-tide-workout.css:62) | 10px (65-tide-workout.css:670 @media (max-width: 640px))
+    gap: 13px (65-tide-workout.css:181) | 10px (65-tide-workout.css:670 @media (max-width: 640px))
+    margin-top: 20px (65-tide-workout.css:181) | 14px (65-tide-workout.css:670 @media (max-width: 640px))
 
 .tide-workout .tw-section-head small
   files: 65-tide-workout.css
-    font-size: 13px (65-tide-workout.css:68) | 12px (65-tide-workout.css:677 @media (max-width: 360px))
+    font-size: 13px (65-tide-workout.css:72) | 12px (65-tide-workout.css:681 @media (max-width: 360px))
 
 .tide-workout .tw-top button[data-tw]
   files: 65-tide-workout.css
-    padding: 0 13px (65-tide-workout.css:92) | 5px 9px (65-tide-workout.css:661 @media (max-width: 640px))
-    font-size: 13px (65-tide-workout.css:102) | 11.5px (65-tide-workout.css:661 @media (max-width: 640px))
-    min-height: 38px (65-tide-workout.css:102) | 34px (65-tide-workout.css:661 @media (max-width: 640px))
+    padding: 0 13px (65-tide-workout.css:96) | 5px 9px (65-tide-workout.css:665 @media (max-width: 640px))
+    font-size: 13px (65-tide-workout.css:106) | 11.5px (65-tide-workout.css:665 @media (max-width: 640px))
+    min-height: 38px (65-tide-workout.css:106) | 34px (65-tide-workout.css:665 @media (max-width: 640px))
 
 .tide-workout .tw-actions button[data-tw]
   files: 65-tide-workout.css
-    padding: 0 13px (65-tide-workout.css:92) | 0 18px (65-tide-workout.css:667 @media (max-width: 640px))
-    min-height: 50px (65-tide-workout.css:113) | 45px (65-tide-workout.css:667 @media (max-width: 640px))
-    padding: 0 23px (65-tide-workout.css:113) | 0 18px (65-tide-workout.css:667 @media (max-width: 640px))
-    font-size: 15px (65-tide-workout.css:113) | 14px (65-tide-workout.css:667 @media (max-width: 640px))
+    padding: 0 13px (65-tide-workout.css:96) | 0 18px (65-tide-workout.css:671 @media (max-width: 640px))
+    min-height: 50px (65-tide-workout.css:117) | 45px (65-tide-workout.css:671 @media (max-width: 640px))
+    padding: 0 23px (65-tide-workout.css:117) | 0 18px (65-tide-workout.css:671 @media (max-width: 640px))
+    font-size: 15px (65-tide-workout.css:117) | 14px (65-tide-workout.css:671 @media (max-width: 640px))
 
 .tide-workout .tw-top button[data-tw]::before
   files: 65-tide-workout.css
-    inset: -4px 0 (65-tide-workout.css:109) | -5px 0 (65-tide-workout.css:662 @media (max-width: 640px))
+    inset: -4px 0 (65-tide-workout.css:113) | -5px 0 (65-tide-workout.css:666 @media (max-width: 640px))
 
 .tide-workout .tw-top > span
   files: 65-tide-workout.css
-    font-size: 16px (65-tide-workout.css:111) | 13px (65-tide-workout.css:660 @media (max-width: 640px))
+    font-size: 16px (65-tide-workout.css:115) | 13px (65-tide-workout.css:664 @media (max-width: 640px))
 
 .tide-workout .tw-planpick h1
   files: 65-tide-workout.css
-    font-size: clamp(34px, 3.8vw, 49px) (65-tide-workout.css:141) | clamp(29px, 8.2vw, 37px) (65-tide-workout.css:664 @media (max-width: 640px))
+    font-size: clamp(34px, 3.8vw, 49px) (65-tide-workout.css:145) | clamp(29px, 8.2vw, 37px) (65-tide-workout.css:668 @media (max-width: 640px))
 
 #workout.tide-workout #playBtn
   files: 65-tide-workout.css
-    height: 50px (65-tide-workout.css:179) | 45px (65-tide-workout.css:668 @media (max-width: 640px))
-    min-height: 50px (65-tide-workout.css:179) | 45px (65-tide-workout.css:668 @media (max-width: 640px))
-    padding-inline: 29px (65-tide-workout.css:179) | 22px (65-tide-workout.css:668 @media (max-width: 640px))
-    font-size: 16px (65-tide-workout.css:179) | 15px (65-tide-workout.css:668 @media (max-width: 640px))
+    height: 50px (65-tide-workout.css:183) | 45px (65-tide-workout.css:672 @media (max-width: 640px))
+    min-height: 50px (65-tide-workout.css:183) | 45px (65-tide-workout.css:672 @media (max-width: 640px))
+    padding-inline: 29px (65-tide-workout.css:183) | 22px (65-tide-workout.css:672 @media (max-width: 640px))
+    font-size: 16px (65-tide-workout.css:183) | 15px (65-tide-workout.css:672 @media (max-width: 640px))
 
 .tide-workout .tw-content
   files: 65-tide-workout.css
-    padding: 26px 30px 34px (65-tide-workout.css:195) | 23px (65-tide-workout.css:653 @media (max-width: 860px))
-    padding: 26px 30px 34px (65-tide-workout.css:195) | 15px 16px 20px (65-tide-workout.css:669 @media (max-width: 640px))
-    margin-top: 24px (65-tide-workout.css:195) | 17px (65-tide-workout.css:669 @media (max-width: 640px))
-    border-radius: 31px (65-tide-workout.css:195) | 25px (65-tide-workout.css:669 @media (max-width: 640px))
-    padding: 23px (65-tide-workout.css:653 @media (max-width: 860px)) | 15px 16px 20px (65-tide-workout.css:669 @media (max-width: 640px))
+    padding: 26px 30px 34px (65-tide-workout.css:199) | 23px (65-tide-workout.css:657 @media (max-width: 860px))
+    padding: 26px 30px 34px (65-tide-workout.css:199) | 15px 16px 20px (65-tide-workout.css:673 @media (max-width: 640px))
+    margin-top: 24px (65-tide-workout.css:199) | 17px (65-tide-workout.css:673 @media (max-width: 640px))
+    border-radius: 31px (65-tide-workout.css:199) | 25px (65-tide-workout.css:673 @media (max-width: 640px))
+    padding: 23px (65-tide-workout.css:657 @media (max-width: 860px)) | 15px 16px 20px (65-tide-workout.css:673 @media (max-width: 640px))
 
 .tide-workout .tw-content h2
   files: 65-tide-workout.css
-    font-size: 22px (65-tide-workout.css:206) | 20px (65-tide-workout.css:670 @media (max-width: 640px))
+    font-size: 22px (65-tide-workout.css:210) | 20px (65-tide-workout.css:674 @media (max-width: 640px))
 
 .tide-workout .tw-live-head
   files: 65-tide-workout.css
-    gap: 7px (65-tide-workout.css:339) | 4px (65-tide-workout.css:681 @media (max-width: 380px))
+    gap: 7px (65-tide-workout.css:343) | 4px (65-tide-workout.css:685 @media (max-width: 380px))
 
 .tide-workout .tw-live-foot
   files: 65-tide-workout.css
-    gap: 7px (65-tide-workout.css:339) | 4px (65-tide-workout.css:681 @media (max-width: 380px))
+    gap: 7px (65-tide-workout.css:343) | 4px (65-tide-workout.css:685 @media (max-width: 380px))
 
 .tide-workout .tw-draft-row
   files: 65-tide-workout.css
-    grid-template-columns: 44px minmax(0, 1fr) auto (65-tide-workout.css:539) | 38px minmax(0, 1fr) auto (65-tide-workout.css:640 @media (max-width: 360px))
-    gap: 12px (65-tide-workout.css:539) | 8px (65-tide-workout.css:640 @media (max-width: 360px))
+    grid-template-columns: 44px minmax(0, 1fr) auto (65-tide-workout.css:543) | 38px minmax(0, 1fr) auto (65-tide-workout.css:644 @media (max-width: 360px))
+    gap: 12px (65-tide-workout.css:543) | 8px (65-tide-workout.css:644 @media (max-width: 360px))
 
 .tide-workout .tw-draft-emblem
   files: 65-tide-workout.css
-    width: 42px (65-tide-workout.css:552) | 36px (65-tide-workout.css:641 @media (max-width: 360px))
-    height: 42px (65-tide-workout.css:552) | 36px (65-tide-workout.css:641 @media (max-width: 360px))
+    width: 42px (65-tide-workout.css:556) | 36px (65-tide-workout.css:645 @media (max-width: 360px))
+    height: 42px (65-tide-workout.css:556) | 36px (65-tide-workout.css:645 @media (max-width: 360px))
 
 .tr-header-actions
   files: 66-tide-records.css
