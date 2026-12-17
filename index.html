@@ -805,11 +805,24 @@
                         <div class="md-field"><input type="text" id="davPass" class="masked-input credential-masked" placeholder=" " autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" data-lpignore="true" data-1p-ignore="true" data-form-type="other" name="dav-pass-secret-rnd"><label>&#23494;&#30721; / App Password</label></div>
                         <div class="md-field"><input type="text" id="davPath" placeholder=" "><label>&#36828;&#31243;&#30446;&#24405;</label></div>
                     </div>
+                    <div id="syncSpaceFields" class="hidden">
+                        <div class="md-field">
+                            <select id="syncSpace" aria-describedby="syncSpaceNote">
+                                <option value="legacy-readonly">旧同步空间（只读检查）</option>
+                                <option value="isolated-v2">Sol 独立同步空间</option>
+                            </select>
+                            <label for="syncSpace">同步空间</label>
+                        </div>
+                        <p id="syncSpaceNote" class="sync-detail-status">旧空间只检查，不写入或自动恢复。Sol 使用独立子目录，且服务端必须拒绝冲突写入；请勿把旧客户端指向此目录。</p>
+                    </div>
                     <div class="sync-actions">
                         <button class="md-btn md-btn-filled" onclick="sync.saveConfig()"><span class="material-symbols-rounded">save</span> &#20445;&#23384;&#21516;&#27493;&#37197;&#32622;</button>
-                        <div class="md-row">
+                        <div class="md-row hidden" id="syncIsolatedActions">
                             <button class="md-btn md-btn-tonal" onclick="sync.pull()"><span class="material-symbols-rounded">download</span> &#20174;&#20113;&#31471;&#19979;&#36733;</button>
                             <button class="md-btn md-btn-tonal" onclick="sync.push()"><span class="material-symbols-rounded">backup</span> &#22791;&#20221;&#21040;&#20113;&#31471;</button>
+                        </div>
+                        <div class="md-row hidden" id="syncLegacyActions">
+                            <button class="md-btn md-btn-tonal" type="button" onclick="syncUi.inspectLegacy()"><span class="material-symbols-rounded">inventory_2</span> 检查旧同步空间</button>
                         </div>
                         <div class="md-row sync-backup-row">
                             <button class="md-btn md-btn-tonal" onclick="backup.exportData()"><span class="material-symbols-rounded">download_for_offline</span> &#23548;&#20986;&#22791;&#20221;</button>

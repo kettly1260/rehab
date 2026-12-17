@@ -4,6 +4,7 @@
         readConfigForm(current = {}) {
             return {
                 mode: document.getElementById('syncMode')?.value || current.mode || 'none',
+                solSyncSpace: document.getElementById('syncSpace')?.value === 'isolated-v2' ? 'isolated-v2' : 'legacy-readonly',
                 s3: {
                     endpoint: document.getElementById('s3Endpoint')?.value || '',
                     region: document.getElementById('s3Region')?.value || 'us-east-1',
@@ -37,6 +38,26 @@
             set('davPass', dav.pass || '');
             set('davPath', dav.path || 'training_assistant_data.json');
             set('syncMode', cfg.mode || 'none');
+            set('syncSpace', cfg.solSyncSpace === 'isolated-v2' ? 'isolated-v2' : 'legacy-readonly');
+            this.renderSpaceControls(cfg);
+        },
+
+        renderSpaceControls(cfg) {
+            const active = cfg.mode === 'webdav' || cfg.mode === 's3';
+            const isolated = cfg.solSyncSpace === 'isolated-v2';
+            document.getElementById('syncIsolatedActions')?.classList.toggle('hidden', !active || !isolated);
+            document.getElementById('syncLegacyActions')?.classList.toggle('hidden', !active || isolated);
+        },
+
+        async inspectLegacy() {
+            if (data.cfg.solSyncSpace === 'isolated-v2') return;
+            try {
+                const result = await window.sync.verifyRemote();
+                if (data.cfg.solSyncSpace === 'isolated-v2') return;
+                window.sync.setStatus('legacy', result.ok ? '旧快照可读取；本机数据未改动' : result.reason);
+            } catch {
+                window.sync.setStatus('legacy', '无法读取旧空间，请检查地址和凭据');
+            }
         },
 
         setStatus(state, detail = '') {
@@ -44,6 +65,8 @@
             if (!el) return;
             const map = {
                 local: ['cloud_off', '本地'],
+                legacy: ['lock', '旧空间只读'],
+                isolated: ['cloud_off', 'Sol 独立空间'],
                 syncing: ['sync', '同步中'],
                 cloud: ['cloud_done', '云端'],
                 error: ['cloud_alert', '同步失败']
@@ -57,6 +80,7 @@
         toggleFields(mode) {
             document.getElementById('s3Fields')?.classList.toggle('hidden', mode !== 's3');
             document.getElementById('webdavFields')?.classList.toggle('hidden', mode !== 'webdav');
+            document.getElementById('syncSpaceFields')?.classList.toggle('hidden', mode === 'none');
         }
     };
 })();

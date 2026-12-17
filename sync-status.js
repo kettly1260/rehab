@@ -63,12 +63,13 @@ const syncStatus = {
     },
 
     refreshFromDbSyncMeta() {
-        const pending = Number(data?.db?.syncMeta?.pendingQueue?.length || 0);
+        const canRetry = data?.cfg?.solSyncSpace === 'isolated-v2' && data.cfg.mode !== 'none';
+        const pending = canRetry ? Number(data?.db?.syncMeta?.pendingQueue?.length || 0) : 0;
         this.meta.pendingCount = pending;
         this.meta.detail = pending > 0 && this.meta.state !== 'syncing'
             ? `待重试 ${pending}`
             : this.meta.detail;
-        this.lastSyncAt = this.meta.lastSyncAt || this.meta.lastSuccessAt || '';
+        this.lastSyncAt = canRetry ? (this.meta.lastSyncAt || this.meta.lastSuccessAt || '') : '';
         this.pendingCount = this.meta.pendingCount;
         this.lastError = this.meta.lastError || '';
         const btn = document.getElementById('syncRetryBtn');
@@ -84,7 +85,7 @@ const syncStatus = {
     },
 
     latestQueueReason() {
-        const queue = data?.db?.syncMeta?.pendingQueue || [];
+        const queue = this.pendingCount ? data.db.syncMeta.pendingQueue : [];
         const last = queue[queue.length - 1];
         return last?.reason || last?.error || '';
     },

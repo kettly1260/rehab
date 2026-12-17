@@ -189,6 +189,21 @@ test('backup export serializes and checksums the same bytes even if the live dat
   assert.equal(plan.checksumStatus, 'verified');
 });
 
+test('remote archive omits device-specific sync state without changing the local data or export', async () => {
+  const syncMeta = { pendingQueue: [{ remotePath: 'old/manifest.json' }], lastIncrementalTs: 10 };
+  const data = { db: { history: [{ id: 'kept' }], health: {}, syncMeta }, SCHEMA_VERSION: 3 };
+  const backup = loadBackup({ data });
+  for (const omitSyncMeta of [true, false]) {
+    const { blob, filename } = await backup.buildArchive({ omitSyncMeta });
+    const text = await backup.readBackupFileText(new File([blob], filename));
+    const envelope = JSON.parse(text);
+    assert.equal(Object.hasOwn(envelope.db, 'syncMeta'), !omitSyncMeta);
+    assert.equal((await backup.inspectBackupText(text)).plan.checksumStatus, 'verified');
+    assert.deepEqual(envelope.db.history, [{ id: 'kept' }]);
+  }
+  assert.equal(data.db.syncMeta, syncMeta);
+});
+
 test('backup ring prune keeps newest critical pre-import and pre-pull snapshots', () => {
   const snapshots = Array.from({ length: 12 }, (_, index) => ({
     id: `manual-${index}`,

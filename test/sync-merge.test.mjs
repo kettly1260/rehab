@@ -151,6 +151,12 @@ test('prepareRemoteSnapshotDb preserves voice engine configuration', () => {
     assert.equal(db.voice.engines[0].header.Authorization, 'Bearer token');
 });
 
+test('publishing a snapshot never copies a device’s sync queue and cursors', () => {
+    const db = { history: [{ id: 'kept' }], syncMeta: { etags: { manifest: '"old"' }, pendingQueue: [{}] } };
+    assert.deepEqual(prepareRemoteSnapshotDb(db), { history: [{ id: 'kept' }] });
+    assert.equal(db.syncMeta.pendingQueue.length, 1);
+});
+
 test('backupCounts summarizes core restore preview entities', () => {
     const counts = backupCounts({
         actions: [{ id: 'a' }],

@@ -210,7 +210,9 @@ function compareCounts(remoteCounts, localDb, dropRatio = 0.5) {
 
 /** @param {any} dbObj */
 function prepareRemoteSnapshotDb(dbObj) {
-    return JSON.parse(JSON.stringify(dbObj || {}));
+    const snapshot = { ...dbObj };
+    delete snapshot.syncMeta;
+    return JSON.parse(JSON.stringify(snapshot));
 }
 
 /** @param {any} dbObj */

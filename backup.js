@@ -154,7 +154,7 @@ function backupPreviewText(label, dbObj, meta = {}) {
 }
 
 const backup = {
-    async buildArchive() {
+    async buildArchive({ omitSyncMeta = false } = {}) {
         const started = Date.now();
         window.errorBus?.event?.('backup', 'build:start');
         if (typeof data.flush === 'function') await data.flush();
@@ -177,6 +177,10 @@ const backup = {
             }
         }
 
+        if (omitSyncMeta) {
+            dbToExport = { ...dbToExport };
+            delete dbToExport.syncMeta;
+        }
         const dbStr = JSON.stringify(dbToExport);
         const sizeMB = dbStr.length / (1024 * 1024);
         if (sizeMB > 8) console.warn('[backup] db over 8MB, consider purge');
