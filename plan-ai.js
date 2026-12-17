@@ -628,23 +628,6 @@
         return exact || null;
     }
 
-    function setPlanActionChoiceAttrs(el, choice = {}, prefix = 'data-preview') {
-        if (!el) return;
-        const attrs = {
-            [`${prefix}-choice-id`]: choice.id || '',
-            [`${prefix}-choice-source`]: choice.source || '',
-            [`${prefix}-choice-source-label`]: choice.sourceLabel || '',
-            [`${prefix}-action-key`]: choice.actionKey || '',
-            [`${prefix}-canonical-name`]: choice.canonicalName || choice.name || '',
-            [`${prefix}-progression-group`]: choice.progressionGroup || '',
-            [`${prefix}-progression-level`]: choice.progressionLevel ?? '',
-            [`${prefix}-chain-id`]: choice.chainId || '',
-            [`${prefix}-source-action-id`]: choice.sourceActionId || '',
-            [`${prefix}-prescription-action-id`]: choice.prescriptionActionId || ''
-        };
-        Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, String(value || '')));
-    }
-
     function applyPlanActionChoiceToFields(root, choice = {}) {
         if (!root) return;
         const setVal = (sel, v) => {
@@ -654,21 +637,21 @@
         const missing = Boolean(choice.missingDose || (choice.source === 'prescription' && !choice.spec));
         const s = missing ? (choice.partialSpec || {}) : (choice.spec || planActionSpecFromSource(choice, choice.category || 'main') || {});
         [
-            ['[data-preview-name], #planEditName', choice.name || ''],
-            ['[data-preview-category], #planEditCategory', choice.category || 'main'],
-            ['[data-preview-mode], #planEditMode', s.mode || 'reps'],
-            ['[data-preview-sets], #planEditSets', missing ? (Number(s.sets || 0) >= 1 ? Number(s.sets) : '') : Number(s.sets || 1)],
-            ['[data-preview-reps], #planEditReps', missing ? (Number(s.reps || 0) > 0 ? Number(s.reps) : '') : Number(s.reps || 0)],
-            ['[data-preview-work], #planEditWork', missing ? (Number(s.work || 0) > 0 ? Number(s.work) : '') : Number(s.work || 0)],
-            ['[data-preview-rep-rest], #planEditRepRest', s.repRest != null ? Number(s.repRest) : 0],
-            ['[data-preview-rest], #planEditRest', s.actionRest != null && s.actionRest !== '' ? Number(s.actionRest) : 45],
-            ['[data-preview-weight], #planEditWeight', Number(s.weight || 0) > 0 ? Number(s.weight) : ''],
-            ['[data-preview-weight-unit], #planEditWeightUnit', s.weightUnit],
-            ['[data-preview-target-rpe], #planEditTargetRpe', Number(s.targetRpe || 0) >= 1 ? Number(s.targetRpe) : '']
+            ['#planEditName', choice.name || ''],
+            ['#planEditCategory', choice.category || 'main'],
+            ['#planEditMode', s.mode || 'reps'],
+            ['#planEditSets', missing ? (Number(s.sets || 0) >= 1 ? Number(s.sets) : '') : Number(s.sets || 1)],
+            ['#planEditReps', missing ? (Number(s.reps || 0) > 0 ? Number(s.reps) : '') : Number(s.reps || 0)],
+            ['#planEditWork', missing ? (Number(s.work || 0) > 0 ? Number(s.work) : '') : Number(s.work || 0)],
+            ['#planEditRepRest', s.repRest != null ? Number(s.repRest) : 0],
+            ['#planEditRest', s.actionRest != null && s.actionRest !== '' ? Number(s.actionRest) : 45],
+            ['#planEditWeight', Number(s.weight || 0) > 0 ? Number(s.weight) : ''],
+            ['#planEditWeightUnit', s.weightUnit],
+            ['#planEditTargetRpe', Number(s.targetRpe || 0) >= 1 ? Number(s.targetRpe) : '']
         ].forEach(([sel, val]) => setVal(sel, val));
-        const altEl = root.querySelector?.('[data-preview-is-alt], #planEditIsAlt');
+        const altEl = root.querySelector?.('#planEditIsAlt');
         if (altEl) altEl.checked = !!s.isAlt;
-        const reason = root.querySelector?.('[data-preview-reason], #planEditReason');
+        const reason = root.querySelector?.('#planEditReason');
         if (reason && !String(reason.value || '').trim()) reason.value = `${choice.sourceLabel || '已选动作'}：${choice.name || ''}`;
     }
 
@@ -733,18 +716,9 @@
             const itemEl = button?.closest?.('.plan-ai-preview-item');
             const choice = this.findPlanActionChoiceById?.(button?.getAttribute?.('data-plan-action-choice-id') || '');
             if (!itemEl || !choice) return;
-            const missing = Boolean(choice.missingDose || (choice.source === 'prescription' && !choice.spec));
-            applyPlanActionChoiceToFields(itemEl, choice);
-            setPlanActionChoiceAttrs(itemEl, choice, 'data-preview');
-            itemEl.setAttribute('data-choice-source', choice.source || '');
-            itemEl.setAttribute('data-missing-dose', missing ? 'true' : 'false');
-            itemEl.setAttribute('data-preview-group-rest', choice.spec?.groupRest != null ? String(choice.spec.groupRest) : '');
-            itemEl.classList?.toggle('is-missing-dose', missing);
-            const badge = itemEl.querySelector?.('.plan-ai-dose-badge');
-            if (badge) badge.hidden = !missing;
-            const confirmCb = itemEl.querySelector?.('[data-preview-user-confirm]');
-            if (confirmCb) confirmCb.checked = false;
-            itemEl.querySelector?.('[data-plan-action-suggestions]')?.replaceChildren();
+            const plans = this.collectPlanAiPreviewPlans(itemEl, choice);
+            this.previewPlanAiPlans(plans, { rxRevision: this._planAiPreviewRxRevision });
+            this.focusPlanAiPreviewItem({ name: choice.canonicalName || choice.name }, true);
         },
 
         renderPlanEditActionSuggestions(input) {
@@ -758,7 +732,7 @@
             const modal = document.getElementById?.('planEditName')?.closest?.('.modal-body') || document;
             if (!choice) return;
             applyPlanActionChoiceToFields(modal, choice);
-            setPlanActionChoiceAttrs(document.getElementById?.('planEditName'), choice, 'data-plan-edit');
+            document.getElementById?.('planEditName')?.setAttribute('data-plan-edit-choice-id', choice.id || '');
             document.getElementById?.('planEditActionSuggestions')?.replaceChildren();
         },
 
@@ -1366,7 +1340,7 @@
             this.syncPlanAiConfirmAllState?.();
         },
 
-        focusPlanAiPreviewItem(target = {}) {
+        focusPlanAiPreviewItem(target = {}, selected = false) {
             const targetName = planAiPreviewItemName(target);
             const items = queryPlanAiPreviewAll('.plan-ai-preview-item');
             const itemEl = items.find((el) => {
@@ -1376,9 +1350,10 @@
                 return name === targetName || name.includes(targetName) || targetName.includes(name);
             }) || items.find((el) => el.querySelector?.('[data-preview-user-confirm]:not(:checked)')) || null;
             if (!itemEl) return null;
-            itemEl.classList.add('needs-confirmation');
-            itemEl.scrollIntoView?.({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-            const focusTarget = itemEl.querySelector?.('[data-preview-user-confirm]') || itemEl.querySelector?.('[data-preview-name]');
+            if (selected) itemEl.tabIndex = -1;
+            else itemEl.classList.add('needs-confirmation');
+            itemEl.scrollIntoView?.({ behavior: selected ? 'auto' : 'smooth', block: 'center', inline: 'nearest' });
+            const focusTarget = selected ? itemEl : itemEl.querySelector?.(target.policy?.blocked ? '[aria-label="删除动作"]' : '[data-preview-user-confirm]') || itemEl.querySelector?.('[data-preview-name]');
             focusTarget?.focus?.({ preventScroll: true });
             return itemEl;
         },
@@ -1515,13 +1490,7 @@
                     return;
                 }
                 const preselected = Array.isArray(this._planAiDraft?.preselectedItems) ? clone(this._planAiDraft.preselectedItems) : [];
-                let conflictNotice = '';
-                if (preselected.length) {
-                    const mergedInfo = this.mergePreselectedIntoAiPlans?.(parsed.plans, preselected, types);
-                    if (mergedInfo?.blockedConflicts?.length) {
-                        conflictNotice = `预选动作存在禁忌/停用冲突（${mergedInfo.blockedConflicts.join('、')}），请确认或删除后再落库`;
-                    }
-                }
+                if (preselected.length) this.mergePreselectedIntoAiPlans?.(parsed.plans, preselected, types);
                 if (requestMeta) this._lastPlanAiMeta = requestMeta;
                 this.setPlanAiStatus?.('计划草稿已生成，请在预览中确认。', 'success');
                 if (Array.isArray(parsed.warnings) && parsed.warnings.length) {
@@ -1529,7 +1498,7 @@
                     window.toast?.show?.(`AI 漏填字段已用默认值补全：${head}${parsed.warnings.length > 3 ? '…' : ''}`, 'info', 5200);
                 }
                 this.applyPlanAiBodyParts(parsed.plans, parsed.bodyPartCatalog);
-                this.previewPlanAiPlans(parsed.plans, { rxRevision, ...(conflictNotice ? { issue: { message: conflictNotice } } : {}) });
+                this.previewPlanAiPlans(parsed.plans, { rxRevision });
             } catch (error) {
                 const message = window.toast?.sanitize ? toast.sanitize(error) : error?.message || error;
                 this.setPlanAiStatus?.(`生成失败：${message}`, 'error');
@@ -1554,10 +1523,7 @@
         },
 
         mergePreselectedIntoAiPlans(plans = [], preselected = [], types = ['rehab']) {
-            const blockedConflicts = [];
-            if (!Array.isArray(plans) || !plans.length || !Array.isArray(preselected) || !preselected.length) {
-                return { blockedConflicts };
-            }
+            if (!Array.isArray(plans) || !plans.length || !Array.isArray(preselected) || !preselected.length) return;
             const sanitize = window.planPolicy?.sanitizeGeneratedPlans;
             const shareIdentity = window.planPolicy?.tasksShareIdentity;
             const primaryPlan = plans.find((p) => (p.type || 'rehab') === (types[0] || 'rehab')) || plans[0];
@@ -1582,7 +1548,6 @@
                 const idx = primaryPlan.items.findIndex((it) => (shareIdentity ? shareIdentity(it, pre) : String(it.name || '').trim() === String(pre.name || '').trim()));
                 const preMissing = Boolean(pre.invalidSpec || pre.policy?.missingDose || annotated?.policy?.missingDose);
                 const risky = Boolean(annotated?.policy?.blocked || annotated?.policy?.riskConfirmRequired);
-                if (annotated?.policy?.blocked) blockedConflicts.push(pre.name);
                 if (risky || preMissing) {
                     const mergedRisk = {
                         ...(idx >= 0 ? primaryPlan.items[idx] : {}),
@@ -1608,7 +1573,6 @@
                     primaryPlan.items.push({ ...clone(pre), userOverride: true });
                 }
             });
-            return { blockedConflicts };
         },
 
         previewPlanAiPlans(plans = [], options = {}) {
@@ -1629,12 +1593,14 @@
             const allItems = plans.flatMap((plan) => Array.isArray(plan.items) ? plan.items : []);
             const confirmItems = allItems.filter((item) => {
                 const missing = Boolean(item.invalidSpec || item.policy?.missingDose || !item.spec);
-                return Boolean(item.policy?.riskConfirmRequired || (item.requiresUserConfirm && !missing));
+                return !item.policy?.blocked && Boolean(item.policy?.riskConfirmRequired || (item.requiresUserConfirm && !missing));
             });
             const confirmCount = confirmItems.length;
             const allConfirmed = confirmCount > 0 && confirmItems.every((item) => item.userConfirmed === true);
-            const blockedNames = allItems.filter((item) => item.policy?.blocked).map((item) => item.name).filter(Boolean);
-            const initialIssue = options.issue?.message || (blockedNames.length ? `预选或生成的动作命中禁忌/暂停记录（${blockedNames.join('、')}），请确认冲突或删除` : '');
+            const blockedItems = allItems.filter((item) => item.policy?.blocked);
+            const initialIssue = options.issue?.message || (blockedItems.length
+                ? `当前处方禁止执行：${blockedItems.map(planAiPreviewItemName).filter(Boolean).join('、')}。请从本次计划删除，不能通过勾选恢复。`
+                : '');
             let localPilot = false;
             try { localPilot = window.sessionStorage.getItem('rehab_sol_local_schedule_pilot') === 'enabled'; } catch {}
             this._openModal?.({
@@ -1683,12 +1649,19 @@
             this.syncPlanAiConfirmAllState?.();
             if (initialIssue) {
                 this.setPlanAiPreviewIssue?.(initialIssue);
-                this.focusPlanAiPreviewItem?.(options.issue?.item || { name: options.issue?.itemName || blockedNames[0] || '' });
+                this.focusPlanAiPreviewItem?.(options.issue?.item || blockedItems[0] || { name: options.issue?.itemName || '' });
             }
         },
 
         renderPlanAiPreviewItem(planIndex, itemIndex, item = {}) {
-            const partial = item.partialSpec || item.spec || {};
+            const blocked = Boolean(item.policy?.blocked);
+            const rxDose = blocked ? null : item.prescriptionDose;
+            const fixed = rxDose?.spec || rxDose?.partialSpec;
+            const draftDose = item._previewRxInput;
+            // Carry only local edits for the same prescription; prescribed values win.
+            const partial = rxDose && draftDose?.revision === rxDose.revision
+                ? { ...draftDose.spec, ...item.partialSpec, ...fixed }
+                : (item.partialSpec || item.spec || {});
             const pMode = String(partial.mode || 'reps');
             const pHold = pMode === 'hold' || pMode === 'alt-hold';
             const missingDose = Boolean(
@@ -1698,15 +1671,16 @@
                 || Number(item.spec.sets || 0) < 1
                 || (pHold ? Number(item.spec.work || 0) <= 0 : (Number(item.spec.reps || 0) <= 0 && Number(item.spec.work || 0) <= 0))
             );
-            const coerced = missingDose ? null : coerceAiSpec(item, { preserveUserValues: Boolean(item.userOverride) });
-            const spec = coerced?.spec || {
+            const exactRxSpec = rxDose && (rxDose.spec || item.spec);
+            const coerced = (missingDose || exactRxSpec) ? null : coerceAiSpec(item, { preserveUserValues: Boolean(item.userOverride) });
+            const spec = exactRxSpec || coerced?.spec || {
                 sets: Number(partial.sets || 0) >= 1 ? clampInt(partial.sets) : '',
                 reps: Number(partial.reps || 0) > 0 ? clampInt(partial.reps) : '',
                 work: Number(partial.work || 0) > 0 ? clampInt(partial.work) : '',
                 repRest: hasSpecNum(partial.repRest) ? clampInt(partial.repRest) : 0,
                 actionRest: hasSpecNum(partial.actionRest) ? clampInt(partial.actionRest) : 45,
                 ...(hasSpecNum(partial.groupRest) ? { groupRest: clampInt(partial.groupRest) } : {}),
-                isAlt: Boolean(partial.isAlt),
+                isAlt: Boolean(partial.isAlt || pMode.startsWith('alt-')),
                 mode: partial.mode || 'reps',
                 weight: partial.weight,
                 weightUnit: partial.weightUnit,
@@ -1717,7 +1691,7 @@
             const category = normalizeAiCategory(item.category || item.phase);
             const itemMeta = planActionChoiceMeta(item);
             const originalReason = item.aiReasoning || '';
-            const riskConfirmRequired = Boolean(item.policy?.riskConfirmRequired || (item.requiresUserConfirm && !missingDose));
+            const riskConfirmRequired = !blocked && Boolean(item.policy?.riskConfirmRequired || (item.requiresUserConfirm && !missingDose));
             const mustKeep = Boolean(item.policy?.mustKeep || item.mustKeep);
             const modeLabels = {
                 reps: '计次 (reps)',
@@ -1725,7 +1699,17 @@
                 'alt-reps': '双侧计次 (alt-reps)',
                 'alt-hold': '双侧计时 (alt-hold)'
             };
-            const weightUnit = /^(?:kg|lb|band)$/.test(spec.weightUnit) ? spec.weightUnit : 'kg';
+            const weightUnit = /^(?:kg|lb|band)$/.test(spec.weightUnit) ? spec.weightUnit : (rxDose?.spec ? '' : 'kg');
+            const weight = Number(spec.weight) > 0 ? Math.round(Number(spec.weight) * 100) / 100 : '';
+            const targetRpe = Number(spec.targetRpe) >= 1 && Number(spec.targetRpe) <= 10
+                ? Math.round(Number(spec.targetRpe) * 10) / 10 : '';
+            const doseNote = rxDose?.spec ? '按当前处方执行，剂量不能在计划中修改。'
+                : fixed ? '已明确的剂量以当前处方为准，只能补填未指定的项目。'
+                    : '';
+            const doseNoteId = `planAiRxDose-${planIndex}-${itemIndex}`;
+            const lock = (field, attribute = 'readonly') => (rxDose?.spec || (fixed && Object.hasOwn(fixed, field)))
+                ? ` ${attribute} aria-describedby="${doseNoteId}"`
+                : '';
             const metaAttrs = [
                 ['data-original-name', item.name || ''],
                 ['data-original-category', category],
@@ -1754,6 +1738,7 @@
                     <label>动作</label>
                 </div>
                 <div class="plan-action-suggestions" data-plan-action-suggestions></div>
+                ${doseNote ? `<small class="plan-ai-preview-name md-field-helper" id="${doseNoteId}" data-preview-rx-dose-note>${doseNote}</small>` : ''}
                 <div class="md-field plan-ai-preview-category">
                     <select data-preview-category>
                         ${[
@@ -1765,21 +1750,21 @@
                     <label>阶段</label>
                 </div>
                 <div class="md-field plan-ai-preview-mode">
-                    <select data-preview-mode onchange="const alt=this.closest('.plan-ai-preview-item')?.querySelector('[data-preview-is-alt]');if(alt)alt.checked=this.value.startsWith('alt-')">
+                    <select data-preview-mode${lock('mode', 'disabled')} onchange="const alt=this.closest('.plan-ai-preview-item')?.querySelector('[data-preview-is-alt]');if(alt&&!alt.disabled)alt.checked=this.value.startsWith('alt-')">
                         ${VALID_MODES.map((m) => `<option value="${m}" ${spec.mode === m ? 'selected' : ''}>${modeLabels[m] || m}</option>`).join('')}
                     </select>
                     <label>模式</label>
                 </div>
                 <div class="plan-ai-preview-spec">
-                    <div class="md-field"${af('sets')}><input type="number" min="1" data-preview-sets value="${missingDose ? spec.sets : Number(spec.sets || 3)}" placeholder=" "><label>组数</label></div>
-                    <div class="md-field"${af('reps')}><input type="number" min="0" data-preview-reps value="${missingDose ? spec.reps : Number(spec.reps || 0)}" placeholder=" "><label>每组次数</label></div>
-                    <div class="md-field"${af('work')}><input type="number" min="0" data-preview-work value="${missingDose ? spec.work : Number(spec.work || 0)}" placeholder=" "><label>每次秒数</label></div>
-                    <div class="md-field"${af('repRest')}><input type="number" min="0" data-preview-rep-rest value="${Number(spec.repRest ?? 0)}" placeholder=" "><label>次间休息</label></div>
-                    <div class="md-field"${af('actionRest')}><input type="number" min="0" data-preview-rest value="${Number(spec.actionRest ?? 45)}" placeholder=" "><label>组间休息</label></div>
-                    <div class="md-field"><input type="number" min="0" step="0.5" data-preview-weight value="${Number(spec.weight || 0) > 0 ? Number(spec.weight) : ''}" placeholder=" "><label>目标负荷(可选)</label></div>
-                    <div class="md-field"><select data-preview-weight-unit><option value="kg" ${weightUnit === 'kg' ? 'selected' : ''}>kg</option><option value="lb" ${weightUnit === 'lb' ? 'selected' : ''}>lb</option><option value="band" ${weightUnit === 'band' ? 'selected' : ''}>弹力带档</option></select><label>负荷单位</label></div>
-                    <div class="md-field"><input type="number" min="1" max="10" step="0.5" data-preview-target-rpe value="${Number(spec.targetRpe || 0) >= 1 ? Number(spec.targetRpe) : ''}" placeholder=" "><label>目标 RPE(1-10)</label></div>
-                    <label class="plan-ai-preview-alt"><input type="checkbox" data-preview-is-alt ${spec.isAlt ? 'checked' : ''}><span>双侧交替</span></label>
+                    <div class="md-field"${af('sets')}><input type="number" min="1" data-preview-sets value="${missingDose ? spec.sets : Number(spec.sets || 3)}" placeholder=" "${lock('sets')}><label>组数</label></div>
+                    <div class="md-field"${af('reps')}><input type="number" min="0" data-preview-reps value="${missingDose ? spec.reps : Number(spec.reps || 0)}" placeholder=" "${lock('reps')}><label>每组次数</label></div>
+                    <div class="md-field"${af('work')}><input type="number" min="0" data-preview-work value="${missingDose ? spec.work : Number(spec.work || 0)}" placeholder=" "${lock('work')}><label>每次秒数</label></div>
+                    <div class="md-field"${af('repRest')}><input type="number" min="0" data-preview-rep-rest value="${Number(spec.repRest ?? 0)}" placeholder=" "${lock('repRest')}><label>次间休息</label></div>
+                    <div class="md-field"${af('actionRest')}><input type="number" min="0" data-preview-rest value="${Number(spec.actionRest ?? 45)}" placeholder=" "${lock('actionRest')}><label>组间休息</label></div>
+                    <div class="md-field"><input type="number" min="0" step="0.5" data-preview-weight value="${weight}" placeholder=" "${lock('weight')}><label>目标负荷(可选)</label></div>
+                    <div class="md-field"><select data-preview-weight-unit${lock('weightUnit', 'disabled')}>${weightUnit ? '' : '<option value="" selected>未指定</option>'}<option value="kg" ${weightUnit === 'kg' ? 'selected' : ''}>kg</option><option value="lb" ${weightUnit === 'lb' ? 'selected' : ''}>lb</option><option value="band" ${weightUnit === 'band' ? 'selected' : ''}>弹力带档</option></select><label>负荷单位</label></div>
+                    <div class="md-field"><input type="number" min="1" max="10" step="0.5" data-preview-target-rpe value="${targetRpe}" placeholder=" "${lock('targetRpe')}><label>目标 RPE(1-10)</label></div>
+                    <label class="plan-ai-preview-alt"><input type="checkbox" data-preview-is-alt ${spec.isAlt ? 'checked' : ''}${lock('isAlt', 'disabled') || lock('mode', 'disabled')}><span>双侧交替</span></label>
                 </div>
                 <div class="md-field plan-ai-preview-reason">
                     <input type="text" data-preview-reason value="${this.escapeHtml(item.aiReasoning || '')}" placeholder=" ">
@@ -1810,7 +1795,7 @@
                 requiresUserConfirm: false,
                 policy: { source: 'user-preview' }
             });
-            this.previewPlanAiPlans(plans);
+            this.previewPlanAiPlans(plans, { rxRevision: this._planAiPreviewRxRevision });
         },
 
         deletePlanAiPreviewItem(planIndex, itemIndex) {
@@ -1819,10 +1804,10 @@
             const plan = plans[planIndex];
             if (!plan?.items) return;
             plan.items.splice(itemIndex, 1);
-            this.previewPlanAiPlans(plans.filter((item) => item.items?.length));
+            this.previewPlanAiPlans(plans.filter((item) => item.items?.length), { rxRevision: this._planAiPreviewRxRevision });
         },
 
-        collectPlanAiPreviewPlans() {
+        collectPlanAiPreviewPlans(replaceItem, replacement) {
             const plans = [];
             document.querySelectorAll('.plan-ai-preview-plan').forEach((planEl) => {
                 const date = String(planEl.querySelector('[data-preview-date]')?.value || '').trim();
@@ -1830,6 +1815,16 @@
                 const draftOrigin = String(planEl.getAttribute?.('data-draft-origin') || '').trim();
                 const items = [];
                 planEl.querySelectorAll('.plan-ai-preview-item').forEach((itemEl) => {
+                    if (itemEl === replaceItem && replacement) {
+                        const { name, category, spec, partialSpec, source, sourceActionId, prescriptionActionId, actionKey, canonicalName, progressionGroup, progressionLevel, chainId } = replacement;
+                        items.push({
+                            name, category, spec, partialSpec, sourceActionId, prescriptionActionId, actionKey,
+                            canonicalName, progressionGroup, progressionLevel, chainId, userOverride: true, excludeFromPr: true,
+                            aiReasoning: itemEl.querySelector('[data-preview-reason]')?.value?.trim() || '',
+                            invalidSpec: Boolean(replacement.missingDose), policy: { source }
+                        });
+                        return;
+                    }
                     const name = String(itemEl.querySelector('[data-preview-name]')?.value || '').trim();
                     if (!name) return;
                     const readRaw = (sel) => {
@@ -1914,7 +1909,9 @@
                     const originalReason = itemEl.getAttribute('data-original-reason') || '';
                     const specChanged = !missingDose && originalSpec && planActionSpecFingerprint(coerced.spec) !== originalSpec;
                     const textChanged = name !== originalName || category !== originalCategory || reason !== originalReason;
-                    const choiceId = itemEl.getAttribute('data-preview-choice-id') || '';
+                    const choiceId = name === originalName
+                        ? itemEl.getAttribute('data-preview-prescription-action-id') || itemEl.getAttribute('data-preview-source-action-id')
+                        : '';
                     const choice = resolvePlanActionChoiceForText(this, name, choiceId);
                     const userOverride = itemEl.getAttribute('data-original-user-override') === 'true' || Boolean(choice) || textChanged || specChanged;
                     const inferredMeta = planActionChoiceMeta({
@@ -1927,7 +1924,7 @@
                         chainId: userOverride && !choice ? '' : itemEl.getAttribute('data-preview-chain-id') || ''
                     });
                     const selectedMeta = choice || inferredMeta;
-                    const sourceLabel = choice?.sourceLabel || (!userOverride ? itemEl.getAttribute('data-preview-choice-source-label') : '') || '';
+                    const sourceLabel = choice?.sourceLabel || '';
                     const choiceSource = choice?.source || itemEl.getAttribute('data-choice-source') || '';
                     const doseRevision = itemEl.getAttribute('data-rx-dose-revision') || '';
                     const confirmInput = itemEl.querySelector('[data-preview-user-confirm]');
@@ -1938,6 +1935,8 @@
                         category,
                         spec: coerced.spec,
                         ...(partialSpec ? { partialSpec } : {}),
+                        ...(doseRevision && partialSpec && !invalidInputReason
+                            ? { _previewRxInput: { revision: doseRevision, spec: partialSpec } } : {}),
                         ...(doseRevision && coerced.spec && !invalidInputReason
                             ? { confirmedPrescriptionDose: { revision: doseRevision, spec: coerced.spec } } : {}),
                         invalidSpec: missingDose,
@@ -1984,28 +1983,6 @@
                 if (date && items.length) plans.push({ date, type, title: typeText || this.planTypeMeta?.(type)?.label || '训练计划', notes, source: draftOrigin === 'template' ? 'manual' : 'ai', ...(draftOrigin ? { draftOrigin } : {}), items });
             });
             return plans;
-        },
-
-        cleanupEmptyUnselectedPlanTypes(plans = []) {
-            const selectedByDate = new Map();
-            plans.forEach((plan) => {
-                const date = String(plan.date || '');
-                const type = String(plan.type || 'rehab');
-                if (!date) return;
-                if (!selectedByDate.has(date)) selectedByDate.set(date, new Set());
-                selectedByDate.get(date).add(type);
-            });
-            if (!selectedByDate.size || !Array.isArray(this.db?.dailyPlans)) return;
-            this.db.dailyPlans.forEach((plan) => {
-                if (!plan || plan.deleted) return;
-                const selected = selectedByDate.get(String(plan.date || ''));
-                if (!selected || selected.has(plan.type || 'rehab')) return;
-                const activeItems = (plan.items || []).filter((item) => item && !item.deleted);
-                if (activeItems.length) return;
-                plan.deleted = true;
-                this.touchRecord?.(plan, ['deleted']);
-                if (this.selectedPlanId === plan.id) this.selectedPlanId = '';
-            });
         },
 
         confirmPlanAiPlans(options = {}) {
@@ -2069,7 +2046,7 @@
             }
             const hardBlocked = plans.flatMap((plan) => plan.items || []).find((item) => item.policy?.blocked);
             if (hardBlocked) {
-                const message = `「${hardBlocked.name || '未命名动作'}」与当前处方冲突，本批计划未保存。`;
+                const message = `「${hardBlocked.name || '未命名动作'}」与当前处方冲突，本批计划未保存。请从本次计划删除，不可通过勾选恢复。`;
                 this.setPlanAiPreviewIssue?.(message);
                 this.focusPlanAiPreviewItem?.(hardBlocked);
                 window.toast?.show?.(message, 'error', 5200);

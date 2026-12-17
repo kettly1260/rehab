@@ -499,7 +499,7 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
     }
 });
 
-test('Regression E2E: blocked template risk unchecked, missing/2-set prescription search, 7-action routine & 0s actionRest/90s groupRest', async () => {
+test('Regression E2E: stopped template is blocked until removed, missing/2-set prescription search, 7-action routine & 0s actionRest/90s groupRest', async () => {
     const http = await startServer();
     const pw = loadPlaywright();
     const { browser } = await launchAuditBrowser(pw.chromium);
@@ -544,7 +544,7 @@ test('Regression E2E: blocked template risk unchecked, missing/2-set prescriptio
             window.data.renderTodayPage();
         });
 
-        // 1. Blocked '靠墙静蹲保持' via built-in template must NOT pre-check confirmation or save without explicit check
+        // 1. A stopped template action can never be confirmed. Remove it to save the remaining actions.
         await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
         await page.waitForSelector('#planAiSheet:not(.hidden) [data-plan-ai-start="builtin"]', { timeout: 20000 });
         await page.locator('[data-plan-ai-start="builtin"]').click();
@@ -552,22 +552,25 @@ test('Regression E2E: blocked template risk unchecked, missing/2-set prescriptio
         await page.locator('#planAiDirectPreviewBtn').click();
         await page.waitForSelector('[data-plan-ai-confirm-save]', { timeout: 15000 });
 
-        const wallConfirmCb = page.locator('.plan-ai-preview-item[data-original-name="靠墙静蹲保持"] [data-preview-user-confirm]');
-        assert.equal(await wallConfirmCb.count(), 1, 'Conflict confirmation checkbox must be shown for dropped template action');
-        assert.equal(await wallConfirmCb.isChecked(), false, 'Conflict checkbox must default to unchecked');
+        const wallRow = page.locator('.plan-ai-preview-item[data-original-name="靠墙静蹲保持"]');
+        const conflict = page.locator('[data-plan-ai-preview-error]:not([hidden])');
+        await conflict.filter({ hasText: '不能通过勾选恢复' }).waitFor();
+        assert.equal(await wallRow.locator('[data-preview-user-confirm]').count(), 0, 'Stopped actions must not offer risk confirmation');
 
         await page.locator('[data-plan-ai-confirm-save]').click();
-        await page.waitForSelector('[data-plan-ai-preview-error]:not([hidden])', { timeout: 5000 });
-        assert.equal(await page.evaluate(() => (window.data?.getTodayDailyPlans?.() || []).length), 0, 'Unchecked conflict must block save');
+        await conflict.filter({ hasText: '本批计划未保存' }).waitFor({ timeout: 5000 });
+        assert.equal(await page.evaluate(() => (window.data?.getTodayDailyPlans?.() || []).length), 0);
 
-        await wallConfirmCb.check();
+        await wallRow.getByRole('button', { name: '删除动作' }).click();
+        await wallRow.waitFor({ state: 'detached' });
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
-        assert.equal(await page.evaluate(() => window.data.getTodayDailyPlans()[0].items.find((i) => i.name === '靠墙静蹲保持')?.userConfirmed), true);
+        assert.equal(await page.evaluate(() => window.data.getTodayDailyPlans()[0].items.some((i) => i.name === '靠墙静蹲保持')), false);
 
         // 2. Action search adds empty prescription & "2组" prescription -> never 12, preserves 2 sets, blocks until completed
         await page.evaluate(() => {
             window.data.db.dailyPlans = [];
+            window.data.db.health.prescriptionActions = [];
             window.data.db.health.rehabWeekly = [{
                 id: 'rw-reg-2',
                 weekStart: '2026-06-09',
@@ -628,6 +631,7 @@ test('Regression E2E: blocked template risk unchecked, missing/2-set prescriptio
         await page.evaluate(() => {
             window.data.db.dailyPlans = [];
             window.data.db.health.rehabWeekly = [];
+            window.data.db.health.prescriptionActions = [];
             window.data.save();
             window.data.renderTodayPage();
         });
@@ -723,18 +727,20 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
 
         const wallRow = page.locator('.plan-ai-preview-item[data-original-name="靠墙静蹲保持"]');
         const twoRow = page.locator('.plan-ai-preview-item[data-original-name="只写两组医嘱"]');
-        assert.equal(await wallRow.locator('[data-preview-user-confirm]').isChecked(), false, 'Forged AI userConfirmed must be ignored');
+        assert.equal(await wallRow.locator('[data-preview-user-confirm]').count(), 0, 'Forged AI confirmation must not make a stopped action confirmable');
         assert.equal(await twoRow.getAttribute('data-missing-dose'), 'true');
         assert.equal(await twoRow.locator('[data-preview-sets]').inputValue(), '2');
         assert.equal(await twoRow.locator('[data-preview-reps]').inputValue(), '');
 
-        // Check wall risk box while leaving twoRow reps blank -> blocked for missing dose, YET preserves user's wall tick!
-        await wallRow.locator('[data-preview-user-confirm]').check();
+        // Stop gate has priority even if the other action is incomplete.
         await page.locator('[data-plan-ai-confirm-save]').click();
-        await page.waitForSelector('[data-plan-ai-preview-error]:not([hidden])', { timeout: 5000 });
+        await page.locator('[data-plan-ai-preview-error]:not([hidden])').filter({ hasText: '本批计划未保存' }).waitFor({ timeout: 5000 });
         assert.equal(await page.evaluate(() => (window.data?.getTodayDailyPlans?.() || []).length), 0);
-        assert.equal(await page.locator('.plan-ai-preview-item[data-original-name="靠墙静蹲保持"] [data-preview-user-confirm]').isChecked(), true, 'User tick must survive missing-dose block');
-        assert.equal(await page.locator('.plan-ai-preview-item[data-original-name="只写两组医嘱"] [data-preview-sets]').inputValue(), '2');
+        await wallRow.getByRole('button', { name: '删除动作' }).click();
+        await wallRow.waitFor({ state: 'detached' });
+        await page.locator('[data-plan-ai-confirm-save]').click();
+        await page.locator('[data-plan-ai-preview-error]:not([hidden])').filter({ hasText: '待补充剂量' }).waitFor({ timeout: 5000 });
+        assert.equal(await twoRow.locator('[data-preview-sets]').inputValue(), '2');
 
         await page.locator('.plan-ai-preview-item[data-original-name="只写两组医嘱"] [data-preview-reps]').fill('9');
         await page.locator('[data-plan-ai-confirm-save]').click();
@@ -745,16 +751,17 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
         const savedAfterS1 = await page.evaluate(() => {
             const items = window.data.getTodayDailyPlans()[0].items;
             return {
-                wallConfirmed: items.find((i) => i.name === '靠墙静蹲保持')?.userConfirmed,
+                hasStopped: items.some((i) => i.name === '靠墙静蹲保持'),
                 twoReps: items.find((i) => i.name === '只写两组医嘱')?.spec?.reps
             };
         });
-        assert.equal(savedAfterS1.wallConfirmed, true);
+        assert.equal(savedAfterS1.hasStopped, false);
         assert.equal(savedAfterS1.twoReps, 9);
 
         // 2. Sol ②b/c + Gemini ①: rest string + conditional dose + partial alt-hold with 4kg RPE 6
         await page.evaluate(() => {
             window.data.db.dailyPlans = [];
+            window.data.db.health.prescriptionActions = [];
             window.data.db.health.rehabWeekly = [{
                 id: 'rw-s2',
                 weekStart: '2026-06-10',
@@ -804,16 +811,18 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
         assert.equal(await partRow.locator('[data-preview-weight-unit]').inputValue(), 'kg');
         assert.equal(await partRow.locator('[data-preview-target-rpe]').inputValue(), '6');
 
-        // Edit weight/RPE without filling work -> click Save -> blocked AND edited 5 lb RPE 7 remain!
-        await partRow.locator('[data-preview-weight]').fill('5');
-        await partRow.locator('[data-preview-weight-unit]').selectOption('lb');
-        await partRow.locator('[data-preview-target-rpe]').fill('7');
+        // Rx fixes these values. Only the missing duration is editable before and after a rejected save.
+        assert.equal(await partRow.locator('[data-preview-weight]').isEditable(), false);
+        assert.equal(await partRow.locator('[data-preview-weight-unit]').isDisabled(), true);
+        assert.equal(await partRow.locator('[data-preview-target-rpe]').isEditable(), false);
+        assert.equal(await partRow.locator('[data-preview-work]').isEditable(), true);
+        await partRow.locator('[data-preview-rx-dose-note]').filter({ hasText: '只能补填' }).waitFor();
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForSelector('[data-plan-ai-preview-error]:not([hidden])', { timeout: 5000 });
         assert.equal(await page.evaluate(() => (window.data?.getTodayDailyPlans?.() || []).length), 0);
-        assert.equal(await page.locator('.plan-ai-preview-item[data-original-name="部分计时强度动作"] [data-preview-weight]').inputValue(), '5');
-        assert.equal(await page.locator('.plan-ai-preview-item[data-original-name="部分计时强度动作"] [data-preview-weight-unit]').inputValue(), 'lb');
-        assert.equal(await page.locator('.plan-ai-preview-item[data-original-name="部分计时强度动作"] [data-preview-target-rpe]').inputValue(), '7');
+        assert.equal(await partRow.locator('[data-preview-weight]').inputValue(), '4');
+        assert.equal(await partRow.locator('[data-preview-weight-unit]').inputValue(), 'kg');
+        assert.equal(await partRow.locator('[data-preview-target-rpe]').inputValue(), '6');
 
         // Fill missing doses & check risk confirmations -> saves and persists
         await page.locator('.plan-ai-preview-item[data-original-name="组休文字医嘱"] [data-preview-reps]').fill('12');
@@ -828,13 +837,14 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
         const savedPart = await page.evaluate(() => window.data.getTodayDailyPlans()[0].items.find((i) => i.name === '部分计时强度动作')?.spec);
         assert.equal(savedPart.mode, 'alt-hold');
         assert.equal(savedPart.work, 25);
-        assert.equal(savedPart.weight, 5);
-        assert.equal(savedPart.weightUnit, 'lb');
-        assert.equal(savedPart.targetRpe, 7);
+        assert.equal(savedPart.weight, 4);
+        assert.equal(savedPart.weightUnit, 'kg');
+        assert.equal(savedPart.targetRpe, 6);
 
         // 3. Sol ③: 6+1 user-selected + mustKeep, and 8 mustKeep items
         await page.evaluate(() => {
             window.data.db.dailyPlans = [];
+            window.data.db.health.prescriptionActions = [];
             window.data.db.health.rehabWeekly = [{
                 id: 'rw-s3',
                 weekStart: '2026-06-10',
@@ -869,9 +879,10 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
         assert.equal(await page.evaluate(() => window.data.getTodayDailyPlans()[0].items.filter((i) => !i.deleted).length), 7);
 
-        // 8 distinct mustKeep via empty AI plan
+        // 8 distinct mustKeep via an AI plan containing only one of them
         await page.evaluate(() => {
             window.data.db.dailyPlans = [];
+            window.data.db.health.prescriptionActions = [];
             window.data.db.health.rehabWeekly = [{
                 id: 'rw-8mk',
                 weekStart: '2026-06-10',
@@ -914,6 +925,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
         // 4. Gemini ②: note-only edit keeps actionRest: 0 & groupRest: 90, plus workout manual transition hint
         await page.evaluate(() => {
             window.data.db.health.rehabWeekly = [];
+            window.data.db.health.prescriptionActions = [];
             window.data.db.dailyPlans = [{
                 id: 'plan-g2',
                 date: window.data.logicalDateKey(),

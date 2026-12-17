@@ -338,8 +338,10 @@ test('B2: starter templates work on empty account without prescription label, ro
         type: 'rehab',
         items: [{ name: '踝泵', category: 'warmup', spec: { sets: 1, reps: 8, work: 2, repRest: 0, actionRest: 20, isAlt: false, mode: 'reps' } }]
     }];
-    const res = data.mergePreselectedIntoAiPlans(aiPlans, data._planAiDraft.preselectedItems, ['rehab']);
-    assert.ok(res.blockedConflicts.includes('单腿深蹲'));
+    data.mergePreselectedIntoAiPlans(aiPlans, data._planAiDraft.preselectedItems, ['rehab']);
+    const stopped = aiPlans[0].items.find((i) => i.name === '单腿深蹲');
+    assert.equal(stopped.policy.blocked, true);
+    assert.equal(stopped.userConfirmed, false);
     const warm = aiPlans[0].items.find((i) => i.name === '踝泵');
     const hold = aiPlans[0].items.find((i) => i.name === '静蹲控制');
     assert.equal(warm.spec.sets, 2);

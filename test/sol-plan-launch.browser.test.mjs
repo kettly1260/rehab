@@ -880,6 +880,164 @@ test('Sol AI cross-tab: empty and failed replies do not save; stale prescription
     } finally { await browser.close(); }
 });
 
+test('Sol AI dose preview: touch only fills missing Rx fields, preserves values on save/reload, and rejects newer Rx', { timeout: 95000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+            const outside = [];
+            const context = await newSolContext(browser, outside, { viewport, isMobile: true, hasTouch: true });
+            const page = await context.newPage();
+            const errors = [];
+            page.on('pageerror', (error) => errors.push(error.message));
+            page.setDefaultTimeout(12000);
+            const start = async () => {
+                await page.goto(origin + '/index.html');
+                await page.waitForFunction(() => window.data?._readyState === 'ready' && window.data._storageMode === 'idb');
+                await page.evaluate(() => window.data.openPlanTodayAiSheet());
+                await page.waitForFunction(() => window.dataPlanAi && window.data?.confirmPlanAiPlans);
+                await page.evaluate(() => window.data.closePlanAiSheet());
+            };
+            const showPreview = () => page.evaluate(() => {
+                const data = window.data;
+                const items = data.db.health.rehabWeekly.at(-1).actions.slice(0, 2).map(({ name, prescriptionActionId }) => ({
+                    name, prescriptionActionId, category: 'main'
+                }));
+                items.push({ name: '本次自选活动', category: 'main', userOverride: true, spec: { mode: 'reps', sets: 1, reps: 8, work: 3 } });
+                data.previewPlanAiPlans([{ date: data.logicalDateKey(), type: 'rehab', items }]);
+            });
+            const save = page.locator('[data-plan-ai-confirm-save]');
+            const issue = page.locator('[data-plan-ai-preview-error]:not([hidden])');
+            const row = (name) => page.locator(`.plan-ai-preview-item[data-original-name="${name}"]`);
+            const field = (item, name) => item.locator(`[data-preview-${name}]`);
+            const strength = async (item) => await Promise.all(['weight', 'weight-unit', 'target-rpe'].map((name) => field(item, name).inputValue()));
+            const fillStrength = async (item, weight, unit, rpe) => {
+                await field(item, 'weight').fill(weight);
+                await field(item, 'weight-unit').selectOption(unit);
+                await field(item, 'target-rpe').fill(rpe);
+            };
+            const persisted = () => page.evaluate(async () => (await window.storageIdb.get(window.data.DB_KEY)).dailyPlans);
+            const fixed = row('处方固定强度');
+            const open = row('处方未指定强度');
+            const picked = row('处方候选动作');
+            const custom = row('本次自选活动');
+            await start();
+            await page.evaluate(async () => {
+                const data = window.data;
+                data.db.health.rehabWeekly = [{
+                    id: 'dose-preview-r1', weekStart: data.logicalDateKey(), updatedAt: Date.now(), actions: [
+                        { name: '处方固定强度', prescriptionActionId: 'rx-fixed', status: 'continued', spec: {
+                            mode: 'alt-hold', sets: 2, actionRest: 0, weight: 4.25, weightUnit: 'lb', targetRpe: 6.5
+                        } },
+                        { name: '处方未指定强度', prescriptionActionId: 'rx-open', status: 'continued', spec: { mode: 'hold', sets: 1 } },
+                        // Imported status is not auto-added, so this row exercises explicit selection.
+                        { name: '处方候选动作', prescriptionActionId: 'rx-picked', status: 'pending-review', spec: { mode: 'reps', sets: 1, reps: 5, work: 0 } }
+                    ]
+                }];
+                await data.saveAndBackup();
+            });
+            await showPreview();
+            await fillStrength(open, '5', 'kg', '4.5');
+            await fillStrength(custom, '7.5', 'band', '5');
+            const add = page.getByRole('button', { name: '添加动作', exact: true });
+            await add.tap();
+            const newRow = row('新训练动作');
+            await field(newRow, 'name').fill('处方候选动作');
+            await newRow.getByRole('button', { name: /处方候选动作/ }).first().tap();
+            await picked.waitFor();
+            assert.equal(await picked.evaluate((el) => el === document.activeElement), true, 'keep focus on the selected row without reopening the text keyboard');
+            assert.equal(await field(picked, 'work').inputValue(), '0', 'known zero must stay zero in the preview');
+            assert.equal(await field(picked, 'weight-unit').inputValue(), '', 'complete prescriptions are not supplemented');
+            assert.equal(await field(picked, 'weight-unit').isDisabled(), true);
+
+            for (const key of ['sets', 'rest', 'weight', 'weight-unit', 'target-rpe']) assert.equal(await field(fixed, key).isEditable(), false);
+            await fixed.locator('[data-preview-rx-dose-note]').filter({ hasText: '只能补填' }).waitFor();
+            assert.deepEqual(await strength(fixed), ['4.25', 'lb', '6.5']);
+            assert.equal(await field(fixed, 'work').isEditable(), true);
+            assert.equal(await field(open, 'weight').isEditable(), true);
+            await save.tap();
+            await issue.filter({ hasText: '待补充剂量' }).waitFor();
+            assert.deepEqual(await persisted(), []);
+            assert.deepEqual(await strength(fixed), ['4.25', 'lb', '6.5']);
+            assert.deepEqual(await strength(open), ['5', 'kg', '4.5'], 'missing-duration validation must not lose local unlocked edits');
+            assert.deepEqual(await strength(custom), ['7.5', 'band', '5']);
+
+            if (viewport.width > 800) await page.setViewportSize({ width: 1180, height: 820 });
+            await field(fixed, 'work').fill('25');
+            await field(open, 'work').fill('15');
+            const readCollected = await page.evaluate(() => window.data.collectPlanAiPreviewPlans()[0].items.find((item) => item.name === '处方固定强度').confirmedPrescriptionDose.spec);
+            assert.deepEqual([readCollected.sets, readCollected.work, readCollected.actionRest, readCollected.weight, readCollected.weightUnit, readCollected.targetRpe], [2, 25, 0, 4.25, 'lb', 6.5]);
+            // Readonly is for usability; after direct DOM edits the policy must still use the prescription.
+            await fixed.evaluate((row) => {
+                for (const [field, value] of [['weight', '8'], ['weight-unit', 'kg'], ['target-rpe', '9']]) {
+                    row.querySelector(`[data-preview-${field}]`).value = value;
+                }
+            });
+            assert.deepEqual(await strength(fixed), ['8', 'kg', '9']);
+            await page.evaluate(() => {
+                const data = window.data;
+                const realSave = data.saveDailyPlan;
+                window.__dosePlanWrites = 0;
+                data.saveDailyPlan = function (...args) { window.__dosePlanWrites++; return realSave.apply(this, args); };
+            });
+            const risk = page.locator('[data-plan-ai-confirm-all]');
+            if (await risk.count()) await risk.check();
+            await save.tap();
+            await save.waitFor({ state: 'detached' });
+            await page.evaluate(() => window.data.flush());
+            assert.equal(await page.evaluate(() => window.__dosePlanWrites), 1);
+            const doseFacts = (plans) => Object.fromEntries(plans[0].items.map(({ name, prescriptionActionId, spec }) => [
+                name, [prescriptionActionId, spec.work, spec.weight, spec.weightUnit, spec.targetRpe]
+            ]));
+            const saved = await persisted();
+            const expected = {
+                '处方固定强度': ['rx-fixed', 25, 4.25, 'lb', 6.5],
+                '处方未指定强度': ['rx-open', 15, 5, 'kg', 4.5],
+                '处方候选动作': ['rx-picked', 0, undefined, undefined, undefined],
+                '本次自选活动': ['', 3, 7.5, 'band', 5]
+            };
+            assert.deepEqual(doseFacts(saved), expected);
+            await start();
+            assert.deepEqual(doseFacts(await page.evaluate(() => window.data.getTodayDailyPlans())), expected);
+
+            await showPreview();
+            const revision = await page.evaluate(() => window.data._planAiPreviewRxRevision);
+            const other = await context.newPage();
+            await other.goto(origin + '/index.html');
+            await other.waitForFunction(() => window.data?._readyState === 'ready' && window.data.db.health.rehabWeekly[0]?.id === 'dose-preview-r1');
+            await other.evaluate(async () => {
+                const data = window.data;
+                const v1 = data.db.health.rehabWeekly[0];
+                data.db.health.rehabWeekly.push({ ...v1, id: 'dose-preview-r2', updatedAt: Date.now(),
+                    actions: v1.actions.map((item) => item.prescriptionActionId === 'rx-fixed'
+                        ? { ...item, spec: { ...item.spec, weight: 3, weightUnit: 'kg', targetRpe: 5 } } : item) });
+                await data.saveAndBackup();
+            });
+            await page.bringToFront();
+            // Model a local domain refresh while the old preview remains open.
+            await page.evaluate(async () => {
+                const data = window.data;
+                data.db.health.rehabWeekly = (await window.storageIdb.get(data.DB_KEY)).health.rehabWeekly;
+            });
+            await add.tap();
+            await field(newRow, 'name').fill('处方候选动作');
+            await newRow.getByRole('button', { name: /处方候选动作/ }).first().tap();
+            await picked.getByRole('button', { name: '删除动作' }).tap();
+            assert.deepEqual(await strength(fixed), ['3', 'kg', '5']);
+            assert.equal(await page.evaluate(() => window.data._planAiPreviewRxRevision), revision);
+            await save.tap();
+            await issue.filter({ hasText: '处方已在此页或其他页面更新' }).waitFor();
+            assert.deepEqual(doseFacts(await persisted()), expected);
+            await start();
+            await showPreview();
+            assert.deepEqual(await strength(fixed), ['3', 'kg', '5']);
+            assert.equal(await field(fixed, 'weight').isEditable(), false);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(outside, []);
+            await context.close();
+        }
+    } finally { await browser.close(); }
+});
+
 test('Sol Coach in-flight: a stop in another tab preserves new Rx and prevents stale continuation or routine saving', { timeout: 95000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {

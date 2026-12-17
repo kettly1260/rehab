@@ -42,7 +42,6 @@ function runLocalSchedule(form, settings = {}) {
   ctx.ensureTaskShape = (item) => item;
   ctx.ensureDailyPlanShape = (plan) => plan;
   ctx.getDailyPlans = (date) => ctx.db.dailyPlans.filter((plan) => plan.date === date && !plan.deleted);
-  ctx.cleanupEmptyUnselectedPlanTypes = () => {};
   ctx.saveDailyPlan = (plan) => ctx.db.dailyPlans.push(plan);
   ctx.closePlanAiSheet = () => {};
   ctx.setPlanAiPreviewIssue = (message) => { ctx.scheduleIssue = message; };
@@ -1558,23 +1557,37 @@ test('plan AI preview collection does not auto-confirm items without a visible c
   assert.equal(plans[0].items[0].userConfirmed, false);
 });
 
-test('plan AI cleanup deletes stale empty unselected plan types only', () => {
+test('plan AI commit records deletion of stale empty unselected plans, preserving other active or user-owned plans', () => {
   const api = loadPlanAi();
   const ctx = createContext(api);
   ctx.selectedPlanId = 'bulk-empty';
   ctx.db = {
     dailyPlans: [
-      { id: 'rehab', date: '2026-05-25', type: 'rehab', items: [{ id: 'a', deleted: false }] },
-      { id: 'bulk-empty', date: '2026-05-25', type: 'bulk', items: [{ id: 'b', deleted: true }] },
-      { id: 'cut-active', date: '2026-05-25', type: 'cut', items: [{ id: 'c', deleted: false }] }
+      { id: 'rehab', date: solDate, type: 'rehab', source: 'ai', items: [] },
+      { id: 'bulk-empty', date: solDate, type: 'bulk', source: 'ai', items: [{ id: 'b', deleted: true }] },
+      { id: 'cut-active', date: solDate, type: 'cut', source: 'ai', items: [{ id: 'c', deleted: false }] },
+      { id: 'manual-empty', date: solDate, type: 'custom', source: 'manual', items: [] }
     ]
   };
 
-  api.cleanupEmptyUnselectedPlanTypes.call(ctx, [{ date: '2026-05-25', type: 'rehab' }]);
+  ctx.collectPlanAiPreviewPlans = () => [{
+    date: solDate, type: 'rehab', items: [{ id: 'a', name: '温和热身', category: 'warmup', spec: solSpec, userOverride: true }]
+  }];
+  ctx.ensureTaskShape = (item) => item;
+  ctx.ensureDailyPlanShape = (plan) => plan;
+  ctx.saveDailyPlan = (plan) => (ctx.db.dailyPlans[0] = plan);
+  ctx.createPlanAdjustmentBatch = (batch) => { ctx.batch = batch; };
+  ctx.save = () => { ctx.writes = (ctx.writes || 0) + 1; };
+  ctx.closePlanAiSheet = () => {};
+  api.confirmPlanAiPlans.call(ctx);
 
   assert.equal(ctx.db.dailyPlans[1].deleted, true);
+  assert.equal(ctx.batch.beforePlans.find((plan) => plan.id === 'bulk-empty').deleted, undefined);
+  assert.equal(ctx.batch.afterPlans.find((plan) => plan.id === 'bulk-empty').deleted, true);
   assert.equal(ctx.db.dailyPlans[2].deleted, undefined);
-  assert.equal(ctx.selectedPlanId, '');
+  assert.equal(ctx.db.dailyPlans[3].deleted, undefined);
+  assert.equal(ctx.selectedPlanId, 'rehab');
+  assert.equal(ctx.writes, 1);
 });
 
 test('plan AI confirmation preserves completed and locked tasks while replacing unfinished unlocked tasks', () => {
@@ -1608,7 +1621,6 @@ test('plan AI confirmation preserves completed and locked tasks while replacing 
     if (index >= 0) ctx.db.dailyPlans[index] = plan;
     else ctx.db.dailyPlans.unshift(plan);
   };
-  ctx.cleanupEmptyUnselectedPlanTypes = () => {};
   ctx.save = () => { ctx.saved = true; };
   ctx.closePlanAiSheet = () => { ctx.closedSheet = true; };
   ctx._closeActiveModal = () => { ctx.closedModal = true; };
@@ -1651,7 +1663,6 @@ test('plan AI confirmation can replace an empty manual placeholder plan', () => 
     if (index >= 0) ctx.db.dailyPlans[index] = plan;
     else ctx.db.dailyPlans.unshift(plan);
   };
-  ctx.cleanupEmptyUnselectedPlanTypes = () => {};
   ctx.save = () => { ctx.saved = true; };
   ctx.closePlanAiSheet = () => {};
   ctx._closeActiveModal = () => {};
@@ -1703,7 +1714,6 @@ test('plan AI confirmation does not soft delete protected plans from other types
     if (index >= 0) ctx.db.dailyPlans[index] = plan;
     else ctx.db.dailyPlans.unshift(plan);
   };
-  ctx.cleanupEmptyUnselectedPlanTypes = () => {};
   ctx.createPlanAdjustmentBatch = (input) => {
     ctx.adjustmentBatch = input;
     return input;
@@ -1744,7 +1754,6 @@ test('plan AI confirmation blocks replacing same-type manual plans', () => {
   ctx.ensureDailyPlanShape = (plan) => ({ id: plan.id || 'manual-rehab', deleted: false, ...plan });
   ctx.getDailyPlans = (date) => ctx.db.dailyPlans.filter((plan) => plan.date === date && !plan.deleted);
   ctx.saveDailyPlan = () => { ctx.savedPlan = true; };
-  ctx.cleanupEmptyUnselectedPlanTypes = () => {};
   ctx.save = () => { ctx.saved = true; };
   ctx.setPlanAiPreviewIssue = (message) => { ctx.previewIssue = message; };
   const confirmBtn = { dataset: {}, textContent: '确认落库' };
@@ -1789,7 +1798,6 @@ test('plan AI confirmation merges manual plan when user asks to retain or postpo
     if (index >= 0) ctx.db.dailyPlans[index] = plan;
     else ctx.db.dailyPlans.unshift(plan);
   };
-  ctx.cleanupEmptyUnselectedPlanTypes = () => {};
   ctx.save = () => { ctx.saved = true; };
   ctx.closePlanAiSheet = () => {};
   ctx._closeActiveModal = () => {};
@@ -1832,7 +1840,6 @@ test('plan AI confirmation force overwrites unfinished manual plan tasks', () =>
     if (index >= 0) ctx.db.dailyPlans[index] = plan;
     else ctx.db.dailyPlans.unshift(plan);
   };
-  ctx.cleanupEmptyUnselectedPlanTypes = () => {};
   ctx.save = () => { ctx.saved = true; };
   ctx.closePlanAiSheet = () => {};
   ctx._closeActiveModal = () => {};
@@ -1879,7 +1886,6 @@ test('plan AI confirmation restores selected plan id after blocked save rollback
   ctx.ensureDailyPlanShape = (plan) => ({ id: plan.id || `plan-${plan.type}`, deleted: false, ...plan });
   ctx.getDailyPlans = (date) => ctx.db.dailyPlans.filter((plan) => plan.date === date && !plan.deleted);
   ctx.saveDailyPlan = () => { ctx.savedPlan = true; };
-  ctx.cleanupEmptyUnselectedPlanTypes = () => {};
   ctx.save = () => { ctx.saved = true; };
 
   api.confirmPlanAiPlans.call(ctx);
@@ -1919,7 +1925,6 @@ test('plan AI confirmation drops generated duplicates for protected completed ta
     if (index >= 0) ctx.db.dailyPlans[index] = plan;
     else ctx.db.dailyPlans.unshift(plan);
   };
-  ctx.cleanupEmptyUnselectedPlanTypes = () => {};
   ctx.save = () => { ctx.saved = true; };
   ctx.closePlanAiSheet = () => {};
   ctx._closeActiveModal = () => {};
@@ -1951,7 +1956,6 @@ test('plan AI confirmation blocks unconfirmed non-prescription suggestions', () 
   api.confirmPlanAiPlans.call({
     ...ctx,
     activeRecords: ctx.activeRecords,
-    cleanupEmptyUnselectedPlanTypes: () => {},
     saveDailyPlan: () => { ctx.savedPlan = true; },
     previewPlanAiPlans: ctx.previewPlanAiPlans
   });
