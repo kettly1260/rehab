@@ -7,7 +7,7 @@ function loadSync(dataOverrides = {}) {
     const code = readFileSync(new URL('../sync.js', import.meta.url), 'utf8');
     const data = {
         SCHEMA_VERSION: 3,
-        cfg: { mode: 'webdav' },
+        cfg: { mode: 'webdav', solSyncSpace: 'isolated-v2' },
         db: { syncMeta: {}, actions: [], routines: [], history: [], health: {} },
         normalizeDb() { this.db.health = this.db.health || {}; },
         touchRecord(record) { if (record) record.updatedAt = Number(record.updatedAt || Date.now()); },
@@ -29,6 +29,9 @@ function loadSync(dataOverrides = {}) {
     context.globalThis = context;
     vm.createContext(context);
     vm.runInContext(`${code}\nthis.__sync = sync;`, context);
+    // These orchestration fixtures replace the HTTP boundary. The actual probe
+    // handshake is exercised in sol-sync-legacy-safety.test.mjs.
+    context.__sync.ensureConditionalWrites = async () => true;
     return { sync: context.__sync, data };
 }
 
@@ -100,7 +103,7 @@ test('older snapshots preserve omitted goal settings without overriding explicit
     assert.equal(data.db.health.dietGoal.dailyCal, 1800);
 });
 
-test('pushChanges queues manifest commit when window upload succeeded but manifest write fails', async () => {
+test('pushChanges queues only fresh intent when window upload succeeds but manifest commit fails', async () => {
     const { sync, data } = loadSync({
         db: {
             syncMeta: { lastIncrementalTs: 0, pendingQueue: [], etags: {} },
@@ -115,7 +118,7 @@ test('pushChanges queues manifest commit when window upload succeeded but manife
     sync.fetchJson = async () => ({ data: { snapshotTs: 0, lastIncrementalTs: 0, entities: {}, schemaVersion: 3 }, etag: '' });
     sync.incrementalWindowTs = () => 1000;
     const writes = [];
-    sync.writeJson = async (remotePath, payload) => {
+    sync.writeJson = async (remotePath) => {
         writes.push(remotePath);
         if (remotePath === sync.REMOTE_MANIFEST) throw new Error('network failed');
         return '';
@@ -125,15 +128,15 @@ test('pushChanges queues manifest commit when window upload succeeded but manife
 
     assert.deepEqual(writes, ['incremental/actions/1000.json', 'manifest.json']);
     assert.equal(data.db.syncMeta.pendingQueue.length, 1);
-    assert.equal(data.db.syncMeta.pendingQueue[0].remotePath, 'manifest.json');
+    assert.equal(data.db.syncMeta.pendingQueue[0].kind, 'fresh-push');
     assert.equal(data.db.syncMeta.pendingQueue[0].reason, 'manifest_commit_failed');
-    assert.equal(data.db.syncMeta.pendingQueue[0].payload.entities.actions.windows.length, 1);
-    assert.equal(data.db.syncMeta.pendingQueue[0].payload.entities.actions.windows[0], 1000);
+    assert.equal(Object.hasOwn(data.db.syncMeta.pendingQueue[0], 'payload'), false);
+    assert.equal(Object.hasOwn(data.db.syncMeta.pendingQueue[0], 'remotePath'), false);
 });
 
 test('pullChanges skips legacy S3 root when prefixed source has data', async () => {
     const { sync, data } = loadSync({
-        cfg: { mode: 's3' },
+        cfg: { mode: 's3', solSyncSpace: 'isolated-v2' },
         db: {
             syncMeta: { lastIncrementalTs: 0, sourceLastIncrementalTs: {} },
             actions: [],
@@ -183,8 +186,8 @@ test('pullChanges skips legacy S3 root when prefixed source has data', async () 
     await sync.pullChanges();
 
     assert.deepEqual(reads, [
-        'prefixed:rehab_pro_data.json',
-        'prefixed:manifest.json'
+        'prefixed:manifest.json',
+        'prefixed:rehab_pro_data.json'
     ]);
     const actions = /** @type {Array<any>} */ (data.db.actions);
     assert.equal(actions.some(item => item.id === 'new-action'), true);
@@ -238,7 +241,7 @@ test('auto compaction uploads incrementals but skips snapshot rebuild when local
         return { data: null, etag: '' };
     };
     const writes = [];
-    sync.writeJson = async (remotePath, payload) => {
+    sync.writeJson = async (remotePath) => {
         writes.push(remotePath);
         return '';
     };

@@ -3,7 +3,7 @@
  * @typedef {'none' | 's3' | 'webdav'} SyncMode
  * @typedef {{ endpoint?: string, region?: string, bucket?: string, key?: string, secret?: string }} SyncS3Config
  * @typedef {{ url?: string, user?: string, pass?: string, path?: string }} SyncDavConfig
- * @typedef {{ mode?: SyncMode, s3?: SyncS3Config, dav?: SyncDavConfig }} SyncConfig
+ * @typedef {{ mode?: SyncMode, solSyncSpace?: string, s3?: SyncS3Config, dav?: SyncDavConfig }} SyncConfig
  */
 
 function computeRetryDelay(attempt, opts = {}) {
@@ -60,7 +60,7 @@ function mergeAdviceRecord(local, remote) {
 }
 
 const sync = {
-    INCREMENTAL_WINDOW_MS: 5 * 60 * 1000,
+    MAX_REPLAY_KEYS: 512,
     COMPACTION_THRESHOLD: 50,
     S3_PREFIX: 'rehab',
     REMOTE_SNAPSHOT: 'rehab_pro_data.json',
@@ -69,6 +69,104 @@ const sync = {
     RETRY_DEFAULTS: { retries: 3, baseDelay: 800, factor: 2, jitter: 0.2 },
     __pushTimer: null,
     __pushDebounceMs: 8000,
+
+    isIsolatedSpace(cfg = data.cfg) {
+        return cfg?.solSyncSpace === 'isolated-v2' && (cfg.mode === 's3' || cfg.mode === 'webdav');
+    },
+
+    // The fingerprint never includes a password. Only its digest may enter syncMeta.
+    targetIdentity() {
+        const { mode, solSyncSpace, s3 = {}, dav = {} } = data.cfg;
+        const target = mode === 's3' ? [s3.endpoint, s3.region, s3.bucket, s3.key] : [dav.url, dav.path, dav.user];
+        return JSON.stringify([mode, solSyncSpace, ...target]);
+    },
+
+    assertTarget(target = this._activeTarget) {
+        if (!this.isIsolatedSpace()) throw new Error('旧空间只读，请先保存独立的 Sol 同步空间配置');
+        if (target && target !== this.targetIdentity()) throw new Error('同步目标已改变，已中止本次操作');
+        if (data._dbWriteBlocked || data._readyState === 'pending' || data._readyState === 'failed') {
+            throw new Error('本地数据库未就绪，已暂停同步');
+        }
+    },
+
+    async runScoped(operation) {
+        this.assertTarget();
+        if (this._activeTarget) throw new Error('同步正在进行中，请稍后重试');
+        this._activeTarget = this.targetIdentity();
+        try {
+            this._scope = await this.sha256(this._activeTarget);
+            this.assertTarget();
+            await data.flush();
+            this.assertTarget();
+            return await operation();
+        } finally {
+            try {
+                // data.flush itself schedules auto-push, even after save({sync:false}).
+                if (this._activeTarget === this.targetIdentity()) await data.flush();
+            } finally {
+                this._scope = this._activeTarget = '';
+            }
+        }
+    },
+
+    randomId() {
+        if (typeof crypto === 'undefined' || !crypto.getRandomValues) throw new Error('同步需要安全上下文，请使用 HTTPS 打开应用');
+        return Array.from(crypto.getRandomValues(new Uint8Array(16)), v => v.toString(16).padStart(2, '0')).join('');
+    },
+
+    async ensureConditionalWrites() {
+        this.assertTarget();
+        const target = this.targetIdentity();
+        if (this._verifiedTarget === target) return true;
+        if (this._probePath) throw new Error('正在检查条件写支持，请稍后重试');
+        // Never probe the user's manifest. Use a unique, non-personal object per handshake.
+        const id = this.randomId();
+        const path = this._probePath = `sol-probe-${id}.json`;
+        const fail = () => { throw new Error('无法验证云端条件写保护，已停止上传；请检查服务器和 CORS 的 ETag、If-Match、If-None-Match 支持'); };
+        const request = async (method, value, headers) => {
+            this.assertTarget(target);
+            const res = await this.syncReq(method, path, value ? JSON.stringify({ id, value }) : null, headers);
+            this.assertTarget(target);
+            return res;
+        };
+        const check = async (value) => {
+            const res = await request('GET');
+            const etag = res.headers.get('ETag') || '';
+            if (!res.ok || !this.strongETag(etag)) fail();
+            const found = JSON.parse(await res.text());
+            if (found?.id !== id || found.value !== value) fail();
+            return etag;
+        };
+        try {
+            if (!(await request('PUT', 1, { 'If-None-Match': '*' })).ok) fail();
+            const first = await check(1);
+            if ((await request('PUT', 2, { 'If-None-Match': '*' })).status !== 412 || await check(1) !== first) fail();
+            if (!(await request('PUT', 3, { 'If-Match': first })).ok) fail();
+            const next = await check(3);
+            if (first === next || (await request('PUT', 4, { 'If-Match': first })).status !== 412 || await check(3) !== next) fail();
+            this.assertTarget(target);
+            this._verifiedTarget = target;
+            return true;
+        } finally {
+            this._probePath = '';
+        }
+    },
+
+    strongETag(value) {
+        return /^"[^"\r\n]+"$/.test(value);
+    },
+
+    guardRequest(method, path, options = {}) {
+        if (this._activeTarget) this.assertTarget();
+        if (this.isIsolatedSpace() && (options.s3Root || !/^[\w./-]+$/.test(path) || path.split('/').some(p => !p || p === '..' || p === '.'))) {
+            throw new Error('同步路径不在独立空间内');
+        }
+        if (method === 'GET' || method === 'HEAD') return;
+        this.assertTarget();
+        if (method !== 'PUT' || options.s3Root || (!this._probePath || path !== this._probePath) && this._verifiedTarget !== this.targetIdentity()) {
+            throw new Error('写入前必须验证独立空间的条件写支持');
+        }
+    },
 
     debugEvent(type, meta = {}) {
         try {
@@ -81,15 +179,20 @@ const sync = {
     },
 
     scheduleAutoPush(opts = {}) {
-        if (data.cfg.mode === 'none') return;
+        if (!this.isIsolatedSpace() || this._activeTarget) return;
+        const target = this.targetIdentity();
         const ms = Number(opts.debounceMs || this.__pushDebounceMs);
         clearTimeout(this.__pushTimer);
         this.__pushTimer = setTimeout(() => {
+            if (this._activeTarget || target !== this.targetIdentity()) return;
             this.autoBackup('auto-save').catch(e => console.warn('autoBackup failed', e));
         }, ms);
     },
 
     async sha256(s) {
+        if (typeof crypto === 'undefined' || !crypto.subtle?.digest) {
+            throw new Error('同步需要安全上下文，请使用 HTTPS 打开应用；手机通过局域网 HTTP 地址访问时无法校验数据');
+        }
         let input;
         if (s instanceof Uint8Array || s instanceof ArrayBuffer) {
             input = s instanceof ArrayBuffer ? new Uint8Array(s) : s;
@@ -108,6 +211,16 @@ const sync = {
 
     getSyncMeta() {
         data.db.syncMeta = data.db.syncMeta || {};
+        const current = data.db.syncMeta;
+        if (this._scope && current.solScope !== this._scope) {
+            // Keep legacy failures available locally, never replay them against a new destination.
+            data.db.syncMeta = {
+                solScope: this._scope,
+                heldQueue: [...(Array.isArray(current.heldQueue) ? current.heldQueue : []),
+                    ...(Array.isArray(current.pendingQueue) ? current.pendingQueue : [])],
+                conflictLog: current.conflictLog
+            };
+        }
         data.db.syncMeta.lastSyncAt = Number(data.db.syncMeta.lastSyncAt || 0);
         data.db.syncMeta.lastIncrementalTs = Number(data.db.syncMeta.lastIncrementalTs || 0);
         data.db.syncMeta.etags = data.db.syncMeta.etags || {};
@@ -169,8 +282,11 @@ const sync = {
     },
 
     async writeRawBlob(remotePath, blob, contentType = 'application/octet-stream') {
+        this.guardRequest('PUT', remotePath);
         if (data.cfg.mode === 's3') {
-            return window.syncAdapters.s3PutBlob(this, remotePath, blob, contentType);
+            const result = await window.syncAdapters.s3PutBlob(this, remotePath, blob, contentType);
+            if (result?.ok === false) throw new Error(`S3 归档失败: ${result.status}`);
+            return result;
         }
         if (data.cfg.mode === 'webdav') {
             return window.syncAdapters.webdavPutBlob(remotePath, blob, contentType);
@@ -203,9 +319,11 @@ const sync = {
 
     remoteSnapshotDb(dbObj = data.db) {
         const pure = window.syncPure || {};
-        return pure.prepareRemoteSnapshotDb
+        const snapshot = pure.prepareRemoteSnapshotDb
             ? pure.prepareRemoteSnapshotDb(dbObj)
             : JSON.parse(JSON.stringify(dbObj || {}));
+        delete snapshot.syncMeta;
+        return snapshot;
     },
 
     remoteEntityMap() {
@@ -213,18 +331,66 @@ const sync = {
     },
 
     ensureManifestShape(raw) {
-        const manifest = raw && typeof raw === 'object' ? raw : {};
-        return {
+        const manifest = raw || {};
+        const snapshotPath = String(manifest.snapshotPath || '');
+        if (snapshotPath && !/^snapshot-[a-f0-9]{32}\.json$/.test(snapshotPath)) throw new Error('快照路径无效');
+        const result = {
+            snapshotPath,
             snapshotTs: Number(manifest.snapshotTs || 0),
             snapshotHash: String(manifest.snapshotHash || ''),
             lastIncrementalTs: Number(manifest.lastIncrementalTs || 0),
-            entities: manifest.entities && typeof manifest.entities === 'object' ? manifest.entities : {},
+            entities: JSON.parse(JSON.stringify(manifest.entities || {})),
             schemaVersion: Number(manifest.schemaVersion || data.SCHEMA_VERSION || 2)
         };
+        if (raw && (!raw.entities || typeof raw.entities !== 'object' || Array.isArray(raw.entities)
+            || !Number.isSafeInteger(result.snapshotTs) || !Number.isSafeInteger(result.lastIncrementalTs)
+            || result.schemaVersion > Number(data.SCHEMA_VERSION || 2)
+            || snapshotPath && !/^[a-f0-9]{64}$/.test(result.snapshotHash))) throw new Error('云端清单无效或版本过高');
+        this.replayKeys(result);
+        return result;
     },
 
-    incrementalWindowTs(ts = Date.now()) {
-        return Math.floor(Number(ts) / this.INCREMENTAL_WINDOW_MS) * this.INCREMENTAL_WINDOW_MS;
+    replayKeys(manifest) {
+        const keys = [];
+        for (const [entity, info] of Object.entries(manifest.entities)) {
+            if (!this.getEntityRef(data.db, entity) || !Array.isArray(info?.windows)
+                || (info.count != null && info.count !== info.windows.length)) throw new Error('清单含未知实体或不完整的增量索引');
+            // A window is an object identity, not a watermark. A legacy bucket may have
+            // been rewritten after the snapshot, or after a previous read of this key.
+            if (keys.length + info.windows.length > this.MAX_REPLAY_KEYS) throw new Error('云端增量过多，已暂停同步以避免不完整合并');
+            for (const ts of info.windows) {
+                if (!Number.isSafeInteger(ts) || ts <= 0) throw new Error('清单包含无效的增量键');
+                keys.push({ entity, ts });
+            }
+        }
+        return keys.sort((a, b) => a.ts - b.ts || a.entity.localeCompare(b.entity));
+    },
+
+    incrementalWindowTs(base = 0) {
+        const ts = Math.max(Date.now(), Number(base) + 1, (this._lastWindowTs || 0) + 1);
+        if (!Number.isSafeInteger(ts)) throw new Error('增量时间戳超出有效范围');
+        this._lastWindowTs = ts;
+        return ts;
+    },
+
+    restrictiveTie(local, remote) {
+        if (local?.updatedAt !== remote?.updatedAt) return null;
+        if (local.deleted || remote.deleted) return local.deleted ? local : remote;
+        const stopped = item => item?.status === 'dropped' || item?.status === 'stopped';
+        if (stopped(local) || stopped(remote)) return stopped(local) ? local : remote;
+        if (!Array.isArray(local.actions) || !Array.isArray(remote.actions)) return null;
+        const stops = new Map();
+        for (const action of [...remote.actions, ...local.actions]) {
+            if (action?.prescriptionActionId && stopped(action)) stops.set(action.prescriptionActionId, action);
+        }
+        if (!stops.size) return null;
+        const actions = local.actions.map(action => {
+            const id = action?.prescriptionActionId;
+            const stop = stops.get(id);
+            stops.delete(id);
+            return stop || action;
+        });
+        return { ...local, actions: [...actions, ...stops.values()] };
     },
 
     mergeRecordLists(localList, remoteList) {
@@ -240,6 +406,11 @@ const sync = {
             const local = merged.get(item.id);
             if (!local) {
                 merged.set(item.id, item);
+                return;
+            }
+            const restrictive = this.restrictiveTie(local, item);
+            if (restrictive) {
+                merged.set(item.id, restrictive);
                 return;
             }
             const localTs = Number(local.updatedAt || 0);
@@ -480,6 +651,8 @@ const sync = {
                 if (!item?.id) continue;
                 const local = localMap.get(item.id);
                 if (!local) { localMap.set(item.id, item); continue; }
+                const restrictive = this.restrictiveTie(local, item);
+                if (restrictive) { localMap.set(item.id, restrictive); continue; }
                 if (item.doseV2 || local.doseV2) {
                     const res = window.trainingMigrationPure.mergeDoseV2Records(local, item);
                     localMap.set(item.id, res.record);
@@ -591,7 +764,8 @@ const sync = {
             localBefore.health.aiAdviceChat = await window.adviceCollections.getAll();
         }
 
-        data.db = remoteDb || {};
+        if (this._activeTarget) this.assertTarget();
+        data.db = { ...(remoteDb || {}), syncMeta: localBefore.syncMeta || {} };
         const remoteHealth = data.db.health && typeof data.db.health === 'object' && !Array.isArray(data.db.health) ? data.db.health : {};
         const localHealth = localBefore.health || {};
         // A snapshot from an older writer may omit goal settings entirely. An
@@ -637,12 +811,14 @@ const sync = {
 
     s3ObjectKey(remotePath) {
         const pure = window.syncPure || {};
+        const prefix = this.isIsolatedSpace() ? `${this.S3_PREFIX}/sol-v2` : this.S3_PREFIX;
         return pure.buildS3ObjectKey
-            ? pure.buildS3ObjectKey(remotePath, this.S3_PREFIX)
-            : `${this.S3_PREFIX}/${String(remotePath || '').replace(/^\/+/, '')}`;
+            ? pure.buildS3ObjectKey(remotePath, prefix)
+            : `${prefix}/${String(remotePath || '').replace(/^\/+/, '')}`;
     },
 
     remoteReadSources() {
+        if (this.isIsolatedSpace()) return [{ key: 'isolated-v2', label: 'Sol 独立空间', options: {} }];
         if (data.cfg.mode === 's3') {
             return [
                 { key: 's3:prefixed', label: 'rehab目录', options: { s3Root: false } },
@@ -653,6 +829,7 @@ const sync = {
     },
 
     async s3Req(method, remotePath, body = null, extraHeaders = {}, options = {}) {
+        this.guardRequest(method, remotePath, options);
         return window.syncAdapters.s3Req(this, method, remotePath, body, extraHeaders, options);
     },
 
@@ -673,10 +850,12 @@ const sync = {
     },
 
     async davReq(method, remotePath, body = null, extraHeaders = {}) {
+        this.guardRequest(method, remotePath);
         return window.syncAdapters.davReq(method, remotePath, body, extraHeaders);
     },
 
     async syncReq(method, remotePath, body = null, extraHeaders = {}, options = {}) {
+        this.guardRequest(method, remotePath, options);
         if (data.cfg.mode === 's3') return this.s3Req(method, remotePath, body, extraHeaders, options);
         if (data.cfg.mode === 'webdav') return this.davReq(method, remotePath, body, extraHeaders);
         throw new Error('请先选择并保存同步方式');
@@ -689,23 +868,17 @@ const sync = {
         const etag = res.headers.get('ETag') || '';
         const text = await res.text();
         const data = text ? JSON.parse(text) : null;
-        const meta = this.getSyncMeta();
-        const etagKey = options?.s3Root ? `root:${remotePath}` : remotePath;
-        meta.etags[etagKey] = etag;
-        this.saveSyncMeta();
+        // Read results are operation-local. A later GET must never authorize an older PUT.
+        if (this._activeTarget) this.assertTarget();
+        if (!data || Array.isArray(data) || typeof data !== 'object') throw new Error('云端 JSON 对象无效');
         return { data, etag };
     },
 
-    queueRetry(item, reason) {
+    queueFreshPush(reason) {
+        this.assertTarget();
         const meta = this.getSyncMeta();
-        const queue = meta.pendingQueue || [];
-        queue.push({
-            ...item,
-            reason: reason || 'unknown',
-            queuedAt: Date.now(),
-            attempts: Number(item.attempts || 0) + 1
-        });
-        meta.pendingQueue = queue;
+        // Intent only: never store credentials, a PUT payload, path or stale ETag for replay.
+        meta.pendingQueue = [{ kind: 'fresh-push', scope: this._scope, reason, queuedAt: Date.now() }];
         this.saveSyncMeta();
     },
 
@@ -726,74 +899,51 @@ const sync = {
         }
     },
 
-    async writeJson(remotePath, payload, etagKey = remotePath) {
-        const body = JSON.stringify(payload);
-        let extraHeaders = {};
-        const meta = this.getSyncMeta();
-        const ifMatch = data.cfg.mode === 'webdav' ? (meta.etags[etagKey] || '') : '';
-        if (ifMatch) extraHeaders['If-Match'] = ifMatch;
-        const res = await this.syncReq('PUT', remotePath, body, extraHeaders);
-        if (res.status === 412) {
-            this.queueRetry({ remotePath, payload, etagKey }, 'etag_conflict');
-            throw new Error(`写入冲突(${remotePath})，已加入重试队列`);
-        }
-        if (!res.ok) throw new Error(`远端写入失败(${remotePath}): ${res.status}`);
-        const etag = res.headers.get('ETag') || '';
-        meta.etags[etagKey] = etag;
-        this.saveSyncMeta();
-        return etag;
+    async writeJson(remotePath, payload, base = null) {
+        this.assertTarget();
+        if (base?.data && !this.strongETag(base.etag)) throw new Error('云端清单没有可用的强 ETag，已停止写入');
+        const headers = base?.data ? { 'If-Match': base.etag } : { 'If-None-Match': '*' };
+        const res = await this.syncReq('PUT', remotePath, JSON.stringify(payload), headers);
+        this.assertTarget();
+        if (res.status === 412 || res.status === 409) throw new Error('写入冲突，旧清单不会重放，请重新同步');
+        if (!res.ok) throw Object.assign(new Error(`远端写入失败: ${res.status}`), { status: res.status });
+        return res.headers.get('ETag') || '';
     },
 
     async processRetryQueue() {
-        const meta = this.getSyncMeta();
-        const queue = meta.pendingQueue || [];
-        if (!queue.length) return { attempted: 0, remaining: 0 };
-        const limit = 20;
-        const batch = queue.slice(0, limit);
-        const tail = queue.slice(limit);
-        const remain = [];
-        for (let i = 0; i < batch.length; i++) {
-            const item = batch[i];
-            try {
-                await this.withRetry(() => this.writeJson(item.remotePath, item.payload, item.etagKey || item.remotePath));
-            } catch (e) {
-                remain.push({ ...item, reason: e.message || item.reason, attempts: Number(item.attempts || 0) + 1 });
-                // stop the batch on first failure
-                meta.pendingQueue = remain.concat(batch.slice(i + 1)).concat(tail);
-                this.saveSyncMeta();
-                return { attempted: i + 1, remaining: meta.pendingQueue.length, error: e };
-            }
+        const queue = data.db.syncMeta?.pendingQueue || [];
+        if (!this.isIsolatedSpace() || this._activeTarget || !queue.length) return { attempted: 0, remaining: queue.length };
+        const target = this.targetIdentity();
+        const scope = await this.sha256(target);
+        if (target !== this.targetIdentity() || !queue.some(i => i?.kind === 'fresh-push' && i.scope === scope)) {
+            return { attempted: 0, remaining: queue.length };
         }
-        meta.pendingQueue = tail;
-        this.saveSyncMeta();
-        return { attempted: batch.length, remaining: meta.pendingQueue.length };
+        await this.pushChanges({ quiet: true });
+        return { attempted: 1, remaining: data.db.syncMeta?.pendingQueue?.length || 0 };
     },
 
-    async diffChangesSince(ts) {
-        const changes = {};
-        const entities = this.remoteEntityMap();
-        if (window.adviceCollections) {
-            entities.aiAdviceChat = await window.adviceCollections.getAll();
+    recordRevision(entity, item) {
+        const ts = Number(item.updatedAt || 0);
+        const statuses = entity === 'rehabWeekly' ? item.actions?.map(a => [a.prescriptionActionId, a.status]) : null;
+        return item.deleted || item.status || statuses ? JSON.stringify([ts, !!item.deleted, item.status, statuses]) : ts;
+    },
+
+    async collectChanges(previous = {}, db = data.db) {
+        const changes = {}, versions = {};
+        const entities = this.remoteEntityMapFromDb(db);
+        if (window.adviceCollections && db === data.db) entities.aiAdviceChat = await window.adviceCollections.getAll();
+        for (const [entity, records] of Object.entries(entities)) {
+            // Compare the last published revision of each local record, not remote clocks.
+            const byId = versions[entity] = Object.create(null);
+            changes[entity] = records.filter(item => {
+                if (!item) return false;
+                const id = item.id || entity;
+                const revision = this.recordRevision(entity, item);
+                byId[id] = revision;
+                return revision !== previous[entity]?.[id];
+            });
         }
-        Object.keys(entities).forEach(entity => {
-            changes[entity] = (entities[entity] || []).filter(item => Number(item.updatedAt || 0) > Number(ts || 0));
-        });
-        return changes;
-    },
-
-    cleanupLegacyFull() {
-        try {
-            if (localStorage.getItem('rehab_pro_db:legacy-full')) {
-                localStorage.removeItem('rehab_pro_db:legacy-full');
-                localStorage.removeItem('rehab_pro_db:legacy-full:createdAt');
-                console.log('Legacy full backup cleaned after successful cloud sync.');
-            }
-        } catch (_) {}
-    },
-
-    manifestIncrementalCount(manifest) {
-        const entities = manifest.entities || {};
-        return Object.values(entities).reduce((sum, meta) => sum + Number(meta?.count || 0), 0);
+        return { changes, versions };
     },
 
     snapshotItemCounts(snapshotData = {}) {
@@ -839,286 +989,234 @@ const sync = {
         return (warns || []).map(w => `${w.entity}: 本地 ${w.local} / 云端 ${w.remote}`).join('；');
     },
 
-    async assertSafeFullBackup(snapshotDb, options = {}) {
-        if (options.skipSafetyCheck) return;
-        let remoteData = null;
-        try {
-            remoteData = (await this.fetchJson(this.REMOTE_SNAPSHOT, true)).data;
-        } catch (e) {
-            const message = `无法验证云端快照，已阻止自动全量覆盖: ${e.message || e}`;
-            this.debugEvent('fullBackup:safetyCheckFailed', { quiet: !!options.quiet, error: e });
-            if (options.quiet) throw new Error(message);
-            if (!confirm(`${message}\n\n仍要继续上传全量快照吗？`)) throw new Error('用户取消全量覆盖');
-            return;
+    async readSnapshot(manifest) {
+        const result = await this.withRetry(() => this.fetchJson(manifest.snapshotPath || this.REMOTE_SNAPSHOT, true));
+        const snapshot = result.data;
+        if ((manifest.snapshotTs || manifest.snapshotHash) && (!snapshot || !Object.keys(snapshot).length)) {
+            throw new Error('清单引用的快照缺失');
         }
-        if (!remoteData || (typeof remoteData === 'object' && !Array.isArray(remoteData) && Object.keys(remoteData).length === 0)) return;
-
-        const localCounts = this.snapshotItemCounts(snapshotDb);
-        const remoteCounts = this.snapshotItemCounts(remoteData);
-        const warns = this.compareSnapshotCountDrop(localCounts, remoteCounts, 0.5);
-        if (!warns.length) return;
-
-        const detail = this.formatSnapshotDropWarning(warns);
-        const message = `检测到当前本地数据明显少于云端快照（${detail}）。为避免空库或不完整本地数据覆盖云端，已阻止自动全量覆盖。请先拉取远端合并后再重建快照。`;
-        this.debugEvent('fullBackup:blockedBySafety', {
-            quiet: !!options.quiet,
-            warns,
-            localCounts,
-            remoteCounts
-        });
-        if (options.quiet) throw new Error(message);
-        if (!confirm(`${message}\n\n确定仍要上传全量快照并覆盖云端吗？`)) {
-            throw new Error('用户取消全量覆盖');
+        if (manifest.snapshotHash && await this.sha256(JSON.stringify(snapshot)) !== manifest.snapshotHash) {
+            throw new Error('清单与快照校验不一致');
         }
+        return snapshot;
     },
 
-    async fullBackup(options = {}) {
-        const started = Date.now();
-        this.debugEvent('fullBackup:start', { quiet: !!options.quiet });
-        await data.flush();
-        this.setStatus('syncing', options.quiet ? '正在重建快照' : '正在上传全量快照');
-        const snapshotTs = Date.now();
+    async publishSnapshot(base, manifest) {
+        const remote = await this.readSnapshot(manifest);
+        const meta = this.getSyncMeta();
+        if ((remote && !base.data) || base.data && meta.appliedManifest !== await this.sha256(JSON.stringify(base.data))) {
+            throw new Error('当前设备尚未完整拉取最新清单，已阻止自动全量覆盖');
+        }
         const snapshotDb = this.remoteSnapshotDb(data.db);
-        if (snapshotDb.health && window.adviceCollections) {
+        if (window.adviceCollections) {
+            snapshotDb.health = snapshotDb.health || {};
             snapshotDb.health.aiAdviceChat = await window.adviceCollections.getAll();
         }
-        await this.assertSafeFullBackup(snapshotDb, options);
-        const snapshotBody = JSON.stringify(snapshotDb);
-        const snapshotHash = await this.sha256(snapshotBody);
-        await this.withRetry(() => this.writeJson(this.REMOTE_SNAPSHOT, snapshotDb, this.REMOTE_SNAPSHOT));
-        const manifest = this.ensureManifestShape(options.baseManifest || null);
-        manifest.snapshotTs = snapshotTs;
-        manifest.snapshotHash = snapshotHash;
-        manifest.lastIncrementalTs = snapshotTs;
-        manifest.schemaVersion = Number(data.SCHEMA_VERSION || manifest.schemaVersion || 2);
-        manifest.entities = Object.keys(this.remoteEntityMap()).reduce((acc, entity) => {
-            acc[entity] = { lastTs: snapshotTs, count: 0, windows: [] };
-            return acc;
-        }, {});
-        await this.withRetry(() => this.writeJson(this.REMOTE_MANIFEST, manifest, this.REMOTE_MANIFEST));
+        if (remote) {
+            const warns = this.compareSnapshotCountDrop(this.snapshotItemCounts(snapshotDb), this.snapshotItemCounts(remote));
+            if (warns.length) throw new Error(`已阻止自动全量覆盖：${this.formatSnapshotDropWarning(warns)}`);
+        }
+        const snapshotTs = this.incrementalWindowTs(manifest.lastIncrementalTs);
+        const snapshotPath = `snapshot-${this.randomId()}.json`;
+        const snapshotHash = await this.sha256(JSON.stringify(snapshotDb));
+        const { versions } = await this.collectChanges({}, snapshotDb);
+        const next = {
+            snapshotTs, snapshotPath, snapshotHash, lastIncrementalTs: snapshotTs,
+            schemaVersion: Number(data.SCHEMA_VERSION || 2), entities: {}
+        };
+        await this.ensureConditionalWrites();
+        await this.withRetry(() => this.writeJson(snapshotPath, snapshotDb));
+        await this.commitManifest(base, next, versions);
+        this.setStatus('cloud', '全量备份完成');
+    },
+
+    async commitManifest(base, next, versions) {
         const meta = this.getSyncMeta();
-        meta.lastSyncAt = snapshotTs;
-        meta.lastIncrementalTs = snapshotTs;
+        const caughtUp = !base.data || meta.appliedManifest === await this.sha256(JSON.stringify(base.data));
+        const hash = await this.sha256(JSON.stringify(next));
+        try {
+            await this.withRetry(() => this.writeJson(this.REMOTE_MANIFEST, next, base));
+        } catch (e) {
+            // An ambiguous response may already have committed. Re-read next time; never
+            // substitute a newer ETag into this transaction's manifest.
+            this.queueFreshPush('manifest_commit_failed');
+            throw e;
+        }
+        this.assertTarget();
+        meta.lastSyncAt = Date.now();
+        meta.lastIncrementalTs = next.lastIncrementalTs;
+        if (caughtUp) meta.appliedManifest = hash;
+        meta.uploadedVersions = versions;
+        meta.pendingQueue = [];
         this.saveSyncMeta();
-        await this.processRetryQueue();
-        this.cleanupLegacyFull();
-        this.setStatus('cloud', options.quiet ? '快照重建完成' : '全量备份完成');
-        this.debugEvent('fullBackup:success', { quiet: !!options.quiet, elapsedMs: Date.now() - started });
+    },
+
+    async fullBackup() {
+        return this.runScoped(async () => {
+            const base = await this.fetchJson(this.REMOTE_MANIFEST, true);
+            await this.publishSnapshot(base, this.ensureManifestShape(base.data));
+        });
     },
 
     async pushChanges(options = {}) {
         const started = Date.now();
-        this.debugEvent('push:start', { quiet: !!options.quiet, rethrow: !!options.rethrow });
         try {
-            await data.flush();
-            this.setStatus('syncing', '正在上传增量变更');
-            const remoteManifest = this.ensureManifestShape((await this.fetchJson(this.REMOTE_MANIFEST, true)).data);
-            const localMeta = this.getSyncMeta();
-            const localBaseIncrementalTs = Number(localMeta.lastIncrementalTs || 0);
-            const remoteBaseIncrementalTs = Number(remoteManifest.lastIncrementalTs || 0);
-            const localWasCaughtUp = localBaseIncrementalTs >= remoteBaseIncrementalTs;
-            const sinceTs = Math.max(localBaseIncrementalTs, remoteBaseIncrementalTs);
-            const changes = await this.diffChangesSince(sinceTs);
-            const changedEntities = Object.keys(changes).filter(entity => (changes[entity] || []).length > 0);
-            if (!changedEntities.length) {
-                const pending = Number(localMeta.pendingQueue?.length || 0);
-                if (pending > 0) {
-                    this.setStatus('syncing', `没有新增变更，正在重试 ${pending} 个失败上传`);
-                    const result = await this.processRetryQueue();
-                    const remaining = Number(result?.remaining ?? this.getSyncMeta().pendingQueue?.length ?? 0);
-                    this.setStatus(remaining > 0 ? 'error' : 'cloud', remaining > 0 ? `无新增变更，仍有 ${remaining} 个待重试上传` : '失败队列已上传，没有新的增量变更');
-                    this.debugEvent('push:retryQueue', { attempted: Number(result?.attempted || 0), remaining, elapsedMs: Date.now() - started });
+            return await this.runScoped(async () => {
+                this.setStatus('syncing', '正在上传增量变更');
+                const base = await this.withRetry(() => this.fetchJson(this.REMOTE_MANIFEST, true));
+                const manifest = this.ensureManifestShape(base.data);
+                if (!base.data) return this.publishSnapshot(base, manifest);
+                const meta = this.getSyncMeta();
+                const { changes, versions } = await this.collectChanges(meta.uploadedVersions);
+                const entities = Object.keys(changes).filter(entity => changes[entity].length > 0);
+                if (!entities.length) {
+                    if (meta.pendingQueue.length) {
+                        meta.pendingQueue = [];
+                        this.saveSyncMeta();
+                    }
+                    this.setStatus('cloud', '没有待上传的增量变更');
                     return;
                 }
-                this.setStatus('cloud', '没有待上传的增量变更');
-                this.debugEvent('push:noop', { elapsedMs: Date.now() - started });
-                return;
-            }
-
-            const ts = this.incrementalWindowTs(Date.now());
-            for (let i = 0; i < changedEntities.length; i++) {
-                const entity = changedEntities[i];
-                const payload = { ts, entity, records: changes[entity] };
-                await this.withRetry(() => this.writeJson(`${this.REMOTE_INCREMENTAL_DIR}/${entity}/${ts}.json`, payload, `${this.REMOTE_INCREMENTAL_DIR}/${entity}/${ts}.json`));
-                const entityMeta = remoteManifest.entities[entity] || { lastTs: 0, count: 0, windows: [] };
-                entityMeta.lastTs = Math.max(Number(entityMeta.lastTs || 0), ts);
-                entityMeta.windows = Array.from(new Set([...(entityMeta.windows || []), ts])).sort((a, b) => a - b);
-                entityMeta.count = Number(entityMeta.windows.length);
-                remoteManifest.entities[entity] = entityMeta;
-            }
-            remoteManifest.lastIncrementalTs = Math.max(Number(remoteManifest.lastIncrementalTs || 0), ts);
-            remoteManifest.schemaVersion = Number(data.SCHEMA_VERSION || remoteManifest.schemaVersion || 2);
-            try {
-                await this.withRetry(() => this.writeJson(this.REMOTE_MANIFEST, remoteManifest, this.REMOTE_MANIFEST));
-            } catch (error) {
-                if (!/已加入重试队列/.test(String(error?.message || error || ''))) {
-                    this.queueRetry({ remotePath: this.REMOTE_MANIFEST, payload: remoteManifest, etagKey: this.REMOTE_MANIFEST }, 'manifest_commit_failed');
+                const keys = this.replayKeys(manifest);
+                if (keys.length + entities.length > this.MAX_REPLAY_KEYS) {
+                    throw new Error('云端增量过多，请先拉取，再主动重建快照');
                 }
-                throw error;
-            }
-
-            localMeta.lastSyncAt = Date.now();
-            localMeta.lastIncrementalTs = Number(remoteManifest.lastIncrementalTs || ts);
-            this.saveSyncMeta();
-
-            if (this.manifestIncrementalCount(remoteManifest) >= this.COMPACTION_THRESHOLD) {
-                if (!localWasCaughtUp) {
-                    this.setStatus('cloud', '增量上传完成；本地尚未拉取远端，已跳过自动快照重建');
-                    this.debugEvent('push:compactionSkipped', {
-                        reason: 'local-behind-remote',
-                        localLastIncrementalTs: localBaseIncrementalTs,
-                        remoteLastIncrementalTs: remoteBaseIncrementalTs,
-                        manifestWindows: this.manifestIncrementalCount(remoteManifest)
-                    });
+                const ts = this.incrementalWindowTs(Math.max(manifest.lastIncrementalTs, manifest.snapshotTs, keys.at(-1)?.ts || 0));
+                await this.ensureConditionalWrites();
+                for (const entity of entities) {
+                    const path = `${this.REMOTE_INCREMENTAL_DIR}/${entity}/${ts}.json`;
+                    const payload = { ts, entity, records: changes[entity] };
+                    try {
+                        await this.withRetry(() => this.writeJson(path, payload));
+                    } catch (e) {
+                        this.queueFreshPush('incremental_upload_failed');
+                        throw e;
+                    }
+                    const info = manifest.entities[entity] || { windows: [] };
+                    info.windows = [...info.windows, ts];
+                    info.lastTs = ts;
+                    info.count = info.windows.length;
+                    manifest.entities[entity] = info;
+                }
+                manifest.lastIncrementalTs = ts;
+                await this.commitManifest(base, manifest, versions);
+                // Compaction must be explicit and follow a complete pull; never publish
+                // an incomplete snapshot just because the local clock looks newer.
+                if (keys.length + entities.length >= this.COMPACTION_THRESHOLD) {
+                    this.setStatus('cloud', '增量上传完成，未自动重建快照');
                     return;
                 }
-                await this.fullBackup({ quiet: true, baseManifest: remoteManifest });
-                return;
-            }
-
-            await this.processRetryQueue();
-
-            try {
-                const today = new Date();
-                const ymd = today.toISOString().slice(0, 10);
-                const meta2 = this.getSyncMeta();
-                if (meta2.lastArchiveDate !== ymd) {
-                    const { blob, filename, checksum } = await window.backup.buildArchive();
-                    const yyyy = ymd.slice(0, 4), mm = ymd.slice(5, 7), dd = ymd.slice(8, 10);
-                    const remotePath = `backup/${yyyy}/${mm}/${dd}/${filename}`;
-                    await this.withRetry(() => this.writeRawBlob(remotePath, blob, 'application/gzip'));
-                    meta2.lastArchiveDate = ymd;
-                    meta2.lastArchiveChecksum = checksum;
-                    this.saveSyncMeta();
+                try {
+                    const ymd = new Date().toISOString().slice(0, 10);
+                    if (window.backup?.buildArchive && meta.lastArchiveDate !== ymd) {
+                        const { blob, filename, checksum } = await window.backup.buildArchive({ omitSyncMeta: true });
+                        const remotePath = `backup/${ymd.replaceAll('-', '/')}/${filename}`;
+                        await this.withRetry(() => this.writeRawBlob(remotePath, blob, 'application/gzip'));
+                        meta.lastArchiveDate = ymd;
+                        meta.lastArchiveChecksum = checksum;
+                        this.saveSyncMeta();
+                    }
+                } catch (e) {
+                    console.warn('daily archive failed', e);
                 }
-            } catch (e) {
-                console.warn('daily archive failed', e);
-            }
-
-            this.cleanupLegacyFull();
-            this.setStatus('cloud', `增量上传完成（${changedEntities.length} 个实体）`);
-            this.debugEvent('push:success', {
-                changedEntityCount: changedEntities.length,
-                changedEntities,
-                elapsedMs: Date.now() - started,
-                manifestWindows: this.manifestIncrementalCount(remoteManifest)
+                this.setStatus('cloud', `增量上传完成（${entities.length} 个实体）`);
+                this.debugEvent('push:success', { changedEntities: entities, elapsedMs: Date.now() - started });
             });
         } catch (e) {
             this.setStatus('error', `增量上传失败: ${e.message}`);
             this.debugEvent('push:failed', { elapsedMs: Date.now() - started, error: e });
             if (!options.quiet) alert(`增量上传失败: ${e.message}`);
             if (options.rethrow) throw e;
+            return { ok: false, reason: e.message };
         }
     },
 
     async pullChanges(options = {}) {
-        if (typeof window !== 'undefined' && window.workout?.isPlaying && !options.forceDuringActiveWorkout) {
-            this._pendingRemotePull = true;
-            this.debugEvent('pull:deferred-active-workout');
-            this.setStatus('cloud', '训练进行中，远端更新已排队等待结束后应用');
-            return { deferred: true };
-        }
         const started = Date.now();
-        this.debugEvent('pull:start');
         try {
-            await data.flush();
-            this.setStatus('syncing', '正在拉取远端变更');
-            let appliedSources = 0;
-            const initialMeta = this.getSyncMeta();
-            const sourceLastByKey = { ...(initialMeta.sourceLastIncrementalTs || {}) };
-            let latestPrefixedTs = Number(initialMeta.lastIncrementalTs || 0);
-            let primaryS3HasData = false;
-            const pure = window.syncPure || {};
-
-            for (const source of this.remoteReadSources()) {
-                const shouldSkip = pure.shouldSkipRemoteReadSource
-                    ? pure.shouldSkipRemoteReadSource(data.cfg.mode, source.key, primaryS3HasData)
-                    : (data.cfg.mode === 's3' && source.key === 's3:root' && primaryS3HasData);
-                if (shouldSkip) {
-                    this.debugEvent('pull:sourceSkipped', { source: source.key, reason: 'primary-s3-source-present' });
-                    continue;
+            this.assertTarget();
+            if (window.workout?.isPlaying && !options.forceDuringActiveWorkout) {
+                this._pendingRemotePull = true;
+                this.setStatus('isolated', '训练进行中，远端更新已排队等待结束后应用');
+                return { deferred: true };
+            }
+            return await this.runScoped(async () => {
+                this.setStatus('syncing', '正在拉取 Sol 独立空间');
+                const base = await this.withRetry(() => this.fetchJson(this.REMOTE_MANIFEST, true));
+                if (!base.data) {
+                    this.setStatus('isolated', '独立空间暂无已发布清单，本地数据未改动');
+                    return { ok: false, reason: 'empty' };
                 }
-                this.setStatus('syncing', `正在拉取${source.label}`);
-                const snapshotRes = await this.withRetry(() => this.fetchJson(this.REMOTE_SNAPSHOT, true, source.options));
-                const manifest = this.ensureManifestShape((await this.withRetry(() => this.fetchJson(this.REMOTE_MANIFEST, true, source.options))).data);
-                const sourceHasData = pure.hasRemoteSourceData
-                    ? pure.hasRemoteSourceData(snapshotRes.data, manifest)
-                    : !!(
-                        (snapshotRes.data && typeof snapshotRes.data === 'object' && Object.keys(snapshotRes.data).length > 0) ||
-                        Number(manifest.snapshotTs || 0) ||
-                        Number(manifest.lastIncrementalTs || 0) ||
-                        Object.keys(manifest.entities || {}).length
-                    );
-                if (data.cfg.mode === 's3' && source.key === 's3:prefixed' && sourceHasData) {
-                    primaryS3HasData = true;
+                const manifest = this.ensureManifestShape(base.data);
+                const hash = await this.sha256(JSON.stringify(base.data));
+                const local = data.db.syncMeta;
+                if (manifest.snapshotPath && local?.solScope === this._scope && local?.appliedManifest === hash) {
+                    this.setStatus('cloud', '清单未变化，无需重复拉取');
+                    return { ok: true, unchanged: true };
                 }
-                if (snapshotRes.data) {
-                    if (typeof snapshotRes.data === 'object' && Object.keys(snapshotRes.data).length === 0) {
-                        console.warn('远端快照为空对象，跳过覆盖', source.label);
-                    } else {
-                        await this.applySnapshot(snapshotRes.data);
-                        appliedSources += 1;
+                const snapshot = await this.readSnapshot(manifest);
+                const staged = [];
+                for (const { entity, ts } of this.replayKeys(manifest)) {
+                    const path = `${this.REMOTE_INCREMENTAL_DIR}/${entity}/${ts}.json`;
+                    const { data: inc } = await this.withRetry(() => this.fetchJson(path));
+                    if (inc?.entity !== entity || inc?.ts !== ts || !Array.isArray(inc?.records)
+                        || inc.records.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
+                        throw new Error('清单引用的增量缺失或内容不一致');
                     }
+                    staged.push(inc);
                 }
-                const sourceLast = Number(sourceLastByKey[source.key] || 0);
-                const startTs = Math.max(sourceLast, Number(manifest.snapshotTs || 0));
-
-                const replayTasks = [];
-                Object.keys(manifest.entities || {}).forEach(entity => {
-                    const windows = (manifest.entities[entity] && manifest.entities[entity].windows) || [];
-                    windows
-                        .filter(ts => Number(ts) > startTs)
-                        .sort((a, b) => a - b)
-                        .forEach(ts => replayTasks.push({ entity, ts: Number(ts) }));
-                });
-                replayTasks.sort((a, b) => a.ts - b.ts || a.entity.localeCompare(b.entity));
-
-                for (let i = 0; i < replayTasks.length; i++) {
-                    const task = replayTasks[i];
-                    const remotePath = `${this.REMOTE_INCREMENTAL_DIR}/${task.entity}/${task.ts}.json`;
-                    const inc = await this.withRetry(() => this.fetchJson(remotePath, true, source.options));
-                    const records = inc.data && Array.isArray(inc.data.records) ? inc.data.records : [];
-                    await this.mergeEntityRecords(task.entity, records);
-                    if (records.length) appliedSources += 1;
+                if (!snapshot && !staged.length) throw new Error('清单没有可用快照或增量');
+                const { versions } = await this.collectChanges({}, snapshot || {});
+                for (const { entity, records } of staged) {
+                    for (const item of records) versions[entity][item.id || entity] = this.recordRevision(entity, item);
                 }
-                sourceLastByKey[source.key] = Math.max(sourceLast, Number(manifest.lastIncrementalTs || 0));
-                if (source.key === 's3:prefixed' || data.cfg.mode !== 's3') {
-                    latestPrefixedTs = Math.max(latestPrefixedTs, Number(manifest.lastIncrementalTs || 0));
+                this.assertTarget();
+                // Stage every referenced object before changing any local record or cursor.
+                if (snapshot) await this.applySnapshot(snapshot);
+                for (const { entity, records } of staged) {
+                    this.assertTarget();
+                    await this.mergeEntityRecords(entity, records);
                 }
-            }
-
-            data.normalizeDb();
-            data.save({ render: false });
-            await data.flush();
-            if (typeof ai !== 'undefined') await ai.init({ saveData: true, renderData: false });
-            data.render();
-
-            const finalMeta = this.getSyncMeta();
-            finalMeta.sourceLastIncrementalTs = { ...(finalMeta.sourceLastIncrementalTs || {}), ...sourceLastByKey };
-            finalMeta.lastSyncAt = Date.now();
-            finalMeta.lastIncrementalTs = latestPrefixedTs;
-            this.saveSyncMeta();
-            await this.processRetryQueue();
-            if (data.cfg.mode === 's3' && appliedSources > 0) {
-                await this.fullBackup({ quiet: true });
-            }
-            this.cleanupLegacyFull();
-            this.setStatus('cloud', '拉取完成');
-            this.debugEvent('pull:success', { appliedSources, elapsedMs: Date.now() - started });
+                this.assertTarget();
+                data.normalizeDb();
+                if (typeof ai !== 'undefined') await ai.init({ saveData: false, renderData: false });
+                data.save({ render: false, sync: false });
+                await data.flush();
+                this.assertTarget();
+                data.render();
+                const meta = this.getSyncMeta();
+                meta.sourceLastIncrementalTs['isolated-v2'] = manifest.lastIncrementalTs;
+                meta.appliedManifest = hash;
+                meta.uploadedVersions = versions;
+                meta.lastSyncAt = Date.now();
+                this.saveSyncMeta();
+                this.setStatus('cloud', '拉取完成');
+                this.debugEvent('pull:success', { elapsedMs: Date.now() - started });
+                return { ok: true };
+            });
         } catch (e) {
             this.setStatus('error', `拉取失败: ${e.message}`);
             this.debugEvent('pull:failed', { elapsedMs: Date.now() - started, error: e });
-            alert(`拉取失败: ${e.message}`);
+            if (!options.quiet) alert(`拉取失败: ${e.message}`);
+            if (options.rethrow) throw e;
+            return { ok: false, reason: e.message };
         }
     },
 
     async verifyRemote() {
         if (data.cfg.mode === 'none') return { ok: false, reason: '未配置同步' };
-        const res = await this.fetchJson(this.REMOTE_SNAPSHOT, true);
-        if (!res.data) return { ok: false, reason: '远端无快照' };
-        const localStr = JSON.stringify(res.data);
-        const hash = await this.sha256(localStr);
-        return { ok: true, hash, size: localStr.length, snapshotTs: Date.now() };
+        const target = this.targetIdentity();
+        const isolated = this.isIsolatedSpace();
+        for (const source of this.remoteReadSources()) {
+            if (target !== this.targetIdentity()) throw new Error('配置已改变');
+            const manifest = isolated ? this.ensureManifestShape((await this.fetchJson(this.REMOTE_MANIFEST, true)).data) : null;
+            if (target !== this.targetIdentity()) throw new Error('配置已改变');
+            const snapshot = manifest ? await this.readSnapshot(manifest) : (await this.fetchJson(this.REMOTE_SNAPSHOT, true, source.options)).data;
+            if (!snapshot) continue;
+            const body = JSON.stringify(snapshot);
+            return { ok: true, hash: await this.sha256(body), size: body.length, snapshotTs: manifest?.snapshotTs || 0 };
+        }
+        return { ok: false, reason: '远端无快照' };
     },
 
     async fullRestore() {
@@ -1134,7 +1232,7 @@ const sync = {
     },
 
     async autoBackup(reason = 'auto') {
-        if (data.cfg.mode === 'none') return;
+        if (!this.isIsolatedSpace() || this._activeTarget) return;
         if (data.cfg.mode === 's3') {
             const { endpoint, region, bucket, key, secret } = data.cfg.s3 || {};
             if (!endpoint || !region || !bucket || !key || !secret) return;
@@ -1144,6 +1242,12 @@ const sync = {
             if (!url) return;
         }
         try {
+            const target = this.targetIdentity();
+            const scope = await this.sha256(target);
+            const local = data.db.syncMeta;
+            // Saving settings is not consent to seed a new destination. Require a successful
+            // explicit backup or pull on this exact target before enabling background pushes.
+            if (target !== this.targetIdentity() || this._activeTarget || local?.solScope !== scope || !local.appliedManifest) return;
             this.debugEvent('autoBackup:start', { reason });
             await this.pushChanges({ quiet: true, rethrow: true });
             this.debugEvent('autoBackup:success', { reason });
@@ -1158,12 +1262,24 @@ const sync = {
     },
 
     saveConfig() {
+        if (this._activeTarget || this._probePath) return alert('同步进行中，请结束后再更改配置');
+        const previous = this.targetIdentity();
         const next = window.syncUi.readConfigForm(data.cfg);
+        clearTimeout(this.__pushTimer);
+        this._verifiedTarget = '';
+        data.cfg.solSyncSpace = next.solSyncSpace === 'isolated-v2' ? 'isolated-v2' : 'legacy-readonly';
         data.cfg.mode = next.mode;
         data.cfg.s3 = next.s3;
         data.cfg.dav = next.dav;
+        if (previous !== this.targetIdentity()) {
+            const meta = this.getSyncMeta();
+            const heldQueue = [...(Array.isArray(meta.heldQueue) ? meta.heldQueue : []), ...meta.pendingQueue];
+            data.db.syncMeta = { heldQueue, conflictLog: meta.conflictLog, pendingQueue: [] };
+            this.saveSyncMeta();
+        }
         if (typeof data.persistCfg === 'function') data.persistCfg();
-        this.setStatus(data.cfg.mode === 'none' ? 'local' : 'cloud', data.cfg.mode === 'none' ? '当前仅保存本地数据' : '同步配置已本地保存');
+        this.toggleFields(next.mode);
+        this.renderSpaceStatus();
         alert('配置已本地保存');
     },
 
@@ -1175,13 +1291,19 @@ const sync = {
         window.syncUi.toggleFields(m);
     },
 
+    renderSpaceStatus() {
+        window.syncUi.renderSpaceControls?.(data.cfg);
+        this.setStatus(data.cfg.mode === 'none' ? 'local' : this.isIsolatedSpace() ? 'isolated' : 'legacy', data.cfg.mode === 'none' ? '当前仅保存本地数据'
+            : this.isIsolatedSpace() ? 'Sol 独立空间已配置，尚未同步' : '旧空间只读，未启用自动上传');
+    },
+
     initUI() {
         data.cfg.s3 = data.cfg.s3 || {};
         data.cfg.dav = data.cfg.dav || {};
         const mode = data.cfg.mode || 'none';
         window.syncUi.writeConfigForm(data.cfg);
         this.toggleFields(mode);
-        this.setStatus(mode === 'none' ? 'local' : 'cloud');
+        this.renderSpaceStatus();
         if (!this.__onlineBound) {
             this.__onlineBound = true;
             window.addEventListener('online', () => this.processRetryQueue());
