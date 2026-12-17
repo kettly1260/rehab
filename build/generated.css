@@ -209,7 +209,7 @@
     font-style: normal;
     font-weight: 400;
     font-display: block;
-    src: url("../assets/material-symbols-rounded.woff2?v=517") format("woff2");
+    src: url("../assets/material-symbols-rounded.woff2?v=518") format("woff2");
 }
 
 .material-symbols-rounded {
@@ -14653,6 +14653,7 @@ html.rehab-v7-shell body.v7-secondary-open .v7-fab-quick-record,
 @layer v7 {
 /* --- Tide Today --- */
 #today.page.tide-today-page {
+    position: relative;
     width: 100%;
     max-width: none;
     margin: 0;
