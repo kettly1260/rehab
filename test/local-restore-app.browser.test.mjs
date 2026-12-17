@@ -89,16 +89,47 @@ test('Profile restores synthetic JSON and GZIP into durable app data only after 
                 await page.locator('[data-profile-entry="backup"]:visible').first().tap();
                 const pane = page.locator('[data-profile-backup]');
                 await pane.waitFor();
-                await pane.locator('#backupImportInput').setInputFiles(archive(mode));
-                await pane.getByText('校验和匹配。', { exact: true }).waitFor();
                 const before = async () => page.evaluate(async () => (await window.storageCollections.getAll()).map(row => row.id));
-                assert.deepEqual(await before(), ['local-only'], 'preflight does not write');
                 const button = pane.locator(mode === 'merge' ? '#pfRestoreMergeBtn' : '#pfRestoreReplaceBtn');
-                await button.tap();
                 const confirm = page.locator('#pfConfirmLocalRestoreBtn');
-                await confirm.waitFor();
-                assert.deepEqual(await before(), ['local-only'], 'selecting a mode does not write');
-                await confirm.tap();
+                const chooseAndConfirm = async () => {
+                    await pane.locator('#backupImportInput').setInputFiles(archive(mode));
+                    await pane.getByText('校验和匹配。', { exact: true }).waitFor();
+                    assert.deepEqual(await before(), ['local-only'], 'preflight does not write');
+                    await button.tap();
+                    await confirm.waitFor();
+                    assert.deepEqual(await before(), ['local-only'], 'selecting a mode does not write');
+                    await confirm.tap();
+                };
+                if (mode === 'merge') {
+                    await page.evaluate(() => { window.data._dbWriteBlocked = true; });
+                    await chooseAndConfirm();
+                    await pane.getByText(/关闭其他标签页/).waitFor();
+                    assert.equal(await pane.locator('#pfRestoreRefreshBtn').isVisible(), true);
+                    assert.deepEqual(await before(), ['local-only'], 'write fence does not allow restore');
+                    await page.evaluate(() => {
+                        window.data._dbWriteBlocked = false;
+                        window.workout.isPlaying = true;
+                        window.workout.isPaused = true;
+                    });
+                    await chooseAndConfirm();
+                    await pane.getByText(/先结束训练/).waitFor();
+                    assert.deepEqual(await before(), ['local-only'], 'a paused training must still block restore');
+                    await page.evaluate(() => {
+                        window.workout.isPlaying = false;
+                        window.workout.isPaused = false;
+                        window.sync._activeTarget = 'synthetic-real-sync-in-progress';
+                    });
+                    await chooseAndConfirm();
+                    await pane.getByText(/正在同步或检查连接/).waitFor();
+                    assert.deepEqual(await before(), ['local-only'], 'active sync must still block restore');
+                    await page.evaluate(() => {
+                        window.sync._activeTarget = '';
+                        window.workout._legacyRunId = 'synthetic-residual-run-id';
+                        window.data.activeRun = { runId: 'organizer-only', planId: 'expired' };
+                    });
+                }
+                await chooseAndConfirm();
                 const reload = pane.locator('#pfRestoreReloadBtn');
                 await reload.waitFor();
                 assert.deepEqual(await before(), ['local-only'], 'the old tab remains bound to the previous data');

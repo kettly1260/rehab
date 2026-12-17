@@ -86,8 +86,10 @@ export function mountBackup({ host, content, jump }) {
     function restoreFailure(error) {
         const reason = String(error?.message || '');
         if (reason.includes('进行中的训练或同步')) return '请先结束正在进行的训练或同步，再重试。';
+        if (error?.code === 'RESTORE_TRAINING_ACTIVE') return '有一场训练正在进行或暂停，请先结束训练再重试。';
+        if (error?.code === 'RESTORE_SYNC_ACTIVE') return '本机正在同步或检查连接，请等它完成后再重试。';
         if (reason.includes('已有备份正在恢复')) return '已有备份正在恢复，请等待完成。';
-        if (/另一页|发生了变化|未能安全启用|预检已失效|正在变更/.test(reason)) {
+        if (error?.code === 'RESTORE_STALE_TAB' || /另一页|发生了变化|未能安全启用|预检已失效|正在变更/.test(reason)) {
             return '本机数据可能已变更，请关闭其他标签页，重新加载并校验后再试。';
         }
         if (reason.includes('本机数据库尚未就绪')) return '本机数据库尚未就绪，请重新打开应用后重试。';
@@ -123,7 +125,11 @@ export function mountBackup({ host, content, jump }) {
             } catch (error) {
                 if (!mounted) return;
                 restoring = false;
-                outcome.replaceChildren(card('恢复未完成', restoreFailure(error)));
+                const failure = card('恢复未完成', restoreFailure(error));
+                if (error?.code === 'RESTORE_STALE_TAB') {
+                    failure.append(actions(act('pfRestoreRefreshBtn', '重新加载后再试', () => host.location.reload(), 'solid')));
+                }
+                outcome.replaceChildren(failure);
                 controls.replaceChildren(choose);
                 choose.focus({ preventScroll: true });
             }
