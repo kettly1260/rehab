@@ -304,6 +304,10 @@
                     return result.snapshot;
                 }
                 if (key === dbKey && openedRecovered) throw new Error('恢复标记已变更，请重新核对');
+                // Ordinary IDB cold boots hydrate split stores; sealed recovery is separate.
+                if (key === dbKey && (!window.storageCollections || !window.adviceCollections) && window.loadAppScript) {
+                    await Promise.all(['storage/idb-collections', 'storage/idb-advice-collections'].map(name => window.loadAppScript(name)));
+                }
                 const idbValue = state.value;
                 const localSnapshot = readLocalSnapshot(key);
                 if (key === dbKey && idbValue) {

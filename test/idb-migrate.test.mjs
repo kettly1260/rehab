@@ -76,12 +76,46 @@ function loadStorageMigrate(options = {}) {
     };
     vm.createContext(sandbox);
     sandbox.window.loadAppScript = async (name) => {
+        if (name === 'storage/idb-collections' || name === 'storage/idb-advice-collections') return;
         assert.equal(name, 'storage/legacy-local-migration');
         vm.runInContext(readFileSync(new URL('../storage/legacy-local-migration.js', import.meta.url), 'utf8'), sandbox);
     };
     vm.runInContext(code, sandbox);
     return { appWindow: sandbox.window, localStorage, storageIdb, storageMigrate: sandbox.window.storageMigrate };
 }
+
+test('migrated cold boot loads history and advice stores before reading split metadata', async () => {
+    const { appWindow, localStorage, storageIdb, storageMigrate } = loadStorageMigrate();
+    const dbKey = 'rehab.db';
+    const options = { dbKey, cfgKey: 'rehab.cfg', storageVersionKey: 'storageVersion',
+        migrationFailedKey: 'migration.failed', targetVersion: 4, deferMigration: true };
+    const meta = { history: [], health: { aiAdviceChat: [] }, lastModified: 42 };
+    localStorage.setItem('storageVersion', '4');
+    await storageIdb.set(dbKey, meta);
+    const loaded = [];
+    appWindow.loadAppScript = async name => {
+        loaded.push(name);
+        const isHistory = name === 'storage/idb-collections';
+        assert.ok(isHistory || name === 'storage/idb-advice-collections');
+        const id = isHistory ? 'finished-run' : 'saved-conversation';
+        appWindow[isHistory ? 'storageCollections' : 'adviceCollections'] = {
+            async count() { return 1; },
+            async getAll() { return [{ id }]; }
+        };
+    };
+    const result = await storageMigrate.createAdapter(options);
+    assert.equal(result.mode, 'idb');
+    const hydrated = await result.adapter.read(dbKey);
+    assert.deepEqual(loaded, ['storage/idb-collections', 'storage/idb-advice-collections']);
+    assert.equal(hydrated.history[0].id, 'finished-run');
+    assert.equal(hydrated.health.aiAdviceChat[0].id, 'saved-conversation');
+    assert.deepEqual(await storageIdb.get(dbKey), meta);
+
+    delete appWindow.storageCollections;
+    appWindow.loadAppScript = async () => { throw new Error('asset not available'); };
+    await assert.rejects(result.adapter.read(dbKey), /asset not available/);
+    assert.deepEqual(await storageIdb.get(dbKey), meta);
+});
 
 test('local to idb migration validates split collection storage without extra fields', async () => {
     const { localStorage, storageIdb, storageMigrate } = loadStorageMigrate();
