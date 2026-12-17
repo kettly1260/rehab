@@ -220,7 +220,7 @@ async function verifyShellInteraction(page, width) {
     await page.keyboard.press('Enter');
     await waitForRoute(page, 'workout');
     assert.equal(await workout.getAttribute('aria-current'), 'page');
-    assert.equal(await fab.getAttribute('aria-label'), '添加训练动作');
+    assert.equal(await fab.getAttribute('aria-label'), '训练快捷操作');
     assert.equal(await fab.getAttribute('aria-controls'), null);
     await page.evaluate(() => {
         const host = /** @type {ShellTestWindow} */ (window);
@@ -234,13 +234,14 @@ async function verifyShellInteraction(page, width) {
         });
     });
     await fab.tap();
-    const picker = page.getByTestId('training-action-picker');
+    const picker = page.getByRole('dialog', { name: '训练快捷操作' });
     await picker.waitFor({ state: 'visible', timeout: 10000 });
     assert.equal(await picker.count(), 1);
     assert.equal(await sheet.isVisible(), false, 'Workout must not open the generic record sheet');
     assert.deepEqual(await page.evaluate(() => (/** @type {ShellTestWindow} */ (window)).__tideAdder),
         { count: 1, sameTrigger: true, handled: true });
-    await page.getByTestId('training-task-shell').getByRole('button', { name: '关闭', exact: true }).tap();
+    assert.equal(await picker.locator('.tw-info-option').count(), 5);
+    await picker.getByRole('button', { name: '关闭', exact: true }).tap();
     await picker.waitFor({ state: 'detached' });
     await waitForFabFocus(page, 'close training picker');
     await coach.tap();

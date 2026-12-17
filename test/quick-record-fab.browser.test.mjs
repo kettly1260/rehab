@@ -188,16 +188,17 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         await page.evaluate(() => (/** @type {any} */ (window)).data?.backToRecordsOverview?.());
         await page.waitForTimeout(200);
 
-        // The same FAB opens the real action picker on Workout, not the generic sheet.
+        // Workout owns its five-action Tide menu, not the general record sheet.
         await enterTab('workout');
         const fab = page.locator('#quickRecordFab');
-        assert.equal(await fab.getAttribute('aria-label'), '添加训练动作');
+        assert.equal(await fab.getAttribute('aria-label'), '训练快捷操作');
         await fab.tap();
-        const picker = page.getByTestId('training-action-picker');
+        const picker = page.getByRole('dialog', { name: '训练快捷操作' });
         await picker.waitFor({ state: 'visible' });
         assert.equal(await picker.count(), 1);
         assert.equal(await page.locator('#quickRecordSheet').isVisible(), false);
-        await page.getByTestId('training-task-shell').getByRole('button', { name: '关闭', exact: true }).tap();
+        assert.equal(await picker.locator('.tw-info-option').count(), 5);
+        await picker.getByRole('button', { name: '关闭', exact: true }).tap();
         await picker.waitFor({ state: 'detached' });
         await page.waitForFunction(() => document.activeElement?.id === 'quickRecordFab', null, { timeout: 750 });
 

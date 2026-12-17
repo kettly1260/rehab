@@ -270,7 +270,7 @@ test('cardio preserves frozen timing and settlement; only its calibration presen
   assert.equal(current, baseline, 'cardio timing, validation, storage and execution remain frozen');
 });
 
-test('Sol preserves pause, timer rendering, stop, and finish apart from task result handoff', () => {
+test('Sol preserves timing and settlement apart from the reviewed UI confirmation and task result handoff', () => {
   const baseline = execFileSync('git', ['show', `${BASE_COMMIT}:workout-core.js`], { cwd: ROOT, encoding: 'utf8' });
   const current = readRepo('workout-core.js');
   for (const name of ['setTrainingPaused', 'updateUI', 'stop', 'finish']) {
@@ -279,6 +279,18 @@ test('Sol preserves pause, timer rendering, stop, and finish apart from task res
     assert.ok(extract(baseline), name);
     let body = extract(current);
     assert.ok(body, name);
+    if (name === 'stop') {
+      const nativeGuard = [
+        '    stop(reason, options) {',
+        '        const confirmedRunId = options?.confirmedRunId;',
+        "        if (confirmedRunId && (this.mode === 'cardio' || !this.isPlaying ||",
+        '            confirmedRunId !== (window.trainingRuntime?.getSession?.()?.runId || this._legacyRunId))) return false;'
+      ].join('\n');
+      const nativeConfirm = 'if(confirmedRunId || confirm("停止并保存记录？"))';
+      assert.equal(body.split(nativeGuard).length - 1, 1);
+      assert.equal(body.split(nativeConfirm).length - 1, 1);
+      body = body.replace(nativeGuard, '    stop(reason) {').replace(nativeConfirm, 'if(confirm("停止并保存记录？"))');
+    }
     if (name === 'finish') {
       const readSettlement = "        const taskSettlement = rtSession ? (window.trainingRuntime.readPlanTaskSettlement?.(rtSession.runId) || {}) : null;\n";
       const handoff = 'window.data?.handlePlanWorkoutFinished?.(historyRecord, taskSettlement);';

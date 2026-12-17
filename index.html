@@ -483,37 +483,34 @@
             <header class="md-top-app-bar workout-only-bar">
                 <div class="bar-leading"><span class="material-symbols-rounded app-icon">fitness_center</span><span class="app-title">&#35757;&#32451;</span></div>
             </header>
-            <div class="md-card timer-panel">
-                <span class="state-layer"></span>
-                <button id="voiceTtsButton" class="timer-tts-btn" onclick="workoutVoice.openSettings()" type="button" aria-label="TTS &#35821;&#38899;&#24341;&#25806;">TTS</button>
-                <button id="wakeLockStatusButton" class="timer-wakelock-btn hidden" onclick="workoutWakeLock?.request?.()" type="button" aria-label="屏幕常亮">
-                    <span class="material-symbols-rounded">lock_open</span>
+            <section id="twTimerSurface" class="tw-live-timer" aria-label="当前动作和计时">
+                <button id="voiceTtsButton" class="tw-utility" onclick="workoutVoice.openSettings()" type="button" aria-label="语音设置"><span class="material-symbols-rounded" aria-hidden="true">volume_up</span></button>
+                <button id="wakeLockStatusButton" class="tw-utility hidden" onclick="workoutWakeLock?.request?.()" type="button" aria-label="屏幕常亮">
+                    <span class="material-symbols-rounded" aria-hidden="true">lock_open</span>
                 </button>
-                <button class="skip-btn" onclick="workout.skip()" type="button" aria-label="跳过当前阶段"><span class="material-symbols-rounded">skip_next</span></button>
-                <div id="statusText" style="pointer-events:none">READY</div>
-                <div id="mainTime">00</div>
-                <div id="subText">&#20934;&#22791;&#24320;&#22987;</div>
+                <button id="twSkipStage" class="tw-skip-stage" onclick="workout.skip()" type="button" aria-label="跳过当前阶段"><span class="material-symbols-rounded" aria-hidden="true">skip_next</span></button>
+                <div class="tw-phase-line">
+                    <span id="statusText" role="status">准备</span>
+                    <span data-tw-text="livePlan"></span>
+                </div>
+                <h2 id="subText">准备开始</h2>
+                <div class="tw-ring">
+                    <small data-tw-text="clockKind"></small>
+                    <output id="mainTime" role="timer" aria-live="off">00</output>
+                    <span class="tw-live-elapsed"><span class="stat-label">总用时</span> <b id="sessionTime" class="session-time">00:00</b></span>
+                </div>
+                <div class="tw-live-counts">
+                    <span><span class="stat-label">组数</span> <b id="curSet">0</b><i aria-hidden="true">/</i><b id="totalSet">0</b></span>
+                    <span><span class="stat-label">次数</span> <b id="curRep">0</b><i aria-hidden="true">/</i><b id="totalRep">0</b></span>
+                </div>
                 <div id="planWorkoutBanner" class="plan-workout-banner hidden"></div>
-                <div class="timer-stats">
-                    <div class="stat-item">
-                        <span class="stat-label">&#24635;&#26102;&#38271;</span>
-                        <b id="sessionTime" class="session-time">00:00</b>
-                    </div>
-                    <div class="stat-item">
-                        <span class="stat-label">&#32452;&#25968;</span>
-                        <b><span id="curSet">0</span>/<span id="totalSet">0</span></b>
-                    </div>
-                    <div class="stat-item">
-                        <span class="stat-label">&#27425;&#25968;</span>
-                        <b><span id="curRep">0</span>/<span id="totalRep">0</span></b>
-                    </div>
+                <aside class="tw-next-card" data-tw-next-card hidden></aside>
+                <div class="tw-time-tweaks hidden" id="timerTweak">
+                    <button onclick="workout.tweakPhase(-15)" type="button">−15 秒</button>
+                    <button onclick="workout.tweakPhase(15)" type="button">+15 秒</button>
                 </div>
-                <div class="timer-tweak hidden" id="timerTweak">
-                    <button class="md-chip" onclick="workout.tweakPhase(-15)" type="button">-15s</button>
-                    <button class="md-chip" onclick="workout.tweakPhase(15)" type="button">+15s</button>
-                </div>
-                <div id="workoutReadiness" class="workout-readiness" aria-live="polite"></div>
-            </div>
+                <p id="workoutReadiness" class="tw-readiness" aria-live="polite"></p>
+            </section>
 
             <div class="mode-tabs" role="tablist" aria-label="&#35757;&#32451;&#27169;&#24335;">
                 <button id="modeStrengthBtn" class="mode-tab active" role="tab" aria-selected="true" aria-pressed="true" onclick="workout.setMode('strength')" type="button"><span class="material-symbols-rounded">exercise</span>&#21147;&#37327;</button>
@@ -521,60 +518,36 @@
                 <button id="modeStrengthLogBtn" class="mode-tab" role="tab" aria-selected="false" aria-pressed="false" onclick="workout.setMode('strengthLog')" type="button"><span class="material-symbols-rounded">fitness_center</span>&#21147;&#37327;&#35760;&#24405;</button>
             </div>
 
-            <div class="md-card input-card" id="strengthCard">
-                <div class="rate-row">
-                    <span class="material-symbols-rounded" style="font-size:18px">speed</span>
-                    <span>&#35821;&#36895; <span id="rateLabel">1.1</span>x</span>
-                    <input type="range" id="ttsRate" min="0.5" max="3" step="0.1" value="1.1" oninput="workout.updateRate(this.value)" aria-label="语速">
+            <section class="tw-form" id="strengthCard" aria-label="配置自由训练动作">
+                <div class="tw-form-heading"><strong>新建本次动作</strong><small>不改已有处方</small></div>
+                <div class="tw-form-pills" aria-label="常用剂量">
+                    <button onclick="strengthForm.applyPreset('classic')" type="button">12×3 经典</button>
+                    <button onclick="strengthForm.applyPreset('tabata')" type="button">Tabata 20/10</button>
+                    <button onclick="strengthForm.applyPreset('strength55')" type="button">5×5 力量</button>
+                    <button onclick="strengthForm.applyPreset('emom30')" type="button">30s×4 EMOM</button>
                 </div>
-                <div class="md-divider compact-divider"></div>
-                <div class="strength-presets">
-                    <button class="md-chip" onclick="strengthForm.applyPreset('classic')" type="button">12×3 &#32463;&#20856;</button>
-                    <button class="md-chip" onclick="strengthForm.applyPreset('tabata')" type="button">Tabata 20/10</button>
-                    <button class="md-chip" onclick="strengthForm.applyPreset('strength55')" type="button">5×5 &#21147;&#37327;</button>
-                    <button class="md-chip" onclick="strengthForm.applyPreset('emom30')" type="button">30s×4 EMOM</button>
+                <div class="tw-form-grid">
+                    <label for="name">动作名称<input type="text" id="name" autocomplete="off"></label>
+                    <label for="actionPhase">训练阶段<select id="actionPhase"><option value="warmup">热身</option><option value="main" selected>主训练</option><option value="cooldown">放松</option></select></label>
+                    <label for="sets">组数<input type="number" id="sets"></label>
+                    <label for="reps">次数<input type="number" id="reps"></label>
+                    <label for="work">动作时长（秒）<input type="number" id="work"></label>
+                    <label for="repRest">次间休息（秒）<input type="number" id="repRest"></label>
+                    <label for="actionRest">组间休息（秒）<input type="number" id="actionRest"></label>
+                    <label for="groupRest">阶段休息（秒）<input type="number" id="groupRest"></label>
                 </div>
-                <div class="md-grid strength-input-grid">
-                    <div class="md-field strength-name-field">
-                        <input type="text" id="name" placeholder=" " autocomplete="off">
-                        <label for="name">&#21160;&#20316;&#21517;&#31216;</label>
-                    </div>
-                    <div class="md-field strength-phase-field">
-                        <select id="actionPhase">
-                            <option value="warmup">&#28909;&#36523;</option>
-                            <option value="main" selected>&#20027;&#35757;&#32451;</option>
-                            <option value="cooldown">&#25918;&#26494;</option>
-                        </select>
-                        <label for="actionPhase">&#35757;&#32451;&#38454;&#27573;</label>
-                    </div>
-                    <div class="md-field"><input type="number" id="sets" placeholder=" "><label for="sets">&#32452;&#25968;</label></div>
-                    <div class="md-field"><input type="number" id="reps" placeholder=" "><label for="reps">&#27425;&#25968;</label></div>
-                    <div class="md-field"><input type="number" id="work" placeholder=" "><label for="work">&#21160;&#20316;&#26102;&#38271;&#65288;&#31186;&#65289;</label></div>
-                    <div class="md-field"><input type="number" id="repRest" placeholder=" "><label for="repRest">&#27425;&#38388;&#20241;&#24687;&#65288;&#31186;&#65289;</label></div>
-                    <div class="md-field"><input type="number" id="actionRest" placeholder=" "><label for="actionRest">&#32452;&#38388;&#20241;&#24687;&#65288;&#31186;&#65289;</label></div>
-                    <div class="md-field"><input type="number" id="groupRest" placeholder=" "><label for="groupRest">&#38454;&#27573;&#20241;&#24687;&#65288;&#31186;&#65289;</label></div>
-                    <div class="md-switch span-full" role="switch" aria-checked="false">
-                        <span><span class="material-symbols-rounded" style="font-size:18px;vertical-align:middle;margin-right:6px">swap_horiz</span>&#21452;&#20391;&#20132;&#26367;&#21160;&#20316;</span>
-                        <label class="switch-track"><input type="checkbox" id="isAlt" onchange="ui.syncSwitchAria(this)" aria-label="双侧交替动作"><span class="switch-thumb"></span></label>
-                    </div>
+                <label class="tw-form-toggle"><input type="checkbox" id="isAlt">双侧交替动作</label>
+                <label class="tw-form-rate"><span>语速 <output id="rateLabel">1.1</output>×</span><input type="range" id="ttsRate" min="0.5" max="3" step="0.1" value="1.1" oninput="workout.updateRate(this.value)" aria-label="语速"></label>
+                <div class="tw-form-actions">
+                    <button type="button" onclick="data.addAction()" data-tw-form-primary>添加到自由训练</button>
+                    <button type="button" onclick="data.saveCurrentActionToLibrary()">存入动作库</button>
                 </div>
-                <div class="input-card-actions">
-                    <button class="md-btn md-btn-filled" onclick="data.addAction()">
-                        <span class="material-symbols-rounded">add</span> 添加到自由训练
-                    </button>
-                    <button class="md-btn md-btn-tonal input-card-lib-btn" onclick="data.saveCurrentActionToLibrary()" title="&#23384;&#20837;&#21160;&#20316;&#24211;" aria-label="&#23384;&#20837;&#21160;&#20316;&#24211;">
-                        <span class="material-symbols-rounded">bookmark_add</span>
-                    </button>
-                </div>
-            </div>
-            <div class="workout-controls" aria-label="&#35757;&#32451;&#25511;&#21046;">
-                <button class="md-fab fab-stop hidden" id="stopBtn" onclick="workout.stop()" aria-label="&#32467;&#26463;&#35757;&#32451;" aria-keyshortcuts="Escape"><span class="material-symbols-rounded">stop</span></button>
-                <button class="md-fab fab-prev hidden" id="prevBtn" onclick="workout.prevAction?.()" aria-label="&#22238;&#21040;&#19978;&#19968;&#38454;&#27573;" aria-keyshortcuts="ArrowLeft"><span class="material-symbols-rounded">restart_alt</span></button>
-                <span class="fab-play-shell">
-                    <span class="fab-play-aura" aria-hidden="true"></span>
-                    <button class="md-fab fab-play" id="playBtn" onclick="workout.toggle()" aria-label="&#24320;&#22987;&#25110;&#26242;&#20572;&#24403;&#21069;&#35745;&#26102;" aria-keyshortcuts="Space"><span class="material-symbols-rounded" id="playIcon">play_arrow</span><span class="fab-label">&#24320;&#22987;&#35757;&#32451;</span></button>
-                </span>
-                <button class="md-fab fab-pip" id="pipBtn" onclick="workout.togglePip()" aria-label="&#25171;&#24320;&#30011;&#20013;&#30011;"><span class="material-symbols-rounded" id="pipIcon">picture_in_picture_alt</span></button>
+            </section>
+            <div hidden>
+                <button class="tw-end hidden" id="stopBtn" type="button" onclick="workout.stop()" aria-label="结束训练" aria-keyshortcuts="Escape">结束训练</button>
+                <button class="tw-utility hidden" id="prevBtn" type="button" onclick="workout.prevAction?.()" aria-label="回到上一阶段" aria-keyshortcuts="ArrowLeft"><span class="material-symbols-rounded" aria-hidden="true">restart_alt</span></button>
+                <button class="tw-play" id="playBtn" type="button" onclick="workout.toggle()" aria-label="开始或暂停训练" aria-keyshortcuts="Space"><span class="material-symbols-rounded" id="playIcon" aria-hidden="true">play_arrow</span><span class="fab-label">开始训练</span></button>
+                <button class="tw-utility" id="pipBtn" type="button" onclick="workout.togglePip()" aria-label="打开画中画"><span class="material-symbols-rounded" id="pipIcon" aria-hidden="true">picture_in_picture_alt</span></button>
             </div>
             <div id="twCardio" class="tw-cardio hidden">
                 <div hidden><label for="cardioType">有氧项目</label><select id="cardioType"><option value="walk">步行</option></select></div>
@@ -589,38 +562,36 @@
                 <div class="tw-cardio-rx" hidden></div>
                 <button type="button" class="tw-start-cardio"><span class="material-symbols-rounded" aria-hidden="true">play_arrow</span><span></span></button>
             </div>
-            <div class="md-card strength-log-card hidden" id="strengthLogCard">
-                <div class="md-grid">
-                    <div class="md-field span-full">
+            <section class="tw-form hidden" id="strengthLogCard" aria-label="补录力量训练">
+                <div class="tw-form-grid">
+                    <label class="tw-form-span" for="slLibraryAction">动作来源
                         <select id="slLibraryAction" onchange="data.applyStrengthLogLibraryAction(this.value)">
-                            <option value="">&#20174;&#21160;&#20316;&#24211;&#36873;&#25321;</option>
+                            <option value="">从动作库选择</option>
                         </select>
-                        <label for="slLibraryAction">&#21160;&#20316;&#24211;&#35843;&#29992;</label>
-                    </div>
-                    <div class="sl-name-row span-full">
-                        <div class="md-field">
-                            <input type="text" id="slName" placeholder=" "><label for="slName">&#21160;&#20316;&#21517;&#31216;</label>
-                        </div>
-                        <button class="md-icon-btn" onclick="actionHistory.openFor(document.getElementById('slName')?.value)" type="button" aria-label="查看动作历史" title="查看动作历史"><span class="material-symbols-rounded">monitoring</span></button>
-                    </div>
-                    <div class="md-field"><input type="number" id="slWeight" step="0.5" placeholder=" "><label for="slWeight">&#22806;&#21152;&#36127;&#37325; kg</label></div>
-                    <div class="md-field"><input type="number" id="slSets" placeholder=" "><label for="slSets">&#32452;&#25968;</label></div>
-                    <div class="md-field"><input type="number" id="slReps" placeholder=" "><label for="slReps">&#27599;&#32452;&#27425;&#25968;</label></div>
-                    <div class="md-field"><input type="number" id="slMinutes" placeholder=" "><label for="slMinutes">&#24635;&#26102;&#38271;&#65288;&#20998;&#38047;&#65292;&#21487;&#31354;&#65289;</label></div>
-                    <div class="md-field span-full"><input type="text" id="slNote" placeholder=" "><label for="slNote">&#22791;&#27880;</label></div>
-                    <label class="md-switch span-full"><input type="checkbox" id="slSaveToLibrary"><span>&#35760;&#20303;&#21040;&#21160;&#20316;&#24211;&#24182;&#21487;&#22797;&#29992;</span></label>
+                    </label>
+                    <label for="slName">动作名称<input type="text" id="slName"></label>
+                    <label for="slWeight">外加负重（kg）<input type="number" id="slWeight" step="0.5"></label>
+                    <label for="slSets">组数<input type="number" id="slSets"></label>
+                    <label for="slReps">每组次数<input type="number" id="slReps"></label>
+                    <label for="slMinutes">总时长（分钟，可空）<input type="number" id="slMinutes"></label>
+                    <label for="slNote">备注<input type="text" id="slNote"></label>
                 </div>
-                <button class="md-btn md-btn-filled" onclick="data.addStrengthLog()">
-                    <span class="material-symbols-rounded">add</span> &#20445;&#23384;&#21040;&#20170;&#26085;&#35760;&#24405;
-                </button>
-            </div>
+                <label class="tw-form-toggle"><input type="checkbox" id="slSaveToLibrary">记住到动作库并可复用</label>
+                <div class="tw-form-actions">
+                    <button type="button" onclick="data.addStrengthLog()" data-tw-form-primary>保存到今日记录</button>
+                    <button type="button" onclick="actionHistory.openFor(document.getElementById('slName')?.value)">查看动作历史</button>
+                </div>
+            </section>
             <div id="workoutPlanCard"></div>
             <div id="currentActionList"></div>
-            <div class="md-card routine-tool">
-                <div class="md-field" style="flex:1"><input type="text" id="newRoutineName" placeholder=" "><label for="newRoutineName">&#26041;&#26696;&#21517;&#31216;</label></div>
-                <div class="md-field" style="flex:1"><input type="text" id="routineTagsInput" placeholder=" "><label for="routineTagsInput">&#26631;&#31614;&#65288;&#36887;&#21495;&#20998;&#38548;&#65289;</label></div>
-                <button class="md-btn md-btn-tonal" onclick="data.saveRoutine()"><span class="material-symbols-rounded">bookmark_add</span> &#23384;&#20837;&#26041;&#26696;&#24211;</button>
-            </div>
+            <section class="tw-form" id="twSaveRoutine" aria-label="存入方案库">
+                <div class="tw-form-heading"><strong>保存当前清单</strong><small>保存为训练方案</small></div>
+                <div class="tw-form-grid">
+                    <label for="newRoutineName">方案名称<input type="text" id="newRoutineName"></label>
+                    <label for="routineTagsInput">标签（逗号分隔）<input type="text" id="routineTagsInput"></label>
+                </div>
+                <div class="tw-form-actions"><button type="button" onclick="data.saveRoutine()" data-tw-form-primary>存入方案库</button></div>
+            </section>
         </section>
 
         <!-- Today page -->
@@ -1525,7 +1496,7 @@
                 advicePanel.attach(data);
             }
             if (page === 'workout' && window.workoutState && !_loaded.has('_workoutStateInit')) {
-                workoutState.init();
+                workoutState.init({ deferRecovery: true });
                 _loaded.add('_workoutStateInit');
             }
             if (page === 'workout') {

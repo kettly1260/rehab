@@ -178,14 +178,18 @@
             const top = this.top();
             const workoutGuard = window.workoutSystem || window.workout;
             if (workoutGuard?.isPlaying) {
-                // Only the live set-review overlay can return to its verified
+                // Only the verified current Workout detail can return to its
                 // immediate Workout owner without treating Back as an exit.
                 const state = event?.state;
                 const previous = this.stack[this.stack.length - 2];
                 const review = top?.type === 'modal' && top.id === 'setReviewModal'
                     ? document.getElementById('setReviewModal') : null;
-                const dismissingReview = event?.isTrusted === true && review?.getAttribute('aria-hidden') === 'false'
-                    && !review.classList.contains('hidden') && window.workout?._reviewCtx
+                const info = top?.type === 'modal' && top.id === 'tide-workout-info'
+                    ? document.getElementById('tide-workout-info') : null;
+                const ownReview = review?.getAttribute('aria-hidden') === 'false'
+                    && !review.classList.contains('hidden') && window.workout?._reviewCtx;
+                const ownInfo = info?.tagName === 'DIALOG' && info.open && info.dataset.workoutRunDetail === 'true';
+                const dismissingReview = event?.isTrusted === true && (ownReview || ownInfo)
                     && document.getElementById('workout')?.classList.contains('active') && location.hash === '#/workout'
                     && previous?.type === 'tab' && previous.id === 'workout'
                     && state?.rehabNav === true && state.mode === this.mode && state.navIndex === this.stack.length - 2

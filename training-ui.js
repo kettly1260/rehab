@@ -49,9 +49,6 @@
         syncFreeDraftProjection(db, draft);
         persistDataNow();
     }
-    function renderFooter(footer, confirmAttr, confirmText, disabled = false) {
-        footer.innerHTML = `<div class="tu-footer-row"><button type="button" class="md-btn tu-touch-btn" data-tu-action="back">取消</button><button type="button" class="md-btn md-btn-filled tu-touch-btn" ${confirmAttr}${disabled ? ' disabled' : ''}>${confirmText}</button></div>`;
-    }
     function persistDataNow() {
         window.data?.save?.();
         return window.data?.flush?.()?.catch?.(() => {});
@@ -767,7 +764,7 @@
         if (!valid()) return;
         const catApi = getCatalogApi();
         let draft = activeDraftForContext(window.data?.db, context);
-        const state = { mode: 'append', duplicatePolicy: 'prompt', opId: getDoseApi().createStableId('op') };
+        const state = { mode: 'append', duplicatePolicy: 'prompt', confirmReplace: false, opId: getDoseApi().createStableId('op') };
         const takePreview = () => catApi.previewImport(draft, choices, {
             mode: state.mode, duplicatePolicy: state.duplicatePolicy, operationId: state.opId
         });
@@ -785,25 +782,33 @@
                 draw();
                 content.addEventListener('click', (e) => {
                     const mode = e.target?.closest?.('[data-imp-mode]')?.getAttribute('data-imp-mode');
-                    if (mode) { state.mode = mode; draw(); return; }
+                    if (mode) { state.mode = mode; state.confirmReplace = false; draw(); return; }
                     const duplicates = e.target?.closest?.('[data-imp-dup]')?.getAttribute('data-imp-dup');
                     if (duplicates) { state.duplicatePolicy = duplicates; draw(); }
                 });
                 footer.addEventListener('click', (e) => {
+                    if (e.target?.closest?.('[data-imp-review]')) {
+                        state.confirmReplace = false;
+                        draw();
+                        return;
+                    }
                     const button = e.target?.closest?.('[data-imp-commit]');
                     if (!button || button.disabled) return;
                     const latest = activeDraftForContext(window.data?.db, context);
-                    if (latest.id !== drawnId || latest.revision !== drawnRevision) {
+                    if (latest !== draft || latest.id !== drawnId || latest.revision !== drawnRevision) {
                         draft = latest;
+                        state.confirmReplace = false;
                         draw();
                         window.toast?.show?.('本次清单已变更，请重新核对导入预览', 'info');
                         return;
                     }
                     const preview = takePreview();
                     if (!preview.pendingItems.length) return;
-                    if (state.mode === 'replace' && draft.items.length > 0) {
-                        const ok = typeof window.confirm === 'function' ? window.confirm(`将替换当前 ${draft.items.length} 个动作（原草稿支持撤销），是否继续？`) : true;
-                        if (!ok) return;
+                    if (state.mode === 'replace' && draft.items.length > 0 && !state.confirmReplace) {
+                        state.confirmReplace = true;
+                        draw();
+                        footer.querySelector('[data-imp-commit]')?.focus();
+                        return;
                     }
                     button.disabled = true;
                     const res = catApi.commitImport(draft, preview, { confirmReplace: true });
@@ -825,61 +830,61 @@
         });
     }
 
-    function openBatchEditModal(context = shellState.activeContext) {
-        const doseApi = getDoseApi();
-        const draft = activeDraftForContext(window.data?.db, context);
-        const ids = Array.from(shellState.batchSelectedIds);
-        if (!ids.length) return;
-        const mask = { restAfterSetSec: false, restAfterItemSec: false, reps: false };
-        const vals = { restAfterSetSec: 45, restAfterItemSec: 60, reps: 10 };
+    const readFreeWorkbench = () => window.data?.db?.workoutDrafts?.find(draft => draft?.id === 'draft-free' && !draft.deleted);
+    function freeWorkbenchControls() {
+        const draft = readFreeWorkbench();
+        return {
+            canBatch: Boolean(draft?.items?.some(item => shellState.batchSelectedIds.has(item.itemId))),
+            canUndo: Boolean(draft && shellState.lastUndo?.draftId === draft.id)
+        };
+    }
+    function undoFreeWorkbench() {
+        const draft = readFreeWorkbench();
+        if (!draft || shellState.lastUndo?.draftId !== draft.id) return false;
+        draft.items = shellState.lastUndo.items;
+        shellState.lastUndo = null;
+        commitDraft(window.data.db, draft);
+        renderWorkbench();
+        return true;
+    }
 
+    async function openBatchEditModal(context = shellState.activeContext) {
+        const available = () => !shellState.open && context.kind === 'free' &&
+            document.querySelector('#workout.active[data-v7-workout-source="free"] .tw-live[hidden]') &&
+            window.navStack?.top?.()?.type !== 'modal';
+        if (!available()) return;
+        const [module] = await Promise.all([
+            import('./src/features/workout/tide-batch.js'), window.loadAppCss('65-tide-training-sheet')
+        ]).catch(error => {
+            if (available()) window.toast?.show?.('批量编辑暂时无法打开，请重试。', 'info');
+            window.errorBus?.report?.('workout.batch', error);
+            return [];
+        });
+        if (!module || !available()) return;
+        const doseApi = getDoseApi();
+        const draft = readFreeWorkbench();
+        const ids = draft?.items?.filter(item => shellState.batchSelectedIds.has(item.itemId)).map(item => item.itemId) || [];
+        if (!ids.length) return;
+        const revision = draft.revision;
         openShellWithView({
             title: `批量调整参数（已选 ${ids.length} 项）`,
-            scopeLabel: '仅修改明确勾选的字段；0 为有效值；模式不兼容项将保留原样',
+            surface: module.createTrainingSheet(document, 'tw-info-sheet tw-stop-sheet tw-batch-sheet', requestShellClose),
             render(content, footer) {
-                const draw = () => {
-                    const prev = doseApi.previewBatchDosePatch(draft.items, ids, mask, vals);
-                    content.innerHTML = `
-                        <div class="tu-batch-editor">
-                            <div class="tu-editor-section">
-                                <label class="tu-checkbox-row"><input type="checkbox" data-b-mask="restAfterSetSec" ${mask.restAfterSetSec ? 'checked' : ''}><span>修改组间休息（秒）</span></label>
-                                <input type="number" min="0" data-b-val="restAfterSetSec" value="${vals.restAfterSetSec}">
-                                <label class="tu-checkbox-row"><input type="checkbox" data-b-mask="restAfterItemSec" ${mask.restAfterItemSec ? 'checked' : ''}><span>修改动作间休息（秒）</span></label>
-                                <input type="number" min="0" data-b-val="restAfterItemSec" value="${vals.restAfterItemSec}">
-                                <label class="tu-checkbox-row"><input type="checkbox" data-b-mask="reps" ${mask.reps ? 'checked' : ''}><span>修改次数</span></label>
-                                <input type="number" min="1" data-b-val="reps" value="${vals.reps}">
-                            </div>
-                            <div class="tu-editor-section">
-                                <strong>兼容预览：将更新 ${prev.compatible.length} 项</strong>
-                                ${prev.incompatible.length ? `<div class="tu-banner-warn" style="margin-top:6px">以下 ${prev.incompatible.length} 项模式不兼容，将保持原样：<ul>${prev.incompatible.map((x) => `<li>${esc(x.name)}：${esc(x.reasons.join('；'))}</li>`).join('')}</ul></div>` : ''}
-                            </div>
-                        </div>`;
-                    renderFooter(footer, 'data-b-apply', '应用批量修改', !prev.compatible.length);
-                };
-                draw();
-                content.addEventListener('change', (e) => {
-                    if (e.target.matches('[data-b-mask]')) {
-                        mask[e.target.getAttribute('data-b-mask')] = e.target.checked;
-                        draw();
+                module.drawWorkoutBatch(content, footer, {
+                    preview: (mask, values) => doseApi.previewBatchDosePatch(draft.items, ids, mask, values),
+                    cancel: () => requestShellClose(true),
+                    apply(preview) {
+                        if (readFreeWorkbench() !== draft || draft.revision !== revision) return false;
+                        const applied = doseApi.applyBatchDosePatch(draft.items, preview);
+                        shellState.lastUndo = { draftId: draft.id, items: clone(draft.items) };
+                        draft.items = applied.items;
+                        touchDraft(draft);
+                        shellState.batchSelectedIds.clear();
+                        commitDraft(window.data.db, draft);
+                        requestShellClose(true);
+                        renderWorkbench();
+                        return true;
                     }
-                });
-                content.addEventListener('input', (e) => {
-                    if (e.target.matches('[data-b-val]')) {
-                        const k = e.target.getAttribute('data-b-val');
-                        vals[k] = Number(e.target.value);
-                    }
-                });
-                footer.addEventListener('click', (e) => {
-                    if (!e.target?.closest?.('[data-b-apply]')) return;
-                    const prev = doseApi.previewBatchDosePatch(draft.items, ids, mask, vals);
-                    const applied = doseApi.applyBatchDosePatch(draft.items, prev);
-                    shellState.lastUndo = { draftId: draft.id, items: clone(draft.items) };
-                    draft.items = applied.items;
-                    touchDraft(draft);
-                    shellState.batchSelectedIds.clear();
-                    commitDraft(window.data.db, draft);
-                    closeShellInternal(true);
-                    renderWorkbench();
                 });
             }
         });
@@ -905,18 +910,94 @@
         }
         listEl.dataset.tuSignature = signature;
 
-        const headerActions = `<div class="tu-workbench-bar" data-testid="training-workbench"><div class="tu-workbench-bar-top"><strong>${shellState.activeContext.kind === 'daily-plan' ? '今日计划草稿' : '本次训练清单'} · ${items.length} 项</strong><div class="tu-workbench-btns"><button type="button" class="md-btn md-btn-filled tu-touch-btn" data-wb-add aria-label="添加动作" title="添加动作"><span class="material-symbols-rounded" aria-hidden="true">add</span><span class="tu-btn-label">添加</span></button>${items.length ? `<button type="button" class="md-btn md-btn-tonal tu-touch-btn" data-wb-batch aria-label="批量调参" title="批量调参" ${shellState.batchSelectedIds.size ? '' : 'disabled'}><span class="material-symbols-rounded" aria-hidden="true">tune</span><span class="tu-btn-label">批量${shellState.batchSelectedIds.size ? ` (${shellState.batchSelectedIds.size})` : ''}</span></button>` : ''}${shellState.lastUndo && shellState.lastUndo.draftId === draft.id ? `<button type="button" class="tu-icon-btn" data-wb-undo aria-label="撤销" title="撤销"><span class="material-symbols-rounded" aria-hidden="true">restart_alt</span></button>` : ''}</div></div>${validation.pendingCount > 0 ? `<div class="tu-banner-warn">有 ${validation.pendingCount} 项待补充参数或需风险确认</div>` : ''}</div>`;
+        const doc = listEl.ownerDocument;
+        const make = (tag, cls, text = '') => {
+            const node = doc.createElement(tag);
+            if (cls) node.className = cls;
+            if (text) node.textContent = text;
+            return node;
+        };
+        const glyph = (name, cls = '') => {
+            const node = make('span', 'material-symbols-rounded ' + cls, name);
+            node.setAttribute('aria-hidden', 'true');
+            return node;
+        };
+        const control = (label, symbol, attr, value = '', disabled = false, cls = '') => {
+            const btn = make('button', 'tw-draft-control ' + cls);
+            btn.type = 'button';
+            btn.setAttribute('aria-label', label);
+            btn.setAttribute(attr, value);
+            btn.disabled = disabled;
+            btn.append(glyph(symbol));
+            return btn;
+        };
+        const active = doc.activeElement;
+        const focusAttr = listEl.contains(active)
+            ? ['data-wb-select', 'data-wb-move', 'data-wb-edit', 'data-wb-replace', 'data-wb-remove']
+                .find(attr => active.hasAttribute(attr)) : null;
 
-        if (!items.length) {
-            listEl.innerHTML = `${headerActions}<div class="empty-state tu-empty-workbench"><span class="material-symbols-rounded">playlist_add</span><p>本次训练清单为空</p><small>点击「添加动作」可从康复处方、个人动作库、方案或新建加入</small></div>`;
-        } else {
-            listEl.innerHTML = headerActions + items.map((item, idx) => {
-                const eff = doseApi?.resolveEffectiveDose ? doseApi.resolveEffectiveDose(item) : { complete: true };
-                const risk = doseApi?.evaluateItemRiskAcknowledgement ? doseApi.evaluateItemRiskAcknowledgement(item) : { acknowledged: true };
-                const needsAttention = !eff.complete || !risk.acknowledged || risk.blockedByHardRule;
-                const checked = shellState.batchSelectedIds.has(item.itemId);
-                return `<div class="tu-item-card ${needsAttention ? 'is-pending' : ''}" data-testid="training-item-${esc(item.itemId)}" data-item-id="${esc(item.itemId)}"><div class="tu-item-head"><input type="checkbox" class="tu-item-select" data-wb-select="${esc(item.itemId)}" ${checked ? 'checked' : ''} aria-label="选中 ${esc(item.name)}"><div class="tu-item-main" data-wb-edit="${esc(item.itemId)}"><strong>${esc(item.name)}</strong><small>${esc(formatDoseSummary(item))}</small><span class="tu-item-rest">${esc(formatRestSummary(item.dose))}</span>${item.note ? `<span class="tu-item-note">备注：${esc(item.note)}</span>` : ''}${needsAttention ? `<span class="tu-badge-warn">${!eff.complete ? '待补参数' : '需确认风险限制'}</span>` : ''}</div></div><div class="tu-item-actions"><button type="button" class="tu-icon-btn" data-wb-move="${esc(item.itemId)}:-1" aria-label="上移" title="上移" ${idx === 0 ? 'disabled' : ''}><span class="material-symbols-rounded" aria-hidden="true">expand_less</span></button><button type="button" class="tu-icon-btn" data-wb-move="${esc(item.itemId)}:1" aria-label="下移" title="下移" ${idx === items.length - 1 ? 'disabled' : ''}><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button><button type="button" class="tu-icon-btn" data-wb-edit="${esc(item.itemId)}" aria-label="编辑 ${esc(item.name)}" title="编辑"><span class="material-symbols-rounded" aria-hidden="true">edit</span></button><button type="button" class="tu-icon-btn" data-wb-replace="${esc(item.itemId)}" aria-label="替换 ${esc(item.name)}" title="替换"><span class="material-symbols-rounded" aria-hidden="true">swap_horiz</span></button><button type="button" class="tu-icon-btn tu-danger-btn" data-testid="training-item-remove-${esc(item.itemId)}" data-wb-remove="${esc(item.itemId)}" aria-label="从本次移除 ${esc(item.name)}" title="移除"><span class="material-symbols-rounded" aria-hidden="true">delete</span></button></div></div>`;
-            }).join('');
+        const workbench = make('div', 'tw-draft-list');
+        workbench.dataset.testid = 'training-workbench';
+        if (validation.pendingCount > 0) {
+            const guard = make('p', 'tw-draft-guard', '有 ' + validation.pendingCount + ' 项待补参数或确认限制');
+            guard.prepend(glyph('warning'));
+            workbench.append(guard);
+        }
+        if (!items.length) workbench.append(make('p', 'tw-draft-empty', '当前范围没有动作。点击「添加」或切换训练模式。'));
+        const set = make('div', 'tw-draft-rows');
+        for (const [idx, item] of items.entries()) {
+            const eff = doseApi?.resolveEffectiveDose?.(item) || { complete: true };
+            const risk = doseApi?.evaluateItemRiskAcknowledgement?.(item) || { acknowledged: true };
+            const warning = !eff.complete ? '待补参数' : risk.blockedByHardRule ? '受处方限制' : !risk.acknowledged ? '需核对风险' : '';
+            const row = make('article', 'tw-draft-entry');
+            row.dataset.testid = 'training-item-' + item.itemId;
+            row.dataset.itemId = item.itemId;
+            const edit = make('button', 'tw-draft-row');
+            edit.type = 'button';
+            edit.dataset.wbEdit = item.itemId;
+            edit.setAttribute('aria-label', '编辑 ' + item.name);
+            const detail = make('span', 'tw-draft-detail');
+            const heading = make('span', 'tw-draft-label');
+            heading.append(make('strong', '', item.name));
+            const nature = item.sourceSnapshot?.nature || item.nature || '';
+            const identity = ['rehab', 'recovery'].includes(nature) ? ['health_and_safety', '康复']
+                : nature === 'stretch' ? ['self_improvement', '拉伸']
+                : nature === 'cardio' ? ['directions_walk', '有氧'] : ['fitness_center', nature === 'strength' ? '力量' : ''];
+            if (identity[1]) heading.append(make('span', 'tw-draft-kind', identity[1]));
+            if (warning) heading.append(make('span', 'tw-draft-badge', warning));
+            detail.append(heading, make('small', '', formatDoseSummary(item)));
+            const rest = formatRestSummary(item.dose).split(' · ').filter(s => !/(?:^|\s)0s$/.test(s) && s !== '未设置额外休息');
+            if (rest.length) detail.append(make('small', '', rest.join(' · ')));
+            if (item.note) detail.append(make('small', '', item.note));
+            const tail = make('span', 'tw-draft-trailing');
+            tail.append(glyph(warning ? 'warning' : 'chevron_right'));
+            edit.append(glyph(identity[0], 'tw-draft-emblem'), detail, tail);
+            row.append(edit);
+
+            const tools = make('div', 'tw-draft-tools');
+            const select = make('input', 'tw-draft-select');
+            select.type = 'checkbox';
+            select.checked = shellState.batchSelectedIds.has(item.itemId);
+            select.dataset.wbSelect = item.itemId;
+            select.setAttribute('aria-label', '选中 ' + item.name);
+            const remove = control('从本次移除 ' + item.name, 'delete', 'data-wb-remove', item.itemId, false, 'tw-draft-remove');
+            remove.dataset.testid = 'training-item-remove-' + item.itemId;
+            tools.append(select,
+                control('上移', 'expand_less', 'data-wb-move', item.itemId + ':-1', idx === 0),
+                control('下移', 'expand_more', 'data-wb-move', item.itemId + ':1', idx === items.length - 1),
+                control('替换 ' + item.name, 'swap_horiz', 'data-wb-replace', item.itemId),
+                remove
+            );
+            row.append(tools);
+            set.append(row);
+        }
+        if (items.length) workbench.append(set);
+        listEl.replaceChildren(workbench);
+        if (focusAttr) {
+            const value = active.getAttribute(focusAttr);
+            Array.from(listEl.querySelectorAll('[' + focusAttr + ']')).find(
+                node => node.getAttribute(focusAttr) === value
+            )?.focus({ preventScroll: true });
         }
         bindWorkbenchEvents(listEl);
     }
@@ -928,23 +1009,6 @@
             const db = window.data?.db;
             if (!db) return;
             const draft = activeDraftForContext(db, shellState.activeContext);
-            if (e.target?.closest?.('[data-wb-add]')) {
-                openActionPicker({ context: shellState.activeContext });
-                return;
-            }
-            if (e.target?.closest?.('[data-wb-batch]')) {
-                openBatchEditModal(shellState.activeContext);
-                return;
-            }
-            if (e.target?.closest?.('[data-wb-undo]')) {
-                if (shellState.lastUndo && shellState.lastUndo.draftId === draft.id) {
-                    draft.items = shellState.lastUndo.items;
-                    shellState.lastUndo = null;
-                    commitDraft(db, draft);
-                    renderWorkbench();
-                }
-                return;
-            }
             const sel = e.target?.closest?.('[data-wb-select]');
             if (sel) {
                 const id = sel.getAttribute('data-wb-select');
@@ -1103,6 +1167,8 @@
         openLibraryExerciseEditor,
         openImportPreview,
         openBatchEditModal,
+        freeWorkbenchControls,
+        undoFreeWorkbench,
         importRehabWeek,
         importPrescriptionAction,
         importRoutineById,

@@ -424,9 +424,6 @@
 .today-timeline-item
   38-record-page.css, 36-responsive.css
 
-.tu-item-select
-  65-v7-workout.css, 65-tide-workout.css
-
 .voice-editor
   26-settings-sync.css, 68-tide-shared-settings.css
 
@@ -517,6 +514,9 @@ media (max-width: 390px)
 media (max-width: 400px)
   33-workout-input-card.css, 66-tide-records.css
 
+media (max-width: 420px)
+  14-components-buttons.css, 65-tide-workout.css
+
 media (max-width: 480px)
   19-health-weightloss-ai.css, 20-settings-ai.css, 22-workout-mode-tabs.css, 24-routines-cards.css, 33-workout-input-card.css, 36-responsive.css, 46-advice-ai.css, 49-action-history-weekly.css, 49-plan.css, 49-plan-ai.css, 67-v7-coach.css, 69-v7-secondary.css, 69-tide-plan-studio.css
 
@@ -551,10 +551,10 @@ select
   02-base.css, 66-tide-records.css
 
 select)
-  68-tide-provider-manager.css, 68-tide-shared-settings.css
+  65-tide-workout.css, 68-tide-provider-manager.css, 68-tide-shared-settings.css
 
 small
-  18-health-diet.css, 65-tide-workout.css, 69-tide-plan-studio.css
+  18-health-diet.css, 69-tide-plan-studio.css
 
 to
   06-layout-page.css, 18-health-diet.css, 38-record-page.css, 43-identity-card.css, 46-advice-ai.css, 47-view-transitions.css, 50-v6-ui.css, 54-v6-ai.css, 57-weight-report.css, 41-m3e-effects.css

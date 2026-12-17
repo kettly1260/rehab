@@ -150,7 +150,7 @@ async function completeContinuousFromTodayDrawer(page) {
     }), id);
     assert.deepEqual(settled, { tasks: [['done', 1], ['done', 1]], records: [[true, false]] },
         'One actual completion settles both tasks exactly once');
-    const fbSkip = page.locator('#planFeedbackSheet:not(.hidden) button:has-text("跳过")');
+    const fbSkip = page.getByTestId('tide-workout-plan-feedback').getByRole('button', { name: '跳过', exact: true });
     await fbSkip.first().tap({ timeout: 5_000 });
     await page.waitForFunction(() => history.state?.id === 'workout' && window.navStack.top()?.id === 'workout' && !window.navStack._suppress);
     await page.evaluate(() => history.back());
@@ -215,7 +215,7 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
         assert.ok(previewHtml.includes('含风险限制'), 'watch/cautious prescription must be flagged');
         await page.locator('[data-imp-commit]').click();
         await page.waitForSelector('#workout.active[data-v7-workout-source="free"]');
-        await page.waitForSelector('.tu-item-card');
+        await page.waitForSelector('.tw-draft-entry');
 
         // Verify original weekly prescription was NOT mutated/auto-filled and partial item cannot start workout
         await page.locator('#playBtn').click();
@@ -229,16 +229,16 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
         assert.equal(rxPartUntouched.partSpec, null, 'B: weekly prescription original spec must remain null');
 
         // Fill partial-dose item via V03 & remove cautious item, then run and verify Journey B finishes
-        const partCard = page.locator('.tu-item-card:has-text("处方缺量动作")');
+        const partCard = page.locator('.tw-draft-entry:has-text("处方缺量动作")');
         await partCard.locator('[data-wb-edit]').last().click();
         await page.waitForSelector('[data-testid="training-dose-editor"]');
         assert.equal(await page.locator('[data-dose-field="reps"]').first().inputValue(), '', 'partial missing reps must not be auto-filled');
         await page.locator('[data-dose-field="reps"]').first().fill('1');
         await page.locator('[data-testid="training-editor-save"]').click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="training-task-shell"]'));
-        await page.waitForSelector('.tu-item-card');
+        await page.waitForSelector('.tw-draft-entry');
 
-        await page.locator('.tu-item-card:has-text("慎用风险动作") [data-testid^="training-item-remove-"]').click();
+        await page.locator('.tw-draft-entry:has-text("慎用风险动作") [data-testid^="training-item-remove-"]').click();
         await page.locator('#playBtn').click();
         await page.waitForSelector('[data-testid="training-runtime-confirm-step"]', { timeout: 10000 });
         await page.locator('[data-testid="training-runtime-confirm-step"]').click();
@@ -250,9 +250,9 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
         await page.evaluate(() => window.data.loadRoutine(0));
         await page.waitForSelector('[data-testid="training-import-preview"]');
         await page.locator('[data-imp-mode="replace"]').click();
-        page.once('dialog', (d) => d.accept());
         await page.locator('[data-imp-commit]').click();
-        await page.waitForSelector('.tu-item-card:has-text("晚间拉伸A")');
+        await page.getByRole('button', { name: /确认替换/ }).tap();
+        await page.waitForSelector('.tw-draft-entry:has-text("晚间拉伸A")');
 
         // Today Plan: Note-only edit preserves 0/90 rest, and Continuous execution marks both tasks done without touching draft-free
         const freeBefore = await readFreeItems(page);

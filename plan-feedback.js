@@ -39,6 +39,10 @@
             this._planFeedbackCtx = feedbackCtx;
             if (window.dataPlanFeedback) window.dataPlanFeedback._planFeedbackCtx = feedbackCtx;
             if (window.data) window.data._planFeedbackCtx = feedbackCtx;
+            if (window.tideWorkoutPlanFeedback?.present?.({ owner: this, task, feedback, choices: FEEDBACK_OPTIONS })) {
+                body.replaceChildren();
+                return;
+            }
             const painScore = feedback.painScore ?? feedback.painLevel ?? '';
             body.innerHTML = `
                 <div class="plan-feedback-sheet">
@@ -100,16 +104,29 @@
             document.querySelectorAll('[data-plan-rpe]').forEach((btn) => {
                 const active = Number(btn.getAttribute('data-plan-rpe')) === Number(rpe);
                 btn.classList.toggle('active', active);
+                if (btn.hasAttribute('aria-pressed')) btn.setAttribute('aria-pressed', String(active));
             });
             window.haptics?.light?.();
         },
 
         closePlanFeedback(options = {}) {
-            return window.navStack?.requestClose?.('modal', 'planFeedbackSheet') || this.closePlanFeedbackInternal(options);
+            const nav = window.navStack;
+            const top = nav?.top?.();
+            const id = window.tideWorkoutPlanFeedback?.opened?.() ? 'tide-workout-plan-feedback' : 'planFeedbackSheet';
+            // Explicit dismissal in Workout belongs to the current page. A
+            // Today-origin start can leave Today immediately below feedback
+            // in browser history, even though the active training is Workout.
+            if (top?.type === 'modal' && top.id === id &&
+                qs('workout')?.classList.contains('active') && window.location?.hash === '#/workout' &&
+                nav.popType?.('modal', id)) {
+                return this.closePlanFeedbackInternal(options);
+            }
+            return nav?.requestClose?.('modal', id) || this.closePlanFeedbackInternal(options);
         },
 
         closePlanFeedbackInternal(options = {}) {
             const ctx = this._planFeedbackCtx;
+            window.tideWorkoutPlanFeedback?.remove?.();
             const sheet = qs('planFeedbackSheet');
             sheet?.classList.add('hidden');
             sheet?.setAttribute('aria-hidden', 'true');

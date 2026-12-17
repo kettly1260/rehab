@@ -25,9 +25,9 @@ test('P0 accessibility structure keeps zoom, headings, and form labels available
         'cardioType', 'cardioWeight', 'cardioTarget', 'slLibraryAction', 'slName',
         'slWeight', 'slSets', 'slReps', 'slMinutes', 'slNote', 'newRoutineName', 'routineTagsInput',
     ]) {
-        assert.match(html, new RegExp(`<label for="${id}">`));
+        assert.match(html, new RegExp(`<label\\b[^>]*for="${id}"[^>]*>`));
     }
-    assert.match(html, /class="skip-btn"[^>]*type="button"[^>]*aria-label="跳过当前阶段"/);
+    assert.match(html, /id="twSkipStage"[^>]*type="button"[^>]*aria-label="跳过当前阶段"/);
     assert.match(html, /id="ttsRate"[^>]*aria-label="语速"/);
 });
 

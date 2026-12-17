@@ -1292,6 +1292,18 @@
             this._planSaveRoutineManualStop = false;
             if (!manualStop && hour < 23) return;
             if (plan.planRoutineSavedAt || plan.planRoutineDismissedAt) return;
+            const current = () => this.getTodayDailyPlan?.()?.id === plan.id &&
+                !plan.planRoutineSavedAt && !plan.planRoutineDismissedAt;
+            const dismiss = () => {
+                if (!current()) return;
+                plan.planRoutineDismissedAt = Date.now();
+                this.touchRecord(plan, ['planRoutineDismissedAt']);
+                this.save();
+            };
+            if (window.tideWorkoutPlanFeedback?.routine?.({
+                plan, completion, current, dismiss,
+                save: name => { if (current()) this.savePlanPlanAsRoutine(name); }
+            })) return;
             return this._openModal({
                 title: '保存为方案',
                 icon: 'bookmark_add',
@@ -1301,9 +1313,7 @@
                 `,
                 onMount: (root, close) => {
                     root.querySelector('[data-plan-save-dismiss]')?.addEventListener('click', () => {
-                        plan.planRoutineDismissedAt = Date.now();
-                        this.touchRecord(plan, ['planRoutineDismissedAt']);
-                        this.save();
+                        dismiss();
                         close();
                     });
                     root.querySelector('[data-plan-save-default]')?.addEventListener('click', () => {

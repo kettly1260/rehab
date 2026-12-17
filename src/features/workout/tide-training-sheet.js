@@ -1,4 +1,4 @@
-export function createTrainingSheet(doc, className, close) {
+export function createTrainingSheet(doc, className, close, mount = doc.body, trackViewport = false) {
     const make = nodes(doc);
     const dialog = make('dialog', 'tide-training-sheet ' + className);
     dialog.dataset.testid = 'training-task-shell';
@@ -16,6 +16,11 @@ export function createTrainingSheet(doc, className, close) {
     const body = make('div', 'td-content');
     const footer = make('footer');
     dialog.append(grip, head, body, footer);
+    const viewport = trackViewport ? doc.defaultView?.visualViewport : null;
+    const syncViewport = () => {
+        dialog.style.setProperty('--training-vvh', Math.round(viewport.height) + 'px');
+        dialog.style.setProperty('--training-vv-top', Math.round(viewport.offsetTop) + 'px');
+    };
     dialog.oncancel = e => { e.preventDefault(); close(false); };
     dialog.onclick = e => {
         if (e.target !== dialog) return;
@@ -27,13 +32,23 @@ export function createTrainingSheet(doc, className, close) {
         show(view) {
             title.textContent = view.title;
             if (!dialog.open) {
-                doc.body.append(dialog);
+                mount.append(dialog);
                 dialog.showModal();
+                if (viewport) {
+                    syncViewport();
+                    viewport.addEventListener('resize', syncViewport);
+                    viewport.addEventListener('scroll', syncViewport);
+                }
             }
             view.render(body, footer);
             x.focus({ preventScroll: true });
         },
-        destroy() { dialog.close(); dialog.remove(); }
+        destroy() {
+            viewport?.removeEventListener('resize', syncViewport);
+            viewport?.removeEventListener('scroll', syncViewport);
+            dialog.close();
+            dialog.remove();
+        }
     };
 }
 

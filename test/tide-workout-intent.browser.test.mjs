@@ -79,7 +79,7 @@ test('Old free queue cold-starts, then category taps execute only the shown orde
         const base = await draft();
         assert.deepEqual(base.items.map(i => i.sourceRef.sourceItemId), oldQueue.map(i => i.id));
         assert.ok(base.items.every(i => i.itemId !== i.sourceRef.sourceItemId));
-        const selector = '#workout.active #currentActionList .tu-item-card:visible strong';
+        const selector = '#workout.active #currentActionList .tw-draft-entry:visible strong';
         for (const intent of ['strength', 'recovery', 'stretch', 'all']) {
             const planned = oldQueue.filter(a => intent === 'all' || a.nature === intent);
             await p.locator('#workout .tw-modes [data-tw-mode="' + intent + '"]').tap();

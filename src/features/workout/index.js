@@ -71,12 +71,68 @@ function openPicker(host) {
     host.trainingUi?.setContext?.(freeContext);
     host.trainingUi?.openActionPicker?.({ context: freeContext });
 }
-function showInfo(host, title, text) {
-    host.data?._openModal?.({
-        title,
-        bodyHtml: `<p>${(host.renderSafe?.escapeHtml || ((value) => String(value).replace(/</g, '&lt;')))(text)}</p>`,
-        actionsHtml: '<button type="button" class="md-btn md-btn-tonal" data-modal-close>关闭</button>'
-    });
+function showLiveInfo(view, button, type, content) {
+    const { host, root } = view;
+    const allowed = () => root.classList.contains('active') &&
+        (type === 'options' || type === 'source' ? !view.active : view.active && !view.minimized);
+    Promise.all([host.loadAppCss('65-tide-training-sheet'), import('./tide-live-info.js')])
+        .then(([, m]) => m.openWorkoutInfo({ view, button, type, content, allowed }))
+        .catch(e => host.errorBus?.report?.('workout.tide.info', e));
+}
+
+function showManualLog(view, trigger, paint) {
+    const { host } = view;
+    import('./tide-manual-log.js')
+        .then(({ openWorkoutManualLog }) => openWorkoutManualLog(view, trigger, paint))
+        .catch(error => {
+            host.errorBus?.report?.('workout.tide.log', error);
+            host.toast?.show?.('训练补录暂时无法打开，请重试。', 'info');
+        });
+}
+
+function showRecovery(view, trigger, paint) {
+    const { host } = view;
+    import('./tide-recovery.js')
+        .then(m => m.showWorkoutRecovery(view, trigger, paint))
+        .catch(error => {
+            host.errorBus?.report?.('workout.tide.recovery', error);
+            host.toast?.show?.('未完成训练暂时无法查看，请重试。', 'info');
+        });
+}
+
+function showQueueManagement(view, trigger) {
+    const { root, host } = view;
+    const go = key => root.querySelector('[data-tw="' + key + '"]')?.click();
+    const storageForm = key => import('./tide-setup-sheet.js')
+        .then(m => m.openWorkoutSetup(view, trigger, key))
+        .catch(error => host.errorBus?.report?.('workout.tide.setup', error));
+    const free = view.model?.source !== 'plan';
+    const queue = root.querySelector('.tw-queue');
+    const arranging = queue.classList.contains('tw-arranging');
+    const editor = host.trainingUi;
+    const { canBatch, canUndo } = editor?.freeWorkbenchControls?.() || {};
+    const options = [
+        ...(free ? [
+            { title: '添加动作', glyph: 'add', caption: '添加到当前自由训练清单', run: () => go('add') },
+            { title: '手动配置动作', glyph: 'edit', caption: '填写动作、剂量与休息', run: () => storageForm('strength') },
+            { title: arranging ? '完成清单整理' : '整理动作顺序与选择', glyph: 'checklist', caption: '排序、替换、移除或勾选动作', run: () => {
+                queue.classList.toggle('tw-arranging', !arranging);
+                if (!arranging) showWorkoutQueue(root);
+            } },
+            { title: '批量调整参数', glyph: 'tune', caption: canBatch ? '只更新选中的动作与字段' : '先整理清单并勾选动作', disabled: !canBatch, run: () => editor?.openBatchEditModal?.(freeContext) },
+            { title: '撤销上一步修改', glyph: 'restart_alt', caption: canUndo ? '恢复最近一次清单改动' : '暂无可撤销的操作', disabled: !canUndo, run: () => editor?.undoFreeWorkbench?.() },
+            { title: '存为个人方案', glyph: 'inventory_2', caption: '保留当前清单和剂量', run: () => storageForm('routine') },
+            { title: '从方案库导入', glyph: 'library_books', caption: '可先预览剂量与重复动作', run: () => {
+                const library = root.querySelector('[data-tw-library="routine"]');
+                library?.click();
+                library?.scrollIntoView({ block: 'center' });
+            } }
+        ] : []),
+        { title: '切换训练计划', glyph: 'calendar_month', caption: '切换查看，不会直接开练', run: () => go('plans') },
+        { title: '查看处方原文', glyph: 'health_and_safety', caption: '只读查看最新有效处方', run: () => go('rx') }
+    ];
+    if (!free) options.unshift({ title: '手动配置自由动作', glyph: 'edit', caption: '只添加到自由清单，不改当前计划或处方', run: () => storageForm('strength') });
+    showLiveInfo(view, trigger, 'options', { title: '管理本次训练清单', options });
 }
 
 function setIntent(view) {
@@ -94,7 +150,7 @@ function configureStart(view, state, info) {
     button.setAttribute('data-v7-liquid', 'primary');
     delete button.dataset.v7PlanId;
     delete button.dataset.v7PlanTaskId;
-    delete button.dataset.v7PlanDrawer;
+    delete button.dataset.twPlanReview;
     delete button.dataset.v7EmptyPlan;
     delete button.dataset.twResume;
     button.disabled = false;
@@ -111,7 +167,7 @@ function configureStart(view, state, info) {
                 button.dataset.v7PlanTaskId = info.next.id;
             } else {
                 title = '查看计划';
-                button.dataset.v7PlanDrawer = info.plan.id;
+                button.dataset.twPlanReview = 'true';
             }
         } else if (!info?.cardio) {
             if (!info?.count) {
@@ -173,19 +229,26 @@ function handleInput(event, view) {
     }
 }
 
+function showWorkoutQueue(root, revealCompleted = false) {
+    const queue = root.querySelector('.tw-queue');
+    const completed = queue?.querySelector('.tw-done');
+    if (revealCompleted && completed) completed.open = true;
+    queue?.scrollIntoView({ block: 'start' });
+}
+
 function handleClick(event, view, workout, paint) {
     const { host, root } = view;
     const button = event.target?.closest?.('button');
     if (!button || !root.contains(button)) return;
     const d = host.data;
     const rt = host.trainingRuntime;
-    const { tw, twMode, twPlan, twTask, twChoice, twRoutine, twLibrary, twResume, v7PlanId, v7PlanTaskId, v7PlanDrawer, v7EmptyPlan } = button.dataset;
+    const { tw, twMode, twTask, twChoice, twRoutine, twLibrary, twResume, v7PlanId, v7PlanTaskId, twPlanReview, v7EmptyPlan } = button.dataset;
     if (button === root.querySelector('#playBtn')) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (twResume) host.workoutState?.restoreIfNeeded?.();
+        if (twResume) showRecovery(view, button, paint);
         else if (v7PlanId && v7PlanTaskId) d?.handlePlanTaskTap?.(v7PlanId, v7PlanTaskId);
-        else if (v7PlanDrawer) d?.openPlanTaskDrawer?.(v7PlanDrawer);
+        else if (twPlanReview) showWorkoutQueue(root, true);
         else if (v7EmptyPlan) openPicker(host);
         else if (!button.disabled) {
             const invalid = !view.active && view.state.mode === 'cardio' && root.querySelector('#twCardio input:invalid');
@@ -194,11 +257,20 @@ function handleClick(event, view, workout, paint) {
         }
         return;
     }
-    if (button === view.old.stop && view.state?.mode === 'cardio' && typeof workout?.stop === 'function') {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        Promise.resolve(workout.stop()).then(() => paint()).catch((error) => host.errorBus?.report?.('workout.tide.stop', error));
-        return;
+    if (button === view.old.stop && typeof workout?.stop === 'function') {
+        const cardio = view.state?.mode === 'cardio';
+        const runId = cardio ? '' : rt?.getSession?.()?.runId || host.workout?._legacyRunId;
+        if (cardio || runId && view.active) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (cardio) Promise.resolve(workout.stop()).then(() => paint()).catch((error) => host.errorBus?.report?.('workout.tide.stop', error));
+            else import('./tide-stop-sheet.js').then(m => m.openWorkoutStop(view, button, runId))
+                .catch(error => {
+                    host.errorBus?.report?.('workout.tide.stop', error);
+                    host.toast?.show?.('结束确认暂时无法打开，请重试。', 'info');
+                });
+            return;
+        }
     }
 
     if (twMode) {
@@ -206,15 +278,6 @@ function handleClick(event, view, workout, paint) {
         view.mode = twMode;
         setIntent(view);
         workout?.setMode?.(twMode === 'cardio' ? 'cardio' : 'strength');
-        return paint();
-    }
-    if (twPlan != null || tw === 'free') {
-        if (view.active) return;
-        root.querySelector('.tw-planpick').open = false;
-        workout?.setMode?.('strength');
-        root.dataset.v7WorkoutSource = tw === 'free' ? 'free' : 'plan';
-        const plan = view.plans[Number(twPlan)];
-        if (plan) d?.selectTodayPlan?.(plan.id);
         return paint();
     }
     if (twTask) {
@@ -258,8 +321,28 @@ function handleClick(event, view, workout, paint) {
     const engine = host.workoutEngine?.state;
     const timerAction = engine?.activeAction;
     switch (tw) {
+    case 'plans': {
+        const selectPlan = plan => {
+            workout?.setMode?.('strength');
+            root.dataset.v7WorkoutSource = plan ? 'plan' : 'free';
+            if (plan) d?.selectTodayPlan?.(plan.id);
+            paint();
+        };
+        showLiveInfo(view, button, 'options', {
+            title: '切换训练计划',
+            note: '切换只改变当前查看的清单，不会开始训练。',
+            options: [...view.plans.map(plan => ({
+                title: plan.title || '今日计划', current: view.model?.selectedPlan?.id === plan.id && view.model?.source === 'plan',
+                run: () => selectPlan(plan)
+            })), { title: '自由训练', current: view.model?.source !== 'plan', run: () => selectPlan(null) }]
+        });
+        break;
+    }
     case 'add':
         if (!view.active) openPicker(host);
+        break;
+    case 'manage':
+        if (!view.active) showQueueManagement(view, button);
         break;
     case 'new':
         if (!view.active) host.trainingUi?.openLibraryExerciseEditor?.({
@@ -267,11 +350,7 @@ function handleClick(event, view, workout, paint) {
         });
         break;
     case 'log':
-        if (!view.active) {
-            workout?.setMode?.('strengthLog');
-            paint();
-            root.querySelector('#strengthLogCard')?.scrollIntoView({ block: 'nearest' });
-        }
+        if (!view.active) showManualLog(view, button, paint);
         break;
     case 'prepare': {
         if (view.active) break;
@@ -286,18 +365,26 @@ function handleClick(event, view, workout, paint) {
         break;
     }
     case 'progress':
-        if (view.model?.source === 'plan' && view.model.selectedPlan) d?.openPlanTaskDrawer?.(view.model.selectedPlan.id);
-        else root.querySelector('.tw-queue')?.scrollIntoView({ block: 'start' });
+        showWorkoutQueue(root);
         break;
-    case 'rx':
-        nav(host, 'profile');
+    case 'rx': {
+        const week = host.rehabPolicy?.buildPlanPolicyContext?.({
+            db: d?.db, targetDate: d?.logicalDateKey?.()
+        })?.latestWeek;
+        const version = week?.rxVersion || week?.version || week?.prescriptionVersion;
+        showLiveInfo(view, button, 'source', {
+            title: version ? '最新有效处方 · ' + version : '已保存的康复处方',
+            date: week?.weekStart || week?.date,
+            note: week?.rawText
+        });
         break;
+    }
     case 'history':
         nav(host, 'records');
         break;
     case 'resume':
         if (view.active) view.onReturn();
-        else host.workoutState?.restoreIfNeeded?.();
+        else showRecovery(view, button, paint);
         break;
     case 'min':
         view.minimized = true;
@@ -305,7 +392,10 @@ function handleClick(event, view, workout, paint) {
         view.bar.focus({ preventScroll: true });
         break;
     case 'queue':
-        showInfo(host, '训练队列', session?.draftSnapshot?.items?.map((item) => item.name).join('、') || timerAction?.name || '当前训练');
+        showLiveInfo(view, button, 'queue', {
+            items: session?.draftSnapshot?.items || (timerAction ? [timerAction] : []),
+            current: session ? (session.draftSnapshot?.items || []).findIndex(item => item.itemId === phase?.itemId) : 0
+        });
         break;
     case 'skip':
         workout?.skip?.();
@@ -329,8 +419,10 @@ function handleClick(event, view, workout, paint) {
         break;
     }
     case 'detail':
-        showInfo(host, '动作要点', session?.draftSnapshot?.items?.find((item) => item.itemId === phase?.itemId)?.note
-            || timerAction?.note || '暂无动作备注。仍以最新有效处方为准。');
+        showLiveInfo(view, button, 'detail', {
+            name: phase?.itemName || timerAction?.name,
+            note: session?.draftSnapshot?.items?.find(item => item.itemId === phase?.itemId)?.note || timerAction?.note
+        });
         break;
     }
 }
@@ -346,6 +438,7 @@ export const workoutFeature = Object.freeze({
         if (scope.disposed) return;
         const paint = (detail = {}) => { if (!scope.disposed) refresh(root, services, host, detail); };
         const view = module.mountTideWorkout(root, host);
+        const disposePlanFeedback = module.mountWorkoutPlanFeedback(view);
         module.mountWorkoutWave(view.ambient.querySelector('canvas'), root, scope);
         view.onReturn = () => {
             view.minimized = false;
@@ -366,15 +459,21 @@ export const workoutFeature = Object.freeze({
         scope.listen(host.document, 'keydown', (event) => {
             if (!view.active || !root.classList.contains('active')) return;
             const top = host.navStack?.top?.();
-            if (top?.type !== 'modal' || top.id !== 'setReviewModal' ||
-                !host.document.querySelector('#setReviewModal[aria-hidden="false"]:not(.hidden)')) return;
+            if (top?.type !== 'modal') return;
+            const feedback = top.id === 'setReviewModal' &&
+                host.document.querySelector('#setReviewModal[aria-hidden="false"]:not(.hidden)');
+            const info = top.id === 'tide-workout-info' && host.document.getElementById('tide-workout-info')?.open;
+            if (!feedback && !info) return;
             // Let form controls receive their keys, but never let an active
             // review bubble Escape/Space/arrows into the Workout stop hotkeys.
             if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
-                host.workout?.closeSetReview?.();
-                root.querySelector('.tw-live [data-tw="feedback"]')?.focus({ preventScroll: true });
+                if (info) view.closeInfo?.();
+                else {
+                    host.workout?.closeSetReview?.();
+                    root.querySelector('.tw-live [data-tw="feedback"]')?.focus({ preventScroll: true });
+                }
             } else if (['Space', 'ArrowRight', 'ArrowLeft'].includes(event.code)) {
                 event.stopPropagation();
             }
@@ -387,21 +486,46 @@ export const workoutFeature = Object.freeze({
             if (modal) return;
             const trigger = event.detail?.trigger;
             if (trigger?.id === 'quickRecordFab') trigger.focus({ preventScroll: true });
-            openPicker(host);
+            const go = type => root.querySelector(`[data-tw="${type}"]`)?.click();
+            showLiveInfo(view, trigger, 'options', {
+                title: '训练快捷操作',
+                note: '这些操作不会自动开始训练。',
+                options: [
+                    { title: '补录一次训练', caption: '记录已完成的力量训练', run: () => showManualLog(view, trigger, paint) },
+                    { title: '新建个人动作', caption: '添加到动作库', run: () => go('new') },
+                    { title: '从方案库导入', caption: '检查剂量和重复动作后确认', run: () => {
+                        const library = root.querySelector('[data-tw-library="routine"]');
+                        library?.click();
+                        library?.scrollIntoView({ block: 'center' });
+                    } },
+                    { title: '训练准备与体感', caption: '查看已记录的准备信息', run: () => go('prepare') },
+                    { title: '语音与播报设置', caption: '管理当前设备上的语音', run: () => host.workoutVoice?.openSettings?.() }
+                ]
+            });
             event.preventDefault();
         });
         scope.listen(host, 'workout:state', (event) => {
             const detail = event?.detail || {};
             if (!FINISHED_STATUS_PATTERN.test(detail.status || '')) return paint(detail);
+            const w = host.workout;
+            const localFreeFinish = detail.phase === 'completed' && view.active && !view.minimized &&
+                view.state?.mode === 'strength' && !w?.planContext && !host.data?.activeRun;
+            const runId = localFreeFinish && (host.trainingRuntime?.getSession?.()?.runId || w?._legacyRunId);
             root.dataset.v7WorkoutState = 'finished';
             host.queueMicrotask?.(() => {
-                if (!scope.disposed && !host.workout?.isPlaying && !host.cardio?.isRunning) paint(detail);
+                if (scope.disposed || w?.isPlaying || host.cardio?.isRunning) return;
+                paint(detail);
+                if (runId && root.classList.contains('active')) import('./tide-settlement.js')
+                    .then(m => m.showWorkoutSettlement(view, runId, () => !scope.disposed))
+                    .catch(error => host.errorBus?.report?.('workout.tide.settlement', error));
             });
         });
         scope.listen(host, 'training:draft-changed', () => {
             if (!host.workout?._isFinishing) paint();
         });
         return () => {
+            disposePlanFeedback();
+            view.dismissInfo?.();
             view.dialWanted = false;
             view.dialStop?.();
             view.bar.hidden = !view.active;

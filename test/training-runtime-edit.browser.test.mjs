@@ -141,7 +141,7 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
         await page.locator('[data-choice-id]:has-text("计时深蹲") [data-picker-toggle]').first().click();
         await page.locator('[data-choice-id]:has-text("手动仰卧起坐") [data-picker-toggle]').first().click();
         await page.locator('[data-testid="training-picker-confirm"]').click();
-        await page.waitForSelector('.tu-item-card');
+        await page.waitForSelector('.tw-draft-entry');
 
         // Start workout with real click on playBtn
         await page.locator('#playBtn').click();

@@ -1,4 +1,17 @@
 /* --- Tide Workout Sheet --- */
+.tw-info-sheet .tw-info-note { margin: 0 0 10px; color: var(--tide-dim); font-size: 13px; }
+.tw-info-sheet .tw-info-list { list-style: none; margin: 0; padding: 0; }
+.tw-info-sheet .tw-info-row { min-height: 58px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--tide-line); }
+.tw-info-sheet .tw-info-row strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tw-info-sheet :is(.tw-info-num,.tw-info-row small) { color: var(--tide-accent); font-size: 12px; }
+.tw-info-sheet .tw-info-excerpt { padding: 11px; border-radius: 12px; background: var(--tide-inlay); overflow-wrap: anywhere; }
+.tw-info-sheet .tw-info-title { font-size: 16px; }
+.tw-info-sheet .tw-info-option { display: flex; align-items: center; gap: 12px; text-align: start; width: 100%; border: 0; border-bottom: 1px solid var(--tide-line); padding: 10px 0; min-height: 58px; color: var(--tide-ink); background: none; }
+.tw-info-option > .material-symbols-rounded { color: var(--tide-accent); font-size: 20px; }
+.tw-info-copy { display: grid; flex: 1; min-width: 0; }
+.tw-info-sheet .tw-info-option[aria-current="true"] { color: var(--tide-accent); background: var(--tide-inlay); }
+.tw-info-sheet .tw-info-option small { color: var(--tide-dim); }
+.tw-info-sheet .tw-info-option:disabled { opacity: .53; }
 .tide-training-sheet {
     box-sizing: border-box;
     position: fixed;

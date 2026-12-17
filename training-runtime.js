@@ -53,7 +53,7 @@
             window.workout.syncYieldedBanner(yielded, id);
             return;
         }
-        const panel = document.querySelector('#workout .timer-panel');
+        const panel = document.getElementById('twTimerSurface');
         if (panel && !yielded) panel.querySelector('[data-testid="training-runtime-yielded"]')?.remove();
     }
 
@@ -196,7 +196,7 @@
     }
 
     function mountRuntimeControls() {
-        const panel = document.querySelector('#workout .timer-panel');
+        const panel = document.getElementById('twTimerSurface');
         if (!panel) return;
         let box = panel.querySelector('[data-testid="training-runtime-controls"]');
         const session = runtimeState.session;

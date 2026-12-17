@@ -23,7 +23,7 @@ Object.assign(workout, {
         document.body.classList.toggle('is-paused', this.isPlaying && this.isPaused);
         document.body.classList.toggle('is-cardio-mode', this.mode === 'cardio');
         document.body.classList.toggle('is-strength-log-mode', this.mode === 'strengthLog');
-        const controls = document.querySelector('.workout-controls');
+        const controls = document.getElementById('twTransport');
         if (controls) {
             const hideControls = this.mode === 'strengthLog';
             controls.classList.toggle('hidden', hideControls);
@@ -116,7 +116,7 @@ Object.assign(workout, {
         document.getElementById('twCardio').classList.toggle('hidden', mode !== 'cardio');
         document.getElementById('strengthLogCard').classList.toggle('hidden', mode !== 'strengthLog');
         document.getElementById('currentActionList').classList.toggle('hidden', mode !== 'strength');
-        document.querySelector('.routine-tool').classList.toggle('hidden', mode !== 'strength');
+        document.getElementById('twSaveRoutine')?.classList.toggle('hidden', mode !== 'strength');
         data.refreshExerciseLibrarySelects?.();
         window.cardio?.refreshTypeSelectors?.();
         this.resetMainPanel();
@@ -511,7 +511,7 @@ Object.assign(workout, {
         this.skipFlag = false;
     },
     syncYieldedBanner(yielded, yieldedTabId = '') {
-        const panel = document.querySelector('#workout .timer-panel');
+        const panel = document.getElementById('twTimerSurface');
         if (!panel) return;
         let notice = panel.querySelector('[data-testid="training-runtime-yielded"]');
         if (!yielded) { notice?.remove(); return; }
@@ -576,7 +576,10 @@ Object.assign(workout, {
         this.renderPip();
         if (window.workoutState) workoutState.markActive();
     },
-    stop(reason) {
+    stop(reason, options) {
+        const confirmedRunId = options?.confirmedRunId;
+        if (confirmedRunId && (this.mode === 'cardio' || !this.isPlaying ||
+            confirmedRunId !== (window.trainingRuntime?.getSession?.()?.runId || this._legacyRunId))) return false;
         if (this.mode === 'cardio') return cardio.stop();
         if (typeof window !== 'undefined' && window.workoutTabLock) {
             if (window.workoutTabLock.isYielded?.()) {
@@ -601,7 +604,7 @@ Object.assign(workout, {
                 };
             }
         }
-        if(confirm("停止并保存记录？")) {
+        if(confirmedRunId || confirm("停止并保存记录？")) {
             this._runToken = (this._runToken || 0) + 1;
             if (window.workoutEngine) {
                 workoutEngine._runToken = (workoutEngine._runToken || 0) + 1;

@@ -149,20 +149,20 @@
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.tide-workout .tw-planpick [data-tw-slot="plans"] {
-  display: grid;
-  position: absolute;
-  z-index: 5;
-  min-width: min(270px, 100%);
+.tide-workout .tw-planpick button[data-tw="plans"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   max-width: 100%;
-  margin: 6px 0;
-  padding: 6px;
-  border: 1px solid var(--tw-line);
-  border-radius: 15px;
-  background: var(--tw-surface);
-  box-shadow: var(--tw-shadow);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
-.tide-workout .tw-planpick [aria-pressed="true"] { background: var(--tw-inlay); }
 .tide-workout .tw-meta { flex-wrap: wrap; gap: 0 7px; margin-top: 13px; min-height: 32px; }
 .tide-workout .tw-meta .material-symbols-rounded { font-size: 17px; }
 .tide-workout .tw-meta button[data-tw] {
@@ -175,6 +175,7 @@
 .tide-workout .tw-meta button::before { content: ""; width: 1px; height: 13px; background: currentColor; opacity: .28; }
 .tide-workout .tw-meta [data-tw="rx"] { color: var(--tw-accent); }
 .tide-workout .tw-actions { gap: 13px; flex-wrap: wrap; margin-top: 20px; }
+.tide-workout .tw-play { display: inline-flex; align-items: center; }
 #workout.tide-workout #playBtn {
   width: auto;
   min-width: 0;
@@ -187,7 +188,7 @@
   background: linear-gradient(120deg, var(--tide-cta), var(--tide-cta-end));
   color: var(--tw-cta-ink);
   box-shadow: 0 10px 23px -6px color-mix(in srgb, var(--tide-cta) 32%, transparent), inset 0 1px 0 var(--tide-rim);
-  font-weight: 580;
+  font-weight: 650;
   font-size: 16px;
   gap: 6px;
 }
@@ -245,7 +246,7 @@
   height: 30px;
 }
 .tide-workout .tw-queue > button[data-tw="resume"] { justify-content: flex-start; width: 100%; background: var(--tw-inlay); }
-.tide-workout .tw-manage > summary, .tide-workout .tw-done > summary {
+.tide-workout .tw-done > summary {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -254,7 +255,7 @@
   font-weight: 650;
   font-size: 13px;
 }
-.tide-workout .tw-manage:open > summary, .tide-workout .tw-done:open > summary { border-bottom: 1px solid var(--tw-line); }
+.tide-workout .tw-done:open > summary { border-bottom: 1px solid var(--tw-line); }
 .tide-workout .tw-chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .tide-workout .tw-gear { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .tide-workout .tw-chips button {
@@ -310,7 +311,9 @@
   inset: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--tw-canvas);
+  background:
+    radial-gradient(ellipse at 95% -15%, var(--tide-sea), transparent 56%),
+    linear-gradient(163deg, var(--tide-light), var(--tide-sky) 36%, var(--tide-base) 74%);
   color: var(--tw-ink);
 }
 body:has(#workout.active.tide-workout .tw-live:not([hidden])) :is(nav.md-nav-rail, .v7-fab-quick-record, #globalTrainingBar) {
@@ -358,7 +361,7 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
 .tide-workout .tw-live-head #voiceTtsButton { position: static; }
 .tide-workout .tw-rail { overflow: hidden; height: 4px; border-radius: 3px; background: var(--tw-line); }
 .tide-workout .tw-rail span { display: block; width: var(--tw-progress, 0%); height: 100%; border-radius: inherit; background: var(--tw-accent); }
-#workout.tide-workout .tw-live .timer-panel {
+#workout.tide-workout .tw-live .tw-live-timer {
   display: grid;
   justify-items: center;
   text-align: center;
@@ -371,9 +374,8 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
   background: transparent;
   box-shadow: none;
 }
-#workout.tide-workout .tw-live .timer-panel::before, #workout.tide-workout .tw-live .timer-panel::after { content: none; }
+.tide-workout .tw-phase-line { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; color: var(--tw-dim); font-size: 12px; }
 #workout.tide-workout .tw-live #statusText {
-  grid-row: 1;
   min-height: 22px;
   padding: 3px 10px;
   border-radius: 99px;
@@ -384,7 +386,6 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
 }
 #workout.tide-workout .tw-live #statusText::after { content: attr(data-tw-label); font-size: 12px; }
 #workout.tide-workout .tw-live #subText {
-  grid-row: 2;
   margin: 8px 0;
   font-size: clamp(23px, 6vw, 32px);
   line-height: 1.15;
@@ -396,15 +397,15 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
   display: grid;
   align-content: center;
   width: min(100%, 64vw, 31vh, 240px);
-  min-width: 160px;
+  min-width: 168px;
   aspect-ratio: 1;
   margin: 9px auto 10px;
   padding: 18px;
   border-radius: 50%;
-  border: 6px solid var(--tw-surface);
   background: var(--tw-surface);
-  box-shadow: inset 0 0 0 6px var(--tw-line), var(--tw-shadow);
+  box-shadow: 0 13px 44px var(--tide-shade), inset 0 1px 4px var(--tide-rim);
 }
+.tide-workout .tw-ring::before { content: ''; position: absolute; inset: 2.5%; border: 2px solid var(--tw-line); border-radius: inherit; pointer-events: none; }
 .tide-workout .tw-arc {
   position: absolute;
   inset: 0;
@@ -414,31 +415,32 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
   pointer-events: none;
   fill: none;
   stroke: var(--tw-accent);
-  stroke-width: 2.8;
+  stroke-width: 8;
   stroke-linecap: round;
   stroke-dasharray: 100;
 }
 .tide-workout .tw-arc [stroke-dashoffset="100"] { opacity: 0; }
 #workout.tide-workout .tw-ring #mainTime {
+  --tw-digits: clamp(35px, min(12vw, 8vh), 55px);
   margin: 0;
-  font-size: clamp(35px, min(12vw, 8vh), 55px);
+  font-size: var(--tw-digits);
   color: var(--tw-ink);
   line-height: 1.15;
   letter-spacing: -.045em;
   text-shadow: none;
   font-variant-numeric: tabular-nums;
 }
-#workout.tide-workout .tw-ring .timer-stats {
-  display: flex;
-  justify-content: center;
-  background: transparent;
-  color: var(--tw-dim);
-  border: 0;
-  box-shadow: none;
-  padding: 0;
-}
-#workout.tide-workout .tw-ring .timer-stats .stat-item { background: transparent; border: 0; padding: 0; }
-#workout.tide-workout .tw-ring .stat-label, #workout.tide-workout .tw-ring .stat-item b { color: var(--tw-dim); font-size: 11px; }
+#workout.tide-workout .tw-ring #mainTime[data-tw-display] { font-size: 0; }
+#workout.tide-workout .tw-ring #mainTime[data-tw-display]::after { content: attr(data-tw-display); font-size: var(--tw-digits); }
+.tide-workout .tw-live-counts { grid-row: 3; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 12px; color: var(--tw-dim); font-size: 13px; }
+.tide-workout .tw-live-counts i { font-style: normal; }
+.tide-workout[data-v7-workout-mode="cardio"] .tw-live-counts i { visibility: hidden; }
+.tide-workout #twTimerSurface .stat-label { color: inherit; font: inherit; }
+.tide-workout #twTimerSurface .tw-ring { grid-row: 4; }
+.tide-workout .tw-ring :is(small,.tw-live-elapsed) { color: var(--tw-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tide-workout .tw-next-card { width: min(100%, 420px); padding: 9px 12px; border: 1px solid var(--tw-line); border-radius: 14px; color: var(--tw-ink); background: var(--tw-surface); }
+.tide-workout .tw-time-tweaks { display: flex; justify-content: center; gap: 9px; margin-block: 6px; }
+.tide-workout .tw-time-tweaks button { min-height: 44px; padding-inline: 12px; border: 1px solid var(--tw-line); border-radius: 99px; color: var(--tw-accent); background: var(--tw-inlay); }
 #workout.tide-workout .tw-live .tw-live-controls {
   position: static;
   display: flex;
@@ -456,15 +458,34 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
   border: 1px solid var(--tw-surface);
   box-shadow: var(--tw-shadow);
 }
-#workout.tide-workout .tw-live #playBtn { padding: 0; width: 58px; min-width: 58px; height: 58px; min-height: 58px; }
-#workout.tide-workout .tw-live .skip-btn, #workout.tide-workout .tw-live #wakeLockStatusButton { position: static; }
-#workout.tide-workout .tw-live #wakeLockStatusButton { width: 44px; height: 44px; padding: 0; }
+.tide-workout .tw-play > #playIcon { font-size: 28px; }
+.tide-workout .tw-play > .fab-label { white-space: nowrap; font-size: inherit; font-weight: inherit; }
+#workout.tide-workout .tw-live #playBtn { position: relative; padding: 0; width: 58px; min-width: 58px; height: 58px; min-height: 58px; }
+#workout.tide-workout .tw-live .tw-skip-stage, #workout.tide-workout .tw-live #wakeLockStatusButton { position: static; }
+#workout.tide-workout .tw-live #wakeLockStatusButton { width: 44px; height: 44px; padding: 0; border: 1px solid var(--tw-line); border-radius: 50%; color: var(--tw-accent); background: var(--tw-surface); }
+.tide-workout .tw-live #wakeLockStatusButton.is-active, .tide-workout .tw-live #pipBtn.active { background: var(--tide-nav-active); }
 #workout.tide-workout:not([data-v7-workout-state="resting"]) #timerTweak,
-#workout.tide-workout .timer-panel:has([data-testid="training-runtime-rest-plus"]) #timerTweak { display: none; }
+#workout.tide-workout .tw-live-timer:has([data-testid="training-runtime-rest-plus"]) #timerTweak { display: none; }
 .tide-workout .tw-live [data-tw="complete"] { min-height: 46px; border-radius: 99px; background: var(--tw-accent); color: var(--tw-cta-ink); font-weight: 700; }
 .tide-workout .tw-live-foot { flex-wrap: wrap; }
-#workout.tide-workout .tw-live #stopBtn { padding: 0 16px; width: auto; border-radius: 99px; background: var(--tw-surface); color: var(--md-sys-error); font-size: 14px; height: 44px; }
-.tide-workout .tw-stop-icon { display: none; }
+.tide-workout .tw-readiness { margin: 0; color: var(--tw-dim); text-align: center; font-size: 12px; }
+.tide-workout .tw-readiness[data-level="bad"] { color: var(--tw-ink); }
+.tw-stop-sheet footer { display: grid; gap: 8px; }
+.tw-stop-sheet footer button { min-height: 44px; border: 0; border-radius: 14px; color: var(--tide-ink); background: var(--tide-inlay); }
+.tw-stop-sheet footer .tw-stop-confirm { border-radius: 99px; background: var(--tide-accent); color: var(--tide-cta-ink); font-weight: 650; }
+.tw-stop-sheet footer button:disabled { opacity: .56; }
+#tide-workout-plan-feedback .tw-form-pills [aria-pressed="true"] { background: var(--tw-accent); color: var(--tw-cta-ink); }
+#tide-workout-plan-feedback textarea { min-width: 0; padding: 8px; border: 1px solid var(--tw-line); border-radius: 9px; background: var(--tw-inlay); color: var(--tw-ink); font: inherit; }
+.tw-action-chart { display: block; width: 100%; height: 160px; }
+#tide-workout-action-history .tw-form-pills [aria-pressed="true"] { background: var(--tw-accent); color: var(--tw-cta-ink); }
+.tw-action-history-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; padding: 9px 0; border-bottom: 1px solid var(--tw-line); overflow-wrap: anywhere; }
+.tw-action-history-row small { grid-column: 2; color: var(--tw-dim); }
+.tw-batch-sheet .tb-fields { display: grid; gap: 6px; }
+.tw-batch-sheet label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.tw-batch-sheet input { accent-color: var(--tide-accent); }
+.tw-batch-sheet input[type="number"] { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--tide-line); border-radius: 12px; color: var(--tide-ink); background: var(--tide-inlay); font: inherit; }
+.tw-batch-sheet .tb-skip { margin: 7px 0 0; overflow-wrap: anywhere; }
+#workout.tide-workout .tw-live #stopBtn { padding: 0 16px; width: auto; border: 0; border-radius: 99px; background: var(--tw-surface); color: var(--md-sys-error); font-size: 14px; height: 44px; }
 #workout.tide-workout [hidden] { display: none; }
 .tw-minibar {
   position: fixed;
@@ -512,49 +533,114 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
 }
 .tide-workout [data-tw-slot="history"] strong { font-size: 14px; font-weight: 560; color: var(--tw-ink); flex: 1; overflow-wrap: anywhere; }
 .tide-workout [data-tw-slot="history"] button + button { border-top: 1px solid var(--tw-line); }
-.tide-workout .tw-queue:not(:has(.tw-manage[open])) :is(.tu-workbench-bar, .tu-item-select, .tu-item-actions) { display: none; }
 #workout.tide-workout #currentActionList { margin: 0; min-width: 0; }
-#workout.tide-workout #currentActionList .tu-item-card {
-  margin: 0;
-  padding: 10px 0;
-  border: 0;
-  border-radius: 0;
-  border-bottom: 1px solid var(--tw-line);
-  background: transparent;
-  box-shadow: none;
-  min-height: 67px;
-}
-#workout.tide-workout #currentActionList .tu-empty-workbench {
-  min-height: 0;
-  margin: 0;
-  padding: 10px 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.tide-workout .tu-item-main {
+.tide-workout .tw-queue:not(.tw-arranging) .tw-draft-tools { display: none; }
+.tide-workout .tw-draft-entry + .tw-draft-entry { border-top: 1px solid var(--tw-line); }
+.tide-workout .tw-draft-row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  column-gap: 11px;
-  row-gap: 3px;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 0;
+  color: var(--tw-ink);
+  text-align: start;
+  border: 0;
+  background: none;
 }
-.tide-workout .tu-item-main > * { grid-column: 2; }
-.tide-workout .tu-item-main::before {
-  content: 'fitness_center';
-  display: inline-grid;
+.tide-workout .tw-draft-emblem {
+  width: 42px;
+  height: 42px;
+  display: grid;
   place-items: center;
-  grid-column: 1;
-  grid-row: 1 / span 3;
-  align-self: center;
-  width: 36px;
-  height: 36px;
-  margin: 0;
   border-radius: 50%;
   background: var(--tw-inlay);
   color: var(--tw-accent);
-  font: 20px 'Material Symbols Rounded';
+  font-size: 20px;
 }
-.tide-workout .tu-item-main :is(strong, small, .tu-item-rest) { display: block; }
+.tide-workout .tw-draft-detail,
+.tide-workout .tw-draft-label { min-width: 0; overflow-wrap: anywhere; }
+.tide-workout .tw-draft-detail { display: grid; gap: 4px; }
+.tide-workout .tw-draft-detail small,
+.tide-workout .tw-draft-trailing small { font-size: 12px; color: var(--tw-dim); }
+.tide-workout .tw-draft-label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tide-workout .tw-draft-label strong { font-size: 15px; font-weight: 650; }
+.tide-workout :is(.tw-draft-kind,.tw-draft-badge) { padding: 2px 7px; border-radius: 99px; color: var(--tw-accent); background: var(--tw-inlay); font-size: 11px; }
+.tide-workout .tw-draft-badge { color: var(--tw-focus); }
+.tide-workout .tw-draft-trailing { display: flex; gap: 5px; align-items: center; justify-content: end; }
+.tide-workout .tw-draft-trailing small { max-width: 76px; }
+.tide-workout .tw-draft-trailing > span { color: var(--tw-accent); font-size: 17px; }
+.tide-workout :is(.tw-draft-empty,.tw-draft-guard) { margin: 0; padding-block: 12px; color: var(--tw-dim); font-size: 13px; }
+.tide-workout .tw-draft-guard { display: flex; gap: 8px; align-items: center; color: var(--tw-focus); }
+.tide-workout .tw-draft-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 5px; }
+.tide-workout .tw-draft-control {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--tw-accent);
+  background: var(--tw-inlay);
+}
+.tide-workout .tw-draft-control:disabled { opacity: .4; }
+.tide-workout .tw-draft-control > span { font-size: 19px; }
+.tide-workout .tw-draft-select { accent-color: var(--tw-accent); min-width: 20px; min-height: 20px; margin-inline: 10px; }
+.tide-workout .tw-draft-remove { color: var(--tide-stop, var(--tw-focus)); }
+.tide-workout :is(.tw-draft-row,.tw-draft-control):focus-visible { outline: 2px solid var(--tw-focus); outline-offset: 3px; }
+.tide-workout .tw-form { display: grid; gap: 13px; padding: 15px 0; min-width: 0; }
+.tide-workout .tw-form + .tw-form { border-top: 1px solid var(--tw-line); }
+#tide-workout-manual-log footer { border-top: 1px solid var(--tide-line); }
+@media (max-width: 420px) {
+  #tide-workout-manual-log .tw-form-grid { grid-template-columns: 1fr; }
+}
+.tide-workout .tw-form-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 5px 12px; }
+.tide-workout .tw-form-heading small { color: var(--tw-dim); }
+.tide-workout .tw-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+.tide-workout .tw-form-grid label { display: grid; align-content: start; gap: 5px; min-width: 0; font-size: 13px; }
+.tide-workout .tw-form-grid .tw-form-span { grid-column: 1 / -1; }
+.tide-workout .tw-form-grid :is(input,select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--tw-line);
+  border-radius: 13px;
+  background: var(--tw-inlay);
+  color: var(--tw-ink);
+  font: inherit;
+  font-size: 16px;
+}
+.tide-workout :is(.tw-form-rate,.tw-form-toggle) { display: flex; gap: 9px; align-items: center; min-height: 42px; font-size: 13px; }
+.tide-workout :is(.tw-form-rate,.tw-form-toggle) input { accent-color: var(--tw-accent); }
+.tide-workout .tw-form-rate input { flex: 1; min-width: 64px; }
+.tide-workout .tw-form-pills { display: flex; gap: 8px; overflow: auto; scrollbar-width: none; }
+.tide-workout :is(.tw-form-pills,.tw-form-actions) button {
+  border: 1px solid var(--tw-line);
+  border-radius: 99px;
+  background: var(--tw-inlay);
+  color: var(--tw-accent);
+  min-height: 44px;
+  padding: 7px 13px;
+  font: inherit;
+  font-size: 13px;
+}
+.tide-workout .tw-form-pills button { flex: none; }
+.tide-workout .tw-form-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.tide-workout .tw-form-actions [data-tw-form-primary] {
+  flex: 1;
+  background: var(--tide-cta);
+  color: var(--tide-cta-ink);
+  border-color: transparent;
+}
+@media (max-width: 360px) {
+  .tide-workout .tw-draft-row { grid-template-columns: 38px minmax(0, 1fr) auto; gap: 8px; }
+  .tide-workout .tw-draft-emblem { width: 36px; height: 36px; }
+  .tide-workout .tw-draft-trailing small { display: none; }
+}
 
 @media (min-width: 861px) {
   .tide-workout .tw-content { grid-template-columns: minmax(0, 1.57fr) minmax(0, 1fr); }

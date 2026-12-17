@@ -961,8 +961,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'workout', null, { timeout: 20000 });
         await stubWorkoutHardware(page);
         await page.locator('#playBtn').click();
-        await page.waitForSelector('#planFeedbackSheet:not(.hidden)', { timeout: 20000 });
-        await page.locator('#planFeedbackSheet button:has-text("跳过")').click();
+        await page.getByTestId('tide-workout-plan-feedback').getByRole('button', { name: '跳过', exact: true }).click({ timeout: 20000 });
         await page.waitForSelector('.plan-cooldown-toast', { timeout: 10000 });
         assert.match(await page.locator('.plan-cooldown-toast-head small').innerText(), /建议项间休息 90 秒 · 反馈后手动开始下一项/);
 

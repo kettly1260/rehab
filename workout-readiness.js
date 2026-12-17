@@ -33,13 +33,15 @@
         const cap = available();
         const level = score(cap) >= 3 ? 'ok' : score(cap) >= 2 ? 'warn' : 'bad';
         el.dataset.level = level;
-        el.innerHTML = `<span class="material-symbols-rounded">shield</span><span>${message(cap)}</span>`;
+        const text = message(cap);
+        if (el.textContent !== text) el.textContent = text;
     }
 
     function notifyBeforeStart() {
         const cap = available();
         const text = message(cap);
-        if (score(cap) < 3) window.toast?.show?.(text, 'info');
+        const tide = document.querySelector('#workout.active.tide-workout #workoutReadiness');
+        if (score(cap) < 3 && !tide) window.toast?.show?.(text, 'info');
         render();
         return cap;
     }

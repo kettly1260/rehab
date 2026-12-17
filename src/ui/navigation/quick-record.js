@@ -47,7 +47,7 @@ export function createQuickRecordController(options = {}) {
         const shouldShow = addsWorkout || page === 'today' || (page === 'records' && !isRecordsDiet);
         fabEl.classList.toggle('is-visible', shouldShow);
         fabEl.setAttribute('aria-hidden', shouldShow ? 'false' : 'true');
-        fabEl.setAttribute('aria-label', addsWorkout ? '添加训练动作' : '快捷记录');
+        fabEl.setAttribute('aria-label', addsWorkout ? '训练快捷操作' : '快捷记录');
         if (addsWorkout) fabEl.removeAttribute('aria-controls');
         else fabEl.setAttribute('aria-controls', 'quickRecordSheet');
         if (isOpen && openedPage !== page) closeInternal({ restoreFocus: false, popNav: true });

@@ -1,4 +1,4 @@
-const svg = '<svg class="tw-arc" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" pathLength="100" stroke-dashoffset="100"/></svg>';
+const svg = '<svg class="tw-arc" viewBox="0 0 240 240" aria-hidden="true"><defs><linearGradient id="twWorkoutClockGradient" x2=".8" y2="1"><stop stop-color="var(--tide-chart-1)"/><stop offset=".48" stop-color="var(--tide-chart-3)"/><stop offset="1" stop-color="var(--tide-chart-4)"/></linearGradient></defs><circle cx="120" cy="120" r="110" pathLength="100" stroke="url(#twWorkoutClockGradient)" stroke-dashoffset="100"/></svg>';
 
 export function dialOffset(host, clockText) {
     const cardio = host.cardio;
@@ -35,6 +35,7 @@ export function syncDial(view) {
         const arc = ring.querySelector('.tw-arc circle');
         const paint = () => {
             if (!view.dialWanted) return;
+            view.paintClockLabel(clock);
             const offset = dialOffset(view.host, clock.textContent);
             if (arc.getAttribute('stroke-dashoffset') !== offset) arc.setAttribute('stroke-dashoffset', offset);
         };

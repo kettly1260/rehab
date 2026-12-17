@@ -105,10 +105,10 @@
         requestAnimationFrame(() => draw(points));
     }
 
-    function draw(points) {
-        const canvas = document.getElementById('actionHistoryCanvas');
+    function draw(points, canvas = document.getElementById('actionHistoryCanvas'), metric = state.metric, themed = false) {
         if (!(canvas instanceof HTMLCanvasElement)) return;
         const ctx = canvas.getContext('2d');
+        if (!ctx) return;
         const width = canvas.clientWidth || 320;
         const height = Number(canvas.getAttribute('height') || 180);
         canvas.width = Math.max(320, Math.floor(width * devicePixelRatio));
@@ -121,32 +121,34 @@
             const y = 18 + i * ((height - 36) / 3);
             ctx.beginPath(); ctx.moveTo(12, y); ctx.lineTo(width - 12, y); ctx.stroke();
         }
-        const values = points.map(p => Number(p[state.metric] || 0));
+        const values = points.map(p => Number(p[metric] || 0));
         const max = Math.max(1, ...values);
         const min = Math.min(0, ...values);
         const xFor = i => points.length <= 1 ? width / 2 : 18 + i * ((width - 36) / (points.length - 1));
         const yFor = v => height - 18 - ((v - min) / (max - min || 1)) * (height - 36);
-        ctx.strokeStyle = metrics[state.metric].color;
+        const styles = getComputedStyle(document.documentElement);
+        const accent = themed ? styles.getPropertyValue('--tide-accent').trim() : '';
+        const color = accent || metrics[metric].color;
+        ctx.strokeStyle = color;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         points.forEach((p, i) => {
             const x = xFor(i);
-            const y = yFor(Number(p[state.metric] || 0));
+            const y = yFor(Number(p[metric] || 0));
             if (i === 0) ctx.moveTo(x, y);
             else ctx.lineTo(x, y);
         });
         ctx.stroke();
-        const styles = getComputedStyle(document.documentElement);
-        const prColor = styles.getPropertyValue('--md-sys-tertiary').trim() || '#7c3aed';
-        ctx.fillStyle = metrics[state.metric].color;
+        const prColor = (themed && styles.getPropertyValue('--tide-chart-4').trim()) || styles.getPropertyValue('--md-sys-tertiary').trim() || '#7c3aed';
+        ctx.fillStyle = color;
         points.forEach((p, i) => {
             const x = xFor(i);
-            const y = yFor(Number(p[state.metric] || 0));
+            const y = yFor(Number(p[metric] || 0));
             ctx.beginPath();
-            ctx.arc(x, y, p.pr?.[state.metric] ? 5 : 3.5, 0, Math.PI * 2);
-            ctx.fillStyle = p.pr?.[state.metric] ? prColor : metrics[state.metric].color;
+            ctx.arc(x, y, p.pr?.[metric] ? 5 : 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = p.pr?.[metric] ? prColor : color;
             ctx.fill();
-            if (p.pr?.[state.metric]) {
+            if (p.pr?.[metric]) {
                 ctx.lineWidth = 1.5;
                 ctx.strokeStyle = prColor;
                 ctx.stroke();
@@ -178,6 +180,11 @@
     window.actionHistory = {
         openFor,
         close,
+        workoutRows(name, days) {
+            const points = collect(name, ranges[days] || 90);
+            return { points, summary: prSummary(points), metrics: Object.entries(metrics).map(([key, meta]) => [key, meta.label]) };
+        },
+        drawWorkoutChart(canvas, points, metric) { draw(points, canvas, metrics[metric] ? metric : 'weight', true); },
         setRange(range) { state.range = ranges[range] || 90; render(); },
         setMetric(metric) { state.metric = metrics[metric] ? metric : 'weight'; render(); }
     };

@@ -6,10 +6,16 @@ export function drawImportPreview(content, footer, { state, preview, draft, desc
     const make = nodes(content.ownerDocument);
     const panel = make('section', 'ti-preview');
     panel.dataset.testid = 'training-import-preview';
-    const result = make('p', 'ti-note', '原处方与方案保持不变。' +
-        (state.mode === 'replace' ? '替换现有清单前会再确认。' : '待加入的剂量和执行限制列在下方。'));
+    const hint = state.confirmReplace ? '请核对替换范围。' : state.mode === 'replace'
+        ? '替换现有清单前会再确认。' : '待加入的剂量和执行限制列在下方。';
+    const result = make('p', 'ti-note', '原处方与方案保持不变。' + hint);
     result.id = 'tideTrainingScope';
     panel.append(result);
+    if (state.confirmReplace) {
+        const warning = make('p', 'ti-warning', `将替换当前 ${draft.items.length} 个动作。原清单可以撤销恢复。`);
+        warning.setAttribute('role', 'alert');
+        panel.append(warning);
+    }
     const choice = (caption, key, entries, current) => {
         const group = make('div', 'ti-choices');
         group.setAttribute('role', 'group');
@@ -54,11 +60,16 @@ export function drawImportPreview(content, footer, { state, preview, draft, desc
     else panel.append(rows);
     const action = make('div', 'ti-actions');
     const tally = preview.pendingItems.length;
-    const commit = control(make, (state.mode === 'replace' ? '设为当前清单' :
+    const commit = control(make, (state.confirmReplace ? '确认替换' : state.mode === 'replace' ? '设为当前清单' :
         state.duplicatePolicy === 'add-duplicate' ? '追加到本次清单' : '去重追加到本次清单') + ' · ' + tally + ' 项', 'ti-commit');
     commit.dataset.impCommit = '';
     commit.disabled = !tally;
     action.append(commit);
+    if (state.confirmReplace) {
+        const review = control(make, '返回核对', 'ti-review');
+        review.dataset.impReview = '';
+        action.append(review);
+    }
     const oldTop = content.scrollTop;
     const active = content.ownerDocument.activeElement;
     const focusKey = active?.matches?.('[data-imp-mode], [data-imp-dup]') &&

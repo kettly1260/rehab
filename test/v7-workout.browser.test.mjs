@@ -82,7 +82,7 @@ test('Tide Workout keeps a running session across route unmount with one product
         await page.waitForFunction(() => document.querySelector('#workout.tide-workout') && window.rehabV7?.lifecycle?.activeId === 'workout', null, { timeout: 45000 });
 
         const visual = await page.evaluate(() => {
-            const timer = document.querySelector('#workout .timer-panel');
+            const timer = document.querySelector('#workout #twTimerSurface');
             const list = document.querySelector('#workout #currentActionList');
             return {
                 active: window.rehabV7?.lifecycle?.activeId,
@@ -122,7 +122,7 @@ test('Tide Workout keeps a running session across route unmount with one product
             window.data.render('workout');
             window.dispatchEvent(new CustomEvent('workout:state', { detail: { status: 'idle' } }));
         });
-        await page.waitForFunction(() => document.querySelectorAll('#workout #currentActionList .tu-item-card').length === 3, null, { timeout: 10000 });
+        await page.waitForFunction(() => document.querySelectorAll('#workout #currentActionList .tw-draft-entry').length === 3, null, { timeout: 10000 });
         await page.evaluate(() => {
             const root = document.getElementById('workout');
             if (root) root.scrollTop = 0;
@@ -135,7 +135,7 @@ test('Tide Workout keeps a running session across route unmount with one product
             const strip = document.querySelector('#workout .tw-queue [data-tw="resume"]');
             const play = document.getElementById('playBtn');
             const nav = document.querySelector('.md-nav-rail.v7-bottom-nav');
-            const timer = document.querySelector('#workout .timer-panel');
+            const timer = document.querySelector('#workout #twTimerSurface');
             const rect = (node) => node ? node.getBoundingClientRect() : null;
             const playRect = rect(play);
             const navRect = rect(nav);
@@ -148,7 +148,7 @@ test('Tide Workout keeps a running session across route unmount with one product
                 nav: navRect,
                 timerVisible: !!timer?.getClientRects().length,
                 modeLabels: [...document.querySelectorAll('#workout .tw-modes button')].map((button) => button.textContent?.trim()),
-                planRows: document.querySelectorAll('#workout #currentActionList .tu-item-card:not([hidden])').length,
+                planRows: document.querySelectorAll('#workout #currentActionList .tw-draft-entry:not([hidden])').length,
                 overlap: playRect && navRect ? Math.max(0, playRect.bottom - navRect.top) : 0,
                 overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth
             };

@@ -135,7 +135,7 @@ test('V01-V13 / K01-K08: multi-viewport layout, Light/Dark themes, reduced-motio
 
         await page.locator('[data-choice-id] [data-picker-toggle]').first().click();
         await page.locator('[data-testid="training-picker-confirm"]').click();
-        await page.waitForSelector('.tu-item-card');
+        await page.waitForSelector('.tw-draft-entry');
 
         // Multi-viewport zero horizontal overflow check on Workbench + capture light screenshots
         for (const [w, h, tag] of [[390, 844, '390'], [360, 800, '360'], [430, 932, '430'], [768, 1024, '768'], [1280, 800, '1280'], [320, 568, '320']]) {
@@ -148,9 +148,7 @@ test('V01-V13 / K01-K08: multi-viewport layout, Light/Dark themes, reduced-motio
         await page.setViewportSize({ width: 390, height: 844 });
 
         // Open Dose Editor (Light + Dark)
-        const manage = page.locator('#workout .tw-manage');
-        if (!(await manage.evaluate(el => el.hasAttribute('open')))) await manage.locator('summary').click();
-        await page.locator('.tu-item-card').first().locator('[data-wb-edit]').last().click();
+        await page.locator('.tw-draft-entry').first().locator('[data-wb-edit]').last().click();
         await page.waitForSelector('[data-testid="training-dose-editor"]');
         await checkNoHorizontalOverflow(page, 'editor-390-light');
         await page.screenshot({ path: path.join(EVIDENCE_DIR, 'editor-390-light.png') });

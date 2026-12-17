@@ -31,9 +31,8 @@ const REVIEWED_HTML_SINK_FILES = new Map([
   ['sync-status.js', { sinks: 1, review: 'Dynamic synchronization diagnostics are escaped through renderSafe before insertion.' }],
   ['sync-ui.js', { sinks: 1, review: 'sync settings panel uses reviewed credential renderers.' }],
   ['toast.js', { sinks: 1, review: 'toast text is escaped before innerHTML assignment.' }],
-  ['training-ui.js', { sinks: 8, review: 'legacy batch editor and workbench escape untrusted text. Action picker, dose editor, and import preview use DOM text.' }],
+  ['training-ui.js', { sinks: 4, review: 'The shared shell uses fixed HTML; Tide workbench, batch, action picker, dose editor and import preview use DOM text.' }],
   ['weekly-summary.js', { sinks: 10, review: 'weekly and monthly summary renderers escape metadata and render AI content through the reviewed markdown renderer.' }],
-  ['workout-readiness.js', { sinks: 1, review: 'readiness card markup is generated from controlled readiness state.' }],
 ]);
 
 const SINK_PATTERN = /\b(?:innerHTML|insertAdjacentHTML)\b/g;

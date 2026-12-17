@@ -179,6 +179,37 @@ async function newTouchContext(browser, base) {
     return context;
 }
 
+async function tapVisibleControl(page, selector, label = '') {
+    // Use actual touch input without Playwright's implicit ScrollIntoView on
+    // fixed phone chrome. Prove the live control is topmost and accessible.
+    const deadline = Date.now() + 6000;
+    do {
+        const point = await page.evaluate(({ selector, label }) => {
+            const button = [...document.querySelectorAll(selector)]
+                .find(node => !label || node.textContent.trim() === label);
+            if (!button || button.disabled || button.closest('[inert], [aria-hidden="true"]')) return null;
+            const r = button.getBoundingClientRect();
+            const x = Math.round(r.left + r.width / 2);
+            const y = Math.round(r.top + r.height / 2);
+            return r.width > 0 && r.height > 0 && button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+        }, { selector, label });
+        if (point) return page.touchscreen.tap(point.x, point.y);
+        await new Promise(resolve => setTimeout(resolve, 75));
+    } while (Date.now() < deadline);
+    throw new Error('触控目标未就绪：' + selector + ' ' + page.url());
+}
+
+async function stopStrength(page) {
+    await page.locator('#stopBtn').tap();
+    await tapVisibleControl(page, 'dialog[open][data-testid="tide-workout-stop"] button', '确认结束');
+}
+
+async function skipWorkoutFeedback(page) {
+    const id = 'tide-workout-plan-feedback';
+    await tapVisibleControl(page, '#' + id + '[open] button', '跳过');
+    await page.waitForFunction(id => !document.getElementById(id), id, { timeout: 10000, polling: 50 });
+}
+
 test('Workout page executes selected Today Plan consistently with Today card, preserves free queue, and supports multi-plan switching', async () => {
     const http = await startServer();
     const pw = loadPlaywright();
@@ -286,10 +317,9 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
         await page.locator('#playBtn').tap();
         await page.waitForFunction(() => document.getElementById('workout')?.dataset.v7WorkoutState === 'paused');
         await page.locator('#playBtn').tap();
-        await page.locator('#stopBtn').tap();
-        await page.waitForSelector('#planFeedbackSheet:not(.hidden)', { timeout: 10000 });
-        await page.locator('#planFeedbackSheet button:has-text("跳过")').click();
-        await page.waitForFunction(() => document.getElementById('planFeedbackSheet')?.classList.contains('hidden'), null, { timeout: 10000 });
+        await stopStrength(page);
+        assert.equal(await page.getByTestId('tide-workout-summary').count(), 0);
+        await skipWorkoutFeedback(page);
 
         const progress = page.locator('#workout.active .tw-meta [data-tw="progress"]');
         await progress.getByText('待完成 1 / 1 项', { exact: true }).waitFor();
@@ -306,17 +336,18 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
         // 3. Set up the competing free queue through the real form. Direct writes to
         // db.actions bypass the canonical draft and no longer represent user entry.
         const workoutSource = page.locator('#workout .tw-planpick');
-        const manage = page.locator('#workout .tw-manage summary');
-        const form = page.locator('#workout #strengthCard');
-        await manage.tap();
+        await page.locator('#workout [data-tw="manage"]').tap();
+        await page.getByRole('dialog', { name: '管理本次训练清单' }).getByRole('button', { name: /手动配置自由动作/ }).tap();
+        const setup = page.getByRole('dialog', { name: '手动配置动作' });
+        const form = setup.locator('#strengthCard');
         for (const [id, value] of Object.entries({ name: '杠铃深蹲', sets: 4, reps: 12, work: 5, repRest: 0, actionRest: 90, groupRest: 0 })) {
             await form.locator('#' + id).fill(String(value));
         }
         await form.locator('button[onclick="data.addAction()"]').tap();
-        await page.locator('#workout #currentActionList .tu-item-card').getByText('杠铃深蹲', { exact: true }).waitFor();
-        await manage.tap();
-        await workoutSource.locator('summary').tap();
-        await workoutSource.getByRole('button', { name: savedTaskMeta.title, exact: true }).tap();
+        await setup.getByRole('button', { name: '关闭', exact: true }).tap();
+        await page.locator('#workout #currentActionList .tw-draft-entry').getByText('杠铃深蹲', { exact: true }).waitFor();
+        await workoutSource.locator('[data-tw="plans"]').tap();
+        await page.locator('#tide-workout-info').getByRole('button', { name: savedTaskMeta.title, exact: true }).tap();
         await page.waitForFunction(() => document.querySelector('.tw-hero #playBtn .fab-label')?.textContent?.trim() === '开始训练', null, { timeout: 10000 });
 
         await page.locator('.nav-item[data-v7-page="today"]').click();
@@ -370,14 +401,36 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
         }, runningRest);
         await page.waitForFunction(() => !window.workout?.isPlaying && window.data.getTodayDailyPlans()[0].items[0].status === 'done',
             null, { timeout: 20_000 });
-        await page.waitForSelector('#planFeedbackSheet:not(.hidden)', { timeout: 10000 });
-        const completeProgress = progress.getByText('待完成 0 / 1 项', { exact: true });
+        await page.waitForFunction(() => {
+            const sheet = document.querySelector('#tide-workout-plan-feedback[open]');
+            return sheet?.getBoundingClientRect().height > 0;
+        }, null, { timeout: 10_000, polling: 50 });
+        const projected = () => page.evaluate(() =>
+            document.querySelector('#workout.active .tw-meta [data-tw="progress"] span')?.textContent.trim());
         // The underlying projection must settle without relying on the feedback click.
-        await completeProgress.waitFor({ timeout: 4_000 });
-        await page.locator('#planFeedbackSheet button:has-text("跳过")').click();
-        await page.waitForFunction(() => document.getElementById('planFeedbackSheet')?.classList.contains('hidden'), null, { timeout: 10000 });
-
-        await completeProgress.waitFor({ timeout: 4_000 });
+        try {
+            assert.equal(await projected(), '待完成 0 / 1 项');
+            await skipWorkoutFeedback(page);
+            assert.equal(await projected(), '待完成 0 / 1 项');
+        } catch (error) {
+            const snapshot = await page.evaluate(() => {
+                const sheet = document.getElementById('tide-workout-plan-feedback');
+                const skip = [...(sheet?.querySelectorAll('button') || [])].find(button => button.textContent.trim() === '跳过');
+                const rect = skip?.getBoundingClientRect();
+                return {
+                    hash: location.hash, route: window.rehabV7?.lifecycle?.activeId, nav: window.navStack?.top?.(),
+                    state: document.querySelector('#workout')?.dataset.v7WorkoutState,
+                    source: document.querySelector('#workout')?.dataset.v7WorkoutSource,
+                    progress: document.querySelector('#workout [data-tw="progress"]')?.textContent,
+                    playing: window.workout?.isPlaying, sheet: sheet?.className, skip: rect?.toJSON(),
+                    hit: rect && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.outerHTML?.slice(0, 200),
+                    hiddenAncestor: skip?.closest('[inert], [aria-hidden="true"]')?.id,
+                    animations: sheet?.getAnimations({ subtree: true }).map(a => [a.animationName, a.playState, a.currentTime]),
+                    dialogs: [...document.querySelectorAll('dialog[open]')].map(x => x.id)
+                };
+            });
+            throw new Error('计划反馈关闭后：' + JSON.stringify(snapshot), { cause: error });
+        }
         const naturalFinish = await page.evaluate(({ planId, runId }) => ({
             sets: window.data.getTodayDailyPlans()[0].items[0].doneSets,
             cta: document.querySelector('#playBtn .fab-label')?.textContent?.trim(),
@@ -387,14 +440,29 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
         assert.deepEqual(naturalFinish, {
             sets: 2, cta: '查看计划', progress: '待完成 0 / 1 项', history: [[true, false]]
         });
+        // A natural finish can offer to save the plan as a routine after 23:00 local time.
+        if (await page.evaluate(() => new Date().getHours() >= 23)) {
+            await tapVisibleControl(page, '#tide-workout-plan-routine[open] [data-plan-save-dismiss]');
+            await page.waitForFunction(() => !document.getElementById('tide-workout-plan-routine'), null, { polling: 50 });
+        }
+        const queueReview = () => page.evaluate(() => document.querySelector('#workout.active .tw-queue .tw-done')?.open);
+        const reveal = selector => page.evaluate(selector => document.querySelector(selector)?.scrollIntoView({ block: 'center' }), selector);
+        await reveal('#workout.active .tw-meta [data-tw="progress"]');
+        await tapVisibleControl(page, '#workout.active .tw-meta [data-tw="progress"]');
+        assert.equal(await queueReview(), false);
+        await reveal('#workout.active #playBtn');
+        await tapVisibleControl(page, '#workout.active #playBtn');
+        assert.equal(await queueReview(), true);
+        assert.equal(await page.evaluate(() => window.workout.isPlaying), false);
+        assert.equal(new URL(page.url()).hash, '#/workout');
 
         // Verify free queue ('杠铃深蹲') restores intact, then switch to 自由训练 and start it.
-        await workoutSource.locator('summary').tap();
-        await workoutSource.locator('[data-tw="free"]').tap();
+        await workoutSource.locator('[data-tw="plans"]').tap();
+        await page.locator('#tide-workout-info').getByRole('button', { name: '自由训练', exact: true }).tap();
         await page.waitForFunction(() => document.getElementById('workout')?.dataset.v7WorkoutSource === 'free', null, { timeout: 10000 });
         const freeView = await page.evaluate(() => ({
             head: document.querySelector('#workout [data-tw-text="title"]')?.textContent?.trim(),
-            rowName: document.querySelector('#workout #currentActionList .tu-item-card strong')?.textContent?.trim(),
+            rowName: document.querySelector('#workout #currentActionList .tw-draft-entry strong')?.textContent?.trim(),
             cta: document.querySelector('#playBtn .fab-label')?.textContent?.trim()
         }));
         assert.equal(freeView.head, '自由训练');
@@ -409,7 +477,7 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
         }));
         assert.equal(freeRun.activeRun, null);
         assert.equal(freeRun.runningName, '杠铃深蹲');
-        await page.locator('#stopBtn').tap();
+        await stopStrength(page);
         await page.waitForFunction(() => !window.workout?.isPlaying);
 
         // 4. Multi-plan switching between Today and Workout + Cardio mode preserved
@@ -448,24 +516,22 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
         assert.equal(secondPlanRun.planId, 'plan-bulk-e2e');
         assert.equal(secondPlanRun.taskId, 'task-bulk-1');
 
-        await page.locator('#stopBtn').tap();
-        await page.waitForSelector('#planFeedbackSheet:not(.hidden)', { timeout: 10000 });
-        await page.locator('#planFeedbackSheet button:has-text("跳过")').click();
-        await page.waitForFunction(() => document.getElementById('planFeedbackSheet')?.classList.contains('hidden'), null, { timeout: 10000 });
+        await stopStrength(page);
+        await skipWorkoutFeedback(page);
 
-        await workoutSource.locator('summary').tap();
-        await workoutSource.getByRole('button', { name: savedTaskMeta.title, exact: true }).tap();
+        await workoutSource.locator('[data-tw="plans"]').tap();
+        await page.locator('#tide-workout-info').getByRole('button', { name: savedTaskMeta.title, exact: true }).tap();
         await page.locator('.nav-item[data-v7-page="today"]').click();
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today', null, { timeout: 30000 });
         await page.locator('#today .tide-today-switch-plan').getByText(savedTaskMeta.title, { exact: true }).waitFor();
 
-        await page.locator('.nav-item[data-v7-page="workout"]').click();
+        await tapVisibleControl(page, '.nav-item[data-v7-page="workout"]');
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'workout', null, { timeout: 30000 });
-        await page.locator('#workout [data-tw-mode="cardio"]').click();
+        await page.locator('#workout [data-tw-mode="cardio"]').tap();
         await page.waitForFunction(() => document.getElementById('workout')?.dataset.v7WorkoutMode === 'cardio', null, { timeout: 10000 });
-        assert.equal(await page.evaluate(() => document.querySelector('#playBtn .fab-label')?.textContent?.trim()), '开始训练');
-        await workoutSource.locator('summary').tap();
-        await workoutSource.getByRole('button', { name: '增肌日程', exact: true }).tap();
+        assert.equal(await page.locator('#workout #playBtn').getAttribute('aria-label'), '开始有氧');
+        await workoutSource.locator('[data-tw="plans"]').tap();
+        await page.locator('#tide-workout-info').getByRole('button', { name: '增肌日程', exact: true }).tap();
         await page.locator('#workout .tw-queue .tw-row').getByText('哑铃卧推', { exact: true }).waitFor();
         assert.equal(await page.locator('#workout [data-tw-mode="all"]').getAttribute('aria-pressed'), 'true');
 
@@ -490,7 +556,7 @@ test('Cardio projects a visible timer after its lease, without reviving an unmou
         await stubWorkoutHardware(page);
         await page.locator('#workout button[data-tw-mode="cardio"]').tap();
         const play = page.locator('#workout #playBtn');
-        const timer = page.locator('#workout.active .timer-panel');
+        const timer = page.locator('#workout.active #twTimerSurface');
         const stop = async () => {
             await page.locator('#workout #stopBtn').tap();
             await page.waitForFunction(() => !window.cardio?.isRunning && document.getElementById('workout').dataset.v7WorkoutState === 'idle');
@@ -507,7 +573,7 @@ test('Cardio projects a visible timer after its lease, without reviving an unmou
         await page.getByText('测试：没有训练租约', { exact: true }).waitFor({ timeout: 5_000 });
         assert.equal(await page.evaluate(() => !!window.cardio.isRunning), false);
         assert.equal(await timer.isVisible(), false);
-        assert.equal(await play.getAttribute('aria-label'), '开始训练');
+        assert.equal(await play.getAttribute('aria-label'), '开始有氧');
 
         await play.tap();
         await page.waitForFunction(() => window.cardio?.isRunning && window.cardio.seconds >= 1);

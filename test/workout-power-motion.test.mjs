@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../css-src/52-v6-workout.css', import.meta.url), 'utf8');
 const generated = readFileSync(new URL('../build/generated.css', import.meta.url), 'utf8');
+const tide = readFileSync(new URL('../css-src/65-tide-workout.css', import.meta.url), 'utf8');
+const view = readFileSync(new URL('../src/features/workout/tide-view.js', import.meta.url), 'utf8');
+const route = readFileSync(new URL('../src/features/workout/index.js', import.meta.url), 'utf8');
 
 function extractKeyframes(src, name) {
   const m = src.match(new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\}`));
@@ -12,21 +15,25 @@ function extractKeyframes(src, name) {
   return m[1];
 }
 
-test('playBtn remains unique with stable onclick/ARIA and wrapper aura', () => {
+test('Tide play keeps the single runtime button and keyboard contract without a Material wrapper', () => {
   assert.equal((html.match(/id="playBtn"/g) || []).length, 1);
-  assert.match(html, /class="fab-play-shell"/);
-  assert.match(html, /class="fab-play-aura"[^>]*aria-hidden="true"/);
+  assert.doesNotMatch(html, /class="fab-play-(?:shell|aura)"/);
+  assert.match(html, /class="tw-play" id="playBtn"/);
   assert.match(html, /id="playBtn"[^>]*onclick="workout\.toggle\(\)"/);
   assert.match(html, /id="playBtn"[^>]*aria-label="/);
+  assert.match(html, /id="playBtn"[^>]*aria-keyshortcuts="Space"/);
   assert.match(html, /id="playIcon"/);
   assert.match(html, /class="fab-label"/);
+  assert.match(view, /id="twTransport"[^>]*role="group"/);
 });
 
-test('play control keeps a static aura without continuous animation', () => {
-  const fabRule = css.match(/\.fab-play\s*\{[^}]*\}/)?.[0] || '';
-  assert.doesNotMatch(fabRule, /animation:\s*fab-glow/);
-  assert.match(css, /\.fab-play-aura[\s\S]*opacity:\s*\.46/);
-  assert.match(css, /\.fab-play-aura[\s\S]*transform:\s*scale\(1\.01\)/);
+test('Tide play has a static gradient and shadow with opt-in liquid press feedback', () => {
+  const play = tide.match(/#workout\.tide-workout #playBtn\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(play, /background:\s*linear-gradient/);
+  assert.match(play, /box-shadow:/);
+  assert.match(route, /button\.setAttribute\('data-v7-liquid', 'primary'\)/);
+  assert.doesNotMatch(play, /animation\s*:/);
+  assert.doesNotMatch(tide, /animation\s*:[^;]*\binfinite\b/);
 });
 
 test('timer orbs stay visible but static while timer panel remains isolated', () => {

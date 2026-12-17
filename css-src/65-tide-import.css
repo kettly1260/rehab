@@ -50,3 +50,4 @@
     cursor: pointer;
 }
 .ti-commit:disabled { opacity: .44; cursor: default; }
+.ti-review { min-height: 44px; border: 1px solid var(--tide-line); border-radius: 99px; background: var(--tide-inlay); color: var(--tide-ink); }

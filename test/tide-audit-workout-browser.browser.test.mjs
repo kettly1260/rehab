@@ -55,9 +55,11 @@ async function app(width, height, theme = undefined) {
     if (theme) await page.addInitScript((preset) => localStorage.setItem('rehab_pro_theme_cfg', JSON.stringify(preset)), theme);
     const errors = /** @type {string[]} */ ([]);
     const prompts = /** @type {string[]} */ ([]);
+    const promptTypes = /** @type {string[]} */ ([]);
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('dialog', async (dialog) => {
         prompts.push(dialog.message());
+        promptTypes.push(dialog.type());
         await dialog.accept();
     });
     await page.goto(origin + '/index.html#/workout', { waitUntil: 'domcontentloaded' });
@@ -67,7 +69,7 @@ async function app(width, height, theme = undefined) {
         const host = /** @type {any} */ (window);
         return host.data?._readyState === 'ready' && Boolean(host.trainingRuntime && host.workoutTabLock);
     });
-    return { context, page, workout, outside, errors, prompts, preparationRequests };
+    return { context, page, workout, outside, errors, prompts, promptTypes, preparationRequests };
 }
 
 async function seedFree(page, name, work, setCount = 1) {
@@ -81,11 +83,369 @@ async function seedFree(page, name, work, setCount = 1) {
             deleted: false, updatedAt: Date.now() }];
         data.save();
     }, { label: name, duration: work, sets: setCount });
-    await page.locator('#workout .tu-item-card:visible').filter({ hasText: name }).waitFor({ state: 'visible' });
+    await page.locator('#workout .tw-draft-entry:visible').filter({ hasText: name }).waitFor({ state: 'visible' });
 }
 
 const nav = (page, id) => page.locator('.nav-item[data-v7-page="' + id + '"]');
 const live = (page) => page.locator('#workout.active .tw-live:not([hidden])');
+async function captureWorkout(page, name, width) {
+    if (process.env.TIDE_AUDIT_CAPTURE !== '1') return;
+    const dir = path.join(root, '.tmp', 'workout-only-acceptance');
+    await mkdir(dir, { recursive: true });
+    await page.screenshot({ path: path.join(dir, name + '-' + width + '.png'), animations: 'disabled' });
+}
+
+test('Workout action history preserves the unsaved manual log and queries actual set data read-only', async () => {
+    for (const [width, height] of [[390, 844], [820, 1180]]) {
+        const { context, page, workout, errors } = await app(width, height);
+        try {
+            await page.evaluate(() => {
+                const h = /** @type {any} */ (window);
+                for (const [age, note, kg] of [[0, '合成近期组', 8], [50, '合成早期组', 4]]) {
+                    const date = new Date(Date.now() - Number(age) * 86400000).toISOString();
+                    h.data.db.history.push({ id: 'audit-action-history-' + age, date, deleted: false,
+                        actions: [{ name: '合成查阅动作' }],
+                        actualSets: [{ action: '合成查阅动作', weightKg: kg, reps: 7, note }] });
+                }
+            });
+            const snapshot = () => page.evaluate(() => {
+                const d = (/** @type {any} */ (window)).data.db;
+                return JSON.stringify([d.history, d.health.exerciseLogs]);
+            });
+            const before = await snapshot();
+            await workout.getByRole('button', { name: /补录一次/ }).tap();
+            const log = page.getByTestId('tide-workout-manual-log');
+            await log.getByLabel('动作名称', { exact: true }).fill('合成查阅动作');
+            await log.getByLabel('组数', { exact: true }).fill('3');
+            await log.getByRole('button', { name: '查看动作历史', exact: true }).tap();
+            const history = page.getByTestId('tide-workout-action-history');
+            await history.waitFor();
+            assert.equal(await page.locator('#actionHistorySheet:not(.hidden)').count(), 0);
+            assert.match(await history.innerText(), /最大重量 8kg/);
+            await history.getByText('合成早期组', { exact: true }).waitFor();
+            await history.getByRole('button', { name: '30天', exact: true }).tap();
+            assert.equal(await history.getByText('合成早期组', { exact: true }).count(), 0);
+            await history.getByRole('button', { name: '单组最大次数', exact: true }).tap();
+            assert.equal(await history.getByRole('button', { name: '单组最大次数', exact: true }).getAttribute('aria-pressed'), 'true');
+            await history.getByText('合成近期组', { exact: true }).waitFor();
+            await captureWorkout(page, 'action-history', width);
+            await page.goBack();
+            await log.waitFor();
+            assert.equal(await log.getByLabel('动作名称', { exact: true }).inputValue(), '合成查阅动作');
+            assert.equal(await log.getByLabel('组数', { exact: true }).inputValue(), '3');
+            assert.equal(await snapshot(), before);
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+    }
+});
+
+test('Workout native plan feedback saves the current task exactly once without a duplicate receipt', { timeout: 75000 }, async () => {
+    for (const [width, height] of [[390, 844], [820, 1180]]) {
+        const { context, page, workout, errors } = await app(width, height);
+        try {
+            await page.evaluate(() => {
+                const h = /** @type {any} */ (window);
+                h.data.createDailyPlan({
+                    id: 'audit-tide-plan', date: h.data.logicalDateKey(), type: 'custom', title: '合成计划反馈',
+                    source: 'manual', items: [{ id: 'audit-tide-task', name: '合成计划计时动作', category: 'main', status: 'todo',
+                        spec: { mode: 'hold', sets: 1, reps: 1, work: 4, repRest: 0, actionRest: 0, groupRest: 0 } }]
+                }, { save: true, render: true });
+            });
+            await nav(page, 'today').tap();
+            await page.waitForFunction(() => location.hash === '#/today');
+            await nav(page, 'workout').tap();
+            await workout.locator('.tw-planpick').getByText('合成计划反馈', { exact: true }).waitFor();
+            await workout.locator('#playBtn').tap();
+            const sheet = page.getByTestId('tide-workout-plan-feedback');
+            await sheet.waitFor({ timeout: 20000 });
+            const records = () => page.evaluate(() => (/** @type {any} */ (window)).data.db.history.length);
+            const before = await records();
+            assert.equal(await sheet.locator('.md-card, .md-modal, .md-modal-card').count(), 0);
+            assert.equal(await page.locator('#planFeedbackSheet:not(.hidden)').count(), 0);
+            assert.equal(await page.locator('#planFeedbackPainScore').count(), 1);
+            const save = sheet.getByRole('button', { name: '保存反馈', exact: true });
+            assert.equal(await save.isDisabled(), true);
+            const feel = sheet.getByRole('button', { name: '合适', exact: true });
+            await feel.tap();
+            assert.equal(await feel.getAttribute('aria-pressed'), 'true');
+            await sheet.getByLabel('疼痛分数').selectOption('0');
+            await sheet.getByLabel('疼痛部位').fill('测试部位');
+            await sheet.getByLabel('备注（可选）').fill('合成第一行\n合成第二行');
+            await sheet.getByLabel('不要再加量').check();
+            await captureWorkout(page, 'plan-feedback', width);
+            if (width < 640) {
+                await page.setViewportSize({ width, height: 590 });
+                await page.waitForFunction(() => {
+                    const sheet = document.getElementById('tide-workout-plan-feedback');
+                    const footer = sheet?.querySelector('footer')?.getBoundingClientRect();
+                    return Boolean(footer && footer.height > 0 && footer.bottom <= innerHeight + 1);
+                });
+                await page.setViewportSize({ width, height });
+            }
+            await save.tap();
+            await sheet.waitFor({ state: 'detached' });
+            const task = await page.evaluate(() => (/** @type {any} */ (window)).data.findTask('audit-tide-plan', 'audit-tide-task').task);
+            assert.equal(task.status, 'done');
+            assert.equal(task.feedback.rpe, 2);
+            assert.equal(task.feedback.painScore, 0);
+            assert.equal(task.feedback.painPart, '测试部位');
+            assert.equal(task.feedback.note, '合成第一行\n合成第二行');
+            assert.equal(task.feedback.noIncrease, true);
+            assert.equal(await records(), before);
+            assert.equal(new URL(page.url()).hash, '#/workout');
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+    }
+});
+
+test('Workout recovery uses the real paused journal and clears it only on explicit discard', { timeout: 65000 }, async () => {
+    for (const [width, height] of [[390, 844], [820, 1180]]) {
+        const { context, page, workout, errors, promptTypes } = await app(width, height);
+        try {
+            await seedFree(page, '恢复入口合成动作', 120);
+            await workout.locator('#playBtn').tap();
+            await live(page).getByRole('button', { name: '暂停训练', exact: true }).tap();
+            const key = 'rehab_active_session';
+            await page.waitForFunction(key => JSON.parse(localStorage.getItem(key) || 'null')?.isPaused, key);
+            const runId = await page.evaluate(() => (/** @type {any} */ (window)).trainingRuntime.getSession()?.runId);
+            assert.ok(runId);
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            const trigger = workout.getByRole('button', { name: '继续上次训练', exact: true });
+            await trigger.waitFor();
+            assert.deepEqual(promptTypes.filter(type => type !== 'beforeunload'), []);
+            const saved = await page.evaluate(key => localStorage.getItem(key), key);
+            await trigger.tap();
+            const sheet = page.getByRole('dialog', { name: '恢复未完成的训练' });
+            await sheet.waitFor();
+            await captureWorkout(page, 'recovery', width);
+            await page.keyboard.press('Escape');
+            await sheet.waitFor({ state: 'detached' });
+            assert.equal(await page.evaluate(key => localStorage.getItem(key), key), saved);
+            await trigger.tap();
+            if (width < 640) {
+                await sheet.getByRole('button', { name: '继续这次训练', exact: true }).tap();
+                await live(page).waitFor();
+                assert.equal(await page.evaluate(() => (/** @type {any} */ (window)).trainingRuntime.getSession()?.runId), runId);
+                assert.equal(await workout.getAttribute('data-v7-workout-state'), 'paused');
+            } else {
+                await sheet.getByRole('button', { name: '丢弃未完成会话', exact: true }).tap();
+                await page.waitForFunction(key => localStorage.getItem(key) === null, key);
+                assert.equal(await live(page).isVisible(), false);
+                assert.equal(await page.evaluate(() => (/** @type {any} */ (window)).data.db.history.length), 0);
+            }
+            assert.deepEqual(promptTypes.filter(type => type !== 'beforeunload'), []);
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+    }
+});
+
+test('Workout strength stop uses a run-bound Tide confirmation and saves only after tap', { timeout: 100_000 }, async () => {
+    for (const [width, height] of [[390, 844], [820, 1180]]) {
+        const { context, page, workout, errors, prompts } = await app(width, height);
+        try {
+            await seedFree(page, '停止确认用合成力量动作', 120);
+            await workout.locator('#playBtn').tap();
+            await live(page).waitFor();
+            const read = () => page.evaluate(() => {
+                const h = /** @type {any} */ (window);
+                return { run: h.trainingRuntime.getSession()?.runId, playing: h.workout.isPlaying, total: h.data.db.history.length };
+            });
+            const atStart = await read();
+            assert.ok(atStart.run);
+            await live(page).locator('[data-tw="min"]').tap();
+            assert.equal(await workout.locator('#playBtn').isVisible(), false);
+            await page.locator('.tw-minibar').tap();
+            assert.deepEqual(await read(), atStart);
+            const stop = live(page).getByRole('button', { name: '结束训练', exact: true });
+            const dialog = page.getByTestId('tide-workout-stop');
+            await stop.tap();
+            await dialog.getByRole('button', { name: '继续训练', exact: true }).tap();
+            await dialog.waitFor({ state: 'hidden' });
+            assert.deepEqual(await read(), atStart);
+            await stop.tap();
+            await dialog.waitFor();
+            await page.goBack();
+            await dialog.waitFor({ state: 'hidden' });
+            assert.equal(new URL(page.url()).hash, '#/workout');
+            assert.deepEqual(await read(), atStart);
+            await page.waitForFunction(() => (/** @type {any} */ (window)).workout.totalSec >= 20, null, { timeout: 27000 });
+            await stop.tap();
+            await dialog.getByRole('button', { name: '确认结束', exact: true }).tap();
+            await dialog.waitFor({ state: 'detached' });
+            await live(page).waitFor({ state: 'hidden' });
+            const after = await read();
+            assert.equal(after.playing, false);
+            assert.equal(after.total, atStart.total + 1);
+            const matching = await page.evaluate(runId => (/** @type {any} */ (window)).data.db.history
+                .filter(row => row.finalizeId === runId && row.manualStop), atStart.run);
+            assert.equal(matching.length, 1);
+            const summary = page.getByRole('dialog', { name: '训练结算' });
+            await summary.waitFor();
+            await captureWorkout(page, 'settlement', width);
+            await summary.getByText('停止确认用合成力量动作', { exact: true }).waitFor();
+            await summary.getByRole('button', { name: '完成', exact: true }).tap();
+            await summary.waitFor({ state: 'detached' });
+            assert.equal(await workout.locator('#playBtn').evaluate(node => node === document.activeElement), true);
+            assert.equal((await read()).total, atStart.total + 1);
+            assert.deepEqual(prompts, []);
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+    }
+});
+
+test('Workout settlement uses the newly finalized receipt and never writes a second record', async () => {
+    const { context, page, workout, errors } = await app(390, 844);
+    try {
+        await seedFree(page, '本次自然完成合成动作', 4);
+        await page.evaluate(() => {
+            const h = /** @type {any} */ (window);
+            h.data.db.history.push({ id: 'old-receipt', finalizeId: 'old-run', duration: 999,
+                date: new Date().toISOString(), dayKey: h.data.logicalDateKey(), deleted: false,
+                actions: [{ name: '不应出现在本次小结的旧动作' }], actualSets: [] });
+        });
+        await workout.locator('#playBtn').tap();
+        const summary = page.getByRole('dialog', { name: '训练结算' });
+        await summary.waitFor({ timeout: 18000 });
+        assert.match(await summary.innerText(), /本次自然完成合成动作/);
+        assert.doesNotMatch(await summary.innerText(), /不应出现在本次小结的旧动作/);
+        await summary.getByRole('button', { name: '查看训练记录', exact: true }).tap();
+        await page.waitForFunction(() => location.hash === '#/records/training');
+        assert.equal(await page.evaluate(() => (/** @type {any} */ (window)).data.db.history.length), 2);
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('Workout queue management is a separate Tide dialog with no legacy fold', async () => {
+    for (const [width, height] of [[390, 844], [820, 1180]]) {
+        const { context, page, workout, errors } = await app(width, height);
+        try {
+            await seedFree(page, '管理菜单合成动作', 23);
+            const tools = workout.locator('.tw-draft-tools').first();
+            await tools.waitFor({ state: 'hidden' });
+            const trigger = workout.getByRole('button', { name: '管理', exact: true });
+            const menu = page.getByRole('dialog', { name: '管理本次训练清单' });
+            await trigger.tap();
+            await menu.waitFor();
+            assert.equal(await workout.locator('details.tw-manage').count(), 0);
+            assert.equal(await menu.locator('.md-card,.md-modal-card').count(), 0);
+            assert.equal(await menu.getByRole('button', { name: /批量调整参数/ }).isDisabled(), true);
+            assert.equal(await menu.getByRole('button', { name: /撤销上一步/ }).isDisabled(), true);
+            await menu.getByRole('button', { name: /整理动作顺序与选择/ }).tap();
+            await tools.waitFor();
+            await tools.getByRole('checkbox', { name: '选中 管理菜单合成动作' }).check();
+            await trigger.tap();
+            await menu.waitFor();
+            assert.equal(await menu.getByRole('button', { name: /批量调整参数/ }).isEnabled(), true);
+            await menu.getByRole('button', { name: '完成清单整理', exact: false }).tap();
+            await tools.waitFor({ state: 'hidden' });
+            await trigger.tap();
+            await menu.getByRole('button', { name: /存为个人方案/ }).tap();
+            const routine = page.getByRole('dialog', { name: '存为个人方案' });
+            await routine.getByLabel('方案名称', { exact: true }).fill('不应保存');
+            await page.keyboard.press('Escape');
+            await routine.waitFor({ state: 'hidden' });
+            assert.equal(await trigger.evaluate(node => document.activeElement === node), true);
+            assert.equal(await page.evaluate(() => (/** @type {any} */ (window)).data.db.routines.length), 0);
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+    }
+});
+
+test('Workout manual log is a native Tide sheet and writes only on valid explicit save', async () => {
+    for (const [width, height] of [[390, 844], [820, 1180]]) {
+        const { context, page, workout, errors } = await app(width, height);
+        try {
+            const count = () => page.evaluate(() => {
+                const h = /** @type {any} */ (window);
+                return h.data.db.health.exerciseLogs.length;
+            });
+            const before = await count();
+            const open = width < 640 ? workout.getByRole('button', { name: /补录一次/ }) : page.locator('#quickRecordFab');
+            const openLog = async () => {
+                await open.tap();
+                if (width >= 640) await page.getByRole('dialog', { name: '训练快捷操作' })
+                    .getByRole('button', { name: /补录一次训练/ }).tap();
+            };
+            const sheet = page.getByRole('dialog', { name: '补录一次训练' });
+            await openLog();
+            await sheet.waitFor();
+            assert.equal(await sheet.evaluate(node => node.tagName), 'DIALOG');
+            assert.equal(await sheet.locator('.md-modal, .md-card').count(), 0);
+            await sheet.getByLabel('动作名称', { exact: true }).fill('未保存合成样例');
+            await page.goBack();
+            await sheet.waitFor({ state: 'hidden' });
+            assert.equal(await count(), before);
+            assert.equal(new URL(page.url()).hash, '#/workout');
+            assert.equal(await open.evaluate(node => node === document.activeElement), true);
+            await openLog();
+            const save = sheet.getByRole('button', { name: '保存到今日记录' });
+            await save.tap();
+            assert.equal(await count(), before);
+            assert.equal(await sheet.isVisible(), true);
+            assert.equal(await sheet.getByLabel('动作名称', { exact: true }).inputValue(), '');
+            for (const [id, value] of Object.entries({ slName: '合成力量补录', slSets: '2', slReps: '8', slWeight: '4', slMinutes: '5' })) {
+                await sheet.locator('#' + id).fill(value);
+            }
+            await save.tap();
+            await sheet.waitFor({ state: 'hidden' });
+            const final = await page.evaluate(() => {
+                const h = /** @type {any} */ (window);
+                const rows = h.data.db.health.exerciseLogs;
+                const { customName, sets, repsPerSet, weightKg, minutes } = rows.at(-1);
+                return { total: rows.length, customName, sets, repsPerSet, weightKg, minutes, playing: h.workout.isPlaying };
+            });
+            assert.deepEqual(final, { total: before + 1, customName: '合成力量补录', sets: 2, repsPerSet: 8, weightKg: 4, minutes: 5, playing: false });
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+    }
+});
+
+test('Workout owns the whole live clock; read-only queue exits do not leave a session', async () => {
+    const { context, page, workout, errors } = await app(390, 844);
+    try {
+        await seedFree(page, '合成连续训练 120 秒', 120);
+        await workout.locator('#playBtn').tap();
+        await live(page).locator('#twTimerSurface .tw-ring output[role="timer"]').waitFor();
+        assert.equal(await live(page).locator('.timer-panel, .timer-stats, .md-card, .md-fab, .workout-controls').count(), 0);
+        const play = live(page).getByRole('group', { name: '训练控制' }).getByRole('button', { name: '暂停训练' });
+        assert.equal(await play.getAttribute('data-v7-liquid'), 'primary');
+        const playBox = await play.boundingBox();
+        assert.ok(playBox && playBox.width >= 44 && playBox.height >= 44);
+        const readiness = live(page).locator('.tw-live-foot + #workoutReadiness');
+        assert.match(await readiness.innerText(), /后台保持/);
+        assert.equal(await page.locator('.app-toast, .md-toast').filter({ hasText: '后台保持有风险' }).count(), 0);
+        await page.waitForFunction(() => {
+            const clock = document.querySelector('#twTimerSurface output[role="timer"]');
+            const raw = Number(clock?.textContent);
+            const display = String(Math.floor(raw / 60)).padStart(2, '0') + ':' + String(raw % 60).padStart(2, '0');
+            return raw > 0 && clock?.getAttribute('aria-label') === display &&
+                getComputedStyle(clock, '::after').content === JSON.stringify(display);
+        });
+        const run = () => page.evaluate(() => {
+            const h = /** @type {any} */ (window);
+            const active = h.trainingRuntime.getSession();
+            return { id: active?.runId, cursor: active?.cursor, playing: h.workout.isPlaying };
+        });
+        const before = await run();
+        assert.ok(before.id && before.playing);
+        await live(page).locator('[data-tw="queue"]').tap();
+        const queue = page.getByRole('dialog', { name: '训练队列 · 1 项' });
+        await queue.waitFor();
+        assert.equal(await queue.locator('[aria-current="step"]').count(), 1);
+        await page.keyboard.press('Escape');
+        await queue.waitFor({ state: 'hidden' });
+        assert.deepEqual(await run(), before);
+        await live(page).locator('[data-tw="detail"]').tap();
+        const notes = page.getByRole('dialog', { name: '动作要点' });
+        await notes.waitFor();
+        await page.goBack();
+        await notes.waitFor({ state: 'hidden' });
+        assert.deepEqual(await run(), before);
+        assert.deepEqual(errors, []);
+    } finally {
+        await context.close();
+    }
+});
 const session = (page) => page.evaluate(() => {
     const host = /** @type {any} */ (window);
     const run = host.trainingRuntime.getSession();
@@ -394,8 +754,8 @@ test('Tide audit: frozen native preparation reads real data without writing and 
                     data.ensurePlanBootstrap?.();
                     data.save();
                 });
-                await workout.locator('.tw-planpick summary').tap();
-                await workout.getByRole('button', { name: '合成准备计划', exact: true }).tap();
+                await workout.locator('[data-tw="plans"]').tap();
+                await page.locator('#tide-workout-info').getByRole('button', { name: '合成准备计划', exact: true }).tap();
                 await workout.locator('[data-tw-text="title"]').filter({ hasText: '合成准备计划' }).waitFor();
             }
             const snapshot = () => page.evaluate(() => {
@@ -484,8 +844,7 @@ test('Tide native preparation delegates an explicit start to the real Workout ow
 test('Tide audit: Workout library creates and joins a real dose; picker handles the viewport inset', { timeout: 52000 }, async (t) => {
     const { context, page, workout, errors, outside } = await app(531, 890);
     try {
-        const fab = page.locator('#quickRecordFab');
-        await fab.tap();
+        await workout.locator('.tw-queue [data-tw="add"]').tap();
         const picker = page.getByTestId('training-action-picker');
         await picker.waitFor({ state: 'visible' });
         assert.equal(await picker.count(), 1);
@@ -539,7 +898,7 @@ test('Tide audit: Workout library creates and joins a real dose; picker handles 
         assert.match(await preview.innerText(), /合成自定义训练测试/);
         await page.locator('[data-imp-commit]').tap();
         await preview.waitFor({ state: 'detached' });
-        await workout.locator('#currentActionList .tu-item-card').filter({ hasText: '合成自定义训练测试' }).waitFor();
+        await workout.locator('#currentActionList .tw-draft-entry').filter({ hasText: '合成自定义训练测试' }).waitFor();
         const saved = await page.evaluate(() => {
             const data = (/** @type {any} */ (window)).data;
             const rows = data.db.actions.filter((entry) => entry.name === '合成自定义训练测试' && !entry.deleted);
@@ -691,7 +1050,7 @@ test('Tide routine import: frozen pair rows preserve duplicate, missing-dose and
             await invoke();
             await sheet.locator('[data-imp-commit]').tap();
             await sheet.waitFor({ state: 'detached' });
-            await workout.locator('.tu-item-card').filter({ hasText: '合成完整时长' }).waitFor();
+            await workout.locator('.tw-draft-entry').filter({ hasText: '合成完整时长' }).waitFor();
             const appended = await draft();
             assert.deepEqual(appended.map(item => item.name), ['审计导入前动作', '合成完整时长', '合成缺量时长']);
             assert.equal(appended[1].dose.sets[0].common.setDurationSec, 16);
@@ -705,11 +1064,17 @@ test('Tide routine import: frozen pair rows preserve duplicate, missing-dose and
             assert.deepEqual(await draft(), appended);
             await sheet.locator('[data-imp-mode="replace"]').tap();
             await sheet.locator('[data-imp-commit]').tap();
+            assert.match(await sheet.getByRole('alert').innerText(), /将替换当前 3 个动作/);
+            assert.deepEqual(await draft(), appended);
+            await sheet.getByRole('button', { name: '返回核对', exact: true }).tap();
+            assert.equal(await sheet.getByRole('alert').count(), 0);
+            assert.deepEqual(await draft(), appended);
+            await sheet.locator('[data-imp-commit]').tap();
+            await sheet.getByRole('button', { name: /确认替换/ }).tap();
             await sheet.waitFor({ state: 'detached' });
             const replaced = await draft();
             assert.deepEqual(replaced.map(item => item.name), ['合成完整时长', '合成缺量时长']);
-            assert.equal(prompts.length, 1);
-            assert.match(prompts[0], /将替换当前 3 个动作/);
+            assert.deepEqual(prompts, []);
             assert.deepEqual(errors, []);
             assert.deepEqual(outside, []);
         } finally {
@@ -790,8 +1155,6 @@ test('Tide Dose editor: native responsive steppers, three actual modes, explicit
             { mode: 'tide', seed: '#43674d', colorMode: width === 820 ? 'dark' : 'light' });
         try {
             await seedFree(page, '审计剂量模式动作', 0);
-            const manage = workout.locator('.tw-manage summary');
-            await manage.tap();
             const open = workout.getByRole('button', { name: '编辑 审计剂量模式动作', exact: true });
             const sheet = page.locator('dialog.tide-dose-sheet:modal');
             const state = () => page.evaluate(() => {
@@ -876,7 +1239,8 @@ test('Tide picker: history Back restores search, selection and focus before a re
             data.save();
         });
         const before = await page.evaluate(() => JSON.stringify((/** @type {any} */ (window)).data.db.workoutDrafts));
-        await workout.locator('.tw-manage summary').tap();
+        await workout.locator('[data-tw="manage"]').tap();
+        await page.getByRole('dialog', { name: '管理本次训练清单' }).getByRole('button', { name: /整理动作顺序与选择/ }).tap();
         const replace = workout.getByRole('button', { name: '替换 审计替换原项', exact: true });
         await replace.tap();
         const sheet = page.locator('dialog.tide-action-picker:modal');
@@ -900,7 +1264,7 @@ test('Tide picker: history Back restores search, selection and focus before a re
         assert.equal(await row('审计目标甲').locator('[data-picker-toggle]').getAttribute('aria-pressed'), 'false');
         await sheet.getByRole('button', { name: '确认替换', exact: true }).tap();
         await sheet.waitFor({ state: 'detached' });
-        assert.deepEqual(await workout.locator('#currentActionList .tu-item-card strong').allTextContents(), ['审计目标乙']);
+        assert.deepEqual(await workout.locator('#currentActionList .tw-draft-entry strong').allTextContents(), ['审计目标乙']);
         assert.equal(await page.evaluate(() => (/** @type {any} */ (window)).data.db.history.length), 0);
         await workout.locator('#playBtn').tap();
         await live(page).waitFor({ state: 'visible' });

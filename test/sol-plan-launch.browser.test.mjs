@@ -541,8 +541,10 @@ test('Sol continuous results: touch stop and skip never give another task comple
                             item.itemId === phase.itemId && item.taskId === 'three') &&
                             s.events.some((event) => event.reason === 'timer-finished');
                     }, null, { timeout: 8000 });
-                    if (variant === 'stop') await page.locator('#stopBtn').tap();
-                    else await page.getByRole('button', { name: '跳过当前阶段', exact: true }).tap();
+                    if (variant === 'stop') {
+                        await page.locator('#stopBtn').tap();
+                        await page.getByTestId('tide-workout-stop').getByRole('button', { name: '确认结束', exact: true }).tap();
+                    } else await page.getByRole('button', { name: '跳过当前阶段', exact: true }).tap();
                 }
                 await page.waitForFunction(() => !window.trainingRuntime.getSession() && !window.workout.isPlaying, null, { timeout: 9500 });
                 const tasks = await page.evaluate(() => window.data.findTask('settle-plan', 'one').plan.items

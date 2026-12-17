@@ -204,6 +204,7 @@
             if (actionDiff && window.toast?.show) {
                 toast.show(`💪 新 PR：${name} ${this.strengthLoadLabel({ weightKg })} × ${repsPerSet}`, 'success', 3200);
             }
+            return true;
         },
         todayTrainingCalories() {
             const today = this.logicalDateKey();

@@ -353,7 +353,8 @@ function createTabEnv(bus, { confirmResult = true, confirmFn = null, useWebLocks
     const documentObj = {
         hidden: false,
         body: { classList: { add() {}, remove() {}, toggle() {} } },
-        getElementById(id) { return getDom(id); },
+        // Lock/journal simulations have no mounted timer; browser tests own timer rendering.
+        getElementById(id) { return id === 'twTimerSurface' ? null : getDom(id); },
         querySelector() { return null; },
         querySelectorAll(sel) {
             if (sel === '.stat-label') return [{ innerText: '' }, { innerText: '' }, { innerText: '' }];
@@ -1252,9 +1253,17 @@ test('Scenario 14: Legacy schemaVersion 1 strength normal finish() & manual stop
         const expectedId2 = tabA.workoutState.getStrengthJournalId(legacyStopSnap);
         assert.notEqual(expectedId2, expectedId1);
         bus.store.set('rehab_active_session', JSON.stringify(legacyStopSnap));
+        assert.equal(tabA.workoutState.restoreIfNeeded({ intent: 'discard', runId: expectedId1, updatedAt: legacyStopSnap.updatedAt }), false);
+        assert.equal(tabA.workoutState.restoreIfNeeded({ intent: 'resume', runId: expectedId2, updatedAt: legacyFinishSnap.updatedAt }), false);
+        assert.equal(bus.store.get('rehab_active_session'), JSON.stringify(legacyStopSnap), 'Stale native actions must preserve the current journal');
 
         assert.equal(await tabA.workoutState.restoreIfNeeded(), true);
         tabA.workout.totalSec = 45;
+        assert.equal(tabA.workout.stop('旧确认不得污染新会话', { confirmedRunId: expectedId1 }), false);
+        assert.equal(tabA.workout.isPlaying, true);
+        assert.equal(tabA.workoutTabLock.hasOwnership(), true);
+        assert.equal(tabA.data.db.history.length, 1);
+        assert.equal(tabA.workout._stopReason == null, true);
         tabA.workout.stop();
 
         assert.equal(tabA.data.db.history.length, 2, 'Legacy manual stop() must append 1 history record');

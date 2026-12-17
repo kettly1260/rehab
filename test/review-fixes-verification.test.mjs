@@ -1026,6 +1026,39 @@ test('R4-04: plan-feedback modal close passes isModalClose: true to avoid auto-s
     assert.match(cdCode, /isModalClose/, 'afterPlanFeedback inspects isModalClose');
 });
 
+test('Workout plan feedback skip closes one layer without history traversal or duplicate settlement', () => {
+    for (const hash of ['#/workout', '#/today']) {
+        const events = [];
+        let opened = true;
+        let feedback;
+        const navStack = {
+            top: () => ({ type: 'modal', id: 'planFeedbackSheet' }),
+            popType: (type, id) => { events.push(['remove', type, id]); return true; },
+            requestClose: (type, id) => {
+                events.push(['history', type, id]);
+                return feedback.closePlanFeedbackInternal();
+            }
+        };
+        const ctx = loadModule('plan-feedback.js', {
+            window: { navStack, location: { hash } },
+            document: {
+                getElementById: id => id === 'workout'
+                    ? { classList: { contains: () => hash === '#/workout' } }
+                    : { classList: { add: () => { opened = false; } }, setAttribute() {} }
+            }
+        });
+        feedback = ctx.window.dataPlanFeedback;
+        feedback._planFeedbackCtx = { planId: 'p', taskId: 't', sessionId: 's' };
+        feedback.afterPlanFeedback = (plan, task, opts) => events.push(['settle', plan, task, opts.sessionId, opts.didSaveFeedback]);
+        feedback.skipPlanFeedback();
+        assert.equal(opened, false);
+        assert.deepEqual(events, [
+            [hash === '#/workout' ? 'remove' : 'history', 'modal', 'planFeedbackSheet'],
+            ['settle', 'p', 't', 's', false]
+        ]);
+    }
+});
+
 test('R4-05: data-utils historyDayKey correctly handles pure slash dates matching resolveDayKey', async () => {
     const ctx = loadModule('data-utils.js');
     const dataUtils = ctx.window.dataUtils;

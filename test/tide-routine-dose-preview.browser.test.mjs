@@ -108,9 +108,9 @@ test('Tide routine dose: source preview and import agree, missing canonical dose
                 await routine.getByRole('button', { name: '加载为训练草稿', exact: true }).tap();
                 const preview = page.getByTestId('training-import-preview');
                 await preview.waitFor({ state: 'visible' });
-                const imported = await preview.locator('.tu-import-list .tu-item-card').evaluateAll((items) => items.map((row, i) => [
-                    row.querySelector('strong')?.textContent?.trim().slice(String(i + 1).length + 2) || '',
-                    row.querySelector('small')?.textContent?.trim() || ''
+                const imported = await preview.locator('.ti-rows .ti-row').evaluateAll(items => items.map(row => [
+                    row.querySelector('strong')?.textContent?.trim() || '',
+                    row.querySelector('.ti-dose')?.textContent?.trim() || ''
                 ]));
                 t.diagnostic(width + ': ' + JSON.stringify({ source, imported }));
                 assert.deepEqual(source, imported);
@@ -119,14 +119,14 @@ test('Tide routine dose: source preview and import agree, missing canonical dose
                 assert.match(source[1][1], /8 次\(手动\)/);
                 assert.match(source[2][1], /待补参数/);
                 assert.doesNotMatch(source[1][1] + source[2][1], /\d+\s*[秒s]/);
-                assert.equal(await preview.locator('.tu-item-card').filter({ hasText: '缺参动作 C' })
+                assert.equal(await preview.locator('.ti-row').filter({ hasText: '缺参动作 C' })
                     .getByText(/待补充剂量/).count(), 1);
                 assert.equal(await snapshot(), before, 'previews must not overwrite legacy work values');
 
                 await page.locator('[data-imp-commit]').tap();
                 await preview.waitFor({ state: 'detached' });
                 const workout = page.locator('#workout.active.tide-workout');
-                await workout.locator('#currentActionList .tu-item-card:visible').filter({ hasText: '缺参动作 C' }).waitFor();
+                await workout.locator('#currentActionList .tw-draft-entry:visible').filter({ hasText: '缺参动作 C' }).waitFor();
                 const draft = await page.evaluate(() => {
                     const host = /** @type {any} */ (window);
                     const data = host.data;

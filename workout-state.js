@@ -5,9 +5,9 @@ const workoutState = {
     SCHEMA_VERSION: 2,
     _restoring: false,
 
-    init() {
+    init({ deferRecovery = false } = {}) {
         this.installVisibilityHandler();
-        this.restoreIfNeeded();
+        this.restoreIfNeeded({ prepareOnly: deferRecovery });
     },
 
     installVisibilityHandler() {
@@ -215,23 +215,30 @@ const workoutState = {
         return `legacy-str-${(h >>> 0).toString(36)}`;
     },
 
-    restoreIfNeeded() {
+    recoveryRunId(snapshot) {
+        return snapshot?.mode === 'strength' ? this.getStrengthJournalId(snapshot)
+            : (snapshot?.trainingRuntime?.runId || snapshot?.cardio?.runId || snapshot?.runId || '');
+    },
+
+    restoreIfNeeded(request = {}) {
         if (workout.isPlaying || (typeof cardio !== 'undefined' && cardio.isRunning) || this._restoring) return;
+        const decisive = request.intent === 'resume' || request.intent === 'discard';
         let snapshot = null;
         try {
             snapshot = JSON.parse(localStorage.getItem(this.KEY) || 'null');
         } catch {
+            if (decisive) return false;
             this.clear();
             return;
         }
         if (!this.isRecoverableJournal(snapshot)) {
+            if (decisive) return false;
             this.restoreInterruptedPlanQueue(snapshot);
             this.clear();
             return;
         }
-        const activeRunId = snapshot?.mode === 'strength'
-            ? this.getStrengthJournalId(snapshot)
-            : (snapshot?.trainingRuntime?.runId || snapshot?.cardio?.runId || snapshot?.runId || '');
+        const activeRunId = this.recoveryRunId(snapshot);
+        if (decisive && (request.runId !== activeRunId || request.updatedAt !== snapshot.updatedAt)) return false;
         if (activeRunId && typeof window !== 'undefined' && (window.workoutTabLock?.isFinalized?.(activeRunId) || window.trainingRuntime?.isFinalized?.(activeRunId))) {
             this.restoreInterruptedPlanQueue(snapshot);
             this.clear();
@@ -240,6 +247,17 @@ const workoutState = {
         const foreignLock = typeof window !== 'undefined'
             ? (window.workoutTabLock?.getActiveForeignLock?.() || window.trainingRuntime?.getActiveForeignLock?.() || null)
             : null;
+        if (request.prepareOnly) return;
+        if (decisive) {
+            // The native local sheet cannot silently take over or discard a new foreign session.
+            if (foreignLock || this.isForeignSessionProtected()) return false;
+            if (request.intent === 'discard') {
+                this.restoreInterruptedPlanQueue(snapshot);
+                this.clear();
+                return true;
+            }
+            return snapshot.mode === 'cardio' ? this.restoreCardio(snapshot, { forceTakeover: false }) : this.restoreStrength(snapshot);
+        }
         if (foreignLock) {
             if (!confirm('检测到另一个标签页正在执行训练，是否接管当前会话？（接管后原标签页将自动暂停并让出控制权）')) {
                 window.toast?.show?.('训练仍在原标签页运行，本次未接管', 'info');

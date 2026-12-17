@@ -48,8 +48,13 @@ async function runTouchJourney(browser, origin, viewport) {
         await page.waitForFunction(() => window.data?._storageMode === 'idb' && Boolean(window.storageCollections));
 
         const workout = page.locator('#workout');
-        const form = workout.locator('#strengthCard');
-        await workout.locator('.tw-manage summary').tap();
+        const setup = page.getByRole('dialog', { name: '手动配置动作' });
+        const form = setup.locator('#strengthCard');
+        const openSetup = async () => {
+            await workout.locator('[data-tw="manage"]').tap();
+            await page.getByRole('dialog', { name: '管理本次训练清单' }).getByRole('button', { name: /手动配置动作/ }).tap();
+        };
+        const closeSetup = () => setup.getByRole('button', { name: '关闭', exact: true }).tap();
         const fillForm = async (name, work) => {
             const fields = { name, sets: 1, reps: 1, work, repRest: 0, actionRest: 0, groupRest: 0 };
             for (const [id, value] of Object.entries(fields)) {
@@ -58,17 +63,21 @@ async function runTouchJourney(browser, origin, viewport) {
         };
 
         // Every state change here uses a visible production control.
+        await openSetup();
         await fillForm(names[0], 4);
-        await form.locator('.input-card-lib-btn').tap();
+        await form.getByRole('button', { name: '存入动作库', exact: true }).tap();
+        await closeSetup();
         await workout.locator('[data-v7-workout-editor-toggle]').tap();
         const picker = page.getByTestId('training-action-picker');
         await picker.locator('[data-choice-id]', { hasText: names[0] }).locator('button[data-picker-toggle]').tap();
         await page.getByTestId('training-picker-confirm').tap();
-        await workout.locator('.tu-item-card', { hasText: names[0] }).waitFor({ state: 'visible' });
+        await workout.locator('.tw-draft-entry', { hasText: names[0] }).waitFor({ state: 'visible' });
 
+        await openSetup();
         await fillForm(names[1], 7);
         await form.locator('button[onclick="data.addAction()"]').tap();
-        const workbench = await workout.locator('#currentActionList .tu-item-card strong').allTextContents();
+        await closeSetup();
+        const workbench = await workout.locator('#currentActionList .tw-draft-entry strong').allTextContents();
         const queueCount = await workout.locator('[data-tw-text="queueTitle"]').textContent();
         const libraryId = await page.evaluate((name) => window.data.db.actions.find((action) => action.libOnly && action.name === name)?.id, names[0]);
         assert.ok(libraryId);
@@ -123,9 +132,9 @@ async function runTouchJourney(browser, origin, viewport) {
         await page.reload({ waitUntil: 'domcontentloaded' });
         await enterWorkout();
         assert.equal(await page.evaluate(() => window.data._storageMode), 'idb');
-        await workout.locator('.tu-item-card', { hasText: names[1] }).waitFor({ state: 'visible' });
+        await workout.locator('.tw-draft-entry', { hasText: names[1] }).waitFor({ state: 'visible' });
         assert.deepEqual(await readState(), finished, 'Draft and single completion survive a cold page reload');
-        assert.deepEqual(await workout.locator('#currentActionList .tu-item-card strong').allTextContents(), names);
+        assert.deepEqual(await workout.locator('#currentActionList .tw-draft-entry strong').allTextContents(), names);
         const width = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
         assert.equal(width.scroll, width.client, 'Training page must not overflow horizontally');
         assert.deepEqual(pageErrors, []);

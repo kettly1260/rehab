@@ -122,8 +122,8 @@ for (const [width, height] of dims) {
                 ].map((x) => ({ ...x, phase: 'main', sets: 1, reps: 1, repRest: 0, actionRest: 0, groupRest: 0, deleted: false, updatedAt: ms }));
                 window.data.save();
             });
-            const cards = workout.locator('#currentActionList .tu-item-card:visible strong');
-            await page.waitForFunction(() => document.querySelectorAll('#workout .tu-item-card[data-item-id]').length === 3);
+            const cards = workout.locator('#currentActionList .tw-draft-entry:visible strong');
+            await page.waitForFunction(() => document.querySelectorAll('#workout .tw-draft-entry[data-item-id]').length === 3);
             assert.match(await workout.locator('[data-tw-text="queueTitle"]').innerText(), /3 项/);
             await page.waitForFunction(() => window.__workoutWaveStrokes >= 200);
             const visual = await page.evaluate(() => {
@@ -239,12 +239,12 @@ test('Tide workout cold deep link loads exactly one view', { timeout: 30_000 }, 
         assert.equal(await root.locator('.tw-hub').count(), 1);
         const fab = page.locator('#quickRecordFab');
         assert.equal(await fab.count(), 1);
-        assert.equal(await fab.getAttribute('aria-label'), '添加训练动作');
+        assert.equal(await fab.getAttribute('aria-label'), '训练快捷操作');
         await fab.tap();
-        const picker = page.getByTestId('training-task-shell');
-        await picker.getByTestId('training-action-picker').waitFor({ state: 'visible' });
+        const picker = page.getByRole('dialog', { name: '训练快捷操作' });
+        await picker.waitFor({ state: 'visible' });
         assert.equal(await page.locator('#quickRecordSheet').isVisible(), false);
-        assert.match(await picker.locator('#tuShellScope').innerText(), /加入本次训练/);
+        assert.equal(await picker.locator('.tw-info-option').count(), 5);
         await picker.getByRole('button', { name: '关闭', exact: true }).tap();
         await picker.waitFor({ state: 'hidden' });
         await page.waitForFunction(() => document.activeElement?.id === 'quickRecordFab');

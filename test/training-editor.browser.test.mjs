@@ -105,11 +105,10 @@ test('P04 E01-E26: library standalone CRUD, unified picker, per-set & zero-rest 
 
         await page.goto(`${http.base}/index.html#/profile/library`, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab));
-        const manage = page.locator('#workout .tw-manage');
-        const openManage = async () => {
-            if (!(await manage.evaluate(el => el.hasAttribute('open')))) await manage.locator('summary').click();
+        const manageChoice = async name => {
+            await page.locator('#workout [data-tw="manage"]').click();
+            await page.getByRole('dialog', { name: '管理本次训练清单' }).getByRole('button', { name }).click();
         };
-
         const openAdvanced = async () => {
             const advanced = page.locator('[data-testid="training-dose-editor"] [data-dose-fold="advanced"]');
             if (!(await advanced.evaluate(el => el.open))) await advanced.locator(':scope > summary').click();
@@ -201,13 +200,12 @@ test('P04 E01-E26: library standalone CRUD, unified picker, per-set & zero-rest 
 
         // E07: Click confirm (double-tap protection adds exactly 2)
         await page.locator('[data-testid="training-picker-confirm"]').click();
-        await openManage();
         await page.waitForSelector('[data-testid="training-workbench"]');
         const itemCountAfterAdd = await page.locator('[data-testid^="training-item-"]').filter({ hasNot: page.locator('[data-testid^="training-item-remove-"]') }).count();
         assert.equal(itemCountAfterAdd, 2);
 
         // E11/E12/E13: Edit first item -> trigger validation error -> preserve inputs -> per-set edit -> 0 rest & note-only edit
-        const firstCard = page.locator('.tu-item-card').first();
+        const firstCard = page.locator('.tw-draft-entry').first();
         await firstCard.locator('[data-wb-edit]').last().click();
         await page.waitForSelector('[data-testid="training-dose-editor"]');
 
@@ -227,9 +225,9 @@ test('P04 E01-E26: library standalone CRUD, unified picker, per-set & zero-rest 
         await page.locator('[data-item-field="note"]').fill('初始备注');
         await page.locator('[data-testid="training-editor-save"]').click();
 
-        await page.waitForSelector('.tu-item-card');
+        await page.waitForSelector('.tw-draft-entry');
         // Note-only edit preserves 0/0/90 and per-set values after reload
-        await page.locator('.tu-item-card').first().locator('[data-wb-edit]').last().click();
+        await page.locator('.tw-draft-entry').first().locator('[data-wb-edit]').last().click();
         await page.waitForSelector('[data-testid="training-dose-editor"]');
         await openAdvanced();
         await page.locator('[data-item-field="note"]').fill('仅改备注测试');
@@ -238,8 +236,7 @@ test('P04 E01-E26: library standalone CRUD, unified picker, per-set & zero-rest 
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab));
         await page.locator('.nav-item[onclick*="\'workout\'"]').click();
-        await page.waitForSelector('.tu-item-card');
-        await openManage();
+        await page.waitForSelector('.tw-draft-entry');
 
         const savedItem = await page.evaluate(() => {
             const draft = (window.data.db.workoutDrafts || []).find((d) => d.id === 'draft-free');
@@ -253,25 +250,35 @@ test('P04 E01-E26: library standalone CRUD, unified picker, per-set & zero-rest 
         assert.equal(savedItem.dose.restAfterItemSec, 90);
 
         // E17 / V04: Scroll to last item remove button at 390x844 and check 5-point elementFromPoint + remove + undo
+        await manageChoice(/整理动作顺序与选择/);
         const lastRemoveBtn = page.locator('[data-testid^="training-item-remove-"]').last();
         await verifyFivePointHit(lastRemoveBtn, 'last item remove button');
         await lastRemoveBtn.click();
-        assert.equal(await page.locator('.tu-item-card').count(), 1);
-        await page.locator('[data-wb-undo]').click();
-        assert.equal(await page.locator('.tu-item-card').count(), 2);
+        assert.equal(await page.locator('.tw-draft-entry').count(), 1);
+        await manageChoice(/撤销上一步修改/);
+        await page.waitForFunction(() => document.querySelectorAll('#workout .tw-draft-entry').length === 2);
+        assert.equal(await page.locator('.tw-draft-entry').count(), 2);
 
         // E15: Batch select & batch set rest = 0
-        await page.locator('.tu-item-select').nth(0).check();
-        await page.locator('.tu-item-select').nth(1).check();
-        await page.locator('[data-wb-batch]').click();
+        await page.locator('.tw-draft-select').nth(0).check();
+        await page.locator('.tw-draft-select').nth(1).check();
+        await manageChoice(/批量调整参数/);
+        const batch = page.getByRole('dialog', { name: /批量调整参数/ });
+        await batch.waitFor();
+        assert.equal(await batch.evaluate(node => node.tagName), 'DIALOG');
+        assert.equal(await batch.locator('.tu-task-shell, .tu-batch-editor, .md-modal-card').count(), 0);
+        assert.equal(await batch.locator('[data-b-val="restAfterSetSec"]').isVisible(), false);
+        assert.equal(await batch.locator('[data-b-apply]').isDisabled(), true);
         await page.waitForSelector('[data-b-mask="restAfterSetSec"]');
         await page.locator('[data-b-mask="restAfterSetSec"]').check();
         await page.locator('[data-b-val="restAfterSetSec"]').fill('0');
         await page.locator('[data-b-apply]').click();
-        await page.waitForSelector('.tu-item-card');
+        await batch.waitFor({ state: 'detached' });
+        assert.deepEqual(await page.evaluate(() => window.data.db.workoutDrafts.find(draft => draft.id === 'draft-free')
+            .items.map(item => item.dose.sets.length > 0 && item.dose.sets.every(set => set.restAfterSetSec === 0))), [true, true]);
 
         // E13/E14: Validation failure preserves inputs & mode toggle preserves per-mode buffer
-        await page.locator('.tu-item-card').first().locator('[data-wb-edit]').last().click();
+        await page.locator('.tw-draft-entry').first().locator('[data-wb-edit]').last().click();
         await page.waitForSelector('[data-testid="training-dose-editor"]');
         await chooseMode('timed-set');
         await page.locator('[data-dose-field="setDurationSec"]').first().fill('42');
@@ -290,16 +297,16 @@ test('P04 E01-E26: library standalone CRUD, unified picker, per-set & zero-rest 
 
         // K01: XSS / quote / HTML tag injection in action name & note executes zero scripts
         await page.evaluate(() => { window.__xssFired = false; });
-        await page.locator('.tu-item-card').first().locator('[data-wb-edit]').last().click();
+        await page.locator('.tw-draft-entry').first().locator('[data-wb-edit]').last().click();
         await openAdvanced();
         await page.locator('[data-item-field="name"]').fill('"><img src=x onerror="window.__xssFired=true">安全测试');
         await page.locator('[data-item-field="note"]').fill('<script>window.__xssFired=true</script>');
         await page.locator('[data-testid="training-editor-save"]').click();
-        await page.waitForSelector('.tu-item-card');
+        await page.waitForSelector('.tw-draft-entry');
         assert.equal(await page.evaluate(() => window.__xssFired), false, 'K01: untrusted name/note must render as text only');
 
         // E18/E19: Soft keyboard / visualViewport resize keeps save button visible & Escape/Back closes one layer without losing draft
-        await page.locator('[data-wb-add]').click();
+        await page.locator('#workout [data-tw="add"]').click();
         await page.waitForSelector('[data-testid="training-action-picker"]');
         await page.setViewportSize({ width: 390, height: 500 });
         await verifyFivePointHit(page.locator('[data-testid="training-picker-confirm"]'), 'picker confirm under reduced keyboard viewport');
@@ -307,7 +314,7 @@ test('P04 E01-E26: library standalone CRUD, unified picker, per-set & zero-rest 
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[data-testid="training-task-shell"]'));
         assert.equal(await page.evaluate(() => !document.querySelector('nav.md-nav-rail')?.hasAttribute('inert')), true, 'inert cleared after Escape');
-        assert.equal(await page.locator('.tu-item-card').count(), 2, 'E19: Escape closes shell without losing draft');
+        assert.equal(await page.locator('.tw-draft-entry').count(), 2, 'E19: Escape closes shell without losing draft');
 
         // E25: F15 500-action catalog search must keep input focus without drops
         await page.evaluate(() => {
@@ -319,7 +326,7 @@ test('P04 E01-E26: library standalone CRUD, unified picker, per-set & zero-rest 
                 });
             }
         });
-        await page.locator('[data-wb-add]').click();
+        await page.locator('#workout [data-tw="add"]').click();
         await page.waitForSelector('[data-testid="training-picker-search"]');
         const searchBox = page.locator('[data-testid="training-picker-search"]');
         await searchBox.click();
