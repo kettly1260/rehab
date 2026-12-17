@@ -1,0 +1,8 @@
+/* --- Tide Profile Voice --- */
+[data-tide-voice] .pfVoiceRateRow { display:grid; gap:10px; grid-template-columns:auto minmax(0,1fr) 3em; align-items:center; font-size:13px; }
+[data-tide-voice] .pfVoiceRateRow input { width:100%; accent-color:var(--tide-accent); }
+[data-tide-voice] .pfVoiceRateRow output { color:var(--tp-dim); font-size:13px; }
+[data-tide-voice] .pfVoiceSource .pfListRow { width:100%; text-align:left; }
+[data-tide-voice] .pfVoiceSource > .tideActions { padding: 0 12px 10px; }
+[data-tide-voice] .pfVoiceSource + .pfVoiceSource { border-top:1px solid var(--pf-border); }
+[data-tide-voice] [role="status"] { min-height: 20px; }

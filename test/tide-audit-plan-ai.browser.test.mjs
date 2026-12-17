@@ -234,7 +234,7 @@ test('Plan Studio reads saved pilot dates and current prescription facts without
             await page.locator(picker).getByRole('button', { name: '近期计划', exact: true }).tap();
             const workbench = page.locator(studio), panel = workbench.locator('[role="tabpanel"]');
             await workbench.getByRole('tab', { name: '简报', exact: true }).tap();
-            assert.match(await panel.innerText(), /当前处方：.+停做 1 项：合成明确停做.+处方剂量待补 1 项：合成处方缺参.+本机可用 7 分钟/s);
+            assert.match(await panel.innerText(), /当前处方：.+停做 1 项：\s*合成明确停做.+处方剂量待补 1 项：\s*合成处方缺参.+本机可用 7 分钟/s);
             await workbench.getByRole('tab', { name: '单日训练', exact: true }).tap();
             assert.match(await panel.innerText(), /本机可用 7 分钟/);
             await workbench.getByRole('button', { name: '后一天', exact: true }).tap();

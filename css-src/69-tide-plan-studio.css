@@ -46,6 +46,10 @@ dialog.tide-plan-studio-host {
 }
 
 .v7-plan-studio :where(h1, h2, h3, h4, p, ul) { margin: 0; }
+/* Embedding without the owned dialog leaves the application dock in front. */
+.v7-plan-studio:not(.tide-plan-studio-host *) {
+    padding-bottom: max(var(--tide-scroll-tail, 0px), calc(var(--v7-nav-height, 64px) + 20px));
+}
 .v7-plan-studio :where(p, small, strong) { overflow-wrap: anywhere; }
 .v7-plan-studio :where(h1, h2, h3, h4) { line-height: 1.28; }
 .v7-plan-studio h1 { font-size: clamp(1.08rem, 2.4vw, 1.38rem); }
@@ -223,6 +227,44 @@ dialog.tide-plan-studio-host {
 }
 
 .v7-plan-studio-insets > p { grid-column: 1 / -1; }
+
+/* The two independent brief sections and responsive key/value grid match the frozen brief. */
+.v7-plan-studio-brief-card {
+    display: grid;
+    min-width: 0;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--ps-line);
+    border-radius: 22px;
+    background: var(--ps-surface);
+}
+.v7-plan-studio-brief-card .v7-plan-studio-brief-badge {
+    justify-self: start;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--ps-selected);
+    color: var(--ps-accent);
+    font-size: .75rem;
+}
+.v7-plan-studio-brief-grid {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.v7-plan-studio-brief-grid > .v7-plan-studio-inset { gap: 3px; padding: 10px 12px; }
+.v7-plan-studio-brief-grid > .v7-plan-studio-inset small { font-size: .71875rem; }
+.v7-plan-studio-brief-grid > .v7-plan-studio-inset strong { font-size: .875rem; font-weight: 660; }
+.v7-plan-studio-week-metrics {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 640px) {
+    .v7-plan-studio-week-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+    .v7-plan-studio-brief-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .v7-plan-studio-inset,
 .v7-plan-studio-task,
 .v7-plan-studio-history,
@@ -269,6 +311,40 @@ dialog.tide-plan-studio-host {
 
 .v7-plan-studio-history .v7-plan-studio-inset { background: var(--ps-surface); }
 .v7-plan-studio-undo > button { margin: 8px 5px 0 0; }
+
+.v7-plan-studio-review-list,
+.v7-plan-studio-review-diff,
+.v7-plan-studio-review-compare {
+    display: grid;
+    min-width: 0;
+}
+.v7-plan-studio-review-list { gap: 8px; }
+.v7-plan-studio-review-details[open] > .v7-plan-studio-review-list { margin-top: 6px; }
+.v7-plan-studio-review-details summary { cursor: pointer; align-content: center; }
+.v7-plan-studio-review-diff {
+    gap: 9px;
+    padding: 13px;
+    border: 1px solid var(--ps-line);
+    border-radius: 17px;
+    background: var(--ps-inset);
+}
+.v7-plan-studio-review-details .v7-plan-studio-review-diff { background: var(--ps-surface); }
+.v7-plan-studio-review-details [data-plan-studio-change-state="blocked"] {
+    border-color: color-mix(in srgb, var(--tide-stop, var(--v7-danger)) 35%, var(--ps-line));
+}
+.v7-plan-studio-review-compare { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.v7-plan-studio-review-compare > .v7-plan-studio-inset {
+    gap: 3px;
+    padding: 9px 11px;
+    border-radius: 12px;
+}
+.v7-plan-studio-review-compare > .v7-plan-studio-inset small { font-size: 11px; }
+.v7-plan-studio-review-compare > .v7-plan-studio-inset strong { font-size: 13px; line-height: 1.4; }
+.v7-plan-studio-brief-card > button,
+.v7-plan-studio-review-diff > button { justify-self: start; }
+@media (max-width: 640px) {
+    .v7-plan-studio-review-compare { grid-template-columns: minmax(0, 1fr); }
+}
 
 .v7-plan-studio-tag {
     padding: 3px 8px;

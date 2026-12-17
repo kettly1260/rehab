@@ -849,7 +849,7 @@
             const target = resolveInsertionTarget(body, body.querySelector('.plan-sheet-head')?.nextSibling || body.firstChild);
             target.parent.insertBefore(host, target.before);
         }
-        // force: true re-mounts after failure/retry or mode switch when host still has children
+        // Force remount on retry or mode switch.
         if (!options.force && host.dataset.aiTaskPicker === taskId && host.childElementCount) return;
         host.dataset.aiTaskPicker = taskId;
         mountInlinePicker(host, taskId, options);
@@ -937,6 +937,9 @@
         closeQuickSheet,
         openReasoningMenu,
         reasoningMeta,
+        resolveTargetContext,
+        PARAM_STYLE_OPTIONS,
+        toggleFavorite,
         favoriteKeys,
         recentKeysForTask,
         rememberRecent,

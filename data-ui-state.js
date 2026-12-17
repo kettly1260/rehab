@@ -594,8 +594,8 @@
         },
 
         showRecordDialog(modal, closeInternal, options = {}) {
-            const close = modal.querySelector('.md-modal-head button[aria-label="关闭"]');
-            const title = modal.querySelector('.md-modal-head strong');
+            const close = modal.querySelector('[data-tide-record-close], .md-modal-head button[aria-label="关闭"]');
+            const title = modal.querySelector('[data-tide-record-title], .md-modal-head strong');
             modal.setAttribute('role', 'dialog');
             modal.setAttribute('aria-modal', 'true');
             if (title) {
@@ -611,11 +611,17 @@
             }
             modal.querySelector('#foodAiText')?.setAttribute('aria-label', '描述饮食');
             const trigger = recordFocusTarget(options.trigger) ? options.trigger : document.activeElement;
-            const state = { trigger, resolveTrigger: options.resolveTrigger, hash: window.location.hash, trap: null };
+            const state = { trigger, resolveTrigger: options.resolveTrigger, hash: window.location.hash, trap: null, controller: options.controller };
             recordDialogFocus.set(modal, state);
             modal.classList.remove('hidden');
             modal.setAttribute('aria-hidden', 'false');
             const nav = window.navStack;
+            if (['weightModal', 'exerciseModal'].includes(modal.id) && typeof modal.showModal === 'function') {
+                modal.showModal();
+                nav?.open?.('modal', modal.id, closeInternal);
+                (close || modal.querySelector('[data-weight-close]'))?.focus({ preventScroll: true });
+                return true;
+            }
             nav?.open?.('modal', modal.id, closeInternal);
             close?.focus({ preventScroll: true });
             const attach = () => {
@@ -639,6 +645,8 @@
             const top = window.navStack?.top?.();
             const self = top ? top.type === 'modal' && top.id === modal.id : modal.contains(document.activeElement);
             if (self && state?.trap && state.trap === window.focusTrap) state.trap.release({ restore: false });
+            state?.controller?.abort();
+            if (['weightModal', 'exerciseModal'].includes(modal.id) && modal.open) modal.close();
             modal.classList.add('hidden');
             modal.setAttribute('aria-hidden', 'true');
             if (self && state) {
@@ -657,19 +665,15 @@
             return true;
         },
 
-        openWeightModal(options = {}) {
+        async openWeightModal(options = {}) {
             const modal = document.getElementById('weightModal');
-            if (!this.canOpenRecordDialog(modal, options)) return false;
-            const date = document.getElementById('modalWeightDate');
-            date.value = options.date || this.logicalDateKey();
-            if (!date.value) date.value = this.logicalDateKey();
-            document.getElementById('modalHeight').value = this.db.health.height || '';
-            var scanBtn = document.getElementById('miScaleScanBtn');
-            if (scanBtn) {
-                scanBtn.style.display = this.isMiScaleExperimentEnabled?.() ? '' : 'none';
-                scanBtn.disabled = false;
-            }
-            return this.showRecordDialog(modal, () => this.closeWeightModalInternal(), options);
+            const request = { ...options, originHash: options.originHash ?? window.location.hash,
+                trigger: recordFocusTarget(options.trigger) ? options.trigger : document.activeElement };
+            if (!this.canOpenRecordDialog(modal, request) || typeof modal.showModal !== 'function') return false;
+            const { prepareWeightSheet } = await import('./src/features/records/tide-weight-sheet.js');
+            if (!this.canOpenRecordDialog(modal, request)) return false;
+            request.controller = prepareWeightSheet(this, modal, request.date);
+            return this.showRecordDialog(modal, () => this.closeWeightModalInternal(), request);
         },
 
         closeWeightModal() {
@@ -677,22 +681,26 @@
         },
 
         closeWeightModalInternal() {
+            this._weightModalGeneration = (this._weightModalGeneration || 0) + 1;
+            this._miScaleScanHandle?.cancel?.();
+            this._miScaleScanHandle = null;
+            this._miScaleReading = null;
             return this.hideRecordDialog(document.getElementById('weightModal'));
         },
 
-        openDietModal(options = {}) {
+        async openDietModal(options = {}) {
             const modal = document.getElementById('dietModal');
-            if (!this.canOpenRecordDialog(modal, options)) return false;
-            const el = document.getElementById('dietModalContent');
-            this.applyClockDietMealDefault?.();
-            if (el) el.innerHTML = this.renderDietModalContent();
+            const content = document.getElementById('dietModalContent');
+            const request = { ...options, originHash: options.originHash ?? window.location.hash,
+                trigger: options.trigger || document.activeElement };
+            if (!content || !this.canOpenRecordDialog(modal, request)) return false;
+            const { buildDietForm } = await import('./src/features/records/tide-diet-form.js');
+            if (!this.canOpenRecordDialog(modal, request)) return false;
             this._foodCalUnit = 'kj';
+            buildDietForm(this, content, false);
             this.syncFoodCalLabel?.();
-            this.setFoodSource('');
-            const savedMode = this.db.health.dietInputMode || 'ai';
-            this._dietInputMode = savedMode;
-            this.setDietInputMode(savedMode);
-            return this.showRecordDialog(modal, () => this.closeDietModalInternal(), options);
+            this.setFoodSource?.('');
+            return this.showRecordDialog(modal, () => this.closeDietModalInternal(), request);
         },
 
         closeDietModal() {
@@ -705,37 +713,17 @@
             return true;
         },
 
-        renderDietModalContent() {
-            const meal = this._dietMeal || this.defaultDietMealForTime?.() || 'lunch';
-            const meals = [['breakfast','早餐'],['lunch','午餐'],['dinner','晚餐'],['snack','加餐']];
-            return '<div class="diet-modal-body">' +
-                '<div class="diet-meal-selector">' + meals.map(([k,v]) => '<button class="diet-meal-pill' + (meal===k ? ' active' : '') + '" onclick="data.setDietMeal(\''+k+'\')" type="button">' + v + '</button>').join('') + '</div>' +
-                '<div class="diet-mode-tabs" role="tablist"><button class="diet-mode-tab active" data-mode="ai" onclick="data.setDietInputMode(\'ai\')" type="button"><span class="material-symbols-rounded">psychology</span>AI录入</button><button class="diet-mode-tab" data-mode="manual" onclick="data.setDietInputMode(\'manual\')" type="button"><span class="material-symbols-rounded">edit</span>手动录入</button></div>' +
-                '<div id="foodAiArea"><div class="diet-ai-entry"><textarea id="foodAiText" class="diet-ai-input" rows="2" placeholder="描述这顿吃了什么..." oninput="data.autoResizeDietInput(this)"></textarea><button class="md-btn md-btn-filled diet-ai-run" onclick="data.aiParseFood()"><span class="material-symbols-rounded">psychology</span>AI识别</button></div>' +
-                '<div id="foodAiResults" class="food-search-results"></div><div id="foodAiStatus" class="food-ai-status"></div></div>' +
-                '<div id="foodSearchSuggest" class="food-search-results"></div>' +
-                '<div id="foodManualArea" class="diet-manual-area hidden"><div class="md-grid diet-input-grid">' +
-                '<div class="md-field span-full"><input type="text" id="foodName" placeholder=" " oninput="data.onFoodSearchInput()" onblur="data.autoFillFoodByName()"><label>食物名称</label></div>' +
-                '<div class="md-field"><input type="number" id="foodGrams" step="1" placeholder=" " oninput="data.updateFoodComputedPreview()"><label>克数</label></div>' +
-                '<div class="md-field"><select id="foodCalUnit" onchange="data.changeFoodCalUnit(this.value)"><option value="kj" selected>千焦 kJ</option><option value="kcal">千卡 kcal</option></select><label>热量单位</label></div>' +
-                '<div class="md-field"><input type="number" id="foodCal" step="0.1" placeholder=" " oninput="data.updateFoodComputedPreview()"><label id="foodCalLabel">千焦 kJ/100g</label></div>' +
-                '<div class="md-field"><input type="number" id="foodPro" step="0.1" placeholder=" " oninput="data.updateFoodComputedPreview()"><label>蛋白/100g</label></div>' +
-                '<div class="md-field"><input type="number" id="foodCarb" step="0.1" placeholder=" " oninput="data.updateFoodComputedPreview()"><label>碳水/100g</label></div>' +
-                '<div class="md-field"><input type="number" id="foodFat" step="0.1" placeholder=" " oninput="data.updateFoodComputedPreview()"><label>脂肪/100g</label></div>' +
-                '<div id="foodCalUnitHint" class="food-cal-hint span-full">输入千焦后会自动换算为 kcal 保存和统计</div>' +
-                '<div id="foodComputed" class="food-computed span-full">输入食物和重量后自动计算</div>' +
-                '<div id="foodSourceHint" class="food-source-hint span-full">输入食物后可从食物库或 AI 自动填充营养</div>' +
-                '<div class="diet-btn-row"><button class="md-btn md-btn-filled" onclick="data.addFoodLog()"><span class="material-symbols-rounded">add</span> 添加</button></div>' +
-                '</div></div></div>';
-        },
-
-        openExerciseModal(options = {}) {
+        async openExerciseModal(options = {}) {
             const modal = document.getElementById('exerciseModal');
-            if (!this.canOpenRecordDialog(modal, options)) return false;
-            const el = document.getElementById('exerciseModalContent');
-            if (el) el.innerHTML = this.renderExerciseModalContent();
-            this.refreshExerciseLibrarySelects?.();
-            return this.showRecordDialog(modal, () => this.closeExerciseModalInternal(), options);
+            const request = { ...options, originHash: options.originHash ?? window.location.hash,
+                trigger: recordFocusTarget(options.trigger) ? options.trigger : document.activeElement };
+            if (!this.canOpenRecordDialog(modal, request) || typeof modal.showModal !== 'function') return false;
+            const [{ prepareExerciseSheet }] = await Promise.all([
+                import('./src/features/records/tide-exercise-sheet.js'), window.loadAppCss?.('66-tide-exercise')
+            ]);
+            if (!this.canOpenRecordDialog(modal, request)) return false;
+            request.controller = prepareExerciseSheet(this, modal);
+            return this.showRecordDialog(modal, () => this.closeExerciseModalInternal(), request);
         },
 
         closeExerciseModal() {
@@ -746,31 +734,10 @@
             return this.hideRecordDialog(document.getElementById('exerciseModal'));
         },
 
-        renderExerciseModalContent() {
-            const typeOptions = this.renderManualExerciseTypeOptions?.('walk') || '<option value="walk">步行</option><option value="run">跑步</option><option value="cycling">骑行</option><option value="swim">游泳</option><option value="strength">力量训练 (无氧)</option><option value="stretch">拉伸/瑜伽</option><option value="custom">自定义运动</option>';
-            return '<div class="exercise-modal-body"><div class="md-grid exercise-grid">' +
-                '<div class="md-field span-full"><select id="manualExerciseLibraryAction" onchange="data.applyExerciseLibraryAction(this.value)"><option value="">从动作库选择</option></select><label>动作库调用</label></div>' +
-                '<div class="md-field"><select id="manualExerciseType" onchange="data.toggleManualCustomExercise(this.value)">' + typeOptions + '</select><label>运动种类</label></div>' +
-                '<div class="md-field hidden" id="manualExerciseCustomField"><input type="text" id="manualExerciseCustom" placeholder=" "><label>动作 / 自定义名称</label></div>' +
-                '<div class="md-field hidden" id="manualExerciseWeightField"><input type="number" id="manualExerciseWeight" step="0.5" placeholder=" "><label>外加负重 kg</label></div>' +
-                '<div class="md-field hidden" id="manualExerciseSetsField"><input type="number" id="manualExerciseSets" step="1" placeholder=" "><label>组数</label></div>' +
-                '<div class="md-field hidden" id="manualExerciseRepsField"><input type="number" id="manualExerciseReps" step="1" placeholder=" "><label>每组次数</label></div>' +
-                '<div class="md-field"><input type="number" id="manualExerciseMinutes" step="1" placeholder=" "><label>时长 分钟</label></div>' +
-                '<div class="md-field"><input type="number" id="manualExerciseCalories" step="1" placeholder=" "><label>热量 kcal</label></div>' +
-                '<div class="md-field"><input type="number" id="manualExerciseDistance" step="0.1" placeholder=" "><label>距离 km</label></div>' +
-                '<div class="md-field span-full"><input type="text" id="manualExerciseNote" placeholder=" "><label>备注</label></div>' +
-                '<label class="md-switch span-full"><input type="checkbox" id="manualExerciseSaveToLibrary"><span>记住到动作库并可复用</span></label>' +
-                '</div><button class="md-btn md-btn-filled" onclick="data.addExerciseFromModal()"><span class="material-symbols-rounded">add</span> 添加运动记录</button></div>';
-        },
-
         addExerciseFromModal() {
             if (!this.addManualExercise()) return;
-            ['manualExerciseCustom','manualExerciseWeight','manualExerciseSets','manualExerciseReps','manualExerciseMinutes','manualExerciseCalories','manualExerciseDistance','manualExerciseNote','manualExerciseLibraryAction'].forEach(function(id) { var el = document.getElementById(id); if (el) el.value = ''; });
-            var t = document.getElementById('manualExerciseType'); if (t) t.value = 'walk';
-            var saveLib = document.getElementById('manualExerciseSaveToLibrary'); if (saveLib) saveLib.checked = false;
-            var cf = document.getElementById('manualExerciseCustomField'); if (cf) cf.classList.add('hidden');
-            ['manualExerciseWeightField','manualExerciseSetsField','manualExerciseRepsField'].forEach(function(id) { var el = document.getElementById(id); if (el) el.classList.add('hidden'); });
             this.refreshExerciseLibrarySelects?.();
+            this.closeExerciseModal();
             if (typeof workout !== 'undefined' && workout.showToast) workout.showToast('运动记录已添加');
         },
 

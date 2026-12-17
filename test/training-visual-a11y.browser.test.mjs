@@ -96,9 +96,9 @@ test('V01-V13 / K01-K08: multi-viewport layout, Light/Dark themes, reduced-motio
         page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
         page.on('pageerror', (e) => pageErrors.push(String(e)));
 
-        await page.goto(`${http.base}/index.html`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`${http.base}/index.html#/workout`, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab));
-        await page.locator('.nav-item[onclick*="\'workout\'"]').click();
+        await page.waitForSelector('#workout.active .tw-hub');
         await page.waitForFunction(() => Boolean(window.trainingDosePure) && Boolean(window.trainingRuntime));
 
         await page.evaluate(() => {
@@ -126,14 +126,14 @@ test('V01-V13 / K01-K08: multi-viewport layout, Light/Dark themes, reduced-motio
         await page.screenshot({ path: path.join(EVIDENCE_DIR, 'picker-390-light.png') });
 
         // Focus trap Tab / Shift+Tab check inside Task Shell
-        const trappedOk = await page.evaluate(() => Boolean(document.querySelector('#trainingTaskShellRoot .tu-task-shell')?.contains(document.activeElement)));
+        const trappedOk = await page.evaluate(() => Boolean(document.querySelector('dialog.tide-action-picker[open]')?.contains(document.activeElement)));
         assert.equal(trappedOk, true, 'focus must start inside Task Shell');
         await page.keyboard.press('Tab');
         await page.keyboard.press('Shift+Tab');
-        const stillInside = await page.evaluate(() => Boolean(document.querySelector('#trainingTaskShellRoot .tu-task-shell')?.contains(document.activeElement)));
+        const stillInside = await page.evaluate(() => Boolean(document.querySelector('dialog.tide-action-picker[open]')?.contains(document.activeElement)));
         assert.equal(stillInside, true, 'Tab/Shift+Tab must keep focus inside Task Shell');
 
-        await page.locator('.tu-choice-row [data-picker-toggle]').first().click();
+        await page.locator('[data-choice-id] [data-picker-toggle]').first().click();
         await page.locator('[data-testid="training-picker-confirm"]').click();
         await page.waitForSelector('.tu-item-card');
 
@@ -148,6 +148,8 @@ test('V01-V13 / K01-K08: multi-viewport layout, Light/Dark themes, reduced-motio
         await page.setViewportSize({ width: 390, height: 844 });
 
         // Open Dose Editor (Light + Dark)
+        const manage = page.locator('#workout .tw-manage');
+        if (!(await manage.evaluate(el => el.hasAttribute('open')))) await manage.locator('summary').click();
         await page.locator('.tu-item-card').first().locator('[data-wb-edit]').last().click();
         await page.waitForSelector('[data-testid="training-dose-editor"]');
         await checkNoHorizontalOverflow(page, 'editor-390-light');

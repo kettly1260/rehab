@@ -177,10 +177,11 @@ test('V7 secondary surfaces preserve nested back, focus, backdrop, scroll lock a
             ['v7AttachmentPreview', 'v7Loading', 'v7Empty', 'v7Error', 'v7Offline', 'v7Permission'].forEach((id) => document.getElementById(id)?.remove());
         });
         await page.waitForFunction(() => Number.parseFloat(getComputedStyle(document.getElementById('appToast')).opacity) === 0);
-        await page.locator('#profile .v7-profile-service-row', { hasText: '外观与偏好' }).click();
-        await page.waitForSelector('#themeSheet:not(.hidden)');
+        await page.locator('#profileTideRoot [data-profile-entry=appearance]').first().click();
+        await page.locator('#pfThemeOpenDialogBtn').click();
+        await page.waitForSelector('#tideAppearanceDialog[open]');
         await page.screenshot({ path: path.join(evidenceRoot, 'theme-sheet-390x844.png'), fullPage: false });
-        await page.locator('#themeSheet [data-modal-close]').click();
+        await page.locator('#tideAppearanceDialog [data-modal-close]').click();
 
         await page.evaluate(async () => {
             const nav = [...document.querySelectorAll('.nav-item')].find((item) => item.dataset.v7Page === 'ai-coach');
@@ -188,9 +189,11 @@ test('V7 secondary surfaces preserve nested back, focus, backdrop, scroll lock a
         });
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'ai-coach' && typeof window.data?.openAdviceModelPicker === 'function', null, { timeout: 30000 });
         await page.evaluate(() => window.data.openAdviceModelPicker());
-        await page.waitForSelector('#aiModelPickerSheet:not(.hidden)');
+        const models = page.locator('#tideCoachModels[open]');
+        await models.waitFor();
         await page.screenshot({ path: path.join(evidenceRoot, 'model-picker-390x844.png'), fullPage: false });
-        await page.evaluate(() => window.data.closeAdviceModelPicker());
+        await models.getByRole('button', { name: '关闭', exact: true }).tap();
+        await models.waitFor({ state: 'hidden' });
         await page.evaluate(async () => {
             const file = new File(['secondary attachment'], 'plan-note.txt', { type: 'text/plain' });
             await window.data.handleAdviceSelectedFiles([file], 'file');

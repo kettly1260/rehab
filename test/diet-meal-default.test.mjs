@@ -41,13 +41,13 @@ test('manual diet meal selection overrides the clock default for the active entr
         getElementById() {
             return null;
         },
-        querySelectorAll() {
-            return ['早餐', '午餐', '晚餐', '加餐'].map(label => ({
-                textContent: label,
-                classList: {
-                    toggle(_className, active) {
-                        activeByLabel[label] = active;
-                    }
+        querySelectorAll(selector) {
+            assert.equal(selector, '#dietModal [data-diet-meal]');
+            return [['breakfast', '早餐'], ['lunch', '午餐'], ['dinner', '晚餐'], ['snack', '加餐']].map(([meal, label]) => ({
+                dataset: { dietMeal: meal },
+                setAttribute(attr, active) {
+                    assert.equal(attr, 'aria-pressed');
+                    activeByLabel[label] = active === 'true';
                 }
             }));
         }

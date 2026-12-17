@@ -201,7 +201,7 @@ Object.assign(workout, {
         this._kbdBound = true;
         this._hotkeyHandler = (e) => {
             const active = document.querySelector('.page.active')?.id === 'workout';
-            if (!active) return;
+            if (!active || e.target?.closest?.('dialog[open]')) return;
             if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
             if (e.code === 'Space') { e.preventDefault(); this.toggle(); }
             if (e.code === 'ArrowRight') { e.preventDefault(); this.skip(); }

@@ -25,6 +25,20 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         return el;
     };
     const icon = (glyph, role = 'glyph') => {
+        const strokes = {
+            layers: 'm12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 4 9 5 9-5',
+            info: 'M12 7.8h.01M12 11v5m0 5a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z'
+        };
+        if (strokes[glyph]) {
+            const ns = 'http://www.w3.org/2000/svg';
+            const svg = doc.createElementNS(ns, 'svg');
+            const path = doc.createElementNS(ns, 'path');
+            for (const [attr, value] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+                'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(attr, value);
+            path.setAttribute('d', strokes[glyph]);
+            svg.append(path);
+            return svg;
+        }
         const el = node('span', role, glyph);
         el.classList.add('material-symbols-rounded');
         el.setAttribute('aria-hidden', 'true');
@@ -53,9 +67,38 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     const headCopy = node('div', 'head-copy');
     headCopy.append(title, subtitle);
     const back = labelled(button('icon-button', goHome, icon('arrow_back')), '返回我的');
-    const searchToggle = labelled(button('icon-button', () => setSearch(!searchOpen, true), icon('search')), '搜索设置');
+    const searchToggle = labelled(button('icon-button', () => setSearch(!searchOpen, true), icon('search'), node('span', 'button-text', '搜设置')), '搜索设置');
+    searchToggle.dataset.profileSearch = 'true';
     searchToggle.setAttribute('aria-expanded', 'false');
-    headRow.append(back, headCopy, searchToggle);
+    const headActions = node('div', 'head-actions');
+    const contextCard = labelled(node('section', 'context-popover'), '当前语境与边界');
+    contextCard.hidden = true;
+    const peek = (label, glyph, facts) => {
+        const trigger = labelled(button('icon-button', () => {
+            const open = trigger.getAttribute('aria-expanded') !== 'true';
+            hidePeek();
+            if (!open) return;
+            const model = profileIdentity(data(), host);
+            contextCard.replaceChildren(node('h2', '', label), panels.chips(facts(model)));
+            trigger.setAttribute('aria-expanded', 'true');
+            contextCard.hidden = false;
+        }, icon(glyph), ...(glyph === 'layers' ? [node('span', 'button-text', '配置快照')] : [])), label);
+        trigger.setAttribute('aria-expanded', 'false');
+        return trigger;
+    };
+    const snapshot = peek('训练计划配置快照', 'layers', model => [
+        ['训练目标', model.goalLabel], ['康复处方', model.rxVersion || '尚未录入'], ['启用目标', model.goalCount]
+    ]);
+    const info = peek('当前语境与边界', 'info', model => [
+        ['当前位置', title.textContent], ['外观', model.themeMode], ['数据归属', model.syncLabel]
+    ]);
+    function hidePeek() {
+        contextCard.hidden = true;
+        snapshot.setAttribute('aria-expanded', 'false');
+        info.setAttribute('aria-expanded', 'false');
+    }
+    headActions.append(searchToggle, snapshot, info);
+    headRow.append(back, headCopy, headActions);
     const searchSlot = node('div', 'search-slot');
     const form = labelled(node('form', 'search'), '搜索设置');
     const input = labelled(node('input'), '搜索设置');
@@ -128,16 +171,16 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     }
 
     function allowNavigation() {
-        return !syncDirty || host.confirm('同步设置尚未保存。放弃更改并离开？');
+        if (syncDirty) return host.confirm('同步设置尚未保存。放弃更改并离开？');
+        return !body.querySelector('[data-tide-dirty="true"]') || host.confirm('此页有未保存更改。放弃并离开？');
     }
 
     function guardSyncBack() {
-        if (section !== 'sync') return;
         const active = nav?.top?.();
         if (active?.type !== 'subtab' || active.id !== NATIVE_SETTINGS || guardedBack.has(active.close)) return;
         const original = active.close;
         const guarded = () => {
-            if (section === 'sync' && !leaveApproved && !allowNavigation()) return false;
+            if (!leaveApproved && !allowNavigation()) return false;
             return original();
         };
         guardedBack.add(guarded);
@@ -161,6 +204,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     }
 
     function setSearch(open, triggered = false) {
+        if (open) hidePeek();
         searchOpen = open;
         searchSlot.hidden = medium.matches || !open;
         searchToggle.setAttribute('aria-expanded', String(open));
@@ -315,10 +359,12 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         try {
             const model = profileIdentity(current, host);
             if (changed) {
+                hidePeek();
                 syncDirty = false;
                 const item = PROFILE_ENTRIES.get(next) || CONTENT[next];
                 headCopy.setAttribute('aria-description', item?.group || '');
-                title.textContent = item?.title || '我的';
+                title.textContent = next === 'ai-tasks' ? '功能模型与 15 项路由'
+                    : next === 'ai-providers' ? 'AI 供应商与模型' : (item?.title || '我的');
                 subtitle.textContent = item?.caption || '个人健康档案与设置中心';
                 back.hidden = next === 'home';
                 libraryTabs.replaceChildren(...(route === 'library' ? Object.entries(LIBRARY).map(([id, [, text]]) => {
@@ -365,12 +411,13 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         });
     }
 
-    head.append(headRow, searchSlot, libraryTabs);
-    pane.append(head, suggestions, body);
+    head.append(headRow, contextCard, searchSlot);
+    pane.append(head, suggestions, body, libraryTabs);
     shell.append(rail, pane, contextRail);
     surface.replaceChildren(shell);
     scope.listen(surface, 'rehab:profile-open-detail', event => {
-        if (event.cancelable && event.detail?.id === 'ai-providers' && isCurrent() && jump('ai-providers')) {
+        const id = event.detail?.id;
+        if (event.cancelable && ['ai-providers', 'health-profile', 'prescriptions'].includes(id) && isCurrent() && jump(id)) {
             event.preventDefault();
         }
     });
@@ -385,7 +432,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     });
     const markSyncDirty = () => { if (section === 'sync') syncDirty = true; };
     for (const type of ['input', 'change']) scope.listen(body, type, markSyncDirty);
-    const isSave = event => section === 'sync' && event.target?.closest?.('[onclick="sync.saveConfig()"]');
+    const isSave = event => section === 'sync' && event.target?.closest?.('[data-sync-save], [onclick="sync.saveConfig()"]');
     scope.listen(body, 'click', event => {
         if (isSave(event)) syncSaveMarker = data()?.cfg?.s3;
     }, true);
@@ -406,8 +453,10 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     }
     render();
     return { render, suspend() {
-        if (section !== 'sync' || !syncDirty) return;
-        const form = body.querySelector('#profileSettings');
-        if (form) drafts.put({ form, target: syncTarget(data()?.cfg) });
+        if (section === 'sync' && syncDirty) {
+            const form = body.querySelector('#profileSettings');
+            if (form) drafts.put({ form, target: syncTarget(data()?.cfg) });
+        }
+        panels.clear();
     } };
 }

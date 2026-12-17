@@ -124,5 +124,5 @@ test('all-range trend card renders monthly average mode by default', () => {
     assert.match(html, /月均 2 点 · 原始 3 条/);
     assert.match(html, /setWeightTrendGranularity\('record'\)/);
     assert.match(html, /setWeightTrendGranularity\('week'\)/);
-    assert.match(html, /class="weight-range active" onclick="data\.setWeightTrendGranularity\('month'\)"/);
+    assert.match(html, /data-weight-range="month" aria-pressed="true" onclick="data\.setWeightTrendGranularity\('month'\)"/);
 });

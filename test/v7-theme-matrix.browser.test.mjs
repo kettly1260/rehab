@@ -18,7 +18,7 @@ const evidenceRoot = path.join(root, '.tmp', 'v7-theme-matrix');
 const pages = [
     { id: 'today', root: '#today', surface: '.tide-today-content', cta: '.tide-today-primary' },
     { id: 'workout', root: '#workout', surface: '.tw-content', cta: '#playBtn' },
-    { id: 'records', root: '#records', surface: '.tr-main .tr-card' },
+    { id: 'records', root: '#records', surface: '.tr-content.tr-card' },
     { id: 'ai-coach', root: '#ai-coach', surface: '.tc-welcome', cta: '#adviceSendBtn' },
     { id: 'profile', root: '#profile', surface: '.tide-profile-identity' }
 ];

@@ -138,8 +138,8 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
         await page.waitForSelector('#workout.active');
         await page.locator('[data-v7-workout-editor-toggle]').click();
         await page.waitForSelector('[data-testid="training-action-picker"]');
-        await page.locator('.tu-choice-row:has-text("计时深蹲") [data-picker-toggle]').first().click();
-        await page.locator('.tu-choice-row:has-text("手动仰卧起坐") [data-picker-toggle]').first().click();
+        await page.locator('[data-choice-id]:has-text("计时深蹲") [data-picker-toggle]').first().click();
+        await page.locator('[data-choice-id]:has-text("手动仰卧起坐") [data-picker-toggle]').first().click();
         await page.locator('[data-testid="training-picker-confirm"]').click();
         await page.waitForSelector('.tu-item-card');
 
@@ -173,7 +173,7 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
         assert.equal(await page.evaluate(() => window.workout?.isPaused), true, 'edit-remaining must immediately pause workout');
 
         // Cancel preserves paused state (T15)
-        await page.locator('.tu-task-shell [data-tu-action="back"]').first().click();
+        await page.locator('dialog.tide-dose-sheet').getByRole('button', { name: '关闭', exact: true }).click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="training-task-shell"]'));
         assert.equal(await page.evaluate(() => window.workout?.isPaused), true, 'cancelling edit-remaining must keep workout paused');
 
@@ -202,7 +202,7 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab) && Boolean(window.workout?.isPlaying));
         page.off('dialog', acceptReload);
-        await page.locator('.nav-item[onclick*="\'workout\'"]').click();
+        await page.waitForSelector('#workout.active .tw-live:not([hidden])');
         await page.waitForSelector('[data-testid="training-runtime-phase"]');
         assert.equal(await page.evaluate(() => window.workout?.isPaused), true, 'reloaded paused session must stay paused');
         assert.ok((await page.locator('[data-testid="training-runtime-phase"]').textContent()).includes(`rev.${revBefore + 1}`), `journal v2 must preserve planRevision rev.${revBefore + 1}`);

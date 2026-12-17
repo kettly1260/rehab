@@ -1,0 +1,52 @@
+/* --- Tide Workout Import --- */
+.ti-preview { display: grid; gap: 13px; min-width: 0; }
+.ti-preview p, .ti-rows { margin: 0; }
+.ti-note { color: var(--tide-dim); font-size: 14px; }
+.ti-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.ti-choices button {
+    min-height: 36px;
+    padding: 6px 13px;
+    border: 1px solid var(--tide-line);
+    border-radius: 99px;
+    background: var(--tide-inlay);
+    color: var(--tide-ink);
+    font: 530 13px/1.4 system-ui, sans-serif;
+    cursor: pointer;
+}
+.ti-choices button[aria-pressed="true"] {
+    border-color: var(--tide-accent);
+    background: var(--tide-nav-active);
+    color: var(--tide-accent);
+}
+.ti-duplicates {
+    display: grid;
+    gap: 8px;
+    padding: 10px 13px;
+    border-radius: 16px;
+    background: var(--tide-hover);
+    font-size: 13px;
+}
+.ti-rows { list-style: none; padding: 0; }
+.ti-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 3px 14px;
+    align-items: baseline;
+    padding-block: 13px;
+    border-top: 1px solid var(--tide-line);
+    font-size: 14px;
+}
+.ti-row strong { font-weight: 550; min-width: 0; overflow-wrap: anywhere; }
+.ti-dose { color: var(--tide-dim); text-align: end; max-width: min(220px, 47vw); overflow-wrap: anywhere; font-size: 13px; }
+.ti-warning { color: var(--tide-stop, #ae3020); grid-column: 1 / -1; font-size: 12px; }
+.ti-commit {
+    width: 100%;
+    min-height: 50px;
+    border: 0;
+    border-radius: 99px;
+    background: linear-gradient(120deg, var(--tide-cta), var(--tide-cta-end));
+    color: var(--tide-cta-ink);
+    font: 580 16px/1.4 system-ui, sans-serif;
+    cursor: pointer;
+}
+.ti-commit:disabled { opacity: .44; cursor: default; }

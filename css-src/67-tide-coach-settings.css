@@ -1,0 +1,185 @@
+/* --- Tide Coach Settings --- */
+/* The Coach settings layout comes from the frozen coSheetCard and native sheet. */
+.coTuneDialog {
+    color: var(--tide-ink);
+    background: var(--tide-sheet);
+    width: min(460px, 100%);
+    max-width: 100%;
+    max-height: 90dvh;
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--tide-rim);
+    border-radius: 29px;
+    box-shadow: 0 28px 100px var(--tide-shade), inset 0 1px 3px var(--tide-rim);
+    backdrop-filter: blur(var(--tide-blur, 27px));
+    overflow: hidden;
+    font: inherit;
+}
+.coTuneDialog[open] { display: flex; flex-direction: column; }
+.coTuneDialog::backdrop {
+    background: color-mix(in srgb,var(--tide-shade) 72%,black 28%);
+    backdrop-filter: blur(calc(var(--tide-blur, 27px) / 5));
+}
+.coTuneHandle {
+    height: 23px;
+    flex: none;
+    display: grid;
+    place-items: center;
+}
+.coTuneHandle span { width: 36px; height: 4px; border-radius: 2px; background: var(--tide-mute); opacity: .45; }
+.coTuneHead {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 22px 12px;
+    border-bottom: 1px solid var(--tide-line);
+}
+.coTuneHead h2 {
+    margin: 0;
+    font-size: clamp(17px, 4.8vw, 20px);
+    font-weight: 650;
+    letter-spacing: -.025em;
+    line-height: 1.24;
+    min-width: 0;
+}
+.coTuneDialog :is(button, input, select) { font-family: inherit; }
+.coTuneClose {
+    appearance: none;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    margin-inline-start: auto;
+    border: 0;
+    border-radius: 50%;
+    background: var(--tide-hover);
+    color: var(--tide-ink);
+    font-size: 21px;
+    line-height: 1;
+}
+.coTuneBody {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    display: grid;
+    align-content: start;
+    gap: 13px;
+    padding: 11px 22px calc(24px + env(safe-area-inset-bottom));
+}
+.coTunePanel { display: grid; align-content: start; gap: 13px; }
+.coTuneChips { display: flex; flex-wrap: wrap; gap: 8px; }
+.coTuneChip {
+    appearance: none;
+    min-height: 36px;
+    padding: 6px 13px;
+    border: 1px solid var(--tide-line);
+    border-radius: 99px;
+    background: var(--tide-inlay);
+    color: var(--tide-dim);
+    font-size: 13px;
+    font-weight: 540;
+    line-height: 1.35;
+}
+.coTuneChip[aria-pressed="true"] { border-color: var(--tide-accent); background: var(--tide-nav-active); color: var(--tide-accent); font-weight: 620; }
+.coTuneChip:disabled { opacity: .48; }
+.coTuneDialog :is(.coTuneClose,.coTuneChip,.coTuneInput,summary):focus-visible { outline: 2px solid var(--tide-focus); outline-offset: 2px; }
+.coTuneDialog .coSheetCard {
+    min-width: 0;
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    border: 1px solid var(--tide-line);
+    background: var(--tide-inlay);
+    overflow-wrap: anywhere;
+}
+.coTuneDialog .coSheetCard > strong { font-size: 15px; line-height: 1.4; }
+.coTuneHint { font-size: 12.5px; line-height: 1.48; color: var(--tide-dim); }
+.coTuneError { color: var(--tide-stop); margin: 0; font-size: 13px; }
+.coTuneDialog .coRawFold {
+    min-width: 0;
+    line-height: 1.45;
+    font-size: 13px;
+    color: var(--tide-dim);
+}
+.coTuneDialog .coRawFold summary { color: var(--tide-accent); cursor: pointer; font-weight: 610; }
+.coTuneDialog .coRawFold[open] > :not(summary) { margin-block-start: 7px; }
+.coTuneInline { display: flex; align-items: end; gap: 8px; }
+.coTuneField { display: grid; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--tide-dim); }
+.coTuneInline .coTuneField { flex: 1; }
+.coTuneInput {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid var(--tide-line);
+    border-radius: 14px;
+    padding: 8px 11px;
+    background: var(--tide-surface);
+    color: var(--tide-ink);
+    font-size: 16px;
+}
+.coModelTask {
+    display: grid;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: 16px;
+    border: 1px solid var(--tide-line);
+    background: var(--tide-inlay);
+}
+.coPickerTabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.coModelSearch { min-height: 42px; }
+.coModelList { display: grid; gap: 7px; max-height: 46dvh; overflow-y: auto; overscroll-behavior: contain; }
+.coModelRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    min-width: 0;
+    border: 1px solid var(--tide-line);
+    border-radius: 15px;
+    background: var(--tide-inlay);
+}
+.coModelRow.is-selected { border-color: var(--tide-accent); background: var(--tide-nav-active); }
+.coModelPickBtn, .coStarBtn {
+    appearance: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+.coModelPickBtn {
+    align-items: center;
+    gap: 10px;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 32px;
+    text-align: start;
+}
+.coModelPickBtn:disabled { opacity: .58; cursor: default; }
+.coModelMark {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    border-radius: 10px;
+    background: var(--tide-surface);
+    color: var(--tide-accent);
+    font-size: 13px;
+    font-weight: 700;
+}
+.coModelMain { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.coModelTitleRow { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.coModelTitleRow strong { font-size: 14px; min-width: 0; }
+.coModelMain small { font-size: 11.5px; }
+.coModelBadge { color: var(--tide-accent); font-size: 11px; padding: 1px 5px; border-radius: 99px; background: var(--tide-surface); }
+.coModelCheck { margin-inline-start: auto; color: var(--tide-accent); }
+.coStarBtn { min-width: 34px; min-height: 34px; flex: none; color: var(--tide-dim); border-radius: 50%; font-size: 18px; }
+.coStarBtn[aria-pressed="true"] { color: var(--tide-warning, var(--tide-accent)); }
+.coModelRow button:focus-visible { outline: 2px solid var(--tide-accent); outline-offset: 2px; }
+@media (max-width: 640px) {
+    .coTuneDialog { margin: auto auto 0; max-height: 88dvh; border-radius: 27px 27px 0 0; }
+}
+[data-v7-effects="economy"] .coTuneDialog,
+[data-v7-effects="economy"] .coTuneDialog::backdrop { backdrop-filter: none; }

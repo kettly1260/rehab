@@ -1,5 +1,5 @@
 /* --- Tide Shared Settings --- */
-[data-tide-shell] :is(#themeSheet, #voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) .md-modal-card {
+[data-tide-shell] :is(#voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) .md-modal-card {
     --md-sys-on-surface: var(--tide-ink);
     --md-sys-on-surface-variant: var(--tide-dim);
     --md-sys-outline-variant: var(--tide-line);
@@ -27,20 +27,10 @@
     box-shadow: var(--tide-shadow);
     overflow-wrap: anywhere;
 }
-[data-tide-shell] :is(#themeSheet, #voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) .md-modal-head { color: var(--tide-ink); }
-[data-tide-shell] :is(#themeSheet, #voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) :is(button, input:not([type="radio"], [type="checkbox"]), select) { min-block-size: 44px; }
-[data-tide-shell] :is(#themeSheet, #voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) :is(.icon-btn, .md-icon-btn) { min-inline-size: 44px; }
+[data-tide-shell] :is(#voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) .md-modal-head { color: var(--tide-ink); }
+[data-tide-shell] :is(#voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) :is(button, input:not([type="radio"], [type="checkbox"]), select) { min-block-size: 44px; }
+[data-tide-shell] :is(#voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) :is(.icon-btn, .md-icon-btn) { min-inline-size: 44px; }
 
-#themeSheet .theme-preview-box {
-    margin: 8px 16px 4px;
-    padding: 12px;
-    background: var(--tide-inlay);
-    border: 1px solid var(--tide-line);
-    border-radius: 16px;
-}
-#themeSheet .theme-preview-box p { margin: 0 0 8px; color: var(--tide-dim); }
-#themeSheet :is(.theme-swatch, .theme-monet, .color-picker) { width: 44px; height: 44px; }
-#themeSheet .theme-mode-btn[aria-pressed="true"],
 #voiceSettingsSheet .voice-priority-option:has(input:checked) {
     background: var(--tide-nav-active);
     color: var(--tide-nav-active-ink);

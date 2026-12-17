@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 import { normalizeCatalogModel } from '../ai-model-catalog-pure.mjs';
 import { requiredCapabilityState } from '../ai-routing-pure.mjs';
 
@@ -51,7 +52,10 @@ test('manual model metadata normalizes known labels while preserving custom labe
             aiTaskSettings: { render: () => { pickerRefreshes += 1; } }
         }
     };
-    vm.runInNewContext(source, context);
+    vm.runInNewContext(source, context, {
+        filename: fileURLToPath(new URL('../ai-provider-manager.js', import.meta.url)),
+        importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER
+    });
     const manager = context.window.aiProviderManager;
     manager.renderModelsPanel = () => {};
 

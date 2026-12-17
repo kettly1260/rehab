@@ -4,7 +4,12 @@
     const paces = gain => gain ? ['conservative', 'moderate', 'aggressive'] : ['fast', 'moderate', 'slow'];
     const label = (pace, gain) => ({ custom: '自定义', conservative: '精益', moderate: gain ? '稳定' : '中等', aggressive: '进取', fast: '快速', slow: '慢速' })[pace] || '原方案';
     const numeric = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : '';
-    const bodyPane = () => field('Status')?.closest?.('.weightloss-card');
+    const bodyPane = () => field('Status')?.closest?.('[data-tide-goals], .weightloss-card');
+    function refreshBodyPlan(data) {
+        const pane = bodyPane();
+        if (pane?.hasAttribute?.('data-tide-goals')) pane.dataset.tideRefresh = 'true';
+        (data.renderProfilePage || data.renderHistory).call(data);
+    }
     function trainingBudget(source) {
         const min = Number(source?.dailyTrainMin), times = Number(source?.weeklyFreq);
         return {
@@ -42,7 +47,7 @@
             // Profile is lazy-loaded independently of the Records/Diet editors.
             this.db.health.goalType = type;
             this.saveAndBackup();
-            this.renderProfilePage();
+            refreshBodyPlan(this);
         },
 
         editBodyGoal(id, value) {
@@ -126,7 +131,7 @@
                 this.db.health.weightPlan = normalized;
                 this.save();
                 if (statusEl) statusEl.textContent = 'AI 方案已生成，请选择';
-                (this.renderProfilePage || this.renderHistory).call(this);
+                refreshBodyPlan(this);
                 if (budget) budget.owner = bodyPane();
             } catch (e) {
                 const message = window.toast ? toast.sanitize(e) : e.message;
@@ -212,7 +217,7 @@
             this.saveAndBackup();
             const paceLabel = label(pace, isGain);
             alert(`已应用${paceLabel}${isGain ? '增肌' : '减重'}方案：每日 ${p.dailyCal} kcal`);
-            (this.renderProfilePage || this.renderHistory).call(this);
+            refreshBodyPlan(this);
         },
 
         renderWeightLossPlanCard() {
@@ -277,7 +282,7 @@
             });
         },
 
-        renderWeightLossPanel() {
+        bodyPlanFormState() {
             const goalType = this.db.health.goalType || 'loss';
             const isGain = goalType === 'gain';
             const profile = this.db.health?.profile || {};
@@ -295,6 +300,13 @@
             const targetWeight = numeric(draft.targetWeight);
             const days = numeric(draft.desiredDurationDays);
             const cycle = days && cycleFor(this, days, '', currentWeight, targetWeight);
+            return { goalType, isGain, profile, plan, goal, budget, currentWeight, targetWeight, days, cycle,
+                hint: cycleHint(cycle), options: (plan?.cycleMode === 'custom' ? ['custom'] : paces(isGain))
+                    .filter(pace => plan?.[pace]).map(pace => ({ pace, title: label(pace, isGain), item: plan[pace] })) };
+        },
+
+        renderWeightLossPanel() {
+            const { isGain, profile, plan, goal, budget, currentWeight, targetWeight, days, cycle } = this.bodyPlanFormState();
             const esc = this.escapeHtml?.bind(this) || window.renderSafe?.escapeHtml || (() => '');
             const paceLabel = goal ? label(goal.pace, goal.goalType === 'gain') : '';
             return `<div class="md-card weightloss-card ${isGain ? 'goal-gain' : 'goal-loss'}">

@@ -24,7 +24,7 @@ test('settings subpages and nested managers participate in Android back navigati
 
 test('new sheets use direct close callbacks so popstate does not recurse through history', () => {
     const contracts = [
-        ['src/features/profile/theme-sheet.js', 'themeSheet', 'closeInternal'],
+        ['src/features/profile/theme-sheet.js', 'tideAppearanceDialog', 'closeInternal'],
         ['workout-voice.js', 'voiceSettingsSheet', 'closeSettingsInternal'],
         ['workout-voice.js', 'voiceImportDialog', 'closeImportDialogInternal'],
         ['workout-voice.js', 'voiceEngineEditor', 'cancelEngineEditInternal'],
@@ -47,10 +47,12 @@ test('the lazy theme owner registers only its direct rollback for Android Back',
     const bridge = read('theme.js');
     const sheet = read('src/features/profile/theme-sheet.js');
     assert.match(bridge, /await import\(['"]\.\/src\/features\/profile\/theme-sheet\.js['"]\)/);
-    assert.match(sheet, /navStack\?\.open\?\.\(['"]modal['"],\s*['"]themeSheet['"],\s*closeInternal\)/);
-    assert.match(sheet, /const close = \(\) => window\.navStack\?\.requestClose\?\.\(['"]modal['"],\s*['"]themeSheet['"]\) \|\| closeInternal\(\)/);
+    assert.match(sheet, /navStack\?\.open\?\.\(['"]modal['"],\s*['"]tideAppearanceDialog['"],\s*closeInternal\)/);
+    assert.match(sheet, /const close = \(\) => window\.navStack\?\.requestClose\?\.\(['"]modal['"],\s*['"]tideAppearanceDialog['"]\) \|\| closeInternal\(\)/);
     const direct = sheet.match(/const closeInternal = \(\) => \{([\s\S]*?)\r?\n {4}\};/)?.[1];
-    assert.ok(direct?.includes('theme.paint(theme.cfg, true)'));
+    assert.ok(direct?.includes('editor.cancel()'));
+    const editor = read('src/features/profile/tide-appearance.js');
+    assert.match(editor, /function cancel\(\)[\s\S]+?theme\.paint\(theme.cfg, true\)/);
     assert.doesNotMatch(direct, /requestClose|history\./);
 });
 

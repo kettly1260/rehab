@@ -113,7 +113,7 @@ Object.assign(workout, {
         document.getElementById('modeCardioBtn').setAttribute('aria-pressed', String(mode === 'cardio'));
         document.getElementById('modeStrengthLogBtn').setAttribute('aria-pressed', String(mode === 'strengthLog'));
         document.getElementById('strengthCard').classList.toggle('hidden', mode !== 'strength');
-        document.querySelector('.cardio-card').classList.toggle('hidden', mode !== 'cardio');
+        document.getElementById('twCardio').classList.toggle('hidden', mode !== 'cardio');
         document.getElementById('strengthLogCard').classList.toggle('hidden', mode !== 'strengthLog');
         document.getElementById('currentActionList').classList.toggle('hidden', mode !== 'strength');
         document.querySelector('.routine-tool').classList.toggle('hidden', mode !== 'strength');
@@ -855,7 +855,7 @@ Object.assign(workout, {
         if (input) input.value = value ? String(value) : '';
         document.querySelectorAll('[data-rpe]').forEach(btn => {
             btn.classList.toggle('active', String(btn.getAttribute('data-rpe')) === String(value));
-            btn.setAttribute('aria-selected', String(btn.classList.contains('active')));
+            btn.setAttribute('aria-pressed', String(btn.classList.contains('active')));
         });
         if (value) window.haptics?.light?.();
     },
@@ -864,7 +864,7 @@ Object.assign(workout, {
         if (input) input.value = value === '' || value == null ? '' : String(value);
         document.querySelectorAll('[data-rir]').forEach(btn => {
             btn.classList.toggle('active', String(btn.getAttribute('data-rir')) === String(value));
-            btn.setAttribute('aria-selected', String(btn.classList.contains('active')));
+            btn.setAttribute('aria-pressed', String(btn.classList.contains('active')));
         });
         if (value !== '' && value != null) window.haptics?.light?.();
     }

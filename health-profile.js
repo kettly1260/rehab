@@ -16,7 +16,7 @@
         const raw = String(value || '').trim().toLowerCase();
         if (['new', '新增', '本周新增'].includes(raw)) return 'new';
         if (['progressed', 'progress', '进阶', '调整', '加量'].includes(raw)) return 'progressed';
-        if (['dropped', 'drop', 'paused', 'pause', '暂停', '淘汰', '停止'].includes(raw)) return 'dropped';
+        if (['dropped', 'drop', 'paused', 'pause', 'stopped', '暂停', '淘汰', '停止', '停做'].includes(raw)) return 'dropped';
         if (['watch', 'pain', '疼痛', '观察'].includes(raw)) return 'watch';
         return 'continued';
     }
@@ -778,6 +778,10 @@
             const btn = document.getElementById('rehabParseBtn');
             if (!btn) return;
             btn.disabled = !!pending;
+            if (btn.closest?.('[data-tide-rx]')) {
+                btn.textContent = pending ? '解析中…' : '解析为审阅草稿';
+                return;
+            }
             btn.innerHTML = pending
                 ? '<span class="material-symbols-rounded">progress_activity</span>解析中'
                 : '<span class="material-symbols-rounded">auto_awesome</span>让 AI 解析';
@@ -814,8 +818,8 @@
             }));
         },
 
-        buildRehabActionFingerprint(lookbackWeeks = 6, safetyThreshold = 4) {
-            const weeks = this.latestRehabWeekly?.(lookbackWeeks) || [];
+        buildRehabActionFingerprint(lookbackWeeks = 6, safetyThreshold = 4, history = undefined) {
+            const weeks = history === undefined ? (this.latestRehabWeekly?.(lookbackWeeks) || []) : history.slice(0, lookbackWeeks);
             if (!weeks.length) return '';
             const actionMap = new Map();
             weeks.forEach((week, weekIndex) => {
@@ -874,7 +878,7 @@
             return '【历史动作指纹表】\n' + rows.join('\n');
         },
 
-        buildRehabWeeklyPrompt(text = '', weekStart = '', visitDate = '') {
+        buildRehabWeeklyPrompt(text = '', weekStart = '', visitDate = '', history = undefined) {
             const p = this.db?.health?.profile || {};
             const tpl = window.dataAiTemplates;
             const prefResult = tpl?.buildPromptMessages('rehab_weekly_parse', {}, this.db) || {};
@@ -917,8 +921,8 @@
                 profileBlock ? `\n【用户健康档案】\n${profileBlock}` : '',
                 `本周开始：${weekStart || '未知'}`,
                 `复诊日期：${visitDate || '未知'}`,
-                this.buildRehabActionFingerprint(6, 4) || '暂无历史处方',
-                prefs.includeLastRawText ? `上周原始描述（仅供参考）：${String((this.latestRehabWeekly?.(1)?.[0]?.rawText) || '').slice(0, 300)}` : '',
+                this.buildRehabActionFingerprint(6, 4, history) || '暂无历史处方',
+                prefs.includeLastRawText ? `上周原始描述（仅供参考）：${String(((history === undefined ? this.latestRehabWeekly?.(1) : history)?.[0]?.rawText) || '').slice(0, 300)}` : '',
                 `用户本周描述：${text}`
             ].filter(Boolean).join('\n');
         },
@@ -961,7 +965,7 @@
             };
         },
 
-        async parseRehabWeeklyWithAi() {
+        async parseRehabWeeklyWithAi({ inline = false, history = undefined } = {}) {
             if (this._rehabParseOwner) return;
             const input = document.getElementById('rehabPrescriptionText');
             const rawText = String(input?.value || '').trim();
@@ -987,7 +991,7 @@
                     err.code = 'AI_JSON_RUNTIME_UNAVAILABLE';
                     throw err;
                 }
-                const content = this.buildRehabWeeklyPrompt(rawText, weekStart, visitDate);
+                const content = this.buildRehabWeeklyPrompt(rawText, weekStart, visitDate, history);
                 const messages = [
                     { role: 'system', content: '你是康复训练处方结构化助手，只返回严格 JSON。' },
                     { role: 'user', content }
@@ -1012,7 +1016,8 @@
                 if (!parsed) throw new Error('AI 返回不是有效 JSON');
                 const draft = this.normalizeRehabWeeklyPayload(parsed, { weekStart, visitDate, rawText });
                 draft.searchEvidence = window.searchEvidenceUi?.normalizeSources?.(result?.meta?.searchEvidence) || [];
-                const prevWeek = this.latestRehabWeekly?.(1)?.[0];
+                // Inline Tide reviews perform a strict partial merge after extraction.
+                const prevWeek = inline ? undefined : this.latestRehabWeekly?.(1)?.[0];
                 const legacyContinueAllowed = !!draft.legacyContinueAllowed || hasLegacyContinueIntent(rawText);
                 if (prevWeek?.actions?.length && !legacyContinueAllowed) {
                     const mentionedIds = new Set(draft.actions.map(a => a.progressesFrom).filter(Boolean));
@@ -1045,8 +1050,10 @@
                 }
                 if (!draft.actions.length) throw new Error('AI 未解析出可用动作');
                 this._rehabWeeklyDraft = draft;
-                this.renderRehabWeeklyDraft();
-                this.openRehabWeeklyStep('rehabStepDiff');
+                if (!inline) {
+                    this.renderRehabWeeklyDraft();
+                    this.openRehabWeeklyStep('rehabStepDiff');
+                }
                 this.setRehabParseStatus('已解析，请先查看差分，再确认动作。', 'ok');
                 window.haptics?.success?.();
             } catch (e) {
@@ -1077,7 +1084,7 @@
                 if (current()) {
                     this._rehabParseOwner = null;
                     this.setRehabParsePending(false);
-                }
+                } else if (this._rehabParseOwner === owner) this._rehabParseOwner = null;
             }
         },
 
@@ -1154,13 +1161,13 @@
             if (el) el.textContent = String(value);
         },
 
-        collectRehabWeeklyReviewEdits() {
+        collectRehabWeeklyReviewEdits(root = document) {
             const draft = this._rehabWeeklyDraft;
             if (!draft) return null;
-            document.querySelectorAll('[data-rehab-action-index]').forEach(row => {
+            root.querySelectorAll('[data-rehab-action-index]').forEach(row => {
                 const index = Number(row.dataset.rehabActionIndex);
                 const action = draft.actions[index];
-                if (!action) return;
+                if (!action || action.tideInherited || row.dataset.tideProtected === 'true') return;
                 action.status = normalizeRehabStatus(row.querySelector('[data-field="status"]')?.value);
                 action.name = String(row.querySelector('[data-field="name"]')?.value || action.name).trim() || action.name;
                 window.actionTaxonomy?.applyUserBodyParts?.(action, row.querySelector('[data-field="bodyPart"]')?.value || action.bodyPart || inferBodyPart(`${action.name || ''} ${action.rawDescription || ''} ${action.coachNote || ''}`));
@@ -1201,6 +1208,13 @@
         saveRehabWeeklyDraft() {
             const draft = this.collectRehabWeeklyReviewEdits();
             if (!draft || !draft.actions?.length) return;
+            this.persistRehabWeeklyRecord(draft);
+            this.closeRehabWeeklySheet();
+            this.renderHistory?.();
+            window.toast?.show?.('已录入本周康复处方', 'success');
+        },
+
+        persistRehabWeeklyRecord(draft) {
             this.db.health = this.db.health || {};
             this.db.health.rehabWeekly = Array.isArray(this.db.health.rehabWeekly) ? this.db.health.rehabWeekly : [];
             const existing = this.db.health.rehabWeekly.find(item => !item.deleted && item.weekStart === draft.weekStart);
@@ -1209,10 +1223,7 @@
             this.touchRecord(record, ['weekStart', 'visitDate', 'actions', 'therapistAssessment', 'homework', 'rawText']);
             if (!existing) this.db.health.rehabWeekly.unshift(record);
             window.actionIdentity?.ensurePrescriptionActionCatalog?.(this.db);
-            this.saveAndBackup?.() || this.save?.();
-            this.closeRehabWeeklySheet();
-            this.renderHistory?.();
-            window.toast?.show?.('已录入本周康复处方', 'success');
+            return this.saveAndBackup?.() || this.save?.();
         },
 
         closeProfileModal() {

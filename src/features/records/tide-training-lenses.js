@@ -1,0 +1,51 @@
+// Present only real rehabilitation records; the Profile owns all prescription writes.
+import { activeRecordRows, recordsDate, shiftRecordsDay, shortRecordsDate } from './snapshot.js';
+import { escape, empty, section, icon, minutes, pretty } from './tide-journal.js';
+
+const follow = (id, label) => '<button type="button" class="tr-text" data-rc-action="' + id + '">' + label + '</button>';
+const status = action => {
+    if (action.contraindicated === true || ['dropped', 'stopped', 'paused'].includes(action.status)) return '明确停做';
+    return ({ watch: '观察中', new: '新增', continued: '继续执行', progressed: '进阶 / 调剂', active: '有效' })[action.status] || '待核对';
+};
+
+export function rehabSection(data, snapshot, selected) {
+    const weeks = activeRecordRows(data, data.db?.health?.rehabWeekly)
+        .filter(week => recordsDate(week.weekStart || week.date) && (week.weekStart || week.date) <= snapshot.date)
+        .sort((a, b) => String(b.weekStart || b.date).localeCompare(String(a.weekStart || a.date)));
+    const label = week => week.rxVersion || week.prescriptionVersion || week.weekStart || week.date;
+    const wk = weeks.find(row => (row.id || row.weekStart || row.date) === selected) || weeks[0];
+    const tabs = weeks.slice(0, 12).map(row => '<button type="button" data-rc-rehab-week="' + escape(row.id || row.weekStart || row.date) +
+        '" aria-pressed="' + (wk === row) + '">' + escape(label(row)) + ' · ' + shortRecordsDate(row.weekStart || row.date) + '</button>').join('');
+    const actions = wk ? activeRecordRows(data, wk.actions || wk.items) : [];
+    const rows = actions.map(item => '<div class="tr-row"><span><strong>' + escape(item.name || item.actionName || '未命名动作') +
+        '</strong><small>' + escape(item.spec || item.doseText || '') + '</small></span><small class="tr-rx-status">' +
+        status(item) + '</small></div>').join('');
+    const controls = '<div class="tr-actions">' + follow('rx-profile', '管理处方') + follow('health-profile', '健康档案') + '</div>';
+    const info = wk ? '<div class="tr-review"><strong>' + (wk === weeks[0] ? '所选日期最新处方 ' : '历史处方 ') +
+        escape(label(wk)) + '</strong><p>此处只读；请在「我的」核对或修改处方。</p></div>' : empty('所选日期尚无处方记录。');
+    return section('康复周记录与处方', (tabs ? '<div class="tr-weight-ranges" aria-label="处方周次">' + tabs + '</div>' : '') + info + rows + controls);
+}
+
+export function insightsSection(host, data) {
+    const leads = host.prTracker?.topEntries?.(data.db, 8) || [];
+    const records = leads.map(row => '<details class="tr-pr-row"><summary><b>' + escape(row.action) +
+        '</b><span>1RM ' + pretty(row.oneRm, 1) + ' · ' + pretty(row.maxWeight, 1) + ' kg</span></summary>' +
+        (row.history || []).slice(-6).reverse().map(item => '<div class="tr-row"><span>' + escape(item.date) +
+            '</span><small>' + pretty(item.weightKg, 1) + ' kg × ' + pretty(item.repsPerSet) + '</small></div>').join('') + '</details>').join('');
+    const heat = host.volumeHeatmap?.aggregate?.(data, 26);
+    let map = '';
+    if (heat?.start && heat.values) {
+        const base = data.dateKey(heat.start);
+        const max = Math.max(0, ...Object.values(heat.values).map(Number).filter(Number.isFinite));
+        for (let w = 0; w < 26; w++) for (let d = 0; d < 7; d++) {
+            const day = shiftRecordsDay(base, w * 7 + d);
+            const seconds = Number(heat.values[day]) || 0;
+            const level = max && seconds > 0 ? Math.min(4, Math.ceil(4 * seconds / max)) : 0;
+            map += '<button type="button" data-rc-day="' + day + '" data-tr-volume="' + level + '" aria-label="' + day + ' · ' +
+                minutes(seconds) + ' 分钟" title="' + day + ' · ' + minutes(seconds) + ' 分钟"></button>';
+        }
+    }
+    return section('训练洞察', '<h3>PR 排行</h3>' + (records || empty('暂无足够的力量记录。')) +
+        '<h3>训练量热力图 · 最近 26 周</h3>' + (map ? '<div class="tr-volume-map" aria-label="按日训练量">' + map + '</div>' :
+            empty('暂无可显示的训练量。')), '<small>' + icon('show_chart') + '</small>');
+}

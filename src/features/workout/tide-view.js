@@ -1,3 +1,6 @@
+import { renderCardio } from './tide-cardio.js';
+import { filterEquipment, renderHistory } from './tide-context.js';
+
 const views = new WeakMap();
 const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${name}</span>`;
 const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (c) =>
@@ -16,7 +19,7 @@ function template() {
     <div class="tw-ambient" aria-hidden="true"><canvas></canvas></div>
     <div class="tw-hub">
         <div class="tw-hero">
-            <header class="tw-top"><span>训练</span>${action('prepare', '训练准备', 'shield')}</header>
+            <header class="tw-top"><span>训练</span><button type="button" data-tw="prepare"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9.5"/><path d="M8 14q4 5 8 0M8 9h2m4 0h2"/></svg><span>训练准备</span>${icon('expand_more')}</button></header>
             <div class="tw-modes" role="group" aria-label="训练模式"></div>
             <details class="tw-planpick">
                 <summary><h1 id="workoutPageTitle"><span data-tw-text="title">自由训练</span>${icon('expand_more')}</h1></summary>
@@ -28,7 +31,7 @@ function template() {
         <div class="tw-content">
             <section class="tw-queue" aria-label="训练清单">
                 ${action('resume', '继续训练', 'history')}
-                <header class="tw-section-head"><h2 data-tw-text="queueTitle">训练清单</h2><button type="button" data-tw="add" data-v7-workout-editor-toggle>${icon('add')}<span>添加</span></button></header>
+                <header class="tw-section-head"><h2 data-tw-text="queueTitle">训练清单</h2><small hidden>保存门槛 ≥ 20 秒</small><button type="button" data-tw="add" data-v7-workout-editor-toggle>${icon('add')}<span>添加</span></button></header>
                 ${slot('queue')}
                 <details class="tw-manage"><summary>管理清单与手动设置 ${icon('expand_more')}</summary></details>
                 <div class="tw-config"></div>
@@ -38,8 +41,9 @@ function template() {
                 <div class="tw-lib-tabs" role="group" aria-label="库分类">${Object.entries(libraries).map(([key, label]) =>
                     `<button type="button" data-tw-library="${key}" aria-pressed="${key === 'all'}">${label}</button>`).join('')}</div>
                 <label class="tw-search">${icon('search')}<input type="search" placeholder="搜索动作、部位或器械" aria-label="搜索动作、部位或器械"></label>
+                <div class="tw-chips tw-gear" role="group" aria-label="按器械筛选" hidden></div>
                 ${slot('library')}
-                ${action('add', '展开完整动作库', 'chevron_right')}
+                ${action('more', '查看全部动作', 'chevron_right')}
             </section>
             <section class="tw-history" aria-label="训练节奏与历史">
                 <header class="tw-section-head"><h2>训练节奏与历史</h2><div class="tw-log"></div></header>
@@ -81,7 +85,7 @@ export function mountTideWorkout(root, host) {
     const old = {
         timer: select('.timer-panel'), controls: select('.workout-controls'),
         strength: select('#strengthCard'), list: select('#currentActionList'), routine: select('.routine-tool'),
-        cardio: select('.cardio-card'), log: select('#strengthLogCard'),
+        log: select('#strengthLogCard'),
         strengthBtn: select('#modeStrengthBtn'), cardioBtn: select('#modeCardioBtn'), logBtn: select('#modeStrengthLogBtn'),
         play: select('#playBtn'), stop: select('#stopBtn'), prev: select('#prevBtn'), skip: select('.timer-panel .skip-btn'),
         pip: select('#pipBtn'), voice: select('#voiceTtsButton'), wake: select('#wakeLockStatusButton')
@@ -124,7 +128,7 @@ export function mountTideWorkout(root, host) {
     move(part('.tw-log'), old.logBtn);
     part('.tw-manage').before(old.list);
     move(part('.tw-manage'), old.strength, old.routine);
-    move(part('.tw-config'), old.cardio, old.log);
+    move(part('.tw-config'), select('#twCardio'), old.log);
     // Move the real legacy references, do not clone timer, state or form controls.
     const ring = root.ownerDocument.createElement('div');
     ring.className = 'tw-ring';
@@ -219,7 +223,10 @@ export function renderLibrary(view, kindOf) {
         view.catalog = api.buildExerciseCatalog(host.data?.db || {});
     }
     const query = root.querySelector('.tw-search input')?.value || '';
-    if (view.library === 'routine') {
+    const routine = view.library === 'routine';
+    root.querySelector('.tw-gear').hidden = routine;
+    root.querySelector('.tw-library > button').hidden = routine;
+    if (routine) {
         const needle = query.trim().toLowerCase();
         view.routines = (host.data?.db?.routines || []).filter((record) => record && !record.deleted
             && [record.name, ...(record.tags || [])].join(' ').toLowerCase().includes(needle)).slice(0, 4);
@@ -230,37 +237,11 @@ export function renderLibrary(view, kindOf) {
         return;
     }
     const choices = api.searchExerciseCatalog(view.catalog, { sourceFilter: view.library, query });
-    view.choices = choices.filter((it) => view.library !== 'all' || !['daily-plan', 'confirmed-ai', 'routine'].includes(it.kind)).slice(0, 4);
+    view.choices = filterEquipment(view, choices.filter(it => !['daily-plan', 'confirmed-ai', 'routine'].includes(it.kind)));
     fill(view.slot('library'), view.choices.map((item, index) => rowMarkup({
         name: item.name, desc: item.dosage || item.routineName || item.sourceLabel,
         kind: kindOf(item), attributes: item.policy?.blocked ? '' : `data-tw-choice="${index}"`, suffix: '查看并导入 ' + item.name
     })).join('') || '<p class="tw-empty">暂无匹配动作</p>');
-}
-function renderHistory(view) {
-    const d = view.host.data;
-    const history = d?.db?.history || [];
-    const stamp = `${d?.db?.lastModified || 0}:${history.length}`;
-    if (view.historyStamp === stamp) return;
-    view.historyStamp = stamp;
-    const active = history.filter((record) => record && !record.deleted && !record.deletedAt);
-    const today = d?.logicalDateKey?.();
-    const counts = new Map();
-    for (const record of active) {
-        const key = d?.historyDayKey?.(record) || record.dayKey;
-        if (key) counts.set(key, (counts.get(key) || 0) + 1);
-    }
-    const start = new Date(today + 'T00:00:00Z').getTime();
-    const bars = Number.isFinite(start) ? Array.from({ length: 7 }, (_, i) => {
-        const key = new Date(start - (6 - i) * 86400000).toISOString().slice(0, 10);
-        const count = counts.get(key) || 0;
-        return `<span class="${count ? 'is-used' : ''}" role="listitem" aria-label="${key}：${count} 次"><i></i><small>${key.slice(-2)}</small></span>`;
-    }).join('') : '';
-    const recent = active.slice(0, 3);
-    fill(view.slot('history'), (bars ? `<div class="tw-days" role="list" aria-label="近七天训练记录">${bars}</div>` : '') + (recent.map((record) => rowMarkup({
-        name: record.actions?.[0]?.name || '训练记录',
-        kind: record.mode === 'cardio' ? 'cardio' : 'strength',
-        desc: `${d.historyDayKey?.(record) || record.dayKey || ''} · ${Math.round((record.duration || 0) / 60)} 分钟`
-    })).join('') || '<p class="tw-empty">完成训练后，这里会显示最近记录。</p>'));
 }
 
 export function renderHub(view, state, model, kindOf) {
@@ -273,24 +254,26 @@ export function renderHub(view, state, model, kindOf) {
     const rows = activeRows(model, mode, kindOf);
     const pending = rows.filter((item) => !plan || !['done', 'skipped'].includes(item.status));
     const done = plan ? rows.filter((item) => ['done', 'skipped'].includes(item.status)) : [];
-    const title = cardio ? by('#cardioType')?.selectedOptions?.[0]?.textContent?.replace(/\s*\d+(?:\.\d+)?\s*MET.*/, '') || '有氧训练'
+    const title = cardio ? '低冲击有氧训练'
         : logging ? '补录力量训练' : plan ? model.selectedPlanTitle : '自由训练';
     view.text('title', title);
-    const minutes = cardio ? Number(by('#cardioTarget')?.value || 0)
-        : (plan ? model.planMetrics : model.freeMetrics)?.minutes || 0;
-    view.text('duration', minutes ? `${cardio ? '目标' : '预计'} ${minutes} 分钟` : '时长待定');
-    view.text('queueTitle', cardio ? '有氧配置' : logging ? '力量训练补录' : `待完成 · ${pending.length} 项`);
-    const progress = by('[data-tw="progress"] span');
-    write(progress, cardio ? '有氧训练' : plan ? `待完成 ${pending.length} / ${rows.length} 项` : `${pending.length} 项`);
-    const rx = by('[data-tw="rx"]');
-    rx.hidden = !plan && !host.data?.db?.health?.rehabWeekly?.length;
-    write(rx.querySelector('span'), plan?.rxVersion || plan?.prescriptionVersion ? `处方 ${plan.rxVersion || plan.prescriptionVersion}` : '处方');
+    by('.tw-queue .tw-section-head small').hidden = !cardio;
+    if (cardio) renderCardio(view);
+    else {
+        const minutes = (plan ? model.planMetrics : model.freeMetrics)?.minutes || 0;
+        view.text('duration', minutes ? `预计 ${minutes} 分钟` : '时长待定');
+        view.text('queueTitle', logging ? '力量训练补录' : `待完成 · ${pending.length} 项`);
+        write(by('[data-tw="progress"] span'), plan ? `待完成 ${pending.length} / ${rows.length} 项` : `${pending.length} 项`);
+        const rx = by('[data-tw="rx"]');
+        rx.hidden = !plan && !host.data?.db?.health?.rehabWeekly?.length;
+        write(rx.querySelector('span'), plan?.rxVersion || plan?.prescriptionVersion ? `处方 ${plan.rxVersion || plan.prescriptionVersion}` : '处方');
+    }
     let score = Number.NaN;
     try {
         const value = host.data?.recoveryIndex?.(host.data.db);
         if (typeof value === 'number') score = value;
     } catch {}
-    write(by('.tw-top [data-tw="prepare"] span:last-child'), Number.isFinite(score)
+    write(by('.tw-top [data-tw="prepare"] span'), Number.isFinite(score)
         ? `准备 ${Math.round(score)}${Number.isFinite(model.pain) ? ' · 疼痛 ' + model.pain + '/10' : ''}`
         : '训练准备 · 数据不足');
     for (const button of root.querySelectorAll('[data-tw-mode]')) button.setAttribute('aria-pressed', String(button.dataset.twMode === mode));

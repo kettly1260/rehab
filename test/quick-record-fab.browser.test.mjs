@@ -265,13 +265,13 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
             const sheet = document.getElementById('quickRecordSheet');
             const fab = document.getElementById('quickRecordFab');
             const title = document.getElementById('quickRecordSheetTitle')?.textContent?.trim();
-            const items = [...document.querySelectorAll('.quick-record-row')].map(r => ({
+            const items = [...document.querySelectorAll('.tide-quick-option')].map(r => ({
                 action: r.getAttribute('onclick')?.match(/choose\(['"]([^'"]+)['"]\)/)?.[1] || '',
-                icon: r.querySelector('.material-symbols-rounded')?.textContent?.trim() || '',
-                label: r.querySelector('.quick-record-label')?.textContent?.trim() || ''
+                icon: r.querySelector('.tide-quick-emblem [data-tide-icon]')?.getAttribute('data-tide-icon') || '',
+                label: r.querySelector('strong')?.textContent?.trim() || ''
             }));
             return {
-                isOpen: sheet && !sheet.classList.contains('hidden'),
+                isOpen: sheet?.matches(':modal'),
                 ariaExpanded: fab?.getAttribute('aria-expanded'),
                 title,
                 items
@@ -282,10 +282,11 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         assert.equal(sheetState.ariaExpanded, 'true', 'FAB aria-expanded must be true');
         assert.equal(sheetState.title, '快捷记录', 'Sheet title must be 快捷记录');
         assert.deepEqual(sheetState.items, [
-            { action: 'diet', icon: 'restaurant', label: '记饮食' },
-            { action: 'exercise', icon: 'fitness_center', label: '记运动' },
-            { action: 'weight', icon: 'monitor_weight', label: '记体重' }
-        ], 'Sheet rows must match the required 3 items');
+            { action: 'diet', icon: 'meal', label: '记饮食' },
+            { action: 'weight', icon: 'scale', label: '记体重' },
+            { action: 'exercise', icon: 'run', label: '记运动' },
+            { action: 'ask', icon: 'spark', label: '问 AI' }
+        ], 'Visible menu must match the frozen Today menu in order and symbols');
 
         // Screenshot: Quick Record Sheet opened
         await page.screenshot({ path: path.join(evidenceRoot, '02-quick-record-sheet-opened.png'), fullPage: false });
@@ -312,7 +313,7 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         // Re-open and test Cancel button
         await page.click('#quickRecordFab');
         await page.waitForTimeout(200);
-        await page.click('.quick-record-cancel-btn');
+        await page.click('[data-quick-close]');
         await page.waitForTimeout(200);
         const closedByCancel = await page.evaluate(() => {
             const sheet = document.getElementById('quickRecordSheet');
@@ -324,7 +325,7 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         // 4a. Diet modal
         await page.click('#quickRecordFab');
         await page.waitForTimeout(200);
-        await page.click('.quick-record-row[data-q="diet"]');
+        await page.click('.tide-quick-option[data-q="diet"]');
         await page.waitForTimeout(400);
         const dietModalOpen = await page.evaluate(() => {
             const sheet = document.getElementById('quickRecordSheet');
@@ -344,7 +345,7 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         // 4b. Exercise modal
         await page.click('#quickRecordFab');
         await page.waitForTimeout(200);
-        await page.click('.quick-record-row[data-q="cardio"]');
+        await page.click('.tide-quick-option[data-q="cardio"]');
         await page.waitForTimeout(400);
         const exerciseModalOpen = await page.evaluate(() => {
             const sheet = document.getElementById('quickRecordSheet');
@@ -364,7 +365,7 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         // 4c. Weight modal
         await page.click('#quickRecordFab');
         await page.waitForTimeout(200);
-        await page.click('.quick-record-row[data-q="weight"]');
+        await page.click('.tide-quick-option[data-q="weight"]');
         await page.waitForTimeout(400);
         const weightModalOpen = await page.evaluate(() => {
             const sheet = document.getElementById('quickRecordSheet');
@@ -385,7 +386,7 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         // 5a. Record Diet
         await page.click('#quickRecordFab');
         await page.waitForTimeout(200);
-        await page.click('.quick-record-row[data-q="diet"]');
+        await page.click('.tide-quick-option[data-q="diet"]');
         await page.waitForTimeout(400);
         await page.evaluate(() => {
             const nameInput = /** @type {HTMLInputElement|null} */ (document.getElementById('foodName'));
@@ -402,7 +403,7 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         // 5b. Record Exercise
         await page.click('#quickRecordFab');
         await page.waitForTimeout(200);
-        await page.click('.quick-record-row[data-q="cardio"]');
+        await page.click('.tide-quick-option[data-q="cardio"]');
         await page.waitForTimeout(400);
         await page.evaluate(() => {
             const minInput = /** @type {HTMLInputElement|null} */ (document.getElementById('manualExerciseMinutes'));
@@ -417,7 +418,7 @@ test('Bottom navigation, FAB, Quick Record sheet and Homepage hierarchy verifica
         // 5c. Record Weight
         await page.click('#quickRecordFab');
         await page.waitForTimeout(200);
-        await page.click('.quick-record-row[data-q="weight"]');
+        await page.click('.tide-quick-option[data-q="weight"]');
         await page.waitForTimeout(400);
         await page.evaluate(() => {
             const valInput = /** @type {HTMLInputElement|null} */ (document.getElementById('modalWeightValue'));

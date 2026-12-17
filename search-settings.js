@@ -137,18 +137,28 @@
     };
     const manager = {
         panel: 'list',
-        open(trigger) {
+        open(trigger, roomBox) {
             const frame = byId('searchProviderManager');
             if (!frame) return;
-            if (frame.classList.contains('hidden')) this.opener = trigger || document.activeElement;
+            const hidden = frame.classList.contains('hidden');
+            if (roomBox && !hidden) return;
+            this.roomEditor = Boolean(roomBox);
+            if (hidden) this.opener = trigger || document.activeElement;
             frame.classList.remove('hidden');
             frame.setAttribute('aria-hidden', 'false');
-            this.renderList();
+            if (roomBox) this.edit(roomBox.provider || { id: 'search_' + Date.now().toString(36), name: '', type: 'tavily',
+                enabled: true, archived: false, options: { maxResults: 5, timeoutMs: 8000 } }, trigger, !roomBox.provider);
+            else this.renderList();
             focusTitle();
             root.navStack?.open?.('modal', 'searchProviderManager', () => this.close(true));
         },
+        openRoomEditor(provider, trigger) {
+            this.open(trigger, { provider });
+        },
         close(direct = false) {
             if (!direct && root.navStack?.close?.('modal', 'searchProviderManager', () => this.close(true))) return true;
+            const fromRoom = this.roomEditor;
+            this.roomEditor = false;
             byId('searchProviderManager')?.classList.add('hidden');
             byId('searchProviderManager')?.setAttribute('aria-hidden', 'true');
             byId('searchProviderManagerBody')?.replaceChildren();
@@ -156,12 +166,14 @@
             focus(this.opener);
             this.opener = null;
             this.listTrigger = null;
+            if (fromRoom) root.dispatchEvent(new CustomEvent('rehab:search-room-updated'));
             return true;
         },
         back() {
             return this.panel === 'edit' ? this.showList() : this.close();
         },
         showList(direct = false) {
+            if (this.roomEditor) return this.close();
             if (!direct && root.navStack?.requestClose?.('panel', 'searchProviderEditor')) return true;
             this.renderList(true);
             return true;
@@ -226,7 +238,7 @@
         edit(provider, trigger, isNew = false) {
             this.listTrigger = trigger?.dataset.managerReturn;
             this.panel = 'edit';
-            root.navStack?.open?.('panel', 'searchProviderEditor', () => this.showList(true));
+            if (!this.roomEditor) root.navStack?.open?.('panel', 'searchProviderEditor', () => this.showList(true));
             const title = byId('searchProviderManagerTitle');
             if (title) title.textContent = isNew ? '添加搜索服务' : '编辑搜索服务';
             const body = byId('searchProviderManagerBody');
@@ -338,6 +350,8 @@
             node.textContent = enabled ? `食物核实：可用 ${enabled} 个后备服务` : '未配置 · 仅使用本地估算';
         },
         taskSection,
+        taskPolicy: { privacyCopy, sourcePolicyChoices, updateProviderSelection, moveProviderSelection,
+            shouldShowOnboarding, onboardingSeen, markOnboardingSeen },
         _test: { privacyCopy, updateProviderSelection, moveProviderSelection, shouldShowOnboarding }
     };
     root.searchSettings = manager;

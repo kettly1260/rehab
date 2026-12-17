@@ -130,6 +130,7 @@ test('V7 Records default route renders Tide date, trend, rhythm and stable real 
             return {
                 title: document.querySelector('#records .tr-title')?.textContent,
                 dateHeight: box('#records .tr-date')?.height || 0,
+                dateTouchHeight: box('#records .tr-picker input')?.height || 0,
                 dateBottom: box('#records .tr-date')?.bottom || 0,
                 heroY: box('#records .tr-hero')?.y || 0,
                 heroBottom: box('#records .tr-hero')?.bottom || 0,
@@ -141,7 +142,7 @@ test('V7 Records default route renders Tide date, trend, rhythm and stable real 
             };
         });
         assert.equal(green.title, '记录');
-        assert.ok(green.dateHeight >= 44 && green.buttonHeight >= 44 && green.rowHeight >= 44);
+        assert.ok(green.dateHeight >= 38 && green.dateTouchHeight >= 44 && green.buttonHeight >= 44 && green.rowHeight >= 44);
         assert.ok(green.heroY > green.dateBottom && green.heroBottom <= 480);
         assert.ok(green.trendY > green.heroBottom && green.trendHeight >= 72);
         assert.ok(green.overflow <= 1);
@@ -212,21 +213,24 @@ test('Records touch: single Tide subnav, no stashed legacy content, full history
 
                 await tab('weight').tap();
                 await page.waitForURL(/#\/records\/weight$/);
-                const weightCard = await page.locator('#records .weight-trend-card').elementHandle();
+                const weightCard = await page.locator('#records [data-weight-panel="trend"]').elementHandle();
                 assert.ok(weightCard);
-                await page.locator('#records .weight-trend-card h3').tap();
+                await page.locator('#records [data-weight-panel="trend"] h2').tap();
                 assert.equal(await weightCard.evaluate(element => element.isConnected), true);
                 await weightCard.dispose();
-                assert.equal(await page.locator('#records .weight-trend-card, #records .weight-record-card').count(), 2);
+                assert.equal(await page.locator('#records [data-weight-panel]').count(), 2);
+                assert.equal(await page.locator('#records .weight-trend-card, #records .weight-record-card').count(), 0);
 
                 await tab('training').tap();
                 await page.waitForURL(/#\/records\/training$/);
                 await page.locator('#tr-tab-training[aria-selected="true"]').waitFor();
+                await page.locator('#tr-panel[aria-busy="false"] [data-rc-delete-kind="history"]').first().waitFor();
                 assert.equal(await page.locator('#records .tr-main [data-rc-delete-kind="history"]').count(), 6);
                 await page.getByRole('button', { name: /查看全部记录/ }).tap();
                 await page.waitForURL(/#\/records\/calendar$/);
                 await page.locator('#tr-tab-calendar[aria-selected="true"]').waitFor();
-                assert.equal(await page.locator('#records .history-month-group .list-item').count(), 6);
+                await page.locator('#records .tr-day-archive [data-rc-detail]').first().waitFor();
+                assert.equal(await page.locator('#records .tr-day-archive [data-rc-detail]').count(), 6);
 
                 await tab('overview').tap();
                 await page.waitForURL(/#\/records$/);

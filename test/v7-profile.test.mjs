@@ -73,13 +73,13 @@ test('Tide Profile projects original measurements, recorded Rx and prior trainin
 
 test('Profile settings are inert until selected and only the real layout owns the active pane', () => {
     const entry = source('index.html');
-    const profileMarkup = entry.slice(entry.indexOf('id="profile"'), entry.indexOf('</template>', entry.indexOf('id="profileSettingsTemplates"')));
+    const profileMarkup = entry.slice(entry.indexOf('id="profile"'), entry.indexOf('</section>', entry.indexOf('id="profileTideRoot"')));
     assert.match(profileMarkup, /id="profileTideRoot"/);
-    assert.match(profileMarkup, /<template id="profileSettingsTemplates">/);
-    for (const id of ['ai', 'sync', 'experiments']) assert.match(profileMarkup, new RegExp('data-settings="' + id + '"'));
+    assert.doesNotMatch(entry, /<template id="profileSettingsTemplates">/);
+    assert.doesNotMatch(profileMarkup, /data-settings="(?:ai|sync|experiments)"/);
     assert.doesNotMatch(profileMarkup, /id="profileOverview"|id="profileLibraryDeck"|id="profileSettings"/);
     assert.match(entry, /profile: \[[^\]]*'health-profile'/);
-    assert.match(entry, /profile: \['42-health-profile'\]/);
+    assert.match(entry, /profile: \['42-health-profile', '68-tide-profile-components'\]/);
     assert.match(source('routine-library.js'), /rehab:profile-render/);
     assert.doesNotMatch(source('src/features/profile/index.js'), /renderProfileV6Cards|MutationObserver/);
 });

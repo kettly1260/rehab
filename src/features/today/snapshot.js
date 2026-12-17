@@ -1,8 +1,8 @@
 const WEEKDAYS = '日一二三四五六';
-const ORDERS = { 'in-progress': 0, todo: 1, done: 2, skipped: 3 };
+export const ORDERS = { 'in-progress': 0, todo: 1, done: 2, skipped: 3 };
 const MEALS = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐' };
 
-function live(data, list) {
+export function live(data, list) {
     const values = Array.isArray(list) ? list : [];
     return data?.activeRecords ? data.activeRecords(values) : values.filter(item => item && !item.deleted);
 }
@@ -22,7 +22,7 @@ function dayDate(key, fallback) {
     return parts ? new Date(+parts[1], +parts[2] - 1, +parts[3], 12) : new Date(fallback);
 }
 
-function dayKey(date) {
+export function dayKey(date) {
     return [date.getFullYear(), ...[date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0'))].join('-');
 }
 
@@ -44,7 +44,7 @@ function clock(value) {
         : '—';
 }
 
-function taskDuration(task) {
+export function taskDuration(task) {
     if (task.invalidSpec) return 0;
     const seconds = positive(task.estimatedDurationSec ?? task.durationSec);
     if (seconds) return seconds;
@@ -81,9 +81,20 @@ function taskEmblem(task) {
     const name = String(task.name || '');
     if (/臀桥/.test(name)) return ['bridge', 'blue'];
     if (/蹲/.test(name)) return ['squat', 'blue'];
+    if (/股四头.*等长/.test(name)) return ['leg', 'blue'];
     if (/抬高|抬腿|股四头/.test(name)) return ['leg', 'teal'];
     if (/走|跑|有氧|单车/.test(name)) return ['run', 'cardio'];
+    if (task.category === 'warmup') return ['run', 'teal'];
+    if (/提踵/.test(name)) return ['stretch', 'teal'];
     return ['stretch', task.category === 'main' ? 'blue' : 'teal'];
+}
+
+export function summarizeTask(task, pending) {
+    const [symbol, shade] = taskEmblem(task);
+    return {
+        id: task.id, name: task.name || '训练动作', dose: taskDose(task), status: task.status,
+        current: task === pending, symbol, shade, minutes: Math.ceil(taskDuration(task) / 60)
+    };
 }
 
 function rate(data, plans) {
@@ -171,21 +182,19 @@ export function todaySnapshot(data, services, now = new Date()) {
     const protein = Math.round(food.reduce((sum, row) => sum + positive(row.pro), 0));
     const budget = Math.round(positive(health.dietGoal?.dailyCal));
     const recovery = nullableScore(data.recoveryIndex?.(db) ?? services.planAnalytics?.recoveryIndex?.(db), 100);
-    let lastPain = null;
-    let lastPainTime = -1;
-    let feedbackTask = null;
+    let lastPain = null, lastPainTime = -1, painPart;
+    const recordPain = (feedback, stamp) => {
+        const pain = nullableScore(feedback?.painScore, 10);
+        if (pain != null && stamp >= lastPainTime) {
+            lastPain = pain;
+            lastPainTime = stamp;
+            painPart = feedback.painPart;
+        }
+    };
     for (const plan of plans) for (const item of live(data, plan.items)) {
-        if (item.status !== 'done') continue;
-        const stamp = timeValue(item.feedback?.doneAt ?? item.updatedAt);
-        if (!feedbackTask || stamp >= feedbackTask.stamp) feedbackTask = { planId: plan.id, taskId: item.id, stamp };
-        const pain = nullableScore(item.feedback?.painScore, 10);
-        if (pain != null && stamp >= lastPainTime) { lastPain = pain; lastPainTime = stamp; }
+        if (item.status === 'done') recordPain(item.feedback, timeValue(item.feedback?.doneAt ?? item.updatedAt));
     }
-    for (const entry of histories) {
-        const stamp = timeValue(entry.endedAt || entry.ts || entry.date);
-        const pain = nullableScore(entry.discomfort?.painScore, 10);
-        if (pain != null && stamp >= lastPainTime) { lastPain = pain; lastPainTime = stamp; }
-    }
+    for (const entry of histories) recordPain(entry.discomfort, timeValue(entry.endedAt || entry.ts || entry.date));
     const hours = now.getHours();
     const greeting = hours < 6 ? '凌晨好' : hours < 12 ? '早上好' : hours < 18 ? '下午好' : '晚上好';
     const days = Array.from({ length: 7 }, (_, i) => {
@@ -199,7 +208,7 @@ export function todaySnapshot(data, services, now = new Date()) {
         date: (date.getMonth() + 1) + '月' + date.getDate() + '日 周' + WEEKDAYS[date.getDay()],
         defaultOverview: activeLossGoal(health.dietGoal) ? 'status' : 'recovery',
         intake, protein, budget, hasFood: food.length > 0, weight: weight?.weight ?? null, recovery,
-        streak: Number(data.computeStreakDays?.() || 0), pain: lastPain, feedbackTask,
+        streak: Number(data.computeStreakDays?.() || 0), pain: lastPain, painPart,
         allProgress: rate(data, plans),
         plans: plans.map(plan => ({ id: plan.id, title: plan.title || data.planTypeMeta?.(plan.type)?.label || '训练计划' })),
         selectedId: selected?.id ?? null,
@@ -209,13 +218,7 @@ export function todaySnapshot(data, services, now = new Date()) {
         remaining: remaining.length,
         minutes: duration ? Math.ceil(duration / 60) : 0,
         nextId: pending?.id ?? null,
-        rows: items.slice(0, 3).map(task => {
-            const [symbol, shade] = taskEmblem(task);
-            return {
-                id: task.id, name: task.name || '训练动作', dose: taskDose(task), status: task.status,
-                current: task === pending, symbol, shade, minutes: Math.ceil(taskDuration(task) / 60)
-            };
-        }),
+        rows: items.slice(0, 3).map(task => summarizeTask(task, pending)),
         days,
         logs: buildTimeline(data, { key, foods: food, exercises, histories, weight, plans }),
         active: Boolean(services.workout?.isPlaying || services.cardio?.isRunning || services.trainingRuntime?.hasActiveSession?.())

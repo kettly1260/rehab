@@ -172,8 +172,9 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
         await page.waitForTimeout(350);
 
         await page.evaluate(() => window.data.openAdviceModelPicker());
-        await page.waitForSelector('#aiModelPickerSheet:not(.hidden)');
+        await page.waitForSelector('#tideCoachModels[open]');
         await page.evaluate(() => window.data.closeAdviceModelPicker());
+        await page.waitForFunction(() => !window.navStack?._suppress);
 
         assert.equal(await page.locator('#ai-coach .tc-bar > strong').textContent(), 'AI 教练');
         assert.equal(await page.locator('#ai-coach .v7-coach-advanced-tools').count(), 0);
@@ -363,20 +364,19 @@ test('V7 Coach stays idle and opens one reasoning picker per touch or keyboard a
         }));
         assert.equal(idleWrites, 0);
         await page.locator('#ai-coach .tc-bar [data-tc-action="context"]').tap();
-        await page.locator('.advice-context-mode-row [onclick*="light"]').tap();
+        await page.locator('.coCtxMode [data-ctx-value="light"]').tap();
         await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '轻量', badgeSelector);
-        await page.locator('.advice-context-mode-row [onclick*="auto"]').tap();
-        await page.locator('.advice-context-toggles [onclick*="diet"]').tap();
+        await page.locator('.coCtxMode [data-ctx-value="auto"]').tap();
+        await page.locator('.coCtxDimensions [data-ctx-value="diet"]').tap();
         await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '3/4', badgeSelector);
         await page.locator('#tc-context-drawer [aria-label="关闭分析依据"]').tap();
         await page.locator('#tc-context-drawer').waitFor({ state: 'hidden' });
         await page.waitForFunction(() => !window.navStack?._suppress);
 
-        const sheet = page.locator('#aiModelPickerSheet');
+        const sheet = page.locator('#tideCoachReasoning');
         const reasoning = page.locator('#ai-coach .v7-coach-reasoning-entry');
-        const close = sheet.locator('[data-modal-close]');
+        const close = sheet.getByRole('button', { name: '关闭', exact: true });
         const baseline = await page.evaluate(() => window.__coachUiProbe.listeners.size);
-        let opened = 0;
         for (const [width, height] of [[390, 844], [820, 1180], [1180, 820]]) {
             await page.setViewportSize({ width, height });
             for (const input of ['touch', 'keyboard']) {
@@ -389,8 +389,8 @@ test('V7 Coach stays idle and opens one reasoning picker per touch or keyboard a
                     listeners: window.__coachUiProbe.listeners.size,
                     sends: window.__coachUiProbe.sends,
                     refreshes: window.__coachUiProbe.refreshes,
-                    focused: document.activeElement?.matches('#aiModelPickerSheet [data-modal-close]')
-                })), { opens: ++opened, listeners: baseline + 2, sends: 0, refreshes: 0, focused: true }, label);
+                    focused: document.activeElement?.matches('#tideCoachReasoning .coTuneClose')
+                })), { opens: 0, listeners: baseline + 1, sends: 0, refreshes: 0, focused: true }, label);
                 if (input === 'touch') await close.tap();
                 else await close.press('Escape');
                 await sheet.waitFor({ state: 'hidden' });
@@ -439,12 +439,15 @@ test('V7 Coach stays idle and opens one reasoning picker per touch or keyboard a
                 return { currentModelId: 'test-reasoning', currentModelName: '测试模型' };
             };
         });
+        const modelSheet = page.locator('#tideCoachModels');
         await page.locator('#ai-coach .v7-coach-model-entry').tap();
-        await sheet.locator('.advice-model-picker-content [data-acp-live-bar]').waitFor();
+        await modelSheet.locator('[data-acp-live-bar]').waitFor();
+        assert.equal(await page.evaluate(() => window.__coachUiProbe.refreshes), 1, 'opening either selector does not query ACP');
+        await modelSheet.locator('[data-acp-live-bar]').getByRole('button', { name: '刷新', exact: true }).tap();
         await page.waitForFunction(() => window.__coachUiProbe.refreshes === 2);
-        await sheet.getByText('已实时同步远端状态').waitFor();
-        await close.tap();
-        await sheet.waitFor({ state: 'hidden' });
+        await modelSheet.getByText('已实时同步远端状态').waitFor();
+        await modelSheet.getByRole('button', { name: '关闭', exact: true }).tap();
+        await modelSheet.waitFor({ state: 'hidden' });
 
         const prompt = page.locator('#advicePrompt');
         await prompt.fill('肩部恢复情况');

@@ -43,9 +43,12 @@ test('Coach supplier shortcut uses the actual Profile detail and single producti
         await page.getByRole('button', { name: '更多操作', exact: true }).tap();
         await page.locator('#tc-more').getByRole('button', { name: '供应商设置', exact: true }).tap();
         const profile = page.locator('#profileTideRoot');
-        await profile.getByRole('heading', { name: '供应商与模型缓存', exact: true }).first().waitFor();
+        await profile.getByRole('heading', { name: 'AI 供应商与模型', exact: true }).first().waitFor();
         assert.equal(new URL(page.url()).hash, '#/profile/ai');
-        const trigger = profile.getByRole('button', { name: '打开供应商管理', exact: true });
+        const room = profile.locator('[data-tide-provider-room]');
+        await room.waitFor();
+        assert.equal(await profile.locator('[data-profile-launcher="ai-providers"]').count(), 0);
+        const trigger = room.locator('#pfAddProviderBtn');
         await trigger.tap();
         const manager = page.locator('#aiProviderManager');
         await manager.waitFor({ state: 'visible' });
@@ -54,7 +57,7 @@ test('Coach supplier shortcut uses the actual Profile detail and single producti
         await page.goBack();
         await manager.waitFor({ state: 'hidden' });
         await trigger.waitFor({ state: 'visible' });
-        await page.waitForFunction(() => document.activeElement?.textContent?.includes('打开供应商管理'));
+        await page.waitForFunction(() => document.activeElement?.id === 'pfAddProviderBtn');
         assert.equal(new URL(page.url()).hash, '#/profile/ai');
         assert.deepEqual(external, []);
         assert.deepEqual(errors, []);

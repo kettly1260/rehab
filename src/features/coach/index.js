@@ -10,6 +10,24 @@ const COACH_SURFACE_SELECTORS = [
     '.advice-empty'
 ].join(',');
 const tideLayouts = new WeakMap();
+const tideReasoning = new WeakMap();
+
+function requestCoachSheet(trigger, data, host, models = false) {
+    const root = trigger.closest('#ai-coach');
+    const lifecycle = tideReasoning.get(root);
+    if (!lifecycle || lifecycle.loading || host.navStack?._suppress) return;
+    lifecycle.loading = true;
+    const lazy = models ? import('./tide-model-picker.js').then(m => m.openTideModels)
+        : import('./tide-reasoning.js').then(m => m.openTideReasoning);
+    Promise.all([host.loadAppCss?.('67-tide-coach-settings'), lazy])
+        .then(([, open]) => {
+            if (!lifecycle.scope.disposed) lifecycle.close = open(root, data, trigger);
+        })
+        .catch(() => {
+            if (!lifecycle.scope.disposed) host.toast?.show?.('教练设置未能加载，请重试。', 'error');
+        })
+        .finally(() => { lifecycle.loading = false; });
+}
 
 function syncCoachModelEntry(modelEntry, doc, data, host) {
     if (!modelEntry || typeof doc?.createElement !== 'function') return;
@@ -111,7 +129,7 @@ function syncCoachReasoningChip(reasoningBtn, doc, data, host) {
     reasoningBtn.setAttribute('aria-label', `思考强度：${visual.label}`);
     reasoningBtn.setAttribute('title', `思考强度：${visual.label}`);
     reasoningBtn.setAttribute('aria-haspopup', 'dialog');
-    reasoningBtn.setAttribute('aria-controls', 'aiModelPickerSheet');
+    reasoningBtn.setAttribute('aria-controls', 'tideCoachReasoning');
     // The composer button can be moved here from the legacy template.
     reasoningBtn.removeAttribute('onclick');
 
@@ -119,10 +137,7 @@ function syncCoachReasoningChip(reasoningBtn, doc, data, host) {
         reasoningBtn.__hasReasoningClick = true;
         reasoningBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            const fn = host?.advicePanel?.openAdviceReasoningPicker || data?.openAdviceReasoningPicker;
-            if (typeof fn === 'function') {
-                fn.call(data || host?.advicePanel, reasoningBtn);
-            }
+            requestCoachSheet(reasoningBtn, data, host);
         });
     }
 
@@ -154,8 +169,8 @@ function ensureCoachControls(root, data, tools) {
         modelEntry.type = 'button';
         modelEntry.className = 'v7-coach-model-entry';
         modelEntry.setAttribute('aria-haspopup', 'dialog');
-        modelEntry.setAttribute('aria-controls', 'aiModelPickerSheet');
-        modelEntry.addEventListener('click', () => data?.openAdviceModelPicker?.());
+        modelEntry.setAttribute('aria-controls', 'tideCoachModels');
+        modelEntry.addEventListener('click', () => requestCoachSheet(modelEntry, data, host, true));
         capsule.append(modelEntry);
     }
     syncCoachModelEntry(modelEntry, doc, data, host);
@@ -258,6 +273,14 @@ function enhanceCoach(root, data) {
         toggle.setAttribute('aria-expanded', 'false');
         toggle.textContent = '⋯';
         head.append(toggle);
+        if (bubble.matches('.assistant[data-advice-id]')) {
+            const evidence = root.ownerDocument.createElement('button');
+            evidence.type = 'button';
+            evidence.className = 'coHistoryChip';
+            evidence.dataset.tcAction = 'message-evidence';
+            evidence.textContent = '查看回答详情与快照依据';
+            actions.prepend(evidence);
+        }
     });
     ensureCoachPlusMenu(root, data);
 }
@@ -328,6 +351,22 @@ export const coachFeature = Object.freeze({
         if (!root) throw new Error('V7 Coach root missing');
         const host = context.document?.defaultView || globalThis;
         const data = context.legacy?.getData?.() || host.data;
+        const reasoning = { scope, close: () => {}, loading: false };
+        tideReasoning.set(root, reasoning);
+        scope.add(() => { reasoning.close?.(); tideReasoning.delete(root); });
+        const openModel = () => {
+            const active = root.ownerDocument.activeElement;
+            const target = root.contains(active) ? active : root.querySelector('.v7-coach-model-entry');
+            if (!root.classList.contains('active') || !target) return false;
+            requestCoachSheet(target, data, host, true);
+            return true;
+        };
+        if (data) {
+            data._tideShowModels = openModel;
+            scope.add(() => {
+                if (data._tideShowModels === openModel) delete data._tideShowModels;
+            });
+        }
 
         root.classList.add('v7-page-shell', 'v7-page-mounted');
         root.dataset.v7Feature = 'ai-coach';

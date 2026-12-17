@@ -71,7 +71,6 @@
             document.getElementById('voiceImportDialog'),
             document.getElementById('voiceEngineDialog'),
             document.getElementById('profileModal'),
-            document.getElementById('themeSheet'),
             document.getElementById('voiceSettingsSheet'),
             document.querySelector('.md-modal[data-rl-modal="1"]'),
             document.querySelector('.md-modal:not(.hidden)[role="dialog"]'),

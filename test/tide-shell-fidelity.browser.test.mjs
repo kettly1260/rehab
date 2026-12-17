@@ -51,7 +51,10 @@ async function serve() {
 
 /**
  * @typedef {typeof window & {
- *   rehabV7?: { lifecycle?: { activeId?: string } },
+ *   rehabV7?: { lifecycle?: { snapshot: () => {
+ *     activeId: string, generation: number,
+ *     features: Record<string, { mounted: boolean, generation: number }>
+ *   } } },
  *   __tideFirstPaint?: { stop: () => { samples: number, maxOverflow: number } },
  *   __tideAdder?: { count: number, sameTrigger: boolean, handled: boolean }
  * }} ShellTestWindow
@@ -60,7 +63,11 @@ async function serve() {
 async function waitForRoute(page, route) {
     await page.waitForFunction((name) => {
         const host = /** @type {ShellTestWindow} */ (window);
-        return host.rehabV7?.lifecycle?.activeId === name && document.getElementById(name)?.classList.contains('active');
+        // activeId is assigned before the asynchronous mount; navigation updates on feature:mounted.
+        const state = host.rehabV7?.lifecycle?.snapshot();
+        const feature = state?.features[name];
+        return state && state.activeId === name && feature?.mounted && feature.generation === state.generation &&
+            document.getElementById(name)?.classList.contains('active');
     }, route, { timeout: 25000 });
 }
 
@@ -182,7 +189,8 @@ async function verifyShellInteraction(page, width) {
     await fab.tap();
     await sheet.waitFor({ state: 'visible' });
     assert.equal(await fab.getAttribute('aria-expanded'), 'true');
-    await page.waitForFunction(() => document.body.classList.contains('v7-secondary-open'));
+    assert.equal(await sheet.evaluate(el => el.matches(':modal')), true);
+    assert.equal(await page.locator('#today').evaluate(el => getComputedStyle(el).overflowY), 'hidden');
     assert.equal(await page.evaluate(() => document.activeElement?.closest('#quickRecordSheet')?.id), 'quickRecordSheet');
     await page.keyboard.press('Escape');
     await sheet.waitFor({ state: 'hidden' });
@@ -248,8 +256,8 @@ async function verifyShellInteraction(page, width) {
         await fab.focus();
         await page.keyboard.press('Enter');
         await sheet.waitFor({ state: 'visible' });
-        await page.waitForFunction(() => document.body.classList.contains('v7-secondary-open'));
-        await sheet.locator('.quick-record-close-icon').tap();
+        assert.equal(await sheet.evaluate(el => el.matches(':modal')), true);
+        await sheet.locator('[data-quick-close]').tap();
         await sheet.waitFor({ state: 'hidden' });
         await waitForFabFocus(page, 'Enter–tap quick record');
 
@@ -261,9 +269,9 @@ async function verifyShellInteraction(page, width) {
         await waitForRoute(page, 'today');
         await fab.tap();
         await sheet.waitFor({ state: 'visible' });
-        await page.waitForFunction(() => document.body.classList.contains('v7-secondary-open'));
+        assert.equal(await sheet.evaluate(el => el.matches(':modal')), true);
         const focus = await page.evaluate(async () => {
-            const button = /** @type {HTMLButtonElement|null} */ (document.querySelector('#quickRecordSheet .quick-record-close-icon'));
+            const button = /** @type {HTMLButtonElement|null} */ (document.querySelector('#quickRecordSheet [data-quick-close]'));
             const next = [...document.querySelectorAll('#today button')].find((node) =>
                 !node.closest('[hidden], [inert], [aria-hidden="true"]') &&
                 node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden'
@@ -328,14 +336,17 @@ async function verifyOldBlue(browser, origin) {
             { mode: 'blue', seed: '#0061a4', colorMode: 'dark' });
         assert.equal(await page.evaluate(() => document.documentElement.dataset.tidePreset), 'legacy');
         await page.locator('.tide-chrome__appearance').tap();
-        const theme = page.locator('#themeSheet');
+        const theme = page.locator('#tideAppearanceDialog[open]');
         await theme.waitFor({ state: 'visible' });
-        assert.equal(await theme.locator('.theme-swatch[data-theme="blue"]').getAttribute('aria-pressed'), 'true');
-        await theme.locator('.theme-swatch[data-theme="tide"]').tap();
-        await page.waitForFunction(() => !document.documentElement.dataset.tidePreset &&
+        assert.equal(await theme.locator('#pfThemePreset_ocean').getAttribute('aria-pressed'), 'true');
+        await theme.locator('#pfThemePreset_sage').tap();
+        await page.waitForFunction(() => document.documentElement.dataset.tidePreset === 'sage' &&
             getComputedStyle(document.documentElement).getPropertyValue('--tide-nav-bg').trim() === '#2c2c24ed');
         assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('rehab_pro_theme_cfg') || '{}')),
-            { mode: 'tide', seed: '#43674d', colorMode: 'dark' });
+            { mode: 'blue', seed: '#0061a4', colorMode: 'dark' });
+        await theme.locator('#pfThemeSaveBtn').tap();
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('rehab_pro_theme_cfg') || '{}'));
+        assert.deepEqual([saved.mode, saved.seed, saved.colorMode, saved.tide.id], ['tide', '#43674d', 'dark', 'sage']);
         assert.deepEqual(errors, []);
     } finally {
         await context.close();

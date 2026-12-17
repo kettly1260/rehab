@@ -1,0 +1,51 @@
+/* --- Tide Workout Sheet --- */
+.tide-training-sheet {
+    box-sizing: border-box;
+    position: fixed;
+    inset: var(--training-vv-top, 0px) 0 calc(100dvh - var(--training-vvh, 100dvh) - var(--training-vv-top, 0px));
+    width: min(460px, 100%);
+    max-width: 100%;
+    max-height: min(90dvh, var(--training-vvh, 100dvh));
+    margin: auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--tide-rim);
+    border-radius: 29px;
+    background: var(--tide-sheet);
+    backdrop-filter: blur(var(--tide-blur));
+    box-shadow: 0 28px 100px var(--tide-shade), inset 0 1px 3px var(--tide-rim);
+    color: var(--tide-ink);
+    font: 15px/1.55 Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+.tide-training-sheet[open] { display: flex; flex-direction: column; }
+.tide-training-sheet::backdrop {
+    background: color-mix(in srgb, var(--tide-shade) 72%, black 28%);
+    backdrop-filter: blur(calc(var(--tide-blur) / 5));
+}
+.tide-training-sheet > :is(header, footer, .td-grip) { flex: none; }
+.td-grip { height: 23px; display: grid; place-items: center; }
+.td-grip span { width: 36px; height: 4px; border-radius: 2px; background: var(--tide-mute); opacity: .45; }
+.tide-training-sheet > header { display: flex; align-items: center; gap: 10px; padding: 0 22px 12px; border-bottom: 1px solid var(--tide-line); }
+.tide-training-sheet h2 { margin: 0; font-size: 19px; font-weight: 650; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tide-training-sheet .td-close {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    margin-inline-start: auto;
+    border: 0;
+    border-radius: 50%;
+    background: var(--tide-hover);
+    color: var(--tide-ink);
+    font: 23px/1 system-ui;
+    cursor: pointer;
+}
+.td-content { overflow: auto; overscroll-behavior: contain; min-height: 0; padding: 11px 22px 13px; }
+.tide-training-sheet > footer { padding: 8px 22px calc(24px + env(safe-area-inset-bottom)); }
+.tide-training-sheet :focus-visible, .td-form :focus-visible { outline: 2px solid var(--tide-focus); outline-offset: 2px; }
+@media (max-width: 640px) {
+    .tide-training-sheet { margin: auto auto 0; border-radius: 27px 27px 0 0; max-height: min(88dvh, var(--training-vvh, 100dvh)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .tide-training-sheet::backdrop { animation: td-scrim .24s ease both; }
+    @keyframes td-scrim { from { opacity: 0; } }
+}

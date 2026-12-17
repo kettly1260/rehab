@@ -80,7 +80,10 @@ async function seed(page) {
         health.exerciseLogs = [
             { id: 'tide-qa-ex', date: previous, type: 'walk', minutes: 27, note: '历史步行', calories: 101, updatedAt: 6 }
         ];
-        health.dietGoal = { goalType: 'loss', dailyCal: 1800 };
+        health.dietGoal = { goalType: 'loss', dailyCal: 1800, targetWeight: 68 };
+        data.db.dailyPlans = [{ id: 'records-qa-plan', date, items: [
+            { id: 'records-qa-item', name: '体感记录', feedback: { painScore: 0, rpe: 3, submittedAt: 7 } }
+        ] }];
         health.reports = [];
         data.db.history = [{
             id: 'tide-qa-h', dayKey: date, date: date + ' 09:30',
@@ -108,7 +111,7 @@ async function touchNav(page, key) {
     await page.waitForFunction(view => document.getElementById('tr-tab-' + view)?.getAttribute('aria-selected') === 'true', key);
 }
 
-const viewports = [[390, 844], [820, 1180], [1180, 820]];
+const viewports = [[390, 844], [531, 1213], [820, 1180], [1180, 820]];
 for (const [width, height] of viewports) {
     test('Tide Records touch ' + width + '×' + height + ', one current view and real data', { timeout: 60000 }, async () => {
         await mkdir(evidence, { recursive: true });
@@ -139,7 +142,17 @@ for (const [width, height] of viewports) {
             });
             assert.ok(geometry.overflow <= 1, 'document should not overflow horizontally');
             assert.ok(geometry.heroY < 480, 'compact first screen, actual: ' + geometry.heroY);
-            if (width >= 900) {
+            const rows = await page.locator('.tr-hero .tr-quick').evaluateAll(nodes => nodes.map(node => ({
+                top: node.getBoundingClientRect().top, flow: getComputedStyle(node).flexDirection,
+                height: node.getBoundingClientRect().height, overflow: node.scrollWidth - node.clientWidth
+            })));
+            assert.equal(rows.length, 4);
+            assert.ok(rows.every(row => row.top === rows[0].top && row.height >= 44 && row.overflow <= 1));
+            if (width <= 640) assert.ok(rows.every(row => row.flow === 'column'));
+            assert.equal(await page.locator('#records .tr-card').count(), 1);
+            assert.equal(await page.locator('.tr-rhythm button').count(), 14);
+            assert.equal(await page.locator('.tr-metric strong').innerText(), '70.70');
+            if (width >= 861) {
                 assert.ok(Math.abs(geometry.main - geometry.side) <= 2);
                 assert.ok(geometry.sideX > geometry.mainX + 100);
             } else {
@@ -148,6 +161,13 @@ for (const [width, height] of viewports) {
             const filename = width + 'x' + height;
             await page.screenshot({ path: path.join(evidence, 'overview-' + filename + '.png') });
 
+            await page.locator('[data-rc-metric="pain"]').tap();
+            await hasText(page.locator('.tr-readout strong'), '0 /10');
+            await page.locator('[data-rc-metric="rpe"]').tap();
+            await hasText(page.locator('.tr-readout strong'), '3 /5');
+            await page.locator('[data-rc-metric="weight"]').tap();
+            await page.locator('[data-rc-pick]').selectOption(previous);
+            await hasText(page.locator('.tr-readout strong'), '71.20 kg');
             await page.getByRole('button', { name: '前一天' }).tap();
             await hasText(hero(page), '340 kcal');
             assert.equal(await dateInput(page).inputValue(), previous);
@@ -155,8 +175,8 @@ for (const [width, height] of viewports) {
             await hasText(page.locator('.tr-main'), '昨天测试餐');
             assert.equal(await page.getByText('今日测试餐', { exact: true }).count(), 0);
             assert.match(page.url(), /#\/records\/diet$/);
+            await page.screenshot({ path: path.join(evidence, 'diet-' + filename + '.png') });
             if (width === 390) {
-                await page.screenshot({ path: path.join(evidence, 'diet-' + filename + '.png') });
                 await page.evaluate(() => history.back());
                 await page.locator('#tr-tab-overview[aria-selected="true"]').waitFor();
                 await page.waitForURL(/#\/records$/);
@@ -164,11 +184,14 @@ for (const [width, height] of viewports) {
             }
             await touchNav(page, 'training');
             await hasText(page.locator('.tr-main'), '历史步行');
+            await page.screenshot({ path: path.join(evidence, 'training-' + filename + '.png') });
             await touchNav(page, 'calendar');
-            assert.equal(await page.locator('#recordsTideRoot .calendar-card').count(), 1);
-            await hasText(page.locator('#recordsTideRoot .day-detail-card'), previous);
+            await page.locator('#recordsTideRoot .tr-calendar').waitFor();
+            assert.equal(await page.locator('#recordsTideRoot .tr-calendar').count(), 1);
+            await hasText(page.locator('#recordsTideRoot .tr-day-archive'), previous);
+            await page.screenshot({ path: path.join(evidence, 'calendar-' + filename + '.png') });
             await dateInput(page).fill(date);
-            await hasText(page.locator('#recordsTideRoot .day-detail-card'), date);
+            await hasText(page.locator('#recordsTideRoot .tr-day-archive'), date);
 
             await touchNav(page, 'weight');
             await hasText(hero(page), '70.70');
@@ -176,6 +199,7 @@ for (const [width, height] of viewports) {
             await page.waitForFunction(() => document.getElementById('weightTrendChartWrap')?._b === true);
             assert.ok(await trendWrap.locator('path').count() > 0);
             assert.equal(await trendWrap.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
+            await page.screenshot({ path: path.join(evidence, 'weight-' + filename + '.png') });
             const still = await page.evaluate(async () => {
                 const before = document.getElementById('weightTrendChartWrap');
                 const render = window.data.renderWeightTrendCard;
@@ -191,23 +215,25 @@ for (const [width, height] of viewports) {
 
             const reportBtn = page.locator('.tr-header [data-rc-action="report"]');
             await reportBtn.tap();
-            const sheet = page.locator('#weightReportSheet');
+            const sheet = page.getByRole('region', { name: '阶段报告' });
             await sheet.waitFor({ state: 'visible' });
+            await page.screenshot({ path: path.join(evidence, 'report-' + filename + '.png') });
             await page.getByRole('button', { name: '月报', exact: true }).tap();
-            assert.equal(await page.locator('#weightReportPeriodInput').getAttribute('type'), 'month');
+            assert.equal(await page.locator('#tideReportPeriodInput').getAttribute('type'), 'month');
             if (width === 390) {
                 await sheet.getByRole('button', { name: '生成离线复盘' }).tap();
-                await sheet.locator('.weight-report-current').waitFor({ state: 'visible' });
-                assert.match(await sheet.locator('.weight-report-current').innerText(), /离线规则/);
+                await sheet.locator('.tr-report-current').waitFor({ state: 'visible' });
+                assert.match(await sheet.locator('.tr-report-current').innerText(), /离线规则/);
             }
-            await sheet.getByRole('button', { name: '关闭' }).tap();
+            if (width === 820) await page.goBack();
+            else await sheet.getByRole('button', { name: '返回记录' }).tap();
             await sheet.waitFor({ state: 'hidden' });
             if (width === 390) {
                 const archive = page.locator('#recordsTideRoot [data-rc-report]').first();
                 await archive.tap();
-                await sheet.locator('.weight-report-current').waitFor({ state: 'visible' });
-                assert.match(await sheet.locator('.weight-report-current').innerText(), /月报/);
-                await sheet.getByRole('button', { name: '关闭' }).tap();
+                await sheet.locator('.tr-report-current').waitFor({ state: 'visible' });
+                assert.match(await sheet.locator('.tr-report-period-top').innerText(), /月报/);
+                await sheet.getByRole('button', { name: '返回记录' }).tap();
             }
 
             if (width === 390) {
@@ -216,11 +242,24 @@ for (const [width, height] of viewports) {
                 await quick(page, 'add-weight').tap();
                 const form = page.locator('#weightModal');
                 await form.waitFor({ state: 'visible' });
+                assert.equal(await form.evaluate(node => node instanceof HTMLDialogElement && node.open), true);
+                assert.equal(await form.locator('.md-modal-card, .md-field').count(), 0);
                 assert.equal(await page.locator('#modalWeightDate').inputValue(), previous);
                 assert.equal(await page.locator('#modalWeightDate').getAttribute('type'), 'date');
+                await page.locator('#modalWeightValue').fill('72');
+                await form.locator('summary').tap();
+                await form.getByLabel('身高 cm', { exact: true }).fill('180');
+                await hasText(form.getByRole('status'), '22.2');
+                await page.goBack();
+                await form.waitFor({ state: 'hidden' });
+                assert.equal(await quick(page, 'add-weight').evaluate(node => node === document.activeElement), true);
+                await quick(page, 'add-weight').tap();
+                await form.waitFor({ state: 'visible' });
+                assert.equal(await page.locator('#modalWeightValue').inputValue(), '', 'Cancel even via Back does not leave a partial value');
+                assert.equal(await page.locator('#modalWeightDate').inputValue(), previous);
                 await page.locator('#modalWeightValue').fill('69.8');
                 await page.locator('#modalWeightNote').fill('Tide 触屏记录闭环');
-                await form.locator('button[onclick="data.addWeight()"]').tap();
+                await form.getByRole('button', { name: '保存记录', exact: true }).tap();
                 await form.waitFor({ state: 'hidden' });
                 await hasText(hero(page), '69.80');
                 await page.evaluate(() => window.data._pendingPersistPromise);

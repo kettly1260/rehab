@@ -1,6 +1,5 @@
 /* --- Record Tabs & Health --- */
-.record-tabs,
-.weight-range-tabs {
+.record-tabs {
     display: flex;
     gap: 8px;
     margin: 8px 16px;
@@ -8,8 +7,7 @@
     border-radius: var(--md-sys-shape-full);
     background: var(--md-sys-surface-container);
 }
-.record-tab,
-.weight-range {
+.record-tab {
     flex: 1;
     border: none;
     border-radius: var(--md-sys-shape-full);
@@ -22,8 +20,7 @@
     justify-content: center;
     gap: 6px;
 }
-.record-tab.active,
-.weight-range.active {
+.record-tab.active {
     background: var(--md-sys-primary-container);
     color: var(--md-sys-on-primary-container);
 }
@@ -173,11 +170,6 @@
     font-size: 30px;
     line-height: 1;
     font-variation-settings: 'FILL' 1;
-}
-.weight-input-row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
 }
 .bmi-row {
     display: flex; align-items: center; gap: 12px; flex-wrap: wrap;

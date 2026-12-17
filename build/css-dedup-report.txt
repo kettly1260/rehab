@@ -157,6 +157,9 @@
 .hero-stat-row
   16-history-hero-calendar.css, 36-responsive.css
 
+.history-month-group
+  15-components-lists.css, 66-v7-records.css
+
 .input-card
   33-workout-input-card.css, 36-responsive.css
 
@@ -385,9 +388,6 @@
 .strength-presets::-webkit-scrollbar
   33-workout-input-card.css, 52-v6-workout.css
 
-.theme-monet
-  34-settings-theme.css, 68-tide-shared-settings.css
-
 .timer-panel
   09-workout-timer.css, 50-v6-ui.css, 52-v6-workout.css, 41-m3e-effects.css
 
@@ -433,17 +433,8 @@
 .weight-card
   17-record-tabs-health.css, 19-health-weightloss-ai.css, 36-responsive.css
 
-.weight-input-row
-  17-record-tabs-health.css, 35-components-modal.css
-
-.weight-range
-  17-record-tabs-health.css, 57-weight-report.css
-
-.weight-range-tabs
-  17-record-tabs-health.css, 57-weight-report.css
-
-.weight-range.active
-  17-record-tabs-health.css, 57-weight-report.css
+.weight-list-item
+  57-weight-report.css, 66-v7-records.css
 
 .workout-controls
   28-workout-fab.css, 52-v6-workout.css
@@ -515,43 +506,49 @@ media (hover: hover)
   63-tide-shell.css, 64-tide-today.css, 68-tide-profile.css
 
 media (max-width: 360px)
-  19-health-weightloss-ai.css, 20-settings-ai.css, 24-routines-cards.css, 26-settings-sync.css, 33-workout-input-card.css, 36-responsive.css, 43-identity-card.css, 49-action-history-weekly.css, 49-plan.css, 49-plan-ai.css, 63-v7-navigation.css, 63-tide-shell.css, 64-tide-today.css, 65-v7-workout.css, 67-v7-coach.css, 68-tide-profile.css
+  19-health-weightloss-ai.css, 20-settings-ai.css, 24-routines-cards.css, 26-settings-sync.css, 33-workout-input-card.css, 36-responsive.css, 43-identity-card.css, 49-action-history-weekly.css, 49-plan.css, 49-plan-ai.css, 63-v7-navigation.css, 63-tide-shell.css, 64-tide-today.css, 65-v7-workout.css, 65-tide-workout.css, 66-tide-records.css, 67-v7-coach.css, 68-tide-profile.css
 
 media (max-width: 380px)
   51-v6-today.css, 52-v6-workout.css, 54-v6-ai.css, 55-v6-profile.css, 65-tide-workout.css
 
 media (max-width: 390px)
-  64-v7-today.css, 65-v7-workout.css, 66-v7-records.css, 67-v7-coach.css
+  64-v7-today.css, 65-v7-workout.css, 67-v7-coach.css
+
+media (max-width: 400px)
+  33-workout-input-card.css, 66-tide-records.css
 
 media (max-width: 480px)
-  19-health-weightloss-ai.css, 20-settings-ai.css, 22-workout-mode-tabs.css, 24-routines-cards.css, 33-workout-input-card.css, 36-responsive.css, 46-advice-ai.css, 49-action-history-weekly.css, 49-plan.css, 49-plan-ai.css, 67-v7-coach.css, 69-v7-secondary.css
+  19-health-weightloss-ai.css, 20-settings-ai.css, 22-workout-mode-tabs.css, 24-routines-cards.css, 33-workout-input-card.css, 36-responsive.css, 46-advice-ai.css, 49-action-history-weekly.css, 49-plan.css, 49-plan-ai.css, 67-v7-coach.css, 69-v7-secondary.css, 69-tide-plan-studio.css
 
 media (max-width: 520px)
   26-settings-sync.css, 57-weight-report.css
 
 media (max-width: 640px)
-  27-layout-nav.css, 49-plan.css, 63-tide-shell.css, 64-tide-today.css
+  27-layout-nav.css, 33-workout-input-card.css, 49-plan.css, 63-tide-shell.css, 64-tide-today.css, 65-tide-workout.css, 66-tide-records.css, 67-tide-coach.css, 69-tide-plan-studio.css
 
 media (max-width: 860px)
   63-tide-shell.css, 64-tide-today.css, 65-tide-workout.css
 
+media (min-width: 600px)
+  36-responsive.css, 68-tide-profile.css
+
 media (min-width: 861px)
-  63-tide-shell.css, 64-tide-today.css, 68-tide-profile.css
+  63-tide-shell.css, 64-tide-today.css, 65-tide-workout.css, 66-tide-records.css, 68-tide-profile.css
 
 media (prefers-color-scheme: dark)
   08-components-cards.css, 16-history-hero-calendar.css, 37-dark-mode.css, 51-v6-today.css, 54-v6-ai.css, 60-v7-tokens.css, 63-tide-shell.css
 
 media (prefers-reduced-motion: reduce)
-  18-health-diet.css, 36-responsive.css, 48-advice-model-picker.css, 50-v6-ui.css, 60-v7-tokens.css, 62-v7-effects.css, 63-v7-navigation.css, 63-tide-shell.css, 64-tide-today.css, 66-tide-records.css, 40-a11y.css
+  18-health-diet.css, 36-responsive.css, 48-advice-model-picker.css, 50-v6-ui.css, 60-v7-tokens.css, 62-v7-effects.css, 63-v7-navigation.css, 63-tide-shell.css, 64-tide-today.css, 40-a11y.css
 
 media (width >= 1024px)
   67-tide-coach.css, 69-tide-plan-studio.css
 
 p)
-  64-tide-today.css, 67-v7-coach.css, 67-tide-coach.css
+  64-tide-today.css, 66-tide-records.css, 67-v7-coach.css, 67-tide-coach.css
 
 select
-  02-base.css, 68-tide-profile-panes.css
+  02-base.css, 66-tide-records.css
 
 select)
   68-tide-provider-manager.css, 68-tide-shared-settings.css

@@ -249,6 +249,8 @@
             const ok = typeof window.confirm === 'function' ? window.confirm('有尚未保存的修改，确定放弃并返回？') : true;
             if (!ok) return false;
         }
+        const surface = shellState.stack[0]?.picker || shellState.stack[0]?.surface;
+        surface?.destroy();
         shellState.open = false;
         shellState.stack = [];
         shellState.dirty = false;
@@ -261,16 +263,17 @@
             root.innerHTML = '';
         }
         setBackgroundInert(false);
-        window.focusTrap?.release?.({ restore: false });
+        if (!surface) window.focusTrap?.release?.({ restore: false });
         try {
             if (typeof window.scrollTo === 'function') window.scrollTo(0, shellState.scrollY || 0);
-            shellState.openerEl?.focus?.();
+            shellState.openerEl?.focus?.({ preventScroll: true });
         } catch {}
         shellState.openerEl = null;
         return true;
     }
 
     function requestShellClose(force = false) {
+        pickerEpoch++;
         if (!shellState.open) return true;
         if (shellState.stack.length > 1 && !force) {
             if (shellState.dirty) {
@@ -283,6 +286,9 @@
             return false;
         }
         if (window.navStack?.top?.()?.id === 'training-task-shell') {
+            if (force && shellState.stack[0]?.picker && shellState.stack.length > 1) {
+                return window.navStack.close('modal', 'training-task-shell', () => closeShellInternal(false));
+            }
             return window.navStack.requestClose('modal', 'training-task-shell');
         }
         return closeShellInternal(force);
@@ -290,12 +296,14 @@
 
     function openShellWithView(viewObj) {
         if (!shellState.open) {
-            shellState.openerEl = document.activeElement;
+            pickerEpoch++;
+            shellState.openerEl = viewObj.trigger || document.activeElement;
             shellState.scrollY = window.scrollY || 0;
             shellState.open = true;
             shellState.stack = [viewObj];
             setBackgroundInert(true);
-            window.navStack?.open?.('modal', 'training-task-shell', () => closeShellInternal(false));
+            window.navStack?.open?.('modal', 'training-task-shell', () =>
+                viewObj.picker && shellState.stack.length > 1 ? requestShellClose(false) : closeShellInternal(false));
         } else {
             shellState.stack.push(viewObj);
         }
@@ -306,6 +314,17 @@
     function renderTopView() {
         const view = shellState.stack[shellState.stack.length - 1];
         if (!view) return;
+        const picker = shellState.stack[0]?.picker;
+        if (picker) {
+            if (!shellState.vvCleanup) attachVisualViewport(picker.dialog);
+            picker.show(view.picker ? null : view);
+            return;
+        }
+        if (view.surface) {
+            if (!shellState.vvCleanup) attachVisualViewport(view.surface.dialog);
+            view.surface.show(view);
+            return;
+        }
         const root = ensureRoot();
         root.classList.remove('hidden');
 
@@ -357,177 +376,62 @@
         });
     }
 
-    function openActionPicker({
+    let pickerEpoch = 0;
+    async function openActionPicker({
         context = shellState.activeContext,
         onConfirmItems = null,
         replaceItemId = ''
     } = {}) {
+        if (shellState.open) return;
+        const ticket = ++pickerEpoch;
+        const previous = window.navStack?.top?.();
+        const trigger = document.activeElement;
+        const current = () => ticket === pickerEpoch && !shellState.open && previous === window.navStack?.top?.();
+        let module;
+        try {
+            [module] = await Promise.all([
+                import('./src/features/workout/tide-picker.js'),
+                window.loadAppCss('65-tide-picker')
+            ]);
+        } catch {
+            if (current()) window.toast?.show?.('动作选择未能加载，请重试', 'error');
+            return;
+        }
+        if (!current() || window.workout?.isPlaying || window.cardio?.isRunning) return;
         const catApi = getCatalogApi();
-        const state = {
-            sourceFilter: 'all',
-            query: '',
-            selectedIds: new Set(),
-            operationId: getDoseApi().createStableId('op'),
-            submitting: false,
-            savedLibraryNotice: ''
-        };
-
-        const renderPickerResults = (container) => {
-            const catalog = catApi.buildExerciseCatalog(window.data?.db || {});
-            const list = catApi.searchExerciseCatalog(catalog, {
-                sourceFilter: state.sourceFilter,
-                query: state.query
-            });
-            const listBox = container.querySelector('.tu-picker-results');
-            if (!listBox) return;
-
-            if (!list.length) {
-                listBox.innerHTML = `<div class="tu-empty-box"><span class="material-symbols-rounded" aria-hidden="true">search_off</span><p>未找到匹配的动作</p><button type="button" class="md-btn md-btn-filled tu-touch-btn" data-picker-create><span class="material-symbols-rounded" aria-hidden="true">add</span><span class="tu-btn-label">新建动作「${esc(state.query.trim() || '自定义动作')}」</span></button></div>`;
-            } else {
-                listBox.innerHTML = list.map((c) => {
-                    const checked = state.selectedIds.has(c.choiceId);
-                    const meta = [c.sourceLabel, c.routineName, c.sourceRevision && c.kind === 'prescription' ? c.sourceRevision : '', c.missingDose ? '待补剂量' : '', c.archivedSource ? '原定义已归档' : ''].filter(Boolean).join(' · ');
-                    return `<div class="tu-choice-row ${checked ? 'is-selected' : ''}" data-choice-id="${esc(c.choiceId)}"><button type="button" class="tu-choice-toggle tu-touch-btn" data-picker-toggle="${esc(c.choiceId)}" aria-pressed="${checked}" aria-label="选择 ${esc(c.name)}"><span class="material-symbols-rounded">${checked ? 'check_circle' : 'radio_button_unchecked'}</span></button><div class="tu-choice-main" data-picker-toggle="${esc(c.choiceId)}"><strong>${esc(c.name)}</strong><small>${esc(meta)}</small>${c.dosage ? `<span class="tu-choice-sub">${esc(c.dosage)}</span>` : ''}</div><button type="button" class="tu-icon-btn" data-picker-detail="${esc(c.choiceId)}" aria-label="查看详情 ${esc(c.name)}"><span class="material-symbols-rounded">info</span></button></div>`;
-                }).join('');
-            }
-            const confirmBtn = document.querySelector('[data-testid="training-picker-confirm"]');
-            if (confirmBtn) {
-                const count = state.selectedIds.size;
-                confirmBtn.disabled = count === 0 || state.submitting;
-                confirmBtn.textContent = replaceItemId
-                    ? (count ? '确认替换' : '请选择动作')
-                    : (count ? `添加 ${count} 个动作` : '请选择动作');
-            }
-            const noticeEl = container.querySelector('.tu-picker-notice');
-            if (noticeEl) {
-                noticeEl.textContent = state.savedLibraryNotice;
-                noticeEl.hidden = !state.savedLibraryNotice;
-            }
-        };
-
-        const view = {
-            title: replaceItemId ? '替换动作' : '选择动作',
-            scopeLabel: context.kind === 'daily-plan' ? '加入当前今日计划' : '加入本次训练（不改变原处方或动作库）',
-            render(content, footer) {
-                content.innerHTML = `<section class="tu-picker" data-testid="training-action-picker"><div class="tu-picker-notice tu-banner-info" hidden></div><div class="tu-picker-search-bar"><div class="tu-search-field"><span class="material-symbols-rounded">search</span><input type="search" data-testid="training-picker-search" placeholder="搜索名称、别名、部位、器械、方案" value="${esc(state.query)}" aria-label="搜索动作"><button type="button" class="tu-icon-btn" data-picker-clear-search aria-label="清空搜索"${state.query ? '' : ' hidden'}><span class="material-symbols-rounded">close</span></button></div><button type="button" class="md-btn md-btn-tonal tu-touch-btn" data-picker-create><span class="material-symbols-rounded">add</span> 新建</button></div><div class="tu-filter-chips" role="tablist" aria-label="来源筛选">${SOURCE_FILTERS.map(([k, label]) => `<button type="button" role="tab" class="tu-chip ${state.sourceFilter === k ? 'is-active' : ''}" data-picker-filter="${k}" aria-selected="${state.sourceFilter === k}">${label}</button>`).join('')}</div><div class="tu-picker-results" role="list"></div></section>`;
-
-                renderFooter(footer, 'data-testid="training-picker-confirm"', '请选择动作', true);
-
-                const searchInput = content.querySelector('[data-testid="training-picker-search"]');
-                const clearBtn = content.querySelector('[data-picker-clear-search]');
-
-                searchInput.addEventListener('input', () => {
-                    state.query = searchInput.value;
-                    clearBtn.hidden = !state.query;
-                    renderPickerResults(content);
-                });
-
-                clearBtn.addEventListener('click', () => {
-                    state.query = '';
-                    searchInput.value = '';
-                    clearBtn.hidden = true;
-                    renderPickerResults(content);
-                    searchInput.focus();
-                });
-
-                content.addEventListener('click', (e) => {
-                    const filterBtn = e.target?.closest?.('[data-picker-filter]');
-                    if (filterBtn) {
-                        state.sourceFilter = filterBtn.getAttribute('data-picker-filter') || 'all';
-                        content.querySelectorAll('[data-picker-filter]').forEach((b) => {
-                            const active = b.getAttribute('data-picker-filter') === state.sourceFilter;
-                            b.classList.toggle('is-active', active);
-                            b.setAttribute('aria-selected', String(active));
-                        });
-                        renderPickerResults(content);
-                        return;
-                    }
-                    const detailBtn = e.target?.closest?.('[data-picker-detail]');
-                    if (detailBtn) {
-                        const cid = detailBtn.getAttribute('data-picker-detail');
-                        const cat = catApi.buildExerciseCatalog(window.data?.db || {});
-                        const choice = cat.choices.find((c) => c.choiceId === cid);
-                        if (choice) openChoiceDetailStep(choice, state, () => renderTopView());
-                        return;
-                    }
-                    const createBtn = e.target?.closest?.('[data-picker-create]');
-                    if (createBtn) {
-                        openLibraryExerciseEditor({
-                            initialName: state.query.trim(),
-                            onSaved: (created) => {
-                                const cat = catApi.buildExerciseCatalog(window.data?.db || {});
-                                const match = cat.choices.find((c) => c.sourceKind === 'personal' && c.exerciseId === created.id);
-                                if (match) state.selectedIds.add(match.choiceId);
-                                state.savedLibraryNotice = `「${created.name}」已保存到动作库并选中；若取消返回，库内动作仍会保留。`;
-                            }
-                        });
-                        return;
-                    }
-                    const toggleEl = e.target?.closest?.('[data-picker-toggle]');
-                    if (toggleEl) {
-                        const cid = toggleEl.getAttribute('data-picker-toggle');
-                        if (replaceItemId) {
-                            state.selectedIds.clear();
-                            state.selectedIds.add(cid);
-                        } else if (state.selectedIds.has(cid)) {
-                            state.selectedIds.delete(cid);
-                        } else {
-                            state.selectedIds.add(cid);
-                        }
-                        renderPickerResults(content);
-                    }
-                });
-
-                footer.querySelector('[data-testid="training-picker-confirm"]').addEventListener('click', () => {
-                    if (state.submitting || state.selectedIds.size === 0) return;
-                    state.submitting = true;
-                    const cat = catApi.buildExerciseCatalog(window.data?.db || {});
-                    const chosen = Array.from(state.selectedIds)
-                        .map((id) => cat.choices.find((c) => c.choiceId === id))
-                        .filter(Boolean);
-                    if (typeof onConfirmItems === 'function') {
-                        onConfirmItems(chosen, state.operationId);
-                    } else {
-                        const draft = activeDraftForContext(window.data.db, context);
-                        const preview = catApi.previewImport(draft, chosen, { operationId: state.operationId, mode: 'append', duplicatePolicy: 'add-duplicate' });
-                        const res = catApi.commitImport(draft, preview);
-                        const idx = window.data.db.workoutDrafts.findIndex((d) => d && d.id === draft.id);
-                        if (idx >= 0) window.data.db.workoutDrafts[idx] = res.draft;
-                        commitDraft(window.data.db, res.draft);
-                        window.toast?.show?.(`已加入 ${res.appliedCount} 个动作`, 'success');
-                    }
-                    closeShellInternal(true);
-                    renderWorkbench();
-                });
-
-                renderPickerResults(content);
-            }
-        };
-
-        openShellWithView(view);
-    }
-
-    function openChoiceDetailStep(choice) {
-        openShellWithView({
-            title: choice.name || '动作详情',
-            scopeLabel: `${choice.sourceLabel || '来源'} · 只读预览`,
-            render(content, footer) {
-                content.innerHTML = `
-                    <div class="tu-detail-card">
-                        <p><strong>来源：</strong>${esc(choice.sourceLabel || '-')}</p>
-                        ${choice.sourceRevision ? `<p><strong>版本：</strong>${esc(choice.sourceRevision)}</p>` : ''}
-                        ${choice.dosage ? `<p><strong>原文剂量：</strong>${esc(choice.dosage)}</p>` : ''}
-                        ${choice.rawDescription ? `<p><strong>说明/限制：</strong>${esc(choice.rawDescription)}</p>` : ''}
-                        ${choice.note ? `<p><strong>备注：</strong>${esc(choice.note)}</p>` : ''}
-                        <p><strong>当前参数：</strong>${esc(formatDoseSummary({ dose: choice.dose }))}</p>
-                        <p><strong>休息设置：</strong>${esc(formatRestSummary(choice.dose))}</p>
-                    </div>`;
-                footer.innerHTML = `<div class="tu-footer-row"><button type="button" class="md-btn md-btn-filled tu-touch-btn" data-tu-action="back">返回选择</button></div>`;
+        const operationId = getDoseApi().createStableId('op');
+        const picker = module.createActionPicker({
+            filters: SOURCE_FILTERS,
+            scope: context.kind === 'daily-plan' ? '加入当前今日计划' : '加入本次训练（不改变原处方或动作库）',
+            replace: Boolean(replaceItemId),
+            catalog: () => catApi.buildExerciseCatalog(window.data?.db || {}),
+            search: catApi.searchExerciseCatalog,
+            describe: formatDoseSummary,
+            rest: formatRestSummary,
+            create: openLibraryExerciseEditor,
+            push: openShellWithView,
+            close: requestShellClose,
+            commit(chosen) {
+                if (typeof onConfirmItems === 'function') {
+                    onConfirmItems(chosen, operationId);
+                } else {
+                    const draft = activeDraftForContext(window.data.db, context);
+                    const preview = catApi.previewImport(draft, chosen, { operationId, mode: 'append', duplicatePolicy: 'add-duplicate' });
+                    const res = catApi.commitImport(draft, preview);
+                    const idx = window.data.db.workoutDrafts.findIndex((d) => d && d.id === draft.id);
+                    if (idx >= 0) window.data.db.workoutDrafts[idx] = res.draft;
+                    commitDraft(window.data.db, res.draft);
+                    window.toast?.show?.(`已加入 ${res.appliedCount} 个动作`, 'success');
+                }
+                requestShellClose(false);
+                renderWorkbench();
             }
         });
+        openShellWithView({ picker, trigger });
     }
 
-    function openDoseEditor({
+    let doseEpoch = 0;
+    async function openDoseEditor({
         item,
         context = shellState.activeContext,
         scopeMode = 'session', // 'session' | 'library' | 'remaining'
@@ -535,6 +439,19 @@
         onSave = null,
         isNewLibrary = false
     }) {
+        const ticket = ++doseEpoch;
+        const top = window.navStack?.top?.();
+        const prev = shellState.stack.at(-1);
+        const valid = () => ticket === doseEpoch && top === window.navStack?.top?.() && prev === shellState.stack.at(-1);
+        let module;
+        try {
+            [module] = await Promise.all([import('./src/features/workout/tide-dose-view.js'),
+                window.loadAppCss('65-tide-training-sheet'), window.loadAppCss('65-tide-dose')]);
+        } catch {
+            if (valid()) window.toast?.show?.('剂量编辑未能加载，请重试', 'error');
+            return;
+        }
+        if (!valid()) return;
         const doseApi = getDoseApi();
         const eff = doseApi.resolveEffectiveDose(item);
         const working = clone(item);
@@ -561,79 +478,22 @@
                 : '仅本次训练，不改变原处方或默认值';
 
         const renderEditorBody = (content) => {
-            state.lastScrollTop = content.scrollTop || state.lastScrollTop;
-            const d = state.working.dose;
-            const s0 = d.sets[0] || doseApi.createSetSpec();
-            const c0 = s0.common || {};
-            const mode = d.mode || 'manual-reps';
-            const riskInfo = doseApi.evaluateItemRiskAcknowledgement(state.working, {});
-            const numVal = (v) => (v === null || v === undefined ? '' : String(v));
-
-            const renderModeFields = (prefix, sd, setIndex = null, isLocked = false) => {
-                const err = (field) => state.fieldErrors[setIndex == null ? field : `sets.${setIndex}.${field}`] || '';
-                const disAttr = isLocked ? 'disabled' : '';
-                const fieldHtml = (key, label, val, min = '0', step = '1', extraHint = '') => `
-                    <div class="tu-field ${err(key) ? 'has-error' : ''}">
-                        <label>${label}</label>
-                        <input type="number" inputmode="decimal" min="${min}" step="${step}" data-dose-field="${key}" ${setIndex != null ? `data-set-idx="${setIndex}"` : ''} value="${esc(val)}" placeholder="待填写" ${disAttr}>
-                        ${err(key) ? `<span class="tu-field-error" role="alert">${esc(err(key))}</span>` : (extraHint ? `<small class="tu-field-hint">${esc(extraHint)}</small>` : '')}
-                    </div>`;
-
-                if (mode === 'timed-set') {
-                    return fieldHtml('setDurationSec', '每组持续时长（秒）', numVal(sd.setDurationSec), '1', '1', d.sideMode === 'both-sequential' ? '每侧各计此秒数' : '');
-                }
-                if (mode === 'repeated-hold') {
-                    return fieldHtml('reps', '每组保持次数', numVal(sd.reps), '1', '1')
-                        + fieldHtml('holdSec', '每次保持时长（秒）', numVal(sd.holdSec), '1', '1');
-                }
-                if (mode === 'paced-reps') {
-                    return fieldHtml('reps', d.sideMode === 'both-sequential' ? '每侧次数' : '每组次数', numVal(sd.reps), '1', '1')
-                        + fieldHtml('repDurationSec', '单次总时长（秒）', numVal(sd.repDurationSec), '1', '1')
-                        + (Number(sd.holdSec || 0) > 0 ? `
-                            <div class="tu-field tu-field-full">
-                                <label class="tu-checkbox-row">
-                                    <input type="checkbox" data-dose-field="repDurationIncludesHold" ${setIndex != null ? `data-set-idx="${setIndex}"` : ''} ${sd.repDurationIncludesHold === true ? 'checked' : ''} ${disAttr}>
-                                    <span>单次总时长已包含保持时间（不重复相加）</span>
-                                </label>
-                            </div>` : '');
-                }
-                return fieldHtml('reps', d.sideMode === 'both-sequential' ? '每侧次数' : '每组次数', numVal(sd.reps), '1', '1', '手动计次：完成后点击确认');
-            };
-
-            const nf = (lbl, field, val, opts = {}) => {
-                const si = opts.setIdx != null ? `data-set-idx="${opts.setIdx}"` : '';
-                const ph = opts.ph ? `placeholder="${opts.ph}"` : '';
-                const dis = opts.dis ? 'disabled' : '';
-                const attr = opts.attr || `data-dose-field="${field}"`;
-                return `<div class="tu-field"><label>${lbl}</label><input type="number" inputmode="${opts.im || 'numeric'}" min="${opts.min ?? 0}" ${opts.step ? `step="${opts.step}"` : ''} ${attr} ${si} value="${esc(numVal(val))}" ${ph} ${dis}></div>`;
-            };
-
-            const renderRestSection = (sd, setObj, setIndex = null) => {
-                const ir = sd.intervalRest || null;
-                return `<div class="tu-field-grid">
-                    ${mode !== 'timed-set' ? nf('次间休息（秒）', 'restBetweenRepsSec', sd.restBetweenRepsSec, { setIdx: setIndex, ph: '0 表示不休息' })
-                        + nf('每 N 次间隔（N）', 'intervalEvery', ir?.everyReps, { min: 1, setIdx: setIndex, ph: '留空表示不启用' })
-                        + nf('第 N 次休息（秒）', 'intervalSeconds', ir?.seconds, { setIdx: setIndex, ph: '替代普通次休' }) : ''}
-                    ${d.sideMode === 'both-sequential' ? nf('换边休息（秒）', 'restBetweenSidesSec', setObj.restBetweenSidesSec, { setIdx: setIndex, ph: '0' }) : ''}
-                    ${nf('组间休息（秒）', 'restAfterSetSec', setObj.restAfterSetSec, { setIdx: setIndex, ph: '0' })}
-                    ${setIndex == null ? nf('动作间休息（秒）', 'restAfterItemSec', d.restAfterItemSec, { ph: '0' }) : ''}
-                </div>`;
-            };
-
-            const rxText = state.working.sourceSnapshot?.dosage || state.working.sourceSnapshot?.rawDescription || '';
-
-            content.innerHTML = `<div class="tu-editor" data-testid="training-dose-editor">${state.errorMsg ? `<div class="tu-error-banner" role="alert">${esc(state.errorMsg)}</div>` : ''}<section class="tu-editor-section"><div class="tu-field"><label>动作名称</label><input type="text" data-item-field="name" value="${esc(state.working.name || '')}"></div><div class="tu-field-grid"><div class="tu-field"><label>执行模式</label><select data-dose-field="mode">${Object.entries(MODE_LABELS).map(([val, lbl]) => `<option value="${val}" ${mode === val ? 'selected' : ''}>${lbl}</option>`).join('')}</select></div><div class="tu-field"><label>侧别设置</label><select data-dose-field="sideMode">${Object.entries(SIDE_LABELS).map(([val, lbl]) => `<option value="${val}" ${d.sideMode === val ? 'selected' : ''}>${lbl}</option>`).join('')}</select></div></div>${d.sideMode === 'both-sequential' ? `<div class="tu-field"><label>先执行侧别</label><select data-dose-field="firstSide"><option value="left" ${d.firstSide !== 'right' ? 'selected' : ''}>先左后右</option><option value="right" ${d.firstSide === 'right' ? 'selected' : ''}>先右后左</option></select></div>` : ''}${rxText ? `<details class="tu-rx-readonly"><summary>查看处方原文（只读）</summary><p>${esc(rxText)}</p></details>` : ''}</section>${riskInfo.requiresRiskConfirm ? `<section class="tu-editor-section tu-risk-box"><strong>风险与条件限制确认（独立于剂量）</strong><p>${esc(state.working.sourceSnapshot?.coachNote || state.working.sourceSnapshot?.rawDescription || '此动作包含康复条件限制或谨慎提示')}</p><label class="tu-checkbox-row"><input type="checkbox" data-risk-confirm ${riskInfo.acknowledged ? 'checked' : ''} ${riskInfo.blockedByHardRule ? 'disabled' : ''}><span>${riskInfo.blockedByHardRule ? '已命中硬禁止规则，不可确认执行' : '我已阅读并确认当前身体状况符合执行条件'}</span></label></section>` : ''}<section class="tu-editor-section"><div class="tu-section-head"><strong>剂量参数</strong><div class="tu-seg-inline" role="group" aria-label="组参数设置方式"><button type="button" class="tu-chip ${!state.perSetExpanded ? 'is-active' : ''}" data-toggle-perset="uniform" ${scopeMode === 'remaining' && lockedBeforeSetIndex > 0 ? 'disabled' : ''}>各组相同</button><button type="button" class="tu-chip ${state.perSetExpanded ? 'is-active' : ''}" data-toggle-perset="perset">逐组设置 (${d.sets.length}组)</button></div></div>${!state.perSetExpanded ? `<div class="tu-field-grid"><div class="tu-field ${state.fieldErrors.sets ? 'has-error' : ''}"><label>组数</label><input type="number" inputmode="numeric" min="1" step="1" data-dose-field="setCount" value="${d.sets.length}"></div>${renderModeFields('common', c0, null, false)}${nf('组间休息（秒）', 'restAfterSetSec', s0.restAfterSetSec, { ph: '0' })}</div>` : `<div class="tu-perset-list">${d.sets.map((setObj, idx) => { const locked = scopeMode === 'remaining' && idx < lockedBeforeSetIndex; return `<div class="tu-set-card ${locked ? 'is-locked' : ''}" data-testid="training-set-${esc(setObj.setId)}"><div class="tu-set-card-head"><strong>第 ${idx + 1} 组${locked ? '（已完成 · 只读）' : ''}</strong><div class="tu-set-card-actions"><button type="button" class="tu-icon-btn" data-set-move="${idx}:-1" aria-label="上移第${idx + 1}组" ${locked || idx === 0 || (scopeMode === 'remaining' && idx - 1 < lockedBeforeSetIndex) ? 'disabled' : ''}><span class="material-symbols-rounded">expand_less</span></button><button type="button" class="tu-icon-btn" data-set-move="${idx}:1" aria-label="下移第${idx + 1}组" ${locked || idx === d.sets.length - 1 ? 'disabled' : ''}><span class="material-symbols-rounded">expand_more</span></button><button type="button" class="tu-icon-btn" data-set-remove="${idx}" aria-label="删除第${idx + 1}组" ${locked || d.sets.length <= 1 ? 'disabled' : ''}><span class="material-symbols-rounded">delete</span></button></div></div><div class="tu-field-grid">${renderModeFields('common', setObj.common, idx, locked)}${nf('本组后休息（秒）', 'restAfterSetSec', setObj.restAfterSetSec, { setIdx: idx, dis: locked })}${mode !== 'timed-set' ? nf('次间休息（秒）', 'restBetweenRepsSec', setObj.common.restBetweenRepsSec, { setIdx: idx, dis: locked }) : ''}${d.sideMode === 'both-sequential' ? nf('换边休息（秒）', 'restBetweenSidesSec', setObj.restBetweenSidesSec, { setIdx: idx, dis: locked }) + nf('左侧覆盖次数（可选）', '', setObj.leftOverride?.reps, { min: 1, ph: '同通用', dis: locked, attr: `data-side-override="${idx}:left:reps"` }) + nf('右侧覆盖次数（可选）', '', setObj.rightOverride?.reps, { min: 1, ph: '同通用', dis: locked, attr: `data-side-override="${idx}:right:reps"` }) : ''}</div></div>`; }).join('')}<button type="button" class="md-btn md-btn-tonal tu-touch-btn" data-set-add><span class="material-symbols-rounded">add</span> 新增一组</button></div>`}</section><details class="tu-editor-section tu-collapse-section" ${state.restExpanded ? 'open' : ''}><summary class="tu-collapse-summary"><strong>间隔与换边</strong><span>${esc(formatRestSummary(d))}</span></summary><div class="tu-collapse-body">${renderRestSection(c0, s0, null)}</div></details><section class="tu-editor-section"><div class="tu-field-grid">${nf('负荷', 'loadValue', c0.load?.value, { im: 'decimal', step: '0.5', ph: '可选' })}<div class="tu-field"><label>负荷单位</label><select data-dose-field="loadUnit"><option value="kg" ${(!c0.load?.unit || c0.load?.unit === 'kg') ? 'selected' : ''}>kg</option><option value="lb" ${c0.load?.unit === 'lb' ? 'selected' : ''}>lb</option><option value="band" ${c0.load?.unit === 'band' ? 'selected' : ''}>弹力带档位</option><option value="bodyweight" ${c0.load?.unit === 'bodyweight' ? 'selected' : ''}>自重</option></select></div><div class="tu-field ${state.fieldErrors.targetEffort ? 'has-error' : ''}"><label>目标 RPE（1–10）</label><input type="number" inputmode="decimal" min="1" max="10" step="0.5" data-dose-field="targetRpe" value="${esc(numVal(c0.targetEffort?.value))}" placeholder="可选"></div><div class="tu-field"><label>阶段/分类</label><select data-item-field="phase"><option value="warmup" ${state.working.phase === 'warmup' ? 'selected' : ''}>暖身</option><option value="main" ${(state.working.phase || 'main') === 'main' ? 'selected' : ''}>正式</option><option value="cooldown" ${state.working.phase === 'cooldown' ? 'selected' : ''}>放松</option></select></div></div><div class="tu-field"><label>备注（不影响剂量参数）</label><textarea rows="2" data-item-field="note" placeholder="动作要点、疼痛边界等">${esc(state.working.note || '')}</textarea></div></section>${scopeMode === 'session' && state.working.sourceRef?.kind !== 'prescription' && state.working.exerciseId ? `<section class="tu-editor-section"><label class="tu-checkbox-row"><input type="checkbox" data-scope-default ${state.updatePersonalDefaults ? 'checked' : ''}><span>同时更新个人动作库默认参数（不勾则仅本次生效）</span></label></section>` : ''}</div>`;
-
-            content.scrollTop = state.lastScrollTop || 0;
+            const details = content.querySelector('[data-dose-fold="advanced"]');
+            if (details) state.advanced = details.open;
+            module.drawDoseForm(content, {
+                state, scopeMode, lock: lockedBeforeSetIndex, labels: { mode: MODE_LABELS, side: SIDE_LABELS },
+                formatRest: formatRestSummary, risk: doseApi.evaluateItemRiskAcknowledgement(state.working, {}), scopeLabel
+            });
         };
 
         const view = {
-            title: isNewLibrary ? '新建动作' : (state.working.name || '编辑动作参数'),
+            title: isNewLibrary ? '新建动作' : '编辑剂量 · ' + (state.working.name || '动作参数'),
             scopeLabel,
+            surface: !shellState.open ? module.createTrainingSheet(document, 'tide-dose-sheet', requestShellClose) : null,
             render(content, footer) {
                 renderEditorBody(content);
 
-                renderFooter(footer, 'data-testid="training-editor-save"', scopeMode === 'library' ? '保存动作' : '保存本次修改');
+                const save = module.drawDoseActions(footer, scopeMode === 'library' ? '保存动作' : '保存剂量');
 
                 const parseNumOrNull = (val) => {
                     const t = String(val ?? '').trim();
@@ -709,6 +569,7 @@
                     if (target.matches('[data-dose-field]')) {
                         const field = target.getAttribute('data-dose-field');
                         const idxAttr = target.getAttribute('data-set-idx');
+                        if (['mode', 'sideMode', 'firstSide'].includes(field)) return;
                         const applyToSets = idxAttr != null ? [state.working.dose.sets[Number(idxAttr)]] : state.working.dose.sets;
                         if (field === 'setCount') {
                             const count = Math.round(Number(target.value));
@@ -731,7 +592,7 @@
                             if (field === 'restAfterSetSec' || field === 'restBetweenSidesSec') {
                                 s[field] = parseNumOrNull(target.value);
                             } else if (field === 'repDurationIncludesHold') {
-                                s.common.repDurationIncludesHold = Boolean(target.checked);
+                                s.common.repDurationIncludesHold = target.value === 'yes';
                             } else if (field === 'intervalEvery' || field === 'intervalSeconds') {
                                 const ev = content.querySelector('[data-dose-field="intervalEvery"]')?.value;
                                 const sc = content.querySelector('[data-dose-field="intervalSeconds"]')?.value;
@@ -791,7 +652,7 @@
                     }
                 });
 
-                footer.querySelector('[data-testid="training-editor-save"]').addEventListener('click', () => {
+                save.addEventListener('click', () => {
                     state.fieldErrors = {};
                     state.errorMsg = '';
                     if (!String(state.working.name || '').trim()) {
@@ -819,7 +680,11 @@
                         onSave(state.working);
                     }
                     shellState.dirty = false;
-                    closeShellInternal(true);
+                    if (isNewLibrary && shellState.stack[0]?.picker) {
+                        requestShellClose(false);
+                        return;
+                    }
+                    requestShellClose(true);
                     if (scopeMode !== 'remaining') renderWorkbench();
                 });
             }
@@ -885,69 +750,76 @@
         });
     }
 
-    function openImportPreview({ title = '导入预览', choices = [], context = shellState.activeContext, onCommitted = null } = {}) {
+    let importEpoch = 0;
+    async function openImportPreview({ title = '导入预览', choices = [], context = shellState.activeContext, onCommitted = null } = {}) {
+        const ticket = ++importEpoch;
+        const top = window.navStack?.top?.();
+        const previous = shellState.stack.at(-1);
+        const valid = () => ticket === importEpoch && top === window.navStack?.top?.() && previous === shellState.stack.at(-1);
+        let module;
+        try {
+            [module] = await Promise.all([import('./src/features/workout/tide-import-preview.js'),
+                window.loadAppCss('65-tide-training-sheet'), window.loadAppCss('65-tide-import')]);
+        } catch {
+            if (valid()) window.toast?.show?.('导入预览未能加载，请重试', 'error');
+            return;
+        }
+        if (!valid()) return;
         const catApi = getCatalogApi();
-        const draft = activeDraftForContext(window.data?.db, context);
+        let draft = activeDraftForContext(window.data?.db, context);
         const state = { mode: 'append', duplicatePolicy: 'prompt', opId: getDoseApi().createStableId('op') };
-
+        const takePreview = () => catApi.previewImport(draft, choices, {
+            mode: state.mode, duplicatePolicy: state.duplicatePolicy, operationId: state.opId
+        });
         openShellWithView({
             title,
             scopeLabel: '不会更改原处方或原方案，可随时取消',
+            surface: !shellState.open ? module.createTrainingSheet(document, 'tide-import-sheet', requestShellClose) : null,
             render(content, footer) {
+                let drawnId, drawnRevision;
                 const draw = () => {
-                    const prev = catApi.previewImport(draft, choices, { mode: state.mode, duplicatePolicy: state.duplicatePolicy, operationId: state.opId });
-                    content.innerHTML = `
-                        <div class="tu-import-preview" data-testid="training-import-preview">
-                            <div class="tu-editor-section">
-                                <strong>导入方式</strong>
-                                <div class="tu-seg-inline" style="margin-top:8px">
-                                    <button type="button" class="tu-chip ${state.mode === 'append' ? 'is-active' : ''}" data-imp-mode="append">追加到当前草稿</button>
-                                    <button type="button" class="tu-chip ${state.mode === 'replace' ? 'is-active' : ''}" data-imp-mode="replace">替换当前草稿 (${draft.items.length}项)</button>
-                                </div>
-                                ${prev.duplicates.length && state.mode === 'append' ? `
-                                <div class="tu-banner-warn" style="margin-top:8px">
-                                    <strong>检测到 ${prev.duplicates.length} 项本次已有：</strong>
-                                    <div class="tu-seg-inline" style="margin-top:6px">
-                                        <button type="button" class="tu-chip ${state.duplicatePolicy !== 'add-duplicate' ? 'is-active' : ''}" data-imp-dup="skip">跳过重复项</button>
-                                        <button type="button" class="tu-chip ${state.duplicatePolicy === 'add-duplicate' ? 'is-active' : ''}" data-imp-dup="add-duplicate">仍然添加</button>
-                                    </div>
-                                </div>` : ''}
-                            </div>
-                            <div class="tu-import-list">
-                                ${prev.pendingItems.map((it, idx) => `
-                                    <div class="tu-item-card">
-                                        <strong>${idx + 1}. ${esc(it.name)}</strong>
-                                        <small>${esc(formatDoseSummary(it))}</small>
-                                        ${it.validation?.missingPaths?.length ? `<span class="tu-badge-warn">待补充剂量（不会自动填默认值）</span>` : ''}
-                                        ${it.policy?.riskConfirmRequired ? `<span class="tu-badge-warn">含风险限制（导入后需独立确认）</span>` : ''}
-                                    </div>
-                                `).join('') || '<div class="tu-empty-box"><p>没有待加入的条目</p></div>'}
-                            </div>
-                        </div>`;
-                    renderFooter(footer, 'data-imp-commit', `确认加入 (${prev.pendingItems.length})`, !prev.pendingItems.length);
+                    drawnId = draft.id;
+                    drawnRevision = draft.revision;
+                    module.drawImportPreview(content, footer, { state, draft, preview: takePreview(), describe: formatDoseSummary });
                 };
                 draw();
                 content.addEventListener('click', (e) => {
-                    const m = e.target?.closest?.('[data-imp-mode]');
-                    if (m) { state.mode = m.getAttribute('data-imp-mode'); draw(); return; }
-                    const d = e.target?.closest?.('[data-imp-dup]');
-                    if (d) { state.duplicatePolicy = d.getAttribute('data-imp-dup'); draw(); return; }
+                    const mode = e.target?.closest?.('[data-imp-mode]')?.getAttribute('data-imp-mode');
+                    if (mode) { state.mode = mode; draw(); return; }
+                    const duplicates = e.target?.closest?.('[data-imp-dup]')?.getAttribute('data-imp-dup');
+                    if (duplicates) { state.duplicatePolicy = duplicates; draw(); }
                 });
                 footer.addEventListener('click', (e) => {
-                    if (!e.target?.closest?.('[data-imp-commit]')) return;
-                    const prev = catApi.previewImport(draft, choices, { mode: state.mode, duplicatePolicy: state.duplicatePolicy, operationId: state.opId });
+                    const button = e.target?.closest?.('[data-imp-commit]');
+                    if (!button || button.disabled) return;
+                    const latest = activeDraftForContext(window.data?.db, context);
+                    if (latest.id !== drawnId || latest.revision !== drawnRevision) {
+                        draft = latest;
+                        draw();
+                        window.toast?.show?.('本次清单已变更，请重新核对导入预览', 'info');
+                        return;
+                    }
+                    const preview = takePreview();
+                    if (!preview.pendingItems.length) return;
                     if (state.mode === 'replace' && draft.items.length > 0) {
                         const ok = typeof window.confirm === 'function' ? window.confirm(`将替换当前 ${draft.items.length} 个动作（原草稿支持撤销），是否继续？`) : true;
                         if (!ok) return;
                     }
-                    const res = catApi.commitImport(draft, prev, { confirmReplace: true });
+                    button.disabled = true;
+                    const res = catApi.commitImport(draft, preview, { confirmReplace: true });
                     shellState.lastUndo = { draftId: draft.id, items: res.previousItemsBackup };
                     const idx = window.data.db.workoutDrafts.findIndex((x) => x && x.id === draft.id);
                     if (idx >= 0) window.data.db.workoutDrafts[idx] = res.draft;
                     commitDraft(window.data.db, res.draft);
-                    if (typeof onCommitted === 'function') onCommitted(res);
-                    closeShellInternal(true);
+                    const openedFrom = location.hash;
+                    requestShellClose(true);
                     renderWorkbench();
+                    if (typeof onCommitted === 'function') {
+                        if (window.navStack?._suppress) setTimeout(() => {
+                            if (location.hash === openedFrom) onCommitted(res);
+                        }, 135);
+                        else onCommitted(res);
+                    }
                 });
             }
         });
@@ -1158,6 +1030,7 @@
             try { window.dispatchEvent(new CustomEvent('training:draft-changed')); } catch {}
         };
         setSource();
+        if (document.getElementById('workout')?.classList.contains('active')) return;
         Promise.resolve(window.ui?.tab?.('workout', workoutNavEl())).then(setSource);
     }
 

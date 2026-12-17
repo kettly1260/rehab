@@ -1,0 +1,120 @@
+/* --- Tide Action Picker --- */
+.tide-action-picker {
+    position: fixed;
+    inset: var(--training-vv-top, 0px) 0 calc(100dvh - var(--training-vvh, 100dvh) - var(--training-vv-top, 0px));
+    width: min(460px, 100%);
+    max-width: 100%;
+    max-height: min(90dvh, var(--training-vvh, 100dvh));
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--tide-rim);
+    border-radius: 29px;
+    box-shadow: 0 28px 100px var(--tide-shade), inset 0 1px 3px var(--tide-rim);
+    background: var(--tide-sheet);
+    -webkit-backdrop-filter: blur(var(--tide-blur));
+    backdrop-filter: blur(var(--tide-blur));
+    color: var(--tide-ink);
+    font: 15px/1.55 Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+.tide-action-picker[open] { display: flex; flex-direction: column; }
+.tide-action-picker::backdrop {
+    background: color-mix(in srgb, var(--tide-shade) 72%, black 28%);
+    backdrop-filter: blur(calc(var(--tide-blur) / 5));
+}
+.tide-action-picker [hidden], .tide-action-picker footer:empty, .tap-note:empty { display: none; }
+.tide-action-picker :is(.tap-grip, header, footer) { flex: none; }
+.tide-action-picker svg {
+    flex: none;
+    width: 21px;
+    height: 21px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+.tide-action-picker :where(header button, .tap-field button, .tap-option button, .tap-filters button, .tap-create, .tap-submit) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.tide-action-picker :focus-visible { outline: 2px solid var(--tide-focus); outline-offset: 2px; }
+.tap-grip { display: grid; place-items: center; height: 23px; cursor: grab; touch-action: none; }
+.tap-grip span { width: 36px; height: 4px; background: var(--tide-mute); border-radius: 2px; opacity: .45; }
+.tide-action-picker > header { display: flex; align-items: center; gap: 10px; padding: 0 22px 12px; border-bottom: 1px solid var(--tide-line); }
+.tide-action-picker > header h2 { margin: 0; font-size: 19px; font-weight: 650; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.tide-action-picker > header button { width: 36px; height: 36px; border-radius: 50%; background: var(--tide-hover); flex: none; }
+.tide-action-picker [data-tu-action="close-all"] { margin-left: auto; }
+.tap-scope { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.tap-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 11px 22px 0; }
+.tap-body:has(+ footer:empty) { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.tap-field { position: relative; display: flex; align-items: center; }
+.tap-field input {
+    width: 100%;
+    min-width: 0;
+    border-radius: 15px;
+    color: var(--tide-ink);
+    background: var(--tide-surface);
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 1.4;
+    border: 1px solid var(--tide-line);
+    padding: 13px 49px 13px 15px;
+}
+.tide-action-picker .tap-field button { position: absolute; right: 4px; height: 42px; width: 42px; color: var(--tide-dim); border-radius: 50%; }
+.tide-action-picker .tap-field button[aria-expanded="true"],
+.tide-action-picker .tap-field button.tap-active { background: var(--tide-inlay); color: var(--tide-accent); }
+.tap-field button svg { width: 17px; height: 17px; }
+.tap-filters { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 12px; }
+.tide-action-picker .tap-filters button, .tide-action-picker .tap-create { min-height: 36px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--tide-line); color: var(--tide-accent); font-size: 13px; }
+.tide-action-picker .tap-filters button[aria-pressed="true"] { background: var(--tide-nav-active); }
+.tap-note { color: var(--tide-dim); font-size: 14px; margin: 10px 0; overflow-wrap: anywhere; }
+.tap-option { display: flex; align-items: center; min-height: 60px; }
+.tap-option + .tap-option { border-top: 1px solid var(--tide-line); }
+.tide-action-picker .tap-info { flex: none; width: 44px; height: 44px; margin-left: -11.5px; margin-right: 2.5px; color: var(--tide-accent); }
+.tide-action-picker .tap-toggle { text-align: left; justify-content: flex-start; flex: 1; min-width: 0; gap: 14px; padding: 12px 0; min-height: 60px; }
+.tap-toggle span { display: grid; gap: 3px; overflow-wrap: anywhere; min-width: 0; }
+.tap-toggle strong { font-weight: 550; }
+.tap-toggle small { color: var(--tide-dim); font-size: 13px; line-height: 1.6; }
+.tide-action-picker .tap-toggle svg { width: 18px; height: 18px; color: var(--tide-accent); margin-left: auto; }
+.tide-action-picker .tap-toggle[aria-pressed="true"] { color: var(--tide-accent); font-weight: 580; }
+.tide-action-picker footer { padding: 18px 22px calc(24px + env(safe-area-inset-bottom)); }
+.tap-body > footer { margin: 0 -22px; bottom: 0; }
+.tap-body:has(.tap-submit:enabled), [data-v7-keyboard="visible"] .tap-body { --tap-dock: sticky; --tap-glass: var(--tide-sheet); }
+.tide-action-picker .tap-body > footer { position: var(--tap-dock, static); background: var(--tap-glass, transparent); }
+@media (max-height: 600px) {
+    .tap-body { --tap-dock: sticky; --tap-glass: var(--tide-sheet); }
+}
+.tide-action-picker .tap-submit {
+    width: 100%;
+    height: 50px;
+    padding: 0 29px;
+    border-radius: 50px;
+    font-size: 16px;
+    font-weight: 580;
+    background: linear-gradient(120deg, var(--tide-cta), var(--tide-cta-end));
+    color: var(--tide-cta-ink);
+    box-shadow: 0 10px 23px -6px color-mix(in srgb, var(--tide-cta) 32%, transparent), inset 0 1px 0 var(--tide-rim), inset 0 -1px 3px var(--tide-shade);
+}
+.tide-action-picker .tap-submit:disabled { cursor: default; }
+.tap-details { display: grid; gap: 5px; margin: 0; overflow-wrap: anywhere; }
+.tap-details dt { font-size: 13px; color: var(--tide-dim); }
+.tap-details dd { margin: 0 0 10px; }
+@media (max-width: 640px) {
+    .tide-action-picker { margin: auto auto 0; border-radius: 27px 27px 0 0; max-height: min(88dvh, var(--training-vvh, 100dvh)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .tide-action-picker button { transition: transform .3s cubic-bezier(.22,.78,.23,1), color .25s; }
+    .tide-action-picker button:active { transform: scale(.966); }
+}

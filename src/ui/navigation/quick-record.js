@@ -12,16 +12,20 @@ export function createQuickRecordController(options = {}) {
     let fabEl = null;
     let isOpen = false;
     let isBusy = false;
+    let opening = false;
+    let disposed = false;
+    let openedPage = null;
+    let nativeDialog;
     let lastActiveElement = null;
     let focusFrame = 0;
 
     function routePage() {
         const root = documentRef.documentElement;
-        return root.dataset.v7ActivePage || root.dataset.activePage || 'today';
+        return root.dataset.activePage || root.dataset.v7ActivePage || 'today';
     }
 
     function ensureElements() {
-        if (!sheetEl) sheetEl = documentRef.getElementById('quickRecordSheet');
+        sheetEl ||= documentRef.getElementById('quickRecordSheet');
         if (!fabEl) fabEl = documentRef.getElementById('quickRecordFab');
         return Boolean(sheetEl && fabEl);
     }
@@ -46,7 +50,7 @@ export function createQuickRecordController(options = {}) {
         fabEl.setAttribute('aria-label', addsWorkout ? '添加训练动作' : '快捷记录');
         if (addsWorkout) fabEl.removeAttribute('aria-controls');
         else fabEl.setAttribute('aria-controls', 'quickRecordSheet');
-        if (addsWorkout && isOpen) closeInternal({ restoreFocus: false, popNav: true });
+        if (isOpen && openedPage !== page) closeInternal({ restoreFocus: false, popNav: true });
         if (!shouldShow) {
             cancelFocusRestore();
             if (isOpen) closeInternal({ restoreFocus: false, popNav: true });
@@ -72,12 +76,11 @@ export function createQuickRecordController(options = {}) {
         cancelFocusRestore();
         const target = previous?.isConnected === false ? fabEl : (previous || fabEl);
         const dismissedFocus = documentRef.activeElement;
-        const page = () => documentRef.documentElement?.dataset?.v7ActivePage || documentRef.documentElement?.dataset?.activePage;
-        const dismissPage = page();
+        const dismissPage = routePage();
         let remainingFrames = 2;
         function restore() {
             focusFrame = 0;
-            if (isOpen || page() !== dismissPage || target?.isConnected === false) return;
+            if (isOpen || routePage() !== dismissPage || target?.isConnected === false) return;
             const active = documentRef.activeElement;
             if (active && active !== dismissedFocus && active !== target && active !== documentRef.body &&
                 active !== documentRef.documentElement && !sheetEl?.contains?.(active)) return;
@@ -96,18 +99,37 @@ export function createQuickRecordController(options = {}) {
 
     /** @param {HTMLElement|null} [trigger] */
     function open(trigger = null) {
-        if (isBusy || isOpen) return;
-        if (!ensureElements()) return;
-        if (routePage() === 'workout') {
+        if (isBusy || isOpen || opening || disposed || !ensureElements()) return;
+        const page = routePage();
+        if (page === 'workout') {
             if (host.CustomEvent) host.dispatchEvent?.(new host.CustomEvent('workout:open-adder', {
                 cancelable: true,
                 detail: { trigger: fabEl }
             }));
             return;
         }
+        if (page !== 'today' && page !== 'records') return;
+        if (!nativeDialog && sheetEl.showModal) {
+            opening = true;
+            import('./tide-quick-dialog.js').then(async m => {
+                await host.loadAppCss?.('64-tide-quick-record');
+                if (!disposed && routePage() === page && fabEl.getAttribute('aria-hidden') !== 'true') {
+                    nativeDialog = m.bindDialog(sheetEl, close);
+                    show(page, trigger);
+                }
+            }).catch(() => {
+                if (!disposed && routePage() === page) host.ui?.showToast?.('快捷记录未能加载，请重试');
+            }).finally(() => { opening = false; });
+            return;
+        }
+        show(page, trigger);
+    }
+
+    function show(page, trigger) {
         cancelFocusRestore();
         isBusy = true;
         isOpen = true;
+        openedPage = page;
         // Mobile taps don't always focus their button before the click event.
         const previous = documentRef.activeElement;
         lastActiveElement = canRestoreFocus(trigger) ? trigger : canRestoreFocus(previous) ? previous : fabEl;
@@ -115,6 +137,7 @@ export function createQuickRecordController(options = {}) {
         fabEl.setAttribute('aria-expanded', 'true');
         sheetEl.classList.remove('hidden');
         sheetEl.setAttribute('aria-hidden', 'false');
+        nativeDialog?.show(page);
 
         if (host.navStack?.open) {
             host.navStack.open('sheet', 'quick-record', () => {
@@ -123,7 +146,7 @@ export function createQuickRecordController(options = {}) {
             });
         }
 
-        const firstAction = sheetEl.querySelector('.quick-record-row, [data-q]');
+        const firstAction = sheetEl.querySelector('[data-q="diet"]');
         if (firstAction && typeof firstAction.focus === 'function') {
             try { firstAction.focus(); } catch {}
         }
@@ -134,7 +157,9 @@ export function createQuickRecordController(options = {}) {
     function closeInternal({ restoreFocus = true, popNav = true } = {}) {
         if (!isOpen && (!sheetEl || sheetEl.classList.contains('hidden'))) return;
         isOpen = false;
+        openedPage = null;
         if (sheetEl) {
+            nativeDialog?.hide();
             sheetEl.classList.add('hidden');
             sheetEl.setAttribute('aria-hidden', 'true');
         }
@@ -149,11 +174,13 @@ export function createQuickRecordController(options = {}) {
     }
 
     function close(options = {}) {
+        if (options.restoreFocus !== false && options.popNav !== false &&
+            host.navStack?.requestClose?.('sheet', 'quick-record')) return;
         closeInternal({ restoreFocus: true, popNav: true, ...options });
     }
 
     async function choose(actionType) {
-        if (isBusy) return;
+        if (isBusy || (actionType === 'ask' && (!isOpen || openedPage !== 'today'))) return;
         isBusy = true;
 
         const options = { trigger: lastActiveElement || fabEl, originHash: host.location?.hash };
@@ -173,6 +200,8 @@ export function createQuickRecordController(options = {}) {
                 if (typeof data?.openWeightModal === 'function') {
                     await data.openWeightModal(options);
                 }
+            } else if (actionType === 'ask') {
+                await nativeDialog?.ask(host, documentRef);
             }
         } catch (e) {
             console.error('[quickRecord.choose] Failed to open modal:', actionType, e);
@@ -224,7 +253,10 @@ export function createQuickRecordController(options = {}) {
         updateVisibility: updateFabVisibility,
         isOpen: () => isOpen,
         dispose() {
+            disposed = true;
+            if (isOpen) closeInternal({ restoreFocus: false, popNav: true });
             cancelFocusRestore();
+            nativeDialog?.dispose();
             documentRef.removeEventListener('keydown', onKeyDown);
             host.removeEventListener?.('rehab:subroute', onRouteSync);
             host.removeEventListener?.('hashchange', onRouteSync);

@@ -1,0 +1,41 @@
+/* --- Tide Records Exercise Sheet --- */
+.tide-exercise-form { padding-block-start: 11px; }
+.tide-exercise-form .tide-exercise-field { display: grid; min-width: 0; }
+.tide-exercise-form :is(.tide-exercise-field, .tide-weight-grid > label) { gap: 8px; margin-block: 12px; }
+.tide-exercise-form label { font-size: 14px; font-weight: 530; }
+.tide-exercise-form .tide-exercise-field.hidden { display: none; }
+.tide-exercise-form input:not([type="checkbox"]),
+.tide-exercise-form select {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 50px;
+    padding: 13px 15px;
+    border: 1px solid var(--tide-line);
+    border-radius: 15px;
+    background: var(--tide-surface);
+    color: var(--tide-ink);
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+}
+.tide-exercise-form input[readonly] { background: var(--tide-inlay); }
+.tide-exercise-form .tide-exercise-remember {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    font-size: 13.5px;
+    font-weight: 450;
+}
+.tide-exercise-remember input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    margin: 0;
+    accent-color: var(--tide-accent);
+}
+@media (max-width: 400px) {
+    .tide-exercise-form .tide-weight-grid { grid-template-columns: minmax(0, 1fr); }
+}

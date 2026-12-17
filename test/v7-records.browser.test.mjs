@@ -131,7 +131,7 @@ test('V7 Records owns one active subview and releases chart interaction on route
             oldDeck: document.querySelectorAll('#records .health-swipe-page, #records #healthSwipeDeck').length,
             chartPaths: document.querySelectorAll('#records .weight-chart-wrap path').length,
             chartBackdrop: getComputedStyle(document.querySelector('#records .weight-chart-wrap')).backdropFilter,
-            reportEntry: !!document.querySelector('#records .weight-report-btn')
+            reportEntry: !!document.querySelector('#records .tr-hero [data-rc-action="report"]')
         }));
         assert.equal(weight.pages, 1);
         assert.equal(weight.activeTab, 'weight');
@@ -142,6 +142,7 @@ test('V7 Records owns one active subview and releases chart interaction on route
 
         await page.evaluate(() => window.data.scrollToHealthView('training'));
         await page.waitForFunction(() => document.getElementById('tr-tab-training')?.getAttribute('aria-selected') === 'true');
+        await page.locator('#tr-panel[aria-busy="false"] .tr-main h2', { hasText: '当天手动运动' }).waitFor();
         assert.equal(await page.locator('#recordsTideRoot .tr-main h2').filter({ hasText: '当天手动运动' }).count(), 1);
         assert.equal(await page.locator('#recordsTideRoot .tr-main').getByText('深蹲', { exact: true }).count(), 1);
 
@@ -149,8 +150,8 @@ test('V7 Records owns one active subview and releases chart interaction on route
             window.data.scrollToHealthView('calendar');
             window.data.selectCalendarDate(window.data.logicalDateKey());
         });
-        await page.waitForFunction(() => document.querySelector('#records .day-detail-card'));
-        assert.equal(await page.locator('#records .calendar-card').count(), 1);
+        await page.waitForFunction(() => document.querySelector('#records .tr-day-archive'));
+        assert.equal(await page.locator('#records .tr-calendar').count(), 1);
 
         await page.evaluate(() => window.data.openWeeklySummarySheet());
         await page.waitForSelector('#summarySheetOverlay');

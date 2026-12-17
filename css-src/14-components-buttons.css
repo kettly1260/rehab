@@ -57,9 +57,7 @@ button.is-action-busy,
 .md-btn-filled:hover { box-shadow: var(--md-sys-elevation-2); }
 .md-btn:focus-visible,
 .md-fab:focus-visible,
-.nav-item:focus-visible,
-.theme-swatch:focus-visible,
-.color-picker:focus-within {
+.nav-item:focus-visible {
     outline: 3px solid color-mix(in srgb, var(--md-sys-primary) 45%, transparent);
     outline-offset: 3px;
 }

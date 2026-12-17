@@ -332,7 +332,7 @@ const backup = {
         });
     },
 
-    async restoreFromRing(id) {
+    async inspectRingSnapshot(id) {
         return new Promise((resolve, reject) => {
             const req = indexedDB.open('rehab_backup_ring', 1);
             req.onupgradeneeded = (e) => {
@@ -355,9 +355,9 @@ const backup = {
                         return;
                     }
                     try {
-                        const text = await ungzipText(record.blob);
-                        await this.inspectBackupText(text, record.filename);
-                        reject(new Error('快照已通过预检；当前版本暂停覆盖恢复，原数据未更改。'));
+                        const file = new File([record.blob], record.filename || 'snapshot.json', { type: record.blob.type });
+                        const text = await readBackupFileText(file);
+                        resolve(await this.inspectBackupText(text, record.filename));
                     } catch (err) {
                         reject(err);
                     }
@@ -366,6 +366,11 @@ const backup = {
             };
             req.onerror = () => reject(req.error);
         });
+    },
+
+    async restoreFromRing(id) {
+        await this.inspectRingSnapshot(id);
+        throw new Error('快照已通过预检；当前版本暂停覆盖恢复，原数据未更改。');
     },
 
     async exportData() {

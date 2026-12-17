@@ -13,15 +13,6 @@
     border-radius: var(--v7-radius-xl);
 }
 
-/* Shared theme preferences and training-library controls remain live. */
-.rehab-v7-shell[data-v7-effects="full"] #themeSheet [data-v7-effects-mode="full"],
-.rehab-v7-shell[data-v7-effects="balanced"] #themeSheet [data-v7-effects-mode="balanced"],
-.rehab-v7-shell[data-v7-effects="economy"] #themeSheet [data-v7-effects-mode="economy"] {
-    border-color: transparent;
-    background: var(--v7-primary-soft);
-    color: var(--v7-primary-strong);
-}
-
 .tu-library-toolbar {
     display: flex;
     flex-wrap: wrap;

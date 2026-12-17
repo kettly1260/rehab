@@ -152,7 +152,7 @@ for (const [width, height] of dims) {
             });
             assert.deepEqual(visual.modes.map((entry) => entry.label), ['全部', '力量', '康复', '有氧', '拉伸']);
             assert.ok(visual.modes.every((entry) => entry.bounds >= 44));
-            assert.equal(visual.split, width >= 760);
+            assert.equal(visual.split, width >= 861, 'Frozen Tide uses a stacked tablet portrait and a split wide layout');
             assert.ok(visual.visibleWaveSamples >= 250, 'The shared canvas must contain a visible wave, not merely a mount marker');
             if (width >= 1024) assert.ok(visual.desktopLogClearance >= 8, 'Global FAB must not obscure the training log button');
             if (process.env.TIDE_WORKOUT_CAPTURE === '1') {

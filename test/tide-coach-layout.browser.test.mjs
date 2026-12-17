@@ -100,7 +100,7 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                     assert.ok(layout.history.w >= 150 && layout.history.right < layout.timeline.x
                         && layout.timeline.right < layout.evidence.x, label);
                     await page.getByRole('button', { name: '回答证据', exact: true }).tap();
-                    await page.getByText('还没有可查看的回答。', { exact: true }).waitFor();
+                    await page.getByText(/获得回答后，可检查这条回答/).waitFor();
                     await page.getByRole('button', { name: '发送前依据', exact: true }).tap();
                 } else {
                     assert.equal(layout.history.display, 'none', label);

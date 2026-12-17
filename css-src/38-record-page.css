@@ -311,8 +311,7 @@
     from { transform: translateY(100%); opacity: 0.5; }
     to { transform: translateY(0); opacity: 1; }
 }
-.diet-modal-body,
-.exercise-modal-body {
+.diet-modal-body {
     display: grid;
     gap: 12px;
     padding: 0 0 16px;

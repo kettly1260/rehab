@@ -13,7 +13,7 @@ const REVIEWED_HTML_SINK_FILES = new Map([
   ['ai-profile.js', { sinks: 1, review: 'select options are built from escaped profile names.' }],
   ['credential-fields.js', { sinks: 1, review: 'static icon-only button markup.' }],
   ['data-ui-core.js', { sinks: 1, review: 'boot-shared modal shell escapes title/icon; caller-provided modal bodies remain separately reviewed.' }],
-  ['data-ui-state.js', { sinks: 3, review: 'shared modal shell escapes title/icon; caller-provided modal bodies and diet/exercise renderers remain separately reviewed.' }],
+  ['data-ui-state.js', { sinks: 1, review: 'shared modal shell escapes title and icon; callers provide independently reviewed bodies. Diet and Exercise fields use DOM text.' }],
   ['data-views.js', { sinks: 4, review: 'Today and Records delegate to their single feature owners without building legacy HTML shells.' }],
   ['food-log.js', { sinks: 9, review: 'food search and modal renderers escape names before HTML insertion.' }],
   ['health-diet.js', { sinks: 1, review: 'diet modal renderer owns escaping for food log fields.' }],
@@ -31,7 +31,7 @@ const REVIEWED_HTML_SINK_FILES = new Map([
   ['sync-status.js', { sinks: 1, review: 'Dynamic synchronization diagnostics are escaped through renderSafe before insertion.' }],
   ['sync-ui.js', { sinks: 1, review: 'sync settings panel uses reviewed credential renderers.' }],
   ['toast.js', { sinks: 1, review: 'toast text is escaped before innerHTML assignment.' }],
-  ['training-ui.js', { sinks: 15, review: 'unified task shell, picker, dose editor, import preview, batch editor, and workbench renderers escape all untrusted names, dosages, descriptions, and notes through esc().' }],
+  ['training-ui.js', { sinks: 8, review: 'legacy batch editor and workbench escape untrusted text. Action picker, dose editor, and import preview use DOM text.' }],
   ['weekly-summary.js', { sinks: 10, review: 'weekly and monthly summary renderers escape metadata and render AI content through the reviewed markdown renderer.' }],
   ['workout-readiness.js', { sinks: 1, review: 'readiness card markup is generated from controlled readiness state.' }],
 ]);

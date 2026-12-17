@@ -147,9 +147,9 @@ test('explicit close of a settings manager clears its nested panel in one histor
 test('reopening the same layer refreshes its close callback without duplicate frames', () => {
     const { nav } = loadNav({ standalone: false });
     const closed = [];
-    nav.open('modal', 'themeSheet', () => { closed.push('old'); return true; });
-    nav.open('modal', 'themeSheet', () => { closed.push('new'); return true; });
-    assert.equal(nav.stack.filter(entry => entry.id === 'themeSheet').length, 1);
+    nav.open('modal', 'tideAppearanceDialog', () => { closed.push('old'); return true; });
+    nav.open('modal', 'tideAppearanceDialog', () => { closed.push('new'); return true; });
+    assert.equal(nav.stack.filter(entry => entry.id === 'tideAppearanceDialog').length, 1);
     nav._onPopState({});
     assert.deepEqual(closed, ['new']);
 });

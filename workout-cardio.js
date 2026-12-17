@@ -199,8 +199,11 @@ const cardio = {
         document.getElementById('cardioEditWeight').value = plan.weight;
         document.getElementById('cardioEditTarget').value = plan.target;
         document.getElementById('cardioEditCal').value = Math.round(calories);
-        modal.classList.remove('hidden');
+        window.loadAppCss?.('65-tide-cardio').catch(error => window.errorBus?.report?.('workout.cardio.css', error));
+        const fields = modal.querySelector?.('details');
+        if (fields) fields.open = false;
         modal.setAttribute('aria-hidden', 'false');
+        if (!modal.open) modal.showModal?.();
         window.navStack?.open?.('modal', 'cardioEditModal', () => this.closeEditModalInternal());
         this._editOriginalDuration = duration;
         this._editOriginalCalories = calories;
@@ -213,8 +216,9 @@ const cardio = {
 
     closeEditModalInternal() {
         const modal = document.getElementById('cardioEditModal');
-        modal.classList.add('hidden');
+        modal.close?.();
         modal.setAttribute('aria-hidden', 'true');
+        if (document.getElementById('workout')?.classList?.contains?.('active')) document.getElementById('playBtn')?.focus?.({ preventScroll: true });
         return true;
     },
 

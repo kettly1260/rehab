@@ -146,13 +146,14 @@ test('O01-O09: SW precaches all training modules, offline full workflow runs, an
         await page.waitForSelector('#workout.active');
         await page.locator('[data-v7-workout-editor-toggle]').click();
         await page.waitForSelector('[data-testid="training-action-picker"]');
-        await page.locator('.tu-choice-row:has-text("离线直腿抬高") [data-picker-toggle]').first().click();
+        await page.locator('[data-choice-id]:has-text("离线直腿抬高") [data-picker-toggle]').first().click();
         await page.locator('[data-testid="training-picker-confirm"]').click();
         await page.waitForSelector('.tu-item-card:has-text("离线直腿抬高")');
 
         // Edit dose offline
         await page.locator('.tu-item-card').first().locator('[data-wb-edit]').last().click();
         await page.waitForSelector('[data-testid="training-dose-editor"]');
+        await page.locator('[data-dose-fold="advanced"] > summary').click();
         await page.locator('[data-item-field="note"]').fill('离线编辑备注');
         await page.locator('[data-testid="training-editor-save"]').click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="training-task-shell"]'));

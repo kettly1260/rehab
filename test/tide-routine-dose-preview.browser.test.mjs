@@ -41,7 +41,7 @@ async function localProfile(browser, width, height) {
     const errors = /** @type {string[]} */ ([]);
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(origin + '/index.html#/profile/library', { waitUntil: 'domcontentloaded' });
-    await page.locator('#profileContent[data-native-panel="actions"]').waitFor({ state: 'visible' });
+    await page.locator('[data-tide-library="actions"]').waitFor({ state: 'visible' });
     await page.evaluate(() => {
         const host = /** @type {any} */ (window);
         const data = host.data;
@@ -73,40 +73,39 @@ test('Tide routine dose: source preview and import agree, missing canonical dose
         for (const [width, height] of [[390, 844], [820, 1180]]) {
             const { context, page, errors, outside } = await localProfile(browser, width, height);
             try {
+                if (width === 390) await page.evaluate(() => {
+                    const host = /** @type {any} */ (window);
+                    host.__doseAuditFormatter = host.trainingUi.formatDoseSummary;
+                    delete host.trainingUi.formatDoseSummary;
+                });
                 await page.locator('#profileTideRoot .tide-profile-library-tabs')
                     .getByRole('button', { name: '训练方案', exact: true }).tap();
-                const routine = page.locator('#profileContent[data-native-panel="routines"] .routine-card')
+                const routine = page.locator('[data-tide-library="routines"] [data-routine-id]')
                     .filter({ hasText: '合成剂量方案' });
-                const expand = routine.locator('[data-rl-action="toggle-routine-collapse"]');
-                const rows = routine.locator('.routine-action-item');
+                await routine.waitFor();
+                const rows = routine.locator('.pfLibraryRoutinePreview');
                 if (width === 390) {
                     // Simulate a formatter not yet available without bypassing real dose validation.
-                    await page.evaluate(() => {
-                        const host = /** @type {any} */ (window);
-                        host.__doseAuditFormatter = host.trainingUi.formatDoseSummary;
-                        delete host.trainingUi.formatDoseSummary;
-                    });
-                    await expand.tap();
-                    assert.deepEqual(await rows.locator('small').allTextContents(),
+                    assert.deepEqual(await rows.locator('.pfLibraryPreviewDose').allTextContents(),
                         ['剂量暂未加载', '剂量暂未加载', '剂量暂未加载']);
-                    await expand.tap();
                     await page.evaluate(() => {
                         const host = /** @type {any} */ (window);
                         host.trainingUi.formatDoseSummary = host.__doseAuditFormatter;
                         delete host.__doseAuditFormatter;
+                        host.data.renderProfilePage();
                     });
+                    await rows.first().getByText(/7 秒/).waitFor();
                 }
-                await expand.tap();
                 assert.equal(await rows.count(), 3);
                 const source = await rows.evaluateAll((items) => items.map((row) => [
-                    row.querySelector('.routine-action-name')?.textContent?.trim() || '',
-                    row.querySelector('small')?.textContent?.trim() || ''
+                    row.querySelector('.pfLibraryPreviewName')?.textContent?.trim() || '',
+                    row.querySelector('.pfLibraryPreviewDose')?.textContent?.trim() || ''
                 ]));
                 const snapshot = () => page.evaluate(() => JSON.stringify((/** @type {any} */ (window)).data.db.routines[0]));
                 const before = await snapshot();
                 assert.deepEqual(JSON.parse(before).actions.map((row) => row.work), [5, 5, 5]);
                 assert.ok(await routine.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
-                await routine.locator('[data-rl-action="load-routine"]').tap();
+                await routine.getByRole('button', { name: '加载为训练草稿', exact: true }).tap();
                 const preview = page.getByTestId('training-import-preview');
                 await preview.waitFor({ state: 'visible' });
                 const imported = await preview.locator('.tu-import-list .tu-item-card').evaluateAll((items) => items.map((row, i) => [

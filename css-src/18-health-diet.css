@@ -433,7 +433,6 @@
     border-radius: var(--md-sys-shape-md);
     background: var(--md-sys-surface-container-lowest);
 }
-.exercise-grid { margin: 0; }
 .manual-ex-list { display: grid; gap: 4px; }
 
 .food-evidence-panel {

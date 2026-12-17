@@ -21,14 +21,19 @@ const theme = {
         if (window.matchMedia) {
             window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
                 const view = this.themeSheet?.draft || this.cfg;
-                if (view.colorMode === 'auto') this.apply(view.seed, view);
+                if (view.colorMode === 'auto') this.paint(view, true);
             });
         }
     },
 
     change(patch, preview) {
         if (preview) return this.themeSheet?.preview(patch);
+        if (this.themeSheet?.draft && !patch.mode) return this.themeSheet.preview(patch);
         this.cfg = { ...this.cfg, ...patch };
+        if (patch.mode) {
+            delete this.cfg.tide;
+            delete this.cfg.activeCustomId;
+        }
         this.persist();
         this.paint();
     },
@@ -44,7 +49,7 @@ const theme = {
     },
 
     toggleTideColorMode() {
-        const mode = this.cfg.colorMode || 'auto';
+        const mode = (this.themeSheet?.draft || this.cfg).colorMode || 'auto';
         const dark = mode === 'dark' || (mode === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
         this.setMode(dark ? 'light' : 'dark');
     },
@@ -125,6 +130,21 @@ const theme = {
             const root = document.documentElement;
             if (cfg.mode === 'tide') delete root.dataset.tidePreset;
             else root.dataset.tidePreset = 'legacy';
+            const paint = palette => {
+                if (this._applyToken !== token) return;
+                this.palette = palette;
+                this.clearPalette = palette.paint(root, cfg.tide, dark);
+                root.dataset.tidePreset = cfg.tide.id;
+            };
+            if (cfg.mode === 'tide' && cfg.tide?.id) {
+                if (this.palette) paint(this.palette);
+                else import('./src/features/profile/tide-palette.js').then(paint, () => {
+                    window.toast?.show?.('已暂用默认配色，重新打开主题可重试。', 'info');
+                });
+            } else {
+                this.clearPalette?.();
+                this.clearPalette = null;
+            }
             document.querySelector('.tide-chrome__mode')?.setAttribute('aria-label', dark ? '切换浅色主题' : '切换深色主题');
             if (themeName) {
                 document.documentElement.setAttribute('data-theme', themeName);
@@ -155,19 +175,7 @@ const theme = {
     syncUI(view = this.cfg) {
         const legacyColor = document.getElementById('themeColor');
         if (legacyColor) legacyColor.value = view.seed;
-        const colorSheet = document.getElementById('themeColorSheet');
-        if (colorSheet) colorSheet.value = view.seed;
-        document.querySelectorAll('.theme-swatch').forEach(btn => {
-            const active = btn.dataset.theme === view.mode;
-            btn.classList.toggle('active', active);
-            btn.setAttribute('aria-pressed', String(active));
-        });
-        const colorMode = view.colorMode || 'auto';
-        document.querySelectorAll('.theme-mode-btn').forEach(btn => {
-            const active = btn.dataset.colorMode === colorMode;
-            btn.classList.toggle('active', active);
-            btn.setAttribute('aria-pressed', String(active));
-        });
+        this.themeSheet?.sync?.(view);
         this._syncDot();
     },
 
@@ -217,18 +225,26 @@ const theme = {
         return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
     },
 
+    async loadAppearance() {
+        try {
+            return this.themeSheetRetry ? await import('./src/features/profile/theme-sheet.js?retry=1')
+                : await import('./src/features/profile/theme-sheet.js');
+        } catch (error) {
+            this.themeSheetRetry = true;
+            throw error;
+        }
+    },
+
     async openSheet(from) {
         const href = location.href;
         const owner = document.documentElement.dataset.activePage;
         const trigger = from instanceof HTMLElement ? from : document.activeElement;
         try {
-            const { createThemeSheet } = this.themeSheetRetry
-                ? await import('./src/features/profile/theme-sheet.js?retry=1')
-                : await import('./src/features/profile/theme-sheet.js');
+            const { createThemeSheet } = await this.loadAppearance();
             if (location.href !== href || document.documentElement.dataset.activePage !== owner
                 || (trigger && !trigger.isConnected)) return;
             this.themeSheet ||= createThemeSheet(this);
-            this.themeSheet.open(trigger, window.i18n?.currentLocale || 'auto');
+            this.themeSheet.open(trigger);
         } catch {
             this.themeSheetRetry = true;
             if (location.href === href) window.toast?.show?.('主题设置未能打开，请重试。', 'error');

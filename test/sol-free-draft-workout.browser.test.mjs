@@ -62,7 +62,7 @@ async function runTouchJourney(browser, origin, viewport) {
         await form.locator('.input-card-lib-btn').tap();
         await workout.locator('[data-v7-workout-editor-toggle]').tap();
         const picker = page.getByTestId('training-action-picker');
-        await picker.locator('.tu-choice-row', { hasText: names[0] }).locator('button[data-picker-toggle]').tap();
+        await picker.locator('[data-choice-id]', { hasText: names[0] }).locator('button[data-picker-toggle]').tap();
         await page.getByTestId('training-picker-confirm').tap();
         await workout.locator('.tu-item-card', { hasText: names[0] }).waitFor({ state: 'visible' });
 

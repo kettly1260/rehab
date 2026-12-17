@@ -12,11 +12,11 @@ test('focus trap installs once and can retro-attach open modals', () => {
     const source = read('a11y-focus-trap.js');
     assert.match(source, /__installed/);
     assert.match(source, /attachOpenModals/);
-    assert.match(source, /themeSheet/);
+    assert.doesNotMatch(source, /themeSheet|tideAppearanceDialog/, 'native appearance dialogs own their focus');
     assert.match(source, /voiceSettingsSheet/);
 
     const listeners = [];
-    const themeSheet = {
+    const voiceSettingsSheet = {
         classList: { contains: (name) => name === 'hidden' ? false : false },
         getAttribute: (name) => name === 'aria-hidden' ? 'false' : null,
         querySelector: () => ({ focus() {}, click() {} }),
@@ -29,7 +29,7 @@ test('focus trap installs once and can retro-attach open modals', () => {
         console,
         document: {
             readyState: 'complete',
-            getElementById(id) { return id === 'themeSheet' ? themeSheet : null; },
+            getElementById(id) { return id === 'voiceSettingsSheet' ? voiceSettingsSheet : null; },
             querySelector() { return null; },
             querySelectorAll() { return []; },
             addEventListener(type, handler) { listeners.push([type, handler]); },

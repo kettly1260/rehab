@@ -1,5 +1,5 @@
 /* --- Tide Workout --- */
-#workout.tide-workout {
+#workout.page.tide-workout {
   --tw-ink: var(--tide-ink, var(--md-sys-on-surface, #3a3123));
   --tw-dim: var(--tide-dim, var(--md-sys-on-surface-variant, #625946));
   --tw-surface: var(--tide-surface, var(--md-sys-surface, #f8f4e8));
@@ -12,18 +12,23 @@
   --tw-nav-offset: calc(90px + env(safe-area-inset-bottom));
   position: relative;
   isolation: isolate;
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  background: var(--tw-canvas);
+  font: 15px/1.55 Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   color: var(--tw-ink);
 }
 .tide-workout .tw-ambient {
   position: absolute;
   inset: 0 0 auto;
   z-index: -1;
-  height: clamp(286px, 33vw, 360px);
+  height: 390px;
   overflow: hidden;
   pointer-events: none;
   background: radial-gradient(ellipse at 84% 48%, var(--tide-sea, var(--tw-inlay)), transparent 64%),
     linear-gradient(145deg, var(--tide-light, var(--tw-surface)), var(--tide-sky, var(--tw-canvas)) 63%, var(--tw-canvas));
-  mask-image: linear-gradient(#000 72%, #0000);
+  mask-image: linear-gradient(#000 75%, #0000 97%);
 }
 .tide-workout .tw-ambient canvas {
   --td-wave-1: var(--tide-wave-1, #abbda9);
@@ -31,9 +36,11 @@
   --td-wave-3: var(--tide-wave-3, #43674d);
   --td-wave-4: var(--tide-wave-4, #bd8367);
   --td-wave-5: var(--tide-wave-5, #a25233);
+  position: absolute;
+  bottom: 0;
   display: block;
   width: 100%;
-  height: 100%;
+  height: 355px;
 }
 .tide-workout[data-tide-today-tone="dark"] .tw-ambient canvas {
   --td-wave-1: var(--tide-wave-1, #1d2b22);
@@ -42,8 +49,12 @@
   --td-wave-4: var(--tide-wave-4, #b5896c);
   --td-wave-5: var(--tide-wave-5, #efb28f);
 }
-.tide-workout .tw-hub { max-width: 1180px; padding: 0 0 var(--tw-nav-offset); margin: auto; }
-.tide-workout .tw-hero { padding: 8px 0 16px; }
+.tide-workout .tw-hub {
+  width: min(var(--tide-content-max), calc(100% - 2 * max(var(--tide-gutter), var(--tide-inline-safe))));
+  padding-bottom: var(--tw-nav-offset);
+  margin: auto;
+}
+.tide-workout .tw-hero { padding: max(15px, env(safe-area-inset-top)) 0 8px; }
 .tide-workout .tw-top,
 .tide-workout .tw-section-head,
 .tide-workout .tw-meta,
@@ -52,7 +63,9 @@
   align-items: center;
   gap: 8px;
 }
-.tide-workout .tw-top, .tide-workout .tw-section-head { justify-content: space-between; min-width: 0; }
+.tide-workout .tw-top, .tide-workout .tw-section-head { justify-content: space-between; min-width: 0; min-height: 38px; }
+.tide-workout .tw-section-head { flex-wrap: wrap; margin-bottom: 11px; }
+.tide-workout .tw-section-head small { margin-top: 3px; font-size: 13px; color: var(--tw-dim); }
 .tide-workout button[data-tw], .tide-workout button[data-tw-mode],
 .tide-workout button[data-tw-library], .tide-workout button[data-tw-plan],
 .tide-workout button[data-tw-task], .tide-workout button[data-tw-choice] {
@@ -79,28 +92,45 @@
 .tide-workout .tw-top button[data-tw], .tide-workout .tw-actions button[data-tw] {
   padding: 0 13px;
   border-radius: 99px;
-  background: var(--tw-surface);
-  color: var(--tw-accent);
-  box-shadow: var(--tw-shadow);
+  border: 1px solid var(--tide-rim);
+  background: var(--tide-veil);
+  color: var(--tide-companion);
+  font-weight: 580;
+  box-shadow: inset 0 1px 1px var(--tide-rim), var(--tw-shadow);
+  backdrop-filter: blur(var(--tide-blur)) saturate(145%);
 }
-.tide-workout .tw-top > span, .tide-workout .tw-meta { color: var(--tw-dim); font-size: 13.5px; }
-.tide-workout .tw-top > span { flex: none; }
+.tide-workout .tw-top button[data-tw] {
+  position: relative;
+  color: var(--tw-accent);
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 38px;
+}
+.tide-workout .tw-top button[data-tw]::before { position: absolute; content: ""; inset: -4px 0; }
+.tide-workout .tw-top svg { width: 16px; height: 16px; }
+.tide-workout .tw-top > span, .tide-workout .tw-meta { color: var(--tw-ink); font-size: 16px; }
+.tide-workout .tw-top > span { flex: none; font-weight: 500; }
+.tide-workout .tw-actions button[data-tw] { min-height: 50px; padding: 0 23px; font-size: 15px; }
 .tide-workout :is(.tw-top, .tw-actions, .tw-section-head, .tw-live-head) button > .material-symbols-rounded { font-size: 18px; }
 .tide-workout .tw-modes, .tide-workout .tw-lib-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: clamp(12px, 3vw, 22px);
   border-bottom: 1px solid var(--tw-line);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.tide-workout .tw-modes { margin: 4px 0 16px; }
-.tide-workout .tw-modes button, .tide-workout .tw-lib-tabs button { position: relative; color: var(--tw-dim); padding-inline: 8px; white-space: nowrap; }
+.tide-workout .tw-modes { margin: 6px 0 18px; }
+.tide-workout .tw-modes button, .tide-workout .tw-lib-tabs button { position: relative; color: var(--tw-ink); padding-inline: 2px; white-space: nowrap; font-size: 13px; }
+.tide-workout .tw-lib-tabs { gap: 16px; }
+.tide-workout .tw-lib-tabs button { min-height: 38px; font-size: 13.5px; }
 .tide-workout button[aria-pressed="true"][data-tw-mode],
 .tide-workout button[aria-pressed="true"][data-tw-library] { color: var(--tw-accent); font-weight: 700; }
 .tide-workout button[aria-pressed="true"][data-tw-mode]::after,
 .tide-workout button[aria-pressed="true"][data-tw-library]::after {
   content: "";
   position: absolute;
-  inset: auto 8px 4px;
+  inset: auto 2px 6px;
   height: 2px;
   background: currentColor;
   border-radius: 1px;
@@ -113,10 +143,10 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: clamp(29px, 7.6vw, 46px);
-  font-weight: 740;
-  letter-spacing: -.035em;
-  line-height: 1.18;
+  font-size: clamp(34px, 3.8vw, 49px);
+  font-weight: 630;
+  letter-spacing: -.045em;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 .tide-workout .tw-planpick [data-tw-slot="plans"] {
@@ -133,45 +163,47 @@
   box-shadow: var(--tw-shadow);
 }
 .tide-workout .tw-planpick [aria-pressed="true"] { background: var(--tw-inlay); }
-.tide-workout .tw-meta { flex-wrap: wrap; gap: 5px; margin: 2px 0 8px; }
+.tide-workout .tw-meta { flex-wrap: wrap; gap: 0 7px; margin-top: 13px; min-height: 32px; }
 .tide-workout .tw-meta .material-symbols-rounded { font-size: 17px; }
 .tide-workout .tw-meta button[data-tw] {
   justify-content: flex-start;
-  min-height: 38px;
-  padding: 0 7px;
-  border-radius: 0;
-  border-inline-start: 1px solid var(--tw-line);
+  min-height: 32px;
+  padding: 0;
+  font-size: 14px;
+  gap: 10px;
 }
+.tide-workout .tw-meta button::before { content: ""; width: 1px; height: 13px; background: currentColor; opacity: .28; }
 .tide-workout .tw-meta [data-tw="rx"] { color: var(--tw-accent); }
-.tide-workout .tw-actions { gap: 10px; flex-wrap: wrap; margin-top: 5px; }
+.tide-workout .tw-actions { gap: 13px; flex-wrap: wrap; margin-top: 20px; }
 #workout.tide-workout #playBtn {
   width: auto;
   min-width: 0;
-  height: 45px;
-  min-height: 45px;
+  height: 50px;
+  min-height: 50px;
   justify-content: center;
-  padding-inline: 19px;
+  padding-inline: 29px;
   border: 0;
   border-radius: 99px;
-  background: var(--tw-accent);
+  background: linear-gradient(120deg, var(--tide-cta), var(--tide-cta-end));
   color: var(--tw-cta-ink);
-  box-shadow: var(--tw-shadow);
-  font-weight: 700;
+  box-shadow: 0 10px 23px -6px color-mix(in srgb, var(--tide-cta) 32%, transparent), inset 0 1px 0 var(--tide-rim);
+  font-weight: 580;
+  font-size: 16px;
   gap: 6px;
 }
 .tide-workout .tw-content {
   display: grid;
   align-items: start;
-  gap: 18px 28px;
-  padding: 15px 16px;
+  gap: 34px 5%;
+  padding: 26px 30px 34px;
+  margin-top: 24px;
   background: var(--tw-surface);
-  border: 1px solid color-mix(in srgb, var(--tw-line), transparent 35%);
-  border-radius: 25px;
-  box-shadow: var(--tw-shadow);
+  border-radius: 31px;
+  box-shadow: 0 16px 45px var(--tide-shade), inset 0 1px 1px var(--tide-rim);
 }
 .tide-workout .tw-content section { min-width: 0; }
-.tide-workout .tw-content h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.02em; }
-.tide-workout .tw-section-head button[data-tw] { color: var(--tw-accent); white-space: nowrap; }
+.tide-workout .tw-content h2 { margin: 0; font-size: 22px; font-weight: 630; line-height: 1.35; letter-spacing: -.035em; }
+.tide-workout .tw-section-head button[data-tw] { color: var(--tide-companion); white-space: nowrap; min-height: 38px; padding: 0; }
 .tide-workout .tw-row {
   display: flex;
   align-items: center;
@@ -223,23 +255,53 @@
   font-size: 13px;
 }
 .tide-workout .tw-manage:open > summary, .tide-workout .tw-done:open > summary { border-bottom: 1px solid var(--tw-line); }
+.tide-workout .tw-chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.tide-workout .tw-gear { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.tide-workout .tw-chips button {
+  flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 99px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--tw-dim);
+  background: var(--tw-inlay);
+  border: 1px solid var(--tw-line);
+  cursor: pointer;
+}
+.tide-workout .tw-chips button[aria-pressed="true"] {
+  background: var(--tide-nav-active);
+  border-color: var(--tw-accent);
+  color: var(--tw-accent);
+  font-weight: 620;
+}
+.tide-workout :is(.tw-library, .tw-history) { display: grid; gap: 12px; align-content: start; }
 .tide-workout .tw-search {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 44px;
-  margin: 8px 0 4px;
-  padding: 0 9px;
-  border-radius: 13px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid var(--tw-line);
   background: var(--tw-inlay);
   color: var(--tw-dim);
 }
 .tide-workout .tw-search input { width: 100%; min-width: 0; min-height: 38px; border: 0; background: transparent; color: var(--tw-ink); font: inherit; }
-.tide-workout .tw-empty { color: var(--tw-dim); margin: 8px 0; }
+.tide-workout .tw-empty { color: var(--tw-dim); margin: 8px 0; font-size: 13px; }
 .tide-workout .tw-library > button[data-tw], .tide-workout .tw-history > button[data-tw] {
-  justify-content: flex-start;
+  justify-content: center;
   width: 100%;
   color: var(--tw-accent);
+  background: var(--tide-hover);
+  margin-top: 11px;
+  min-height: 45px;
+  font-weight: 520;
+  flex-direction: row-reverse;
+  border-radius: 15px;
 }
 
 .tide-workout .tw-live {
@@ -424,69 +486,32 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
 }
 .tw-minibar[hidden], body:not(.is-training) .tw-minibar { display: none; }
 
-/* The Workout readiness sheet uses the shared dialog owner, not its stock content/layout. */
-html.rehab-v7-shell .md-modal.tw-prepare-overlay {
-  place-items: end center;
-}
-html.rehab-v7-shell .md-modal.tw-prepare-overlay > .md-modal-card {
-  box-sizing: border-box;
-  width: min(100%, 550px);
-  max-height: min(760px, calc(100dvh - var(--v7-keyboard-inset, 0px) - max(12px, env(safe-area-inset-top))));
-  min-height: 0;
-  padding: 16px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  margin: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--tide-rim, var(--md-sys-outline-variant));
-  border-radius: 26px 26px 0 0;
-  background: var(--tide-surface, var(--md-sys-surface));
-  color: var(--tide-ink, var(--md-sys-on-surface));
-}
-@media (min-width: 760px) {
-  html.rehab-v7-shell .md-modal.tw-prepare-overlay { place-items: center; }
-  html.rehab-v7-shell .md-modal.tw-prepare-overlay > .md-modal-card { border-radius: 26px; }
-}
-.tw-prepare-sheet {
-  --tw-prepare-dim: var(--tide-dim, var(--md-sys-on-surface-variant));
-  --tw-prepare-line: var(--tide-line, var(--md-sys-outline-variant));
-  --tw-prepare-inlay: var(--tide-inlay, var(--md-sys-surface-container));
-  display: grid;
-  gap: 12px;
-}
-.tw-prepare-overview, .tw-prepare-metrics > div {
-  padding: 10px 12px;
-  border-radius: 16px;
-  background: var(--tw-prepare-inlay);
-  overflow-wrap: anywhere;
-}
-.tw-prepare-overview { display: grid; gap: 4px; }
-.tw-prepare-overview > strong { font-size: 19px; }
-.tw-prepare-overview > span, .tw-prepare-metrics dt, .tw-prepare-note { color: var(--tw-prepare-dim); font-size: 13px; }
-.tw-prepare-metrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-}
-.tw-prepare-metrics > div:last-child { grid-column: 1 / -1; }
-.tw-prepare-metrics dd { margin: 4px 0 0; font-weight: 650; }
-.tw-prepare-sheet h3 { margin: 1px 0 0; font-size: 15px; }
-.tw-prepare-checks { margin: 0; padding: 0; list-style: none; }
-.tw-prepare-checks li {
+.tide-workout .tw-days {
   display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 0;
-  border-top: 1px solid var(--tw-prepare-line);
-  font-size: 13px;
+  align-items: end;
+  justify-content: space-around;
+  font-size: 12px;
+  color: var(--tw-dim);
+  margin: 10px 0 6px;
 }
-.tw-prepare-checks strong { color: var(--tide-accent, var(--md-sys-primary)); text-align: end; }
-.tw-prepare-note { margin: 0 0 3px; }
-
-.tide-workout .tw-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 10px 0 4px; }
-.tide-workout .tw-days span { display: grid; gap: 4px; min-width: 0; text-align: center; color: var(--tw-dim); }
-.tide-workout .tw-days i { height: 7px; border-radius: 99px; background: var(--tw-inlay); }
-.tide-workout .tw-days .is-used i { background: var(--tw-accent); }
+.tide-workout .tw-days > span { display: grid; justify-items: center; gap: 10px; min-width: 0; }
+.tide-workout .tw-days small { font: inherit; font-variant-numeric: tabular-nums; }
+.tide-workout .tw-days i { height: 58px; width: 13px; border-radius: 8px; background: var(--tide-hover); display: flex; align-items: end; }
+.tide-workout .tw-days b { background: linear-gradient(var(--tide-chart-3), var(--tide-chart-1)); width: 100%; border-radius: 8px; }
+.tide-workout .tw-days span:last-child { font-weight: 650; color: var(--tide-companion); }
+.tide-workout .tw-days span:last-child b { background: var(--tide-chart-2); }
+.tide-workout [data-tw-slot="history"] button[data-tw] {
+  justify-content: start;
+  width: 100%;
+  text-align: left;
+  min-height: 56px;
+  padding: 0;
+  gap: 18px;
+  border-radius: 0;
+  color: var(--tw-dim);
+}
+.tide-workout [data-tw-slot="history"] strong { font-size: 14px; font-weight: 560; color: var(--tw-ink); flex: 1; overflow-wrap: anywhere; }
+.tide-workout [data-tw-slot="history"] button + button { border-top: 1px solid var(--tw-line); }
 .tide-workout .tw-queue:not(:has(.tw-manage[open])) :is(.tu-workbench-bar, .tu-item-select, .tu-item-actions) { display: none; }
 #workout.tide-workout #currentActionList { margin: 0; min-width: 0; }
 #workout.tide-workout #currentActionList .tu-item-card {
@@ -531,13 +556,39 @@ html.rehab-v7-shell .md-modal.tw-prepare-overlay > .md-modal-card {
 }
 .tide-workout .tu-item-main :is(strong, small, .tu-item-rest) { display: block; }
 
-@media (min-width: 760px) {
-  .tide-workout .tw-content { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); padding: 22px; }
-  .tide-workout .tw-history { grid-column: 1 / -1; padding-top: 7px; border-top: 1px solid var(--tw-line); }
+@media (min-width: 861px) {
+  .tide-workout .tw-content { grid-template-columns: minmax(0, 1.57fr) minmax(0, 1fr); }
+  .tide-workout .tw-queue { grid-row: span 2; }
+  .tide-workout .tw-history { grid-column: 2; grid-row: 2; }
   .tide-workout .tw-live-wrap { padding-top: 24px; }
 }
-@media (min-width: 1024px) {
-  .tide-workout .tw-hub { max-width: min(1060px, calc(100% - 112px)); }
+@media (max-width: 860px) {
+  .tide-workout .tw-hero { padding-top: max(16px, env(safe-area-inset-top)); }
+  .tide-workout .tw-content { padding: 23px; row-gap: 28px; }
+}
+@media (max-width: 640px) {
+  .tide-workout .tw-ambient { height: 325px; }
+  .tide-workout .tw-ambient canvas { height: 272px; }
+  .tide-workout .tw-hero { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: 4px; }
+  .tide-workout .tw-top { min-height: 34px; }
+  .tide-workout .tw-top > span { font-size: 13px; }
+  .tide-workout .tw-top button[data-tw] { min-height: 34px; padding: 5px 9px; font-size: 11.5px; }
+  .tide-workout .tw-top button[data-tw]::before { inset: -5px 0; }
+  .tide-workout .tw-modes { margin-bottom: 14px; }
+  .tide-workout .tw-planpick h1 { font-size: clamp(29px, 8.2vw, 37px); }
+  .tide-workout .tw-meta { margin-top: 7px; font-size: 14px; }
+  .tide-workout .tw-actions { gap: 10px; margin-top: 14px; }
+  .tide-workout .tw-actions button[data-tw] { min-height: 45px; font-size: 14px; padding: 0 18px; }
+  #workout.tide-workout #playBtn { height: 45px; min-height: 45px; font-size: 15px; padding-inline: 22px; }
+  .tide-workout .tw-content { margin-top: 17px; padding: 15px 16px 20px; border-radius: 25px; }
+  .tide-workout .tw-content h2 { font-size: 20px; }
+  .tide-workout .tw-section-head { margin-bottom: 2px; }
+}
+@media (max-width: 360px) {
+  .tide-workout .tw-content { padding-inline: 13px; }
+  .tide-workout .tw-section-head { gap: 4px; }
+  .tide-workout .tw-section-head h2 { font-size: 18px; }
+  .tide-workout .tw-section-head small { font-size: 12px; }
 }
 @media (max-width: 380px) {
   .tide-workout .tw-live-wrap { padding-inline: 12px; }

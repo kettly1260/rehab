@@ -1,4 +1,6 @@
-import { plannedDuration, shiftPlanDate, validDateKey } from './model.js';
+import { plannedDuration, validDateKey } from './model.js';
+import { renderStudioBrief } from './brief.js';
+import { renderStudioReview } from './review.js';
 
 const array = (value) => Array.isArray(value) ? value : [];
 const text = (value) => typeof value === 'string' ? value.trim() : '';
@@ -7,7 +9,8 @@ const positive = (value) => (typeof value === 'number' || text(value)) && Number
 const multiple = (value, unit, fallback = '尚未设置') => value === null ? fallback : value + ' ' + unit;
 const label = (map, key, fallback = '') => Object.prototype.hasOwnProperty.call(map, key) ? map[key] : fallback;
 const applied = new Set(['applied', 'partially-applied']);
-const stateLabel = { applied: '已保存', 'partially-applied': '部分已保存', reverted: '已撤销', previewed: '未应用' };
+const stateLabel = { applied: '已保存', 'partially-applied': '部分已保存', reverted: '已撤销', previewed: '未应用',
+    pending: '待确认', accepted: '接受未应用', rejected: '未采用', blocked: '已拦截', expired: '已过期' };
 const sources = { manual: '手动', ai: 'AI', 'local-rule': '本机规则', 'local-fallback': '本机规则' };
 const directions = { loss: '减重', gain: '增肌', maintain: '维持体重' };
 const titles = { week: '周计划工作台', day: '单日训练', brief: '计划简报与周期', goals: '健康目标与体型', review: '计划调整与审阅' };
@@ -97,6 +100,7 @@ export function readStudioHistory(data) {
             return {
                 id: row.id, title: text(row.summary) || '训练计划调整', state: label(stateLabel, row.status, '已保存记录'),
                 source: label(sources, row.source), dates, undo: counts.get(row.id) === 1 && undoable(row),
+                status: text(row.status), accepted: array(row.acceptedChangeIds), rejected: array(row.rejectedChangeIds),
                 changes: array(row.changes).filter((change) => text(change?.sourceTask?.name) || text(change?.targetTask?.name))
             };
         });
@@ -137,22 +141,7 @@ export function renderStudioRoom({ el, button, view, today, data, actions, pendi
         if (summary) node.append(el('p', '', summary));
         return node;
     }
-    if (view === 'brief') {
-        const goals = readStudioGoals(data);
-        const node = card('计划生成简报', '训练覆盖范围和体型目标周期是两件事。调整体型周期不会改动训练日程。');
-        const pair = el('div', 'insets');
-        pair.append(strip('仅今天', today), strip('从今天起 7 天', today + ' 至 ' + shiftPlanDate(today, 6)));
-        node.append(pair);
-        if (goals.days !== null) node.append(el('p', 'hint', '已保存的体型周期：' + goals.days + ' 天（独立）'));
-        for (const fact of facts?.(today) || []) node.append(el('p', 'inset', fact));
-        const controls = el('div', 'actions');
-        if (actions.generateToday) controls.append(button('生成今日计划', 'generateToday', {}, 'tonal'));
-        if (actions.generateWeek) controls.append(button('从今天起生成 7 天', 'generateWeek', {}, 'filled'));
-        if (controls.childElementCount) node.append(controls);
-        else node.append(el('p', 'hint', '当前不能从这里打开计划生成。'));
-        node.append(el('p', 'hint', '先选目标再预览，确认后才保存。暂不支持从任意日期起生成或自定义训练周期。'));
-        return node;
-    }
+    if (view === 'brief') return renderStudioBrief(el, button, today, readStudioGoals(data), actions, facts?.(today) || []);
     if (view === 'goals') {
         const goals = readStudioGoals(data);
         const node = card('体型目标与周期', '这里只显示已保存的目标，不用计划草稿覆盖现行目标。');
@@ -171,45 +160,5 @@ export function renderStudioRoom({ el, button, view, today, data, actions, pendi
         schedule.append(facts, el('p', 'hint', '此处暂不编辑多目标预算、可用时段或长期规则。'));
         return [node, schedule];
     }
-    const intro = card('调整与审阅', '计划草稿需在生成预览中核对并确认。这里仅显示已保存的调整记录。');
-    if (actions.adjustToday) intro.append(button('打开今日计划 AI 调整', 'adjustToday', {}, 'tonal'));
-    if (!history.length) {
-        intro.append(el('p', 'empty', '还没有已保存的计划调整。'));
-        return intro;
-    }
-    const feeds = el('div', 'feed');
-    for (const batch of history) {
-        const article = el('article', 'card');
-        article.dataset.planStudioBatch = batch.id;
-        article.tabIndex = -1;
-        const head = el('div', 'plan-head');
-        head.append(el('h3', '', batch.title), el('span', 'tag', batch.state));
-        article.append(head);
-        const info = [batch.source, batch.dates.join('、')].filter(Boolean).join(' · ');
-        if (info) article.append(el('p', 'hint', info));
-        if (batch.changes.length) {
-            const details = el('details', 'history');
-            details.append(el('summary', '', '查看 ' + batch.changes.length + ' 项变更'));
-            for (const change of batch.changes) {
-                const before = text(change.sourceTask?.name);
-                const after = text(change.targetTask?.name);
-                const compared = el('div', 'insets');
-                compared.append(strip('原安排', before || '没有对应动作'), strip('保存后', after || '移出本次计划'));
-                if (text(change.reason)) compared.append(el('p', 'hint', change.reason));
-                details.append(compared);
-            }
-            article.append(details);
-        }
-        if (actions.undoBatch && batch.undo) {
-            if (pendingUndo === batch.id) {
-                const prompt = el('div', 'undo');
-                prompt.append(el('p', '', '撤销将恢复整批保存前的安排。若这些计划后来有更新，系统会保留现在的训练进度。'),
-                    button('取消', 'cancelUndo', { batchId: batch.id }),
-                    button('确认撤销整批', 'undoBatch', { batchId: batch.id }, 'tonal'));
-                article.append(prompt);
-            } else article.append(button('撤销这批调整', 'promptUndo', { batchId: batch.id }));
-        }
-        feeds.append(article);
-    }
-    return [intro, feeds];
+    return renderStudioReview(el, button, history, actions, pendingUndo);
 }

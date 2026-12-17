@@ -56,6 +56,24 @@ export function recordsSnapshot(data, day, period = 'week') {
         return days.get(key);
     };
 
+    // A missing score is not a zero. Keep the session pain scale (0–10)
+    // separate from plan feedback RPE (1–5), even on the same day.
+    const feedback = (key, entry, name) => {
+        if (!entry || entry.deleted || !key || key < firstDate || key > lastDate) return;
+        const score = (x, lo, hi) => (typeof x === 'number' || (typeof x === 'string' && x.trim())) &&
+            Number(x) >= lo && Number(x) <= hi ? Number(x) : null;
+        const pain = score(entry.painScore, 0, 10), rpe = score(entry.rpe, 1, 5);
+        if (pain === null && rpe === null && !entry.submittedAt) return;
+        const item = bucket(key);
+        if (item) (item.feedback ||= []).push({ pain, rpe, name });
+    };
+    for (const plan of activeRecordRows(data, db.dailyPlans)) {
+        if (!Array.isArray(plan.items) || plan.date < firstDate || plan.date > lastDate) continue;
+        for (const task of plan.items) {
+            if (task && !task.deleted) feedback(recordsDate(plan.date), task.feedback, task.name);
+        }
+    }
+
     const weights = activeRecordRows(data, health.weights).filter(item => recordsDate(item.date) && recordAmount(item.weight));
     let latestWeight = null, previousWeight = null;
     const laterWeight = (a, b) => !b || a.date > b.date || (a.date === b.date && recordAmount(a.updatedAt) >= recordAmount(b.updatedAt));
@@ -83,6 +101,7 @@ export function recordsSnapshot(data, day, period = 'week') {
         const item = bucket(key);
         if (!item) continue;
         item.training.push(row);
+        feedback(key, row.discomfort, '训练反馈');
         item.trainingSec += recordAmount(row.duration ?? row.totalSec) || recordAmount(row.minutes ?? row.durationMin) * 60;
         item.motionCal += recordAmount(row.cardio?.calories);
     }
@@ -112,6 +131,8 @@ export function recordsSnapshot(data, day, period = 'week') {
     return {
         date: lastDate, current, recent, weights, latestWeight, previousWeight, summary, reports,
         daySessions: countSessions(current.training),
+        target: { type: goal.goalType, weight: recordAmount(goal.targetWeight), protein: recordAmount(goal.proteinGoal),
+            carb: recordAmount(goal.carbGoal), fat: recordAmount(goal.fatGoal) },
         goal: {
             label: goal.goalType === 'gain' ? '增肌目标' : goal.goalType === 'loss' ? '减脂目标' : '目标设置',
             cal: recordAmount(goal.dailyCal)
@@ -121,7 +142,7 @@ export function recordsSnapshot(data, day, period = 'week') {
 
 export const trendMetrics = Object.freeze([
     ['weight', '体重轨迹', 'kg'], ['diet', '热量摄入', 'kcal'],
-    ['training', '训练时长', '分钟'], ['exercise', '运动时长', '分钟']
+    ['training', '训练时长', '分钟'], ['pain', '康复疼痛', '/10'], ['rpe', '体感 RPE', '/5'], ['exercise', '运动时长', '分钟']
 ]);
 
 export function recordsTrend(snapshot, metric, count) {
@@ -137,6 +158,10 @@ export function recordsTrend(snapshot, metric, count) {
         if (metric === 'diet' && r?.foods.length) value = Math.round(r.kcal);
         if (metric === 'training' && r?.training.length) value = +(r.trainingSec / 60).toFixed(1);
         if (metric === 'exercise' && r?.exercises.length) value = +r.exerciseMin.toFixed(1);
+        if ((metric === 'pain' || metric === 'rpe') && r?.feedback) {
+            const values = r.feedback.map(row => row[metric]).filter(n => n !== null);
+            if (values.length) value = Math.max(...values);
+        }
         return { day, value };
     });
 }

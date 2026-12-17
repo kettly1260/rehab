@@ -72,7 +72,6 @@ export const cssSections = [
   { file: '67-tide-coach.css', marker: { type: 'exact', value: '/* --- Tide Coach --- */' } },
   { file: '68-v7-profile.css', marker: { type: 'exact', value: '/* --- V7 Profile --- */' } },
   { file: '68-tide-profile.css', marker: { type: 'exact', value: '/* --- Tide Profile --- */' } },
-  { file: '68-tide-profile-panes.css', marker: { type: 'exact', value: '/* --- Tide Profile Panes --- */' } },
   { file: '68-tide-provider-manager.css', marker: { type: 'exact', value: '/* --- Tide Provider Managers --- */' } },
   { file: '68-tide-shared-settings.css', marker: { type: 'exact', value: '/* --- Tide Shared Settings --- */' } },
   { file: '69-v7-secondary.css', marker: { type: 'exact', value: '/* --- V7 Secondary UI --- */' } },
@@ -83,6 +82,25 @@ export const cssSections = [
 
 export const lazyCssSections = [
   { file: '42-health-profile.css', marker: { type: 'pair', line: '/* ============================================', nextIncludes: 'Health Profile Card' } },
+  { file: '68-tide-profile-components.css', marker: { type: 'exact', value: '/* --- Tide Profile Frozen Components --- */' } },
+  { file: '68-tide-health.css', marker: { type: 'exact', value: '/* --- Tide Health Studio --- */' } },
+  { file: '68-tide-task-routes.css', marker: { type: 'exact', value: '/* --- Tide Task Routes --- */' } },
+  { file: '68-tide-appearance.css', marker: { type: 'exact', value: '/* --- Tide Appearance --- */' } },
+  { file: '65-tide-cardio.css', marker: { type: 'exact', value: '/* --- Tide Cardio --- */' } },
+  { file: '65-tide-picker.css', marker: { type: 'exact', value: '/* --- Tide Action Picker --- */' } },
+  { file: '65-tide-dose.css', marker: { type: 'exact', value: '/* --- Tide Workout Dose --- */' } },
+  { file: '65-tide-training-sheet.css', marker: { type: 'exact', value: '/* --- Tide Workout Sheet --- */' } },
+  { file: '65-tide-import.css', marker: { type: 'exact', value: '/* --- Tide Workout Import --- */' } },
+  { file: '65-tide-preparation.css', marker: { type: 'exact', value: '/* --- Tide Workout Preparation --- */' } },
+  { file: '64-tide-quick-record.css', marker: { type: 'exact', value: '/* --- Tide Quick Record --- */' } },
+  { file: '64-tide-today-tasks.css', marker: { type: 'exact', value: '/* --- Tide Today Task Room --- */' } },
+  { file: '67-tide-coach-settings.css', marker: { type: 'exact', value: '/* --- Tide Coach Settings --- */' } },
+  { file: '66-tide-report.css', marker: { type: 'exact', value: '/* --- Tide Records Stage Report --- */' } },
+  { file: '66-tide-exercise.css', marker: { type: 'exact', value: '/* --- Tide Records Exercise Sheet --- */' } },
+  { file: '68-tide-services.css', marker: { type: 'exact', value: '/* --- Tide Profile Data Services --- */' } },
+  { file: '68-tide-library.css', marker: { type: 'exact', value: '/* --- Tide Profile Resource Library --- */' } },
+  { file: '68-tide-voice.css', marker: { type: 'exact', value: '/* --- Tide Profile Voice --- */' } },
+  { file: '68-tide-provider-room.css', marker: { type: 'exact', value: '/* --- Tide Profile Provider Room --- */' } },
 ];
 
 export const cssFiles = [...cssSections.map(section => section.file), '99-custom-overrides.css'];

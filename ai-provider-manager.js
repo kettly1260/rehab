@@ -3,22 +3,6 @@
     'use strict';
 
     const text = value => String(value == null ? '' : value);
-    const KNOWN_MANUAL_CAPABILITIES = new Set(['text', 'vision', 'streaming', 'json', 'reasoning', 'websearch', 'nativewebsearchchat']);
-    const normalizeManualCapabilities = value => {
-        const known = {};
-        const custom = [];
-        const seen = new Set();
-        text(value).split(',').forEach(item => {
-            const capability = text(item).trim().toLowerCase();
-            if (!capability || seen.has(capability)) return;
-            seen.add(capability);
-            if (capability === 'websearch' || capability === 'web_search') known.webSearch = true;
-            else if (capability === 'nativewebsearchchat' || capability === 'native_web_search_chat') known.nativeWebSearchChat = true;
-            else if (KNOWN_MANUAL_CAPABILITIES.has(capability)) known[capability] = true;
-            else custom.push(capability);
-        });
-        return { known, custom };
-    };
     const byId = id => document.getElementById(id);
     const el = (tag, className, content) => {
         const node = document.createElement(tag);
@@ -88,13 +72,16 @@
         dragId: '',
         showArchived: false,
 
-        open(profileId = '', trigger) {
+        open(profileId = '', trigger, roomTab = '') {
             const frame = byId('aiProviderManager');
             if (!frame) return;
-            if (frame.classList.contains('hidden')) this.opener = trigger || document.activeElement;
+            const hidden = frame.classList.contains('hidden');
+            if (roomTab && !hidden) return;
+            this.roomEditor = Boolean(roomTab);
+            if (hidden) this.opener = trigger || document.activeElement;
             this.profileId = text(profileId);
-            this.panel = this.profileId ? 'detail' : 'list';
-            this.detailTab = 'config';
+            this.panel = roomTab === 'migration' ? 'migration' : this.profileId || roomTab ? 'detail' : 'list';
+            this.detailTab = roomTab === 'models' ? 'models' : 'config';
             this.showArchived = false;
             this.query = '';
             frame.classList.remove('hidden');
@@ -102,11 +89,13 @@
             this.render();
             focusTitle();
             root.navStack?.open?.('modal', 'aiProviderManager', () => this.close(true));
-            if (this.panel !== 'list') root.navStack?.open?.('panel', 'aiProviderManagerPanel', () => this.showList(true));
+            if (!roomTab && this.panel !== 'list') root.navStack?.open?.('panel', 'aiProviderManagerPanel', () => this.showList(true));
         },
 
         close(direct) {
             if (!direct && root.navStack?.close?.('modal', 'aiProviderManager', () => this.close(true))) return;
+            const fromRoom = this.roomEditor;
+            this.roomEditor = false;
             byId('aiProviderManager')?.classList.add('hidden');
             byId('aiProviderManager')?.setAttribute('aria-hidden', 'true');
             byId('aiProviderManagerBody')?.replaceChildren();
@@ -115,6 +104,7 @@
             this.detailTab = 'config';
             focus(this.opener);
             this.opener = null;
+            if (fromRoom) root.dispatchEvent(new CustomEvent('rehab:provider-room-updated'));
             return true;
         },
 
@@ -132,6 +122,7 @@
         },
 
         showList(direct) {
+            if (this.roomEditor) return this.close();
             if (!direct && root.navStack?.requestClose?.('panel', 'aiProviderManagerPanel')) return;
             const returnId = this.profileId ? 'profile:' + this.profileId : this.panel === 'migration' ? 'pending' : 'add';
             this.panel = 'list';
@@ -534,6 +525,8 @@
 
         async addCandidates(profileId, models, host) {
             const helper = await root.ai.loadModelCatalogPure();
+            const parseManual = models.some(m => Array.isArray(m?.manualUnknownCapabilities))
+                ? (await import('./src/features/profile/provider-manual-capabilities.js')).normalizeManualCapabilities : null;
             const profile = root.ai.findProfile(profileId);
             const existing = new Map((root.ai.models || []).map(model => [`${model.profileId}::${model.id}`, model]));
             models.forEach(candidate => {
@@ -541,8 +534,8 @@
                 const key = `${profileId}::${model.id}`;
                 if (existing.has(key)) return;
                 const normalized = helper.normalizeCatalogModel(model, { profileId, provider: profile.provider, baseUrl: profile.baseUrl, source: 'manual' });
-                const unknown = Array.isArray(manualUnknownCapabilities)
-                    ? normalizeManualCapabilities(manualUnknownCapabilities.join(',')).custom
+                const unknown = parseManual && Array.isArray(manualUnknownCapabilities)
+                    ? parseManual(manualUnknownCapabilities.join(',')).custom
                     : [];
                 if (unknown.length) normalized.capabilities = {
                     ...normalized.capabilities,
@@ -562,7 +555,8 @@
             const displayName = text(prompt('显示名称（可留空）', id)).trim() || id;
             const family = text(prompt('模型分组（可留空）', '')).trim();
             const capabilityInput = text(prompt('能力标签（可留空，逗号分隔，如 vision,reasoning,json,webSearch）', '')).trim();
-            const { known, custom } = normalizeManualCapabilities(capabilityInput);
+            const manual = await import('./src/features/profile/provider-manual-capabilities.js');
+            const { known, custom } = manual.normalizeManualCapabilities(capabilityInput);
             await this.addCandidates(profileId, [{
                 id, displayName, family, capabilities: known, manualUnknownCapabilities: custom, source: 'manual'
             }], host);

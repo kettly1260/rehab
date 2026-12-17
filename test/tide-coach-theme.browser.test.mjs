@@ -125,7 +125,10 @@ for (const [width, height, mode, seed, colorMode] of [
                 window.ai.runStream = async () => {
                     probe.calls++;
                     if (probe.fail) throw Object.assign(new Error('Synthetic rate limit'), { status: 429 });
-                    return { text: reply, meta: { finishReason: 'stop' } };
+                    return { text: reply, meta: { finishReason: 'stop', searchEvidence: [{
+                        id: 'coach-synthetic-source', title: '合成联网来源', url: 'https://example.com/tide-visual-test',
+                        readStatus: 'deep-read', contentExcerpt: '正文不进入已存依据'
+                    }, { id: 'invalid-source', title: '不安全来源', url: 'http://localhost/private' }] } };
                 };
                 const day = window.data.logicalDateKey();
                 window.data.db.history.push({ id: 'coach-theme-fixture', dayKey: day, date: day,
@@ -163,22 +166,39 @@ for (const [width, height, mode, seed, colorMode] of [
             const inspector = page.locator('#tc-evidence');
             assert.equal(await page.locator('#ai-coach [data-tc-action="context"]').count(), 1);
             await entry.tap();
-            const chips = inspector.locator('.advice-context-section');
+            const chips = inspector.locator('.coCtxCard');
             await chips.first().waitFor();
+            assert.equal(await inspector.locator('.advice-context-popover, .advice-context-section').count(), 0);
             if (!wide) {
                 assert.equal(await drawer.evaluate(dialog => dialog.open && dialog.matches(':modal')), true);
                 assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), '关闭分析依据');
             }
             assert.deepEqual(await paint(page, [
-                ['.advice-context-section', 'background-color', 'var(--tide-inlay)'],
-                ['.advice-context-mode-row .advice-pill.active', 'background-color', 'var(--tide-nav-active)'],
-                ['.advice-context-mode-row .advice-pill.active', 'backdrop-filter', 'none'],
+                ['.coCtxCard', 'background-color', 'var(--tide-inlay)'],
+                ['.coCtxMode [aria-pressed="true"]', 'background-color', 'var(--tide-nav-active)'],
+                ['.coCtxMode [aria-pressed="true"]', 'backdrop-filter', 'none'],
                 ...(wide ? [] : [['#tc-context-drawer', 'background-color', 'var(--tide-sheet)']])
             ]), []);
             await page.screenshot({ path: path.join(output, `context-${caption}.png`) });
-            await inspector.getByRole('button', { name: '回答证据', exact: true }).tap();
-            await inspector.getByText('最近一条回答的依据', { exact: true }).waitFor();
-            await inspector.getByRole('button', { name: '发送前依据', exact: true }).tap();
+            if (width === 390 || width === 820) {
+                const reference = await context.newPage();
+                await reference.goto(origin + '/docs/rehab-today-tide/coach.html');
+                await reference.locator('#coTopCtxBtn').tap();
+                const original = reference.locator('#quickSheet[open]');
+                await original.locator('.coCtxInspector').waitFor();
+                await reference.waitForFunction(() =>
+                    document.querySelector('#quickSheet[open]')?.getAnimations().every(a => a.playState !== 'running'));
+                const shape = (locator, selector) => locator.evaluate((node, select) => {
+                    const box = node.getBoundingClientRect();
+                    const item = node.querySelector(select);
+                    const c = getComputedStyle(item);
+                    const r = item.getBoundingClientRect();
+                    return [Math.round(box.left), Math.round(box.width), c.padding, c.borderRadius, c.gap, Math.round(r.left), Math.round(r.width)];
+                }, selector);
+                assert.deepEqual(await shape(drawer, '.coCtxCard'), await shape(original, '.coSheetCard'));
+                await reference.screenshot({ path: path.join(output, `context-reference-${caption}.png`) });
+                await reference.close();
+            }
             if (!wide) {
                 await page.evaluate(() => history.back());
                 await drawer.waitFor({ state: 'hidden' });
@@ -187,14 +207,45 @@ for (const [width, height, mode, seed, colorMode] of [
                 assert.ok(Math.abs(afterBack.scroll - layout.scroll) <= 3, `reading position ${layout.scroll} → ${afterBack.scroll}`);
                 await entry.tap();
             }
+            const closeDrawer = async () => {
+                await drawer.getByRole('button', { name: '关闭分析依据', exact: true }).tap();
+                await drawer.waitFor({ state: 'hidden' });
+                await page.waitForFunction(() => !window.navStack?._suppress);
+            };
+            const selectAnswer = async () => {
+                if (wide) return inspector.getByRole('button', { name: '回答证据', exact: true }).tap();
+                await closeDrawer();
+                const bubble = page.locator('.advice-bubble.assistant').last();
+                const actions = bubble.getByRole('button', { name: '消息操作', exact: true });
+                if (await actions.getAttribute('aria-expanded') !== 'true') await actions.tap();
+                await bubble.getByRole('button', { name: '查看回答详情与快照依据', exact: true }).tap();
+            };
+            const selectPreview = async () => {
+                if (wide) return inspector.getByRole('button', { name: '发送前依据', exact: true }).tap();
+                await closeDrawer();
+                await entry.tap();
+            };
+            await selectAnswer();
+            const snapshotView = inspector.locator('.tc-evidence-answer');
+            await snapshotView.getByText(/依据快照/).waitFor();
+            assert.match(await snapshotView.innerText(), /训练记录 1 条/);
+            const sourceLink = snapshotView.getByRole('link', { name: '合成联网来源', exact: true });
+            assert.equal(await sourceLink.getAttribute('href'), 'https://example.com/tide-visual-test');
+            assert.equal(await sourceLink.getAttribute('rel'), 'noopener noreferrer');
+            assert.doesNotMatch(await snapshotView.innerText(), /正文不进入已存依据|不安全来源/);
+            const snapshot = await snapshotView.innerText();
+            await selectPreview();
             const dimension = inspector.getByRole('button', { name: /训练与康复/ });
             await dimension.tap();
-            await inspector.locator('.advice-context-toggles [aria-pressed="false"]').first().waitFor();
-            await inspector.locator('.advice-context-mode-row').getByRole('button', { name: /仅提问/ }).tap();
-            await inspector.locator('.advice-context-toggles button:disabled').first().waitFor();
+            await inspector.locator('.coCtxDimensions [aria-pressed="false"]').first().waitFor();
+            await inspector.locator('.coCtxMode').getByRole('button', { name: /仅提问/ }).tap();
+            await inspector.locator('.coCtxDimensions button:disabled').first().waitFor();
+            await selectAnswer();
+            assert.equal(await snapshotView.innerText(), snapshot, 'Stored evidence stays unchanged after switching scope');
+            await selectPreview();
             assert.equal(await page.evaluate(() => window.data.adviceContexts.training), false);
-            await inspector.locator('.advice-context-mode-row').getByRole('button', { name: /自动/ }).tap();
-            await inspector.locator('.advice-context-toggles button:not(:disabled)').first().waitFor();
+            await inspector.locator('.coCtxMode').getByRole('button', { name: /自动/ }).tap();
+            await inspector.locator('.coCtxDimensions button:not(:disabled)').first().waitFor();
             assert.equal(await dimension.getAttribute('aria-pressed'), 'false');
             if (!wide) {
                 await drawer.getByRole('button', { name: '关闭分析依据', exact: true }).tap();
@@ -202,25 +253,123 @@ for (const [width, height, mode, seed, colorMode] of [
                 assert.equal(await entry.evaluate(node => document.activeElement === node), true);
             }
 
-            // Both production sheets are opened by their original handlers and remain local.
-            const picker = page.locator('#aiModelPickerSheet');
+            const picker = page.locator('#tideCoachModels');
+            if (width === 390) {
+                await page.evaluate(() => {
+                    const id = 'other-offline';
+                    window.ai.cfg.profiles.push({ id, name: '离线备用连接', provider: 'openai', enabled: true, baseUrl: 'https://example.com' });
+                    const original = window.ai.listSelectableModels;
+                    window.ai.listSelectableModels = (...args) => [...original(...args),
+                        { profileId: id, profileName: '离线备用连接', provider: 'openai', modelId: 'alt-local', displayName: '合成备用',
+                            capabilities: { reasoning: true } }];
+                    const check = window.ai.hasProfileCredentials?.bind(window.ai);
+                    window.ai.hasProfileCredentials = profile => profile?.id === id || check?.(profile);
+                });
+            }
             await page.locator('.v7-coach-model-entry').tap();
-            await picker.locator('.model-picker-tabs').waitFor();
+            await picker.getByRole('heading', { name: '选择模型与任务路由' }).waitFor();
+            await picker.locator('.coModelRow').first().waitFor();
             assert.deepEqual(await paint(page, [
-                ['#aiModelPickerSheet .md-modal-sheet-card', 'background-color', 'var(--tide-sheet)'],
-                ['.model-picker-tabs', 'background-color', 'var(--tide-inlay)']
+                ['#tideCoachModels', 'background-color', 'var(--tide-sheet)'],
+                ['.coModelRow.is-selected', 'background-color', 'var(--tide-nav-active)']
             ]), []);
+            assert.equal(await picker.getByText('仅本次请求临时覆盖', { exact: true }).count(), 0);
             await page.screenshot({ path: path.join(output, `model-${caption}.png`) });
-            await picker.getByRole('button', { name: '关闭', exact: true }).tap();
+            if (width === 390 || width === 820) {
+                const reference = await context.newPage();
+                await reference.goto(origin + '/docs/rehab-today-tide/coach.html');
+                await reference.locator('#coModelBtn').tap();
+                const original = reference.locator('#quickSheet[open]');
+                await original.locator('.coModelRow').first().waitFor();
+                await reference.waitForFunction(() =>
+                    document.querySelector('#quickSheet[open]')?.getAnimations().every(a => a.playState !== 'running'));
+                const sizing = loc => loc.evaluate(n => {
+                    const shape = n.getBoundingClientRect();
+                    const row = n.querySelector('.coModelRow');
+                    const card = getComputedStyle(row), rect = row.getBoundingClientRect();
+                    return [Math.round(shape.left), Math.round(shape.width), Math.round(rect.width), card.padding, card.borderRadius];
+                });
+                assert.deepEqual(await sizing(picker), await sizing(original));
+                await reference.screenshot({ path: path.join(output, `model-reference-${caption}.png`) });
+                await reference.close();
+            }
+            if (width === 390) {
+                await picker.getByRole('button', { name: '其他连接', exact: true }).tap();
+                await picker.getByRole('searchbox', { name: '搜索模型' }).fill('合成备用');
+                await picker.getByRole('button', { name: '收藏 合成备用' }).tap();
+                await picker.getByRole('button', { name: '仅收藏', exact: true }).tap();
+                assert.equal(await picker.locator('.coModelRow').count(), 1);
+                await picker.getByRole('button', { name: '选择 合成备用', exact: true }).tap();
+                await page.waitForFunction(() => window.ai.cfg.taskRoutes?.['advice.chat']?.primary?.modelId === 'alt-local');
+                assert.equal(await page.evaluate(() => window.ai.cfg.taskRoutes?.['advice.vision']?.primary?.modelId || ''), '');
+            } else await picker.getByRole('button', { name: '关闭', exact: true }).tap();
             await picker.waitFor({ state: 'hidden' });
-            await page.locator('.v7-coach-reasoning-entry').tap();
-            await picker.locator('.ai-reasoning-menu-item').first().waitFor();
+            await page.waitForFunction(() => !window.navStack?._suppress);
+            const reasoningEntry = page.locator('.v7-coach-reasoning-entry');
+            const settings = page.locator('#tideCoachReasoning[open]');
+            await reasoningEntry.tap();
+            await settings.getByRole('heading', { name: '综合设置 · 推理、联网与依据' }).waitFor();
+            assert.equal(await settings.locator('.coTunePanel > .coSheetCard').count(), 3);
+            assert.equal(await settings.locator('.md-modal, .ai-reasoning-menu-slot, .ai-reasoning-menu-item').count(), 0);
             assert.deepEqual(await paint(page, [
-                ['#aiModelPickerSheet .md-modal-sheet-card', 'background-color', 'var(--tide-sheet)'],
-                ['.ai-reasoning-menu-item', 'background-color', 'var(--tide-inlay)']
+                ['#tideCoachReasoning', 'background-color', 'var(--tide-sheet)'],
+                ['#tideCoachReasoning .coSheetCard', 'background-color', 'var(--tide-inlay)']
             ]), []);
-            await picker.getByRole('button', { name: '关闭', exact: true }).tap();
-            await picker.waitFor({ state: 'hidden' });
+            await page.screenshot({ path: path.join(output, `reasoning-${caption}.png`) });
+            if (width === 390 || width === 820) {
+                const reference = await context.newPage();
+                await reference.goto(origin + '/docs/rehab-today-tide/coach.html');
+                await reference.locator('#coTuneBtn').tap();
+                const original = reference.locator('#quickSheet[open]');
+                await original.getByRole('heading', { name: '综合设置 · 推理、联网与依据' }).waitFor();
+                await reference.waitForFunction(() =>
+                    document.querySelector('#quickSheet[open]')?.getAnimations().every(a => a.playState !== 'running'));
+                const shape = (sheet, cfg) => sheet.evaluate((el, arg) => {
+                    const dim = el.getBoundingClientRect();
+                    const card = el.querySelector('.coSheetCard');
+                    const s = getComputedStyle(card);
+                    const bounds = card.getBoundingClientRect();
+                    return { w: Math.round(dim.width), left: Math.round(dim.left), cardX: Math.round(bounds.left),
+                        cardW: Math.round(bounds.width), cardRadius: s.borderRadius, padding: s.padding, gap: s.gap,
+                        handleW: Math.round(el.querySelector(arg.handle).getBoundingClientRect().width),
+                        center: Math.round((dim.top + dim.bottom) / 2),
+                        bottom: Math.round(dim.bottom) };
+                }, cfg);
+                const result = await shape(settings, { handle: '.coTuneHandle > span' });
+                const expected = await shape(original, { handle: '#handle > span' });
+                for (const prop of ['w', 'left', 'cardX', 'cardW', 'cardRadius', 'padding', 'gap', 'handleW']) {
+                    assert.equal(result[prop], expected[prop], caption + ' ' + prop);
+                }
+                assert.equal(width <= 640 ? result.bottom : result.center, width <= 640 ? expected.bottom : expected.center);
+                await reference.screenshot({ path: path.join(output, `reasoning-reference-${caption}.png`) });
+                await reference.close();
+            }
+            await settings.getByRole('button', { name: '依据与模板', exact: true }).tap();
+            await settings.getByText('提示词模板与长期偏好', { exact: true }).waitFor();
+            await settings.getByRole('button', { name: '仅提问', exact: true }).tap();
+            assert.equal(await settings.getByRole('button', { name: '训练与康复', exact: true }).isDisabled(), true);
+            await settings.getByRole('button', { name: '自动', exact: true }).tap();
+            if (width === 390) {
+                // Record actual route persistence without running any real provider.
+                await page.evaluate(() => {
+                    window.aiTaskSettings.resolveTargetContext = () => ({
+                        modelId: 'offline-coach',
+                        profile: { supported: true, options: [{ value: 'auto', label: '自动' }, { value: 'high', label: '深入' }] }
+                    });
+                    window.searchRegistry.nativeCapabilityState = () => ({ usable: true, reason: '仅用于离线验收' });
+                });
+                await settings.getByRole('button', { name: '推理与联网', exact: true }).tap();
+                await settings.getByRole('button', { name: '深入', exact: true }).tap();
+                await page.waitForFunction(() => window.ai.cfg.taskRoutes?.['advice.chat']?.reasoningDepth === 'high');
+                await settings.locator('[data-tune-value="high"][aria-pressed="true"]').waitFor();
+                await settings.getByRole('button', { name: '自动按需', exact: true }).tap();
+                await page.waitForFunction(() => window.ai.cfg.taskRoutes?.['advice.chat']?.network?.mode === 'auto');
+                await settings.locator('.coTunePanel [data-tune-value="auto"][aria-pressed="true"]').waitFor();
+                assert.equal(await page.evaluate(() => window.ai.cfg.taskRoutes['advice.chat'].reasoningDepth), 'high');
+            }
+            await page.keyboard.press('Escape');
+            await settings.waitFor({ state: 'detached' });
+            assert.equal(await reasoningEntry.evaluate(el => document.activeElement === el), true);
             assert.equal(await page.evaluate(() => window.__coachThemeTest.calls), 1);
 
             if (resettable || colorMode === 'dark') {

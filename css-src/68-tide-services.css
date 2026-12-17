@@ -1,0 +1,59 @@
+/* --- Tide Profile Data Services --- */
+[data-profile-service], [data-profile-service] :is(.pfCard,.tideForm,.pfFold,.pfFoldBody,.pfList) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    grid-template-columns: minmax(0,1fr);
+}
+[data-profile-service] .note, [data-profile-service] .secondary {
+    margin: 0; color: var(--tp-dim); font-size: 13px; line-height: 1.55;
+}
+[data-profile-service] :is(.note,.secondary,.pfList):empty,
+[data-profile-service] :is([hidden],.hidden) { display: none; }
+[data-profile-service] :is(.pfListRow,.pfSecretEye,.pfServiceClose) {
+    font-family: inherit; line-height: inherit; background: transparent; border: 0; color: inherit;
+}
+[data-profile-service] div.pfListRow { cursor: default; }
+[data-profile-service] .tideMiniBtn { white-space: normal; max-width: 100%; }
+[data-profile-service] :disabled { opacity: .55; cursor: not-allowed; }
+[data-profile-service] i[data-icon] { display: grid; place-items: center; width: 20px; height: 20px; }
+[data-profile-service] i[data-icon] svg {
+    width: 100%; height: 100%; fill: none; stroke: currentColor;
+    stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.75;
+}
+[data-profile-service] .pfSecret { position: relative; }
+[data-profile-service] .pfSecret input { padding-right: 46px; }
+[data-profile-service] .pfSecretEye {
+    display: grid; place-items: center; position: absolute; right: 1px; top: 0;
+    width: 44px; height: 100%; cursor: pointer; border-radius: 14px;
+}
+[data-profile-service] .pfSecretEye[aria-pressed=true] { color: var(--tp-accent); background: var(--tp-active); }
+[data-profile-service] .pfSwitch input {
+    position: absolute; inset: -8px 0; margin: 0; width: 100%; height: 44px; opacity: 0; cursor: pointer;
+}
+[data-profile-service] .pfSwitch:focus-within { outline: 2px solid var(--tide-focus); outline-offset: 2px; }
+[data-profile-service] .pfSwitch i { pointer-events: none; }
+[data-profile-service] .pfSwitch[data-checked=true] { background: var(--tp-accent); border-color: var(--tp-accent); }
+[data-profile-service] .pfSwitch[data-checked=true] i { transform: translateX(20px); background: var(--tide-cta-ink, white); }
+[data-profile-service] .pfMonoBox { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-profile-system] .pfCard.inset .tideActions > button { flex: 1 1 auto; }
+.pfServiceSheet {
+    background: var(--tp-sheet); color: var(--tp-ink);
+    width: min(460px, 100%); max-width: 100%; max-height: 88dvh; margin: auto;
+    padding: 0; border: 1px solid var(--tp-rim); border-radius: 29px;
+    box-shadow: 0 28px 100px var(--tp-shade), inset 0 1px 3px var(--tp-rim);
+    backdrop-filter: blur(var(--tide-blur,27px)); overflow: hidden; font: inherit;
+}
+.pfServiceSheet[open] { display: flex; flex-direction: column; }
+.pfServiceSheet::backdrop { background: color-mix(in srgb,var(--tp-shade) 72%,black 28%); backdrop-filter: blur(5px); }
+.pfServiceGrip { height: 23px; flex: none; display: grid; place-items: center; }
+.pfServiceGrip span { width: 36px; height: 4px; border-radius: 2px; background: var(--tp-mute); opacity: .45; }
+.pfServiceHead { display: flex; align-items: center; gap: 10px; padding: 0 22px 12px; border-bottom: 1px solid var(--tp-line); }
+.pfServiceHead h2 { font-size: 20px; font-weight: 650; color: inherit; margin: 0; line-height: 1.3; }
+.pfServiceSheet .pfServiceHead .pfServiceClose {
+    width: 36px; height: 36px; margin-left: auto; border-radius: 50%; flex: none; display: grid;
+    background: var(--tp-hover); place-items: center; padding: 0;
+}
+.pfServiceBody { overflow: auto; overscroll-behavior: contain; padding: 11px 22px calc(24px + env(safe-area-inset-bottom)); }
+@media (max-width:640px) {
+    .pfServiceSheet { margin: auto auto 0; border-radius: 27px 27px 0 0; }
+}

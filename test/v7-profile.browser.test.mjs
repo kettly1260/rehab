@@ -45,9 +45,9 @@ const surface = '#profileTideRoot';
 const section = (page, id) => page.locator(surface + ' .tide-profile-pane[data-profile-section="' + id + '"]');
 const entry = (page, id) => page.locator(surface + ' [data-profile-entry="' + id + '"]');
 const back = page => page.locator(surface).getByRole('button', { name: '返回我的' });
-const activeNative = (page, pane) => page.locator('#profileContent[data-native-panel="' + pane + '"]');
+const activeNative = (page, pane) => page.locator('[data-tide-library="' + pane + '"]');
 const title = page => page.locator(surface + ' .tide-profile-title');
-const themeActions = page => page.locator('#themeSheet [data-v7-effects-mode]');
+const themeActions = page => page.locator('[data-tide-appearance] [data-v7-effects-mode]');
 
 async function waitSection(page, id) {
     await section(page, id).waitFor({ state: 'visible' });
@@ -190,26 +190,25 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await section(page, 'health-profile').getByRole('heading', { name: '训练与恢复概览' }).waitFor();
         assert.match(await section(page, 'health-profile').textContent(), /恢复训练.*本周训练 3 次.*周目标 3\/5 次.*累计训练 3 次.*最近疼痛反馈 2\/10/);
         assert.match(await section(page, 'health-profile').textContent(), /合成状况 <文字>本人自述/);
-        await section(page, 'health-profile').getByRole('button', { name: '编辑档案' }).tap();
-        await page.locator('#profileModal').waitFor();
-        await page.evaluate(() => window.data.closeProfileModal());
-        await page.locator('#profileModal').waitFor({ state: 'detached' });
+        await section(page, 'health-profile').locator('[data-tide-health] #profName').waitFor();
+        assert.equal(await page.locator('#profileModal').count(), 0);
         await back(page).tap();
         await waitSection(page, 'home');
         await page.waitForFunction(() => document.activeElement?.dataset.profileEntry === 'health-profile', null, { timeout: 3500, polling: 100 });
         await entry(page, 'prescriptions').tap();
         await waitSection(page, 'prescriptions');
-        assert.match(await section(page, 'prescriptions').textContent(), /R9.*合成康复动作/);
-        await section(page, 'prescriptions').getByRole('button', { name: '核对本周处方' }).tap();
-        await page.locator('#rehabWeeklySheet').waitFor();
-        await page.evaluate(() => window.data.closeRehabWeeklySheet());
-        await page.locator('#rehabWeeklySheet').waitFor({ state: 'detached' });
+        const rxPane = section(page, 'prescriptions').locator('[data-tide-rx]');
+        await rxPane.waitFor();
+        assert.match(await rxPane.textContent(), /R9.*合成康复动作/);
+        await rxPane.locator('#pfRxTab_nl').tap();
+        await rxPane.locator('#rehabPrescriptionText').waitFor();
+        assert.equal(await page.locator('#rehabWeeklySheet').count(), 0);
         await back(page).tap();
         await waitSection(page, 'home');
 
         console.log('Profile passed: health edit, focus return and real Rx');
         await entry(page, 'goals').tap();
-        await activeNative(page, 'goals').waitFor();
+        await section(page, 'goals').locator('[data-tide-goals]').waitFor();
         assert.match(page.url(), /#\/profile\/weightloss$/);
         await expectNoLegacy(page);
         await back(page).tap();
@@ -222,7 +221,8 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         assert.equal(await activeNative(page, 'actions').count(), 0);
         await page.locator(surface + ' .tide-profile-library-tabs').getByRole('button', { name: '训练方案' }).tap();
         await activeNative(page, 'routines').waitFor();
-        assert.equal(await page.locator('#profileContent').count(), 1);
+        assert.equal(await page.locator('[data-tide-library]').count(), 1);
+        assert.equal(await page.locator('#profileContent').count(), 0);
         await expectNoLegacy(page);
         await page.goBack();
         await waitSection(page, 'home');
@@ -237,9 +237,9 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await results.getByRole('button', { name: /功能模型与任务路由/ }).tap();
         await waitSection(page, 'ai-tasks');
         assert.match(page.url(), /#\/profile\/ai$/);
-        assert.equal(await page.locator('#profileSettings [data-settings="ai"]').count(), 1);
+        assert.equal(await page.locator('#profileSettings [data-settings="ai"]').count(), 0);
         assert.equal(await page.locator('#profileSettings [data-settings="sync"], #profileSettings [data-settings="experiments"], #aiEncryptPass').count(), 0);
-        await page.locator('#aiTaskSettingsMatrix').waitFor();
+        await page.locator('[data-profile-task-routes] #pfTaskList').waitFor();
         assert.equal(await page.locator('#aiRequestTimeoutSeconds').inputValue(), '300');
         await back(page).tap();
         await waitSection(page, 'home');
@@ -251,14 +251,14 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         assert.equal(await input.inputValue(), '');
         await entry(page, 'ai-providers').waitFor({ state: 'visible' });
         await entry(page, 'ai-providers').tap();
-        await section(page, 'ai-providers').getByRole('button', { name: '打开供应商管理' }).tap();
+        await section(page, 'ai-providers').locator('[data-tide-provider-room] #pfAddProviderBtn').tap();
         await page.locator('#aiProviderManager').waitFor();
         await page.evaluate(() => window.aiProviderManager.close());
         await page.locator('#aiProviderManager').waitFor({ state: 'hidden' });
         await back(page).tap();
         await waitSection(page, 'home');
         await entry(page, 'ai-search').tap();
-        await section(page, 'ai-search').getByRole('button', { name: '打开搜索服务设置' }).tap();
+        await section(page, 'ai-search').locator('[data-tide-search-room] #pfSearchAddBtn').tap();
         await page.locator('#searchProviderManager').waitFor();
         await page.evaluate(() => window.searchSettings.close());
         await page.locator('#searchProviderManager').waitFor({ state: 'hidden' });
@@ -269,7 +269,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         const retryMode = page.locator('#aiRetryMode');
         await retryMode.waitFor();
         assert.equal(await retryMode.inputValue(), 'versioned');
-        const templateButton = page.locator('#profileSettings button[onclick*="toggleTemplateManager"]');
+        const templateButton = page.locator('[data-tide-prompt-room]').getByRole('button', { name: '编辑模板', exact: true });
         await templateButton.tap();
         await page.locator('#aiTemplateManagerSheet:not(.hidden)').waitFor();
         await page.evaluate(() => window.data.closeTemplateManager());
@@ -279,23 +279,20 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await back(page).tap();
         await waitSection(page, 'home');
         await entry(page, 'ai-usage').tap();
-        await section(page, 'ai-usage').getByRole('button', { name: '查看用量统计' }).tap();
-        const usage = page.locator('.md-modal').filter({ has: page.locator('.ai-usage-grid') });
+        const usage = section(page, 'ai-usage').locator('[data-tide-ai-insights="ai-usage"]');
         await usage.waitFor();
         assert.match(await usage.textContent(), /AI 用量.*今日.*本周.*本月/s);
-        await usage.getByRole('button', { name: '关闭' }).last().tap();
-        await usage.waitFor({ state: 'hidden' });
         await back(page).tap();
         await waitSection(page, 'home');
 
         console.log('Profile passed: task model, supplier, search, Prompt and usage settings');
         await entry(page, 'sync').tap();
         await waitSection(page, 'sync');
-        const syncForm = page.locator('#profileSettings [data-settings="sync"]');
+        const syncForm = page.locator('#profileSettings[data-profile-sync]');
         await syncForm.waitFor();
         assert.equal(await syncForm.locator('#syncMode').inputValue(), 'none');
         assert.equal(await page.locator('#aiTaskSettingsMatrix, #backupImportInput, #miScaleExperimentToggle').count(), 0);
-        await syncForm.locator('#syncMode').selectOption('webdav');
+        await syncForm.getByRole('button', { name: 'WebDAV', exact: true }).tap();
         await syncForm.locator('#davUrl').fill('https://draft.invalid/private-test/');
         assert.equal(await page.evaluate(() => window.data.cfg.mode), 'none');
         const cancelDiscard = page.waitForEvent('dialog').then(async dialog => {
@@ -311,6 +308,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         assert.equal(await page.evaluate(() => window.data.cfg.mode), 'none');
         await entry(page, 'backup').tap();
         await waitSection(page, 'backup');
+        await page.locator('[data-profile-backup]').waitFor();
         assert.equal(await page.locator('#backupImportInput, #aiEncryptPass').count(), 2);
         assert.equal(await page.locator('#syncMode, #davPass, #aiTaskSettingsMatrix').count(), 0);
         await back(page).tap();
@@ -320,28 +318,28 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         assert.match(page.url(), /#\/profile\/experiments$/);
         await page.locator('#miScaleExperimentToggle').waitFor({ state: 'attached' });
         assert.equal(await page.locator('#acpExperimentToggle').count(), 1);
-        assert.equal(await page.locator('#profileUpdateCheckBtn').count(), 1);
+        assert.equal(await page.locator('#pfCheckUpdateBtn').count(), 1);
         await back(page).tap();
         await waitSection(page, 'home');
 
         console.log('Profile passed: sync draft guard, backup and system');
         await entry(page, 'voice').tap();
-        await section(page, 'voice').getByRole('button', { name: '打开语音设置' }).tap();
-        await page.locator('#voiceSettingsSheet:not(.hidden)').waitFor();
-        await page.evaluate(() => window.workoutVoice.closeSettings());
-        await page.locator('#voiceSettingsSheet').waitFor({ state: 'hidden' });
+        const voice = section(page, 'voice').locator('[data-tide-voice]');
+        await voice.waitFor();
+        await voice.locator('#pfVoiceTestBtn').waitFor();
+        assert.equal(await page.locator('#voiceSettingsSheet:not(.hidden)').count(), 0);
         await back(page).tap();
         await waitSection(page, 'home');
         await entry(page, 'appearance').tap();
-        await section(page, 'appearance').getByRole('button', { name: '打开主题设置' }).tap();
-        await page.locator('#themeSheet:not(.hidden)').waitFor();
-        assert.ok(await page.locator('#themeSheet [data-theme]').count() >= 5);
-        assert.equal(await page.locator('#themeSheet #themeColorSheet').count(), 1);
-        assert.equal(await page.locator('#themeSheet [data-color-mode]').count(), 3);
-        assert.equal(await page.locator('#themeSheet .theme-monet').count(), 1);
+        const appearance = section(page, 'appearance').locator('[data-tide-appearance]');
+        await appearance.waitFor();
+        assert.equal(await appearance.locator('.ta-swatch').count(), 6);
+        assert.equal(await appearance.locator('.ta-well input[type=color]').count(), 6);
+        assert.equal(await appearance.locator('[id^=pfThemeMode_]').count(), 3);
+        assert.equal(await appearance.locator('#pfThemeMonet').count(), 1);
         assert.deepEqual(await themeActions(page).evaluateAll(buttons => buttons.map(el => el.dataset.v7EffectsMode)), ['full', 'balanced', 'economy']);
         const colorPicker = await page.evaluate(() => {
-            const picker = document.getElementById('themeColorSheet');
+            const picker = document.getElementById('pfThemeSeedPicker');
             const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
             let writes = 0;
             Object.defineProperty(picker, 'value', {
@@ -352,16 +350,15 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
             try {
                 window.theme.syncUI();
                 return { writes, matchesSeed: picker.value === window.theme.cfg.seed,
-                    wraps: getComputedStyle(document.querySelector('#themeSheet .theme-mode-btn').parentElement).flexWrap };
+                    wraps: getComputedStyle(document.querySelector('#pfThemeMode_light').parentElement).flexWrap };
             } finally { delete picker.value; }
         });
         assert.deepEqual(colorPicker, { writes: 1, matchesSeed: true, wraps: 'wrap' });
+        await appearance.locator('details summary').tap();
         for (const mode of ['full', 'economy', 'balanced']) {
-            await page.locator('#themeSheet [data-v7-effects-mode="' + mode + '"]').tap();
+            await appearance.locator('[data-v7-effects-mode="' + mode + '"]').tap();
             assert.equal(await page.evaluate(() => document.documentElement.dataset.v7Effects), mode);
         }
-        await page.locator('#themeSheet [data-modal-close]').tap();
-        await page.locator('#themeSheet').waitFor({ state: 'hidden' });
         await back(page).tap();
         await waitSection(page, 'home');
 
@@ -370,9 +367,14 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
             await page.evaluate(() => { document.getElementById('profile').scrollTop = 0; });
             await verifyLayout(page, reference, viewport, evidence);
             await entry(page, 'sync').tap();
-            await page.locator('#syncMode').waitFor();
-            assert.ok((await back(page).boundingBox()).height >= 44);
-            const field = await page.locator('#syncMode').boundingBox();
+            const mode = page.locator('[data-profile-sync] #pfSyncMode_webdav');
+            await mode.waitFor();
+            assert.ok((await back(page).boundingBox()).height >= 38);
+            assert.equal(await back(page).evaluate(el => {
+                const r = el.getBoundingClientRect();
+                return el.contains(document.elementFromPoint(r.left - 2, r.top + r.height / 2));
+            }), true, 'preserve a 44px touch target around the frozen visible control');
+            const field = await mode.boundingBox();
             assert.ok(field.x >= 0 && field.x + field.width <= viewport.width + 1);
             await back(page).tap();
             await waitSection(page, 'home');
@@ -410,7 +412,8 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         // An outer-tab transition disposes the feature. A dirty Sync draft
         // can return only as the exact same detached node, not a secret copy.
         await entry(page, 'sync').tap();
-        await page.locator('#syncMode').selectOption('s3');
+        await page.locator('[data-profile-sync] #pfSyncMode_s3').tap();
+        assert.equal(await page.locator('#syncMode').inputValue(), 's3');
         await page.locator('#s3Bucket').fill('draft-bucket');
         await page.evaluate(() => { window.__profileFormForTest = document.getElementById('profileSettings'); });
         await page.locator('[data-v7-page="today"]').first().tap();

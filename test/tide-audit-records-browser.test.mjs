@@ -92,9 +92,9 @@ async function seedBoundary(page) {
     });
 }
 
-const sheetOf = page => page.getByRole('dialog', { name: '阶段报告' });
-const versionCount = sheet => sheet.locator('.advice-version-switcher span').filter({ hasText: /^\d+\/\d+$/ });
-const metric = (sheet, name) => sheet.locator('.weight-report-metrics > div').filter({ hasText: name }).locator('b');
+const sheetOf = page => page.getByRole('region', { name: '阶段报告' });
+const versionCount = sheet => sheet.locator('.tr-report-versions span').filter({ hasText: /^\d+\/\d+$/ });
+const metric = (sheet, name) => sheet.locator('.tr-report-ledger > div').filter({ hasText: name }).locator('dd');
 const saveOffline = sheet => sheet.getByRole('button', { name: '生成离线复盘', exact: true }).tap();
 
 test('Records report: ISO week, separate calendar months, exact archive and version controls, missing is not zero', { timeout: 55000 }, async () => {
@@ -110,20 +110,21 @@ test('Records report: ISO week, separate calendar months, exact archive and vers
         await trigger.tap();
         const sheet = sheetOf(page);
         await sheet.waitFor();
+        assert.equal(await page.locator('#weightReportSheet:visible').count(), 0, 'Reports use the Records paper, not old overlay');
         await page.evaluate(() => data.closeDietModal());
         assert.equal(await sheet.isVisible(), true);
         assert.equal(await sheet.evaluate(node => node.contains(document.activeElement)), true);
-        const anchor = sheet.locator('#weightReportPeriodInput');
+        const anchor = sheet.locator('#tideReportPeriodInput');
         assert.equal(await anchor.inputValue(), '2026-W53');
         await saveOffline(sheet);
-        await sheet.locator('.weight-report-current').waitFor();
+        await sheet.locator('.tr-report-current').waitFor();
         assert.equal(await metric(sheet, '训练时长').textContent(), '30 分');
-        assert.match(await sheet.locator('.weight-report-ai').first().innerText(), /训练 2 次/);
+        assert.match(await sheet.locator('.tr-report-block').first().innerText(), /训练 2 次/);
         await sheet.getByRole('button', { name: '月报', exact: true }).tap();
         await anchor.fill('2026-12');
         await sheet.getByRole('button', { name: '查看', exact: true }).tap();
         await saveOffline(sheet);
-        await sheet.locator('.weight-report-current').waitFor();
+        await sheet.locator('.tr-report-current').waitFor();
         assert.equal(await metric(sheet, '训练时长').textContent(), '10 分');
         assert.equal(await metric(sheet, '体重变化').textContent(), '0.00 kg');
         assert.equal(await metric(sheet, '日均摄入').textContent(), '0 kcal');
@@ -133,15 +134,14 @@ test('Records report: ISO week, separate calendar months, exact archive and vers
         await anchor.fill('2027-01');
         await sheet.getByRole('button', { name: '查看', exact: true }).tap();
         await saveOffline(sheet);
-        await sheet.locator('.weight-report-current').waitFor();
+        await sheet.locator('.tr-report-current').waitFor();
         assert.equal(await metric(sheet, '训练时长').textContent(), '20 分');
         assert.equal(await metric(sheet, '体重变化').textContent(), '未记录');
         assert.equal(await metric(sheet, '日均摄入').textContent(), '未记录');
-        assert.doesNotMatch(await sheet.locator('.weight-report-current').innerText(), /日均摄入 0 kcal/);
-        await sheet.locator('.weight-report-archive summary').tap();
-        await sheet.locator('.weight-report-archive-list button').filter({ hasText: '2026-12-01' }).tap();
+        assert.doesNotMatch(await sheet.locator('.tr-report-current').innerText(), /日均摄入 0 kcal/);
+        await sheet.locator('.tr-report-archive button').filter({ hasText: '2026-12-01' }).tap();
         assert.equal(await anchor.inputValue(), '2026-12');
-        assert.match(await sheet.locator('.weight-report-current .weight-report-period').innerText(), /2026-12-01 至 2026-12-31/);
+        assert.match(await sheet.locator('.tr-report-period-top').innerText(), /2026-12-01 至 2026-12-31/);
         await sheet.getByRole('button', { name: '上一个版本' }).tap();
         assert.equal(await versionCount(sheet).textContent(), '1/2');
         await sheet.getByRole('button', { name: '删除当前版本' }).tap();
@@ -209,12 +209,11 @@ test('Records touch audit: live forms, calendar drill-back, read-only history an
                 await open(page, width === 390 ? '/today' : '/records/calendar');
                 if (width === 390) {
                     const fab = await tapFab(page, 'cardio');
-                    const exercise = await formlabel(page, '记录运动', '时长 分钟');
-                    await exercise.getByLabel('时长 分钟', { exact: true }).fill('12');
+                    const exercise = await formlabel(page, '补录运动 / 力量训练', '实际时长 (分钟)');
+                    await exercise.getByLabel('实际时长 (分钟)', { exact: true }).fill('12');
                     await exercise.getByLabel('备注', { exact: true }).fill('合成运动');
-                    await exercise.getByRole('button', { name: /添加运动记录/ }).tap();
+                    await exercise.getByRole('button', { name: '保存补录记录' }).tap();
                     await page.waitForFunction(() => data.db.health.exerciseLogs.some(row => row.note === '合成运动' && row.minutes === 12));
-                    await page.keyboard.press('Escape');
                     await exercise.waitFor({ state: 'hidden' });
                     await assertTrigger(fab);
                     await page.locator('.nav-item[data-v7-page="records"]').tap();
@@ -288,7 +287,8 @@ test('Records touch audit: live forms, calendar drill-back, read-only history an
                     await page.getByRole('button', { name: '撤销', exact: true }).tap();
                     await page.waitForFunction(() => data.db.history.some(row => row.id === 'tide-boundary-two' && !row.deleted));
                     await page.locator('[data-rc-training-lens="insights"]').tap();
-                    await page.getByText('训练热力图', { exact: true }).first().waitFor();
+                    await page.getByRole('heading', { name: /训练量热力图/ }).waitFor();
+                    assert.equal(await page.locator('.tr-volume-map button').count(), 26 * 7);
                     await page.locator('[data-rc-training-lens="history"]').tap();
                     await page.locator('[data-rc-detail="tide-boundary-two"]').waitFor();
                 }
@@ -341,12 +341,12 @@ test('Records touch audit: live forms, calendar drill-back, read-only history an
                     await page.evaluate(() => history.back());
                     await diet.waitFor({ state: 'hidden' });
                     await assertTrigger(quick);
-                    const entry = page.locator('.tr-main .diet-log-item').filter({ hasText: '合成正餐' });
+                    const entry = page.locator('.tr-main .tr-portion').filter({ hasText: '合成正餐' });
                     await entry.getByRole('button', { name: '编辑' }).tap();
                     await page.locator('.diet-log-editor input[oninput*="grams"]').fill('120');
                     await page.locator('.diet-log-editor button[onclick^="data.saveEditFoodLog"]').tap();
                     await page.waitForFunction(() => data.db.health.foodLogs.some(row => row.name === '合成正餐' && row.cal === 216));
-                    await entry.locator('button.delete-btn').tap();
+                    await entry.getByRole('button', { name: '删除' }).tap();
                     await page.waitForFunction(() => data.db.health.foodLogs.some(row => row.name === '合成正餐' && row.deleted));
                     await page.getByRole('button', { name: '撤销', exact: true }).tap();
                     await page.waitForFunction(() => data.db.health.foodLogs.some(row => row.name === '合成正餐' && !row.deleted));
@@ -377,8 +377,10 @@ test('Records calendar historical month uses the same read-only details and conf
         const { page } = isolated;
         await open(page, '/records/calendar');
         await seedBoundary(page);
-        const january = page.locator('.tr-side .history-month-group').filter({ hasText: '2027年1月' });
-        await january.locator('.history-month-head').tap();
+        const january = page.locator('.tr-side .tr-day-archive');
+        await page.locator('[data-rc-month-input]').fill('2027-01');
+        await page.locator('[data-rc-calendar-day="2027-01-01"]').tap();
+        await january.getByText('2027-01-01', { exact: true }).waitFor();
         const details = january.getByRole('button', { name: '查看训练详情' });
         await details.tap();
         const info = page.getByRole('dialog', { name: '训练详情' });

@@ -218,8 +218,6 @@
         },
 
         addCustomPlanEquipment(label) {
-            const prefs = this.ensurePlanPrefs?.();
-            if (!prefs) return false;
             const name = String(label || '').trim();
             if (!name) {
                 window.toast?.show?.('请输入道具名称', 'error');
@@ -230,6 +228,10 @@
                 window.toast?.show?.('这个道具已经存在', 'info');
                 return false;
             }
+            // The options lookup normalizes and may replace prefs.plan.
+            // Capture the canonical object afterwards, so the add is saved.
+            const prefs = this.ensurePlanPrefs?.();
+            if (!prefs) return false;
             prefs.customEquipment = Array.isArray(prefs.customEquipment) ? prefs.customEquipment : [];
             const item = { id: customEquipmentId(name), label: name, icon: 'inventory_2' };
             prefs.customEquipment.push(item);

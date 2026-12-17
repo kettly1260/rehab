@@ -1,0 +1,486 @@
+/* --- Tide Profile Frozen Components --- */
+/* Layout roles ported from the frozen Profile and Tide shell, scoped to new owners. */
+:where(#profileTideRoot, .tide-profile-sheet) {
+    --tp-surface: var(--tide-surface);
+    --tp-inlay: var(--tide-inlay);
+    --tp-active: var(--tide-nav-active);
+    --tp-ink: var(--tide-ink);
+    --tp-dim: var(--tide-dim);
+    --tp-mute: var(--tide-mute);
+    --tp-accent: var(--tide-accent);
+    --tp-rehab: var(--tide-rehab);
+    --tp-line: var(--tide-line);
+    --tp-shade: var(--tide-shade);
+    --tp-rim: var(--tide-rim);
+    --pf-surface: var(--tp-surface);
+    --pf-inlay: var(--tp-inlay);
+    --pf-elevated: var(--tide-elevated, var(--tp-surface));
+    --pf-border: var(--tp-line);
+    --pf-hover: var(--tide-hover);
+    --pf-pressed: var(--tide-pressed);
+    --pf-active-bg: var(--tp-active);
+    --pf-glass-bar: var(--tide-sheet);
+    --pf-ok-bg: color-mix(in srgb, var(--tide-success, var(--tp-rehab)) 12%, var(--tp-surface));
+    --pf-warn-bg: color-mix(in srgb, var(--tide-warning, var(--tp-accent)) 12%, var(--tp-surface));
+    --pf-danger-bg: color-mix(in srgb, var(--tide-stop, var(--tp-accent)) 11%, var(--tp-surface));
+    --pf-rehab-bg: color-mix(in srgb, var(--tp-rehab) 11%, var(--tp-surface));
+    --pf-accent-soft: color-mix(in srgb, var(--tp-accent) 11%, var(--tp-surface));
+}
+:where(#profileTideRoot, .tide-profile-sheet) :is(.pfListRow,.pfSwitch,.pfSeg button,.tideChip,.tideMiniBtn) {
+    appearance: none;
+    font-family: inherit;
+    cursor: pointer;
+}
+:where(#profileTideRoot, .tide-profile-sheet) :is(.pfListRow,.pfSeg button) {
+    border: 0;
+    background: transparent;
+}
+:where(#profileTideRoot, .tide-profile-sheet) :is(.pfCardTitle h2,.pfCardTitle h3,.pfSectionHead h2) { margin: 0; }
+:where(#profileTideRoot, .tide-profile-sheet) :is(.pfCardTitle h2,.pfCardTitle h3) { font-size: 16px; font-weight: 650; line-height: 1.35; color: var(--tp-ink); overflow-wrap: anywhere; }
+:where(#profileTideRoot, .tide-profile-sheet) :is(.pfListRow,.pfSwitch,.pfSeg button,.tideChip,.tideMiniBtn):focus-visible {
+    outline: 2px solid var(--tide-focus);
+    outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    :where(#profileTideRoot, .tide-profile-sheet) :is(.pfSwitch, .pfSwitch i, .tideMiniBtn, .tideChip) { transition: none; }
+}
+
+:where(#profileTideRoot, .tide-profile-sheet) .pfSectionGroup {
+  display: grid;
+  gap: 8px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-inline: 4px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSectionHead h2 {
+  font-size: 13px;
+  font-weight: 660;
+  color: var(--tp-dim);
+  letter-spacing: .03em;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSectionHead small {
+  font-size: 12px;
+  color: var(--tp-mute);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfCard {
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-border);
+  border-radius: 22px;
+  padding: 16px;
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfCard.inset {
+  background: var(--pf-inlay);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfCard.warn {
+  background: var(--pf-warn-bg);
+  border-color: color-mix(in srgb, var(--tide-warning, var(--tp-accent)) 30%, var(--pf-border));
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfCard.danger {
+  background: var(--pf-danger-bg);
+  border-color: color-mix(in srgb, var(--tide-danger, var(--tide-stop, var(--tp-accent))) 32%, var(--pf-border));
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfCard.ok {
+  background: var(--pf-ok-bg);
+  border-color: color-mix(in srgb, var(--tide-success, var(--tp-rehab)) 28%, var(--pf-border));
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfCardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfCardTitle {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfCardTitle strong {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--tp-ink);
+  overflow-wrap: anywhere;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfCardTitle small {
+  font-size: 12.5px;
+  color: var(--tp-dim);
+  line-height: 1.5;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfList {
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-border);
+  border-radius: 22px;
+  overflow: hidden;
+  display: grid;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfListRow {
+  position: relative;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 16px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  color: var(--tp-ink);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfListRow + .pfListRow::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 56px;
+  right: 16px;
+  height: 1px;
+  background: var(--pf-border);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfListRow.noIcon + .pfListRow.noIcon::before {
+  left: 16px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfListRow.noIcon {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--pf-inlay);
+  color: var(--tp-accent);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowIcon i[data-icon] {
+  width: 18px;
+  height: 18px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowIcon.rehab { color: var(--tp-rehab); background: var(--pf-rehab-bg); }
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowIcon.warn { color: var(--tide-warning, var(--tp-accent)); background: var(--pf-warn-bg); }
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowIcon.danger { color: var(--tide-danger, var(--tide-stop, var(--tp-accent))); background: var(--pf-danger-bg); }
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowIcon.ok { color: var(--tide-success, var(--tp-rehab)); background: var(--pf-ok-bg); }
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowBody {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowTitleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowBody strong {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--tp-ink);
+  overflow-wrap: anywhere;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowBody small {
+  font-size: 12.5px;
+  color: var(--tp-dim);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowEnd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  justify-self: end;
+  max-width: 148px;
+}
+@media (min-width: 861px) {
+  :where(#profileTideRoot, .tide-profile-sheet) .pfRowEnd {
+    max-width: 220px;
+  }
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfStatusText {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--tp-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfRowEnd > i[data-icon] {
+  width: 16px;
+  height: 16px;
+  color: var(--tp-mute);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfTagBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 620;
+  background: var(--pf-inlay);
+  color: var(--tp-dim);
+  white-space: nowrap;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfTagBadge.accent { background: var(--pf-active-bg); color: var(--tp-accent); }
+:where(#profileTideRoot, .tide-profile-sheet) .pfTagBadge.ok { background: var(--pf-ok-bg); color: var(--tide-success, var(--tp-rehab)); }
+:where(#profileTideRoot, .tide-profile-sheet) .pfTagBadge.warn { background: var(--pf-warn-bg); color: var(--tide-warning, var(--tp-accent)); }
+:where(#profileTideRoot, .tide-profile-sheet) .pfTagBadge.danger { background: var(--pf-danger-bg); color: var(--tide-danger, var(--tide-stop, var(--tp-accent))); }
+:where(#profileTideRoot, .tide-profile-sheet) .pfTagBadge.rehab { background: var(--pf-rehab-bg); color: var(--tp-rehab); }
+:where(#profileTideRoot, .tide-profile-sheet) .pfTagBadge.newDesign {
+  background: color-mix(in srgb, var(--tide-companion, var(--tp-accent)) 14%, var(--tp-surface));
+  color: var(--tide-companion, var(--tp-accent));
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSwitch {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  border-radius: 99px;
+  background: var(--pf-inlay);
+  border: 1px solid var(--pf-border);
+  padding: 3px;
+  flex: none;
+  justify-content: flex-start;
+  transition: background .22s var(--v7-motion-standard, ease), border-color .22s var(--v7-motion-standard, ease);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSwitch i {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--tp-dim);
+  transition: transform .22s var(--v7-motion-standard, ease), background .22s var(--v7-motion-standard, ease);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSwitch[aria-checked="true"] {
+  background: var(--tp-accent);
+  border-color: var(--tp-accent);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSwitch[aria-checked="true"] i {
+  transform: translateX(20px);
+  background: var(--tide-cta-ink, white);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSeg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--pf-inlay);
+  border: 1px solid var(--pf-border);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSeg button {
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--tp-dim);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSeg button[aria-pressed="true"] {
+  background: var(--pf-elevated);
+  color: var(--tp-accent);
+  font-weight: 650;
+  box-shadow: 0 1px 4px var(--tp-shade);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfKvGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfKvCell {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--pf-inlay);
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfKvCell span {
+  font-size: 11.5px;
+  color: var(--tp-mute);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfKvCell strong {
+  font-size: 14px;
+  font-weight: 640;
+  color: var(--tp-ink);
+  overflow-wrap: anywhere;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSubTabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfSubTabs::-webkit-scrollbar { display: none; }
+:where(#profileTideRoot, .tide-profile-sheet) .pfGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfFold {
+  border-radius: 16px;
+  background: var(--pf-inlay);
+  border: 1px solid var(--pf-border);
+  padding: 10px 13px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfFold > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tp-accent);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfFold > summary::-webkit-details-marker { display: none; }
+:where(#profileTideRoot, .tide-profile-sheet) .pfFoldBody {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--pf-border);
+  display: grid;
+  gap: 10px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .pfMonoBox {
+  font: 12.5px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-border);
+  color: var(--tp-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow: auto;
+}
+@media (max-width: 640px) {
+  :where(#profileTideRoot, .tide-profile-sheet) .pfGrid3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  :where(#profileTideRoot, .tide-profile-sheet) .pfGrid2,
+  :where(#profileTideRoot, .tide-profile-sheet) .pfGrid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 360px) {
+  :where(#profileTideRoot, .tide-profile-sheet) .pfCard {
+    padding: 13px;
+    border-radius: 18px;
+  }
+  :where(#profileTideRoot, .tide-profile-sheet) .pfListRow {
+    padding: 11px 12px;
+    gap: 9px;
+  }
+  :where(#profileTideRoot, .tide-profile-sheet) .pfListRow + .pfListRow::before {
+    left: 48px;
+    right: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(#profileTideRoot, .tide-profile-sheet) .pfSwitch,
+  :where(#profileTideRoot, .tide-profile-sheet) .pfSwitch i {
+    transition: none;
+  }
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideChips.scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideChips.scroll::-webkit-scrollbar { display: none; }
+:where(#profileTideRoot, .tide-profile-sheet) .tideChip {
+  flex: none;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--tp-dim);
+  background: var(--tp-inlay);
+  border: 1px solid var(--tp-line);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideChip[aria-pressed="true"] {
+  background: var(--tp-active);
+  border-color: var(--tp-accent);
+  color: var(--tp-accent);
+  font-weight: 620;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideForm { display: grid; gap: 13px; }
+:where(#profileTideRoot, .tide-profile-sheet) .tideField {
+  position: static;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--tp-dim);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideField > span.hint { font-size: 12px; font-weight: 400; color: var(--tp-mute); line-height: 1.5; }
+:where(#profileTideRoot, .tide-profile-sheet) .tideInput, :where(#profileTideRoot, .tide-profile-sheet) .tideSelect, :where(#profileTideRoot, .tide-profile-sheet) .tideTextarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 13px;
+  border-radius: 15px;
+  border: 1px solid var(--tp-line);
+  background: var(--tp-inlay);
+  color: var(--tp-ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 450;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideTextarea { min-height: 82px; resize: vertical; line-height: 1.55; }
+:where(#profileTideRoot, .tide-profile-sheet) .tideInputSuffix { position: relative; display: flex; align-items: center; }
+:where(#profileTideRoot, .tide-profile-sheet) .tideInputSuffix .tideInput { padding-right: 48px; }
+:where(#profileTideRoot, .tide-profile-sheet) .tideInputSuffix .unit { position: absolute; right: 13px; font-size: 12.5px; color: var(--tp-mute); pointer-events: none; }
+:where(#profileTideRoot, .tide-profile-sheet) .tideActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideActions .primary, :where(#profileTideRoot, .tide-profile-sheet) .tideActions .frost { flex: 1 1 auto; }
+:where(#profileTideRoot, .tide-profile-sheet) .tideMiniBtn {
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 580;
+  background: var(--tp-surface);
+  border: 1px solid var(--tp-line);
+  color: var(--tp-ink);
+  white-space: nowrap;
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideMiniBtn.accent {
+  background: var(--tp-active);
+  border-color: var(--tp-accent);
+  color: var(--tp-accent);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideMiniBtn.solid {
+  background: linear-gradient(120deg, var(--tide-cta, var(--tp-accent)), var(--tide-cta-end, var(--tp-accent)));
+  border-color: transparent;
+  color: var(--tide-cta-ink, white);
+}
+:where(#profileTideRoot, .tide-profile-sheet) .tideMiniBtn.danger { color: var(--tide-danger, var(--tide-stop, var(--tp-accent))); }
+:where(#profileTideRoot, .tide-profile-sheet) .tideMiniBtn:disabled { opacity: .44; pointer-events: none; }

@@ -1,0 +1,16 @@
+/* --- Tide Profile Provider Room --- */
+.tp-provider-room .tpr-search {
+    display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px;
+    border: 1px solid var(--pf-border); border-radius: 13px; background: var(--pf-inlay);
+}
+.tp-provider-room :is(.tpr-search, .tpr-badges) > * { min-width: 0; }
+.tp-provider-room .tpr-search .tideInput { flex: 1; padding: 0; height: auto; min-height: 0; border: 0; background: none; font-size: 13.5px; border-radius: 0; }
+.tp-provider-room .tpr-search:focus-within { box-shadow: 0 0 0 2px var(--tide-focus); }
+.tp-provider-room .tpr-badges { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.tp-provider-room .tpr-glyph { width: 18px; height: 18px; flex: none; }
+.tp-provider-room :is(.pfRowEnd,.tpr-search) > .tpr-glyph { width: 16px; height: 16px; color: var(--tide-dim); }
+.tp-provider-room .pfRowEnd { max-width: min(143px, 38vw); }
+.tp-provider-room .pfList > .note { padding: 12px; }
+.tp-provider-room .tpr-search-provider { display: flex; align-items: center; padding-right: 12px; gap: 8px; }
+.tp-provider-room .tpr-search-provider + .tpr-search-provider { border-top: 1px solid var(--pf-border); }
+.tp-provider-room .tpr-search-provider > .pfListRow { flex: 1; min-width: 0; }

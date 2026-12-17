@@ -1093,7 +1093,7 @@ const advicePanel = {
     isAdviceModelStarred(profileId = '', model = '') {
         if (!model) return false;
         const starred = new Set(Array.isArray(this.adviceStarredModels) ? this.adviceStarredModels : []);
-        try { (JSON.parse(localStorage.getItem('rehab.ai.modelFavorites.v2') || '[]') || []).forEach(key => starred.add(key)); } catch (_) { /* ignore invalid local preference */ }
+        try { (JSON.parse(localStorage.getItem('rehab.ai.modelFavorites.v2') || '[]') || []).forEach(key => starred.add(key)); } catch (_) {}
         const profile = (ai.cfg.profiles || []).find(item => item.id === profileId);
         const legacy = profile ? `${ai.normalizeProvider?.(profile.provider) || profile.provider}::${String(model).trim()}` : '';
         return starred.has(this.adviceModelStarKey(profileId, model)) || (legacy && starred.has(legacy));
@@ -1107,7 +1107,7 @@ const advicePanel = {
         if (next) starred.add(key);
         else starred.delete(key);
         this.adviceStarredModels = Array.from(starred).slice(0, 100);
-        try { localStorage.setItem('rehab.ai.modelFavorites.v2', JSON.stringify(this.adviceStarredModels)); } catch (_) { /* storage may be unavailable */ }
+        try { localStorage.setItem('rehab.ai.modelFavorites.v2', JSON.stringify(this.adviceStarredModels)); } catch (_) {}
         this.saveAdviceSettings();
         const content = document.getElementById('aiModelPickerContent');
         if (content) {
@@ -1199,6 +1199,7 @@ const advicePanel = {
     },
 
     openAdviceModelPicker() {
+        if (this._tideShowModels?.()) return;
         const modal = document.getElementById('aiModelPickerSheet');
         const content = document.getElementById('aiModelPickerContent');
         if (!modal || !content) return;
@@ -1220,6 +1221,7 @@ const advicePanel = {
     },
 
     closeAdviceModelPicker(direct) {
+        if (!direct && window.navStack?.requestClose?.('modal', 'tideCoachModels')) return;
         if (!direct && window.navStack?.requestClose?.('modal', 'aiModelPickerSheet')) return;
         const modal = document.getElementById('aiModelPickerSheet');
         if (modal?.classList.contains('ai-task-quick-sheet') && window.aiTaskSettings?.closeQuickSheet) {
@@ -1353,7 +1355,7 @@ const advicePanel = {
             swipe = null;
             current.region.classList.remove('is-dragging');
             current.body.classList.remove('is-dragging');
-            try { current.region.releasePointerCapture?.(event.pointerId); } catch (_) { /* pointer capture may already be released */ }
+            try { current.region.releasePointerCapture?.(event.pointerId); } catch (_) {}
             const next = cancelled || current.axis !== 'x'
                 ? current.scope
                 : resolveAdviceModelSwipeScope(current.scope, current.deltaX, current.width, current.velocityX);
@@ -1635,6 +1637,7 @@ const advicePanel = {
         let total = 0;
 
         if (query) {
+            const allSearch = this._tideSearchAll !== false;
             if (query.length < 2) {
                 this.setAdviceVirtualEmpty('<div class="empty-state advice-empty"><span class="material-symbols-rounded">keyboard</span><p>输入至少 2 个字符后搜索历史记录</p></div>', 'search-short', list);
                 if (summary) summary.textContent = '历史聊天不会预加载；输入至少 2 个字符后按需搜索';
@@ -1647,10 +1650,10 @@ const advicePanel = {
                 const searchWorkingSet = this.searchAdviceWorkingSet || advicePanel.searchAdviceWorkingSet;
                 const mergeResults = this.mergeAdviceSearchResults || advicePanel.mergeAdviceSearchResults;
                 let coldResults = [];
-                if (store?.searchIds) {
+                if (allSearch && store?.searchIds) {
                     const ids = await store.searchIds(query, searchLimit);
                     coldResults = await this.resolveAdviceRecordsByIds(ids);
-                } else if (store?.search) {
+                } else if (allSearch && store?.search) {
                     coldResults = await store.search(query, searchLimit);
                 }
                 const workingSetResults = searchWorkingSet.call(this, query, searchLimit);
@@ -1668,7 +1671,7 @@ const advicePanel = {
             }
             if (requestId !== this._adviceSearchRequestId || query !== String(this.adviceSearchQuery || '').trim()) return;
             messages = (Array.isArray(results) ? results : []).reverse();
-            visibleMessages = this.visibleAdviceMessages(messages, true);
+            visibleMessages = this.visibleAdviceMessages(messages, allSearch);
             total = visibleMessages.length;
             this.prepareAdviceVirtualState(visibleMessages, 'search', { list, emptyHtml: this.renderAdviceMessages([], 0) });
         } else {
@@ -3127,7 +3130,7 @@ const advicePanel = {
 
     renderAdviceFilterControls() {
         const contexts = { diet: true, training: true, weight: true, goal: true, ...(this.adviceContexts || {}) };
-        const ctxOpen = !!this.adviceContextOpen;
+        const ctxOpen = this._tideSearchAll == null && !!this.adviceContextOpen;
         const contextMode = ['auto', 'light', 'none'].includes(this.adviceContextMode) ? this.adviceContextMode : 'auto';
         const contextModeLabel = { auto: '自动', light: '轻量', none: '仅提问' }[contextMode] || '自动';
         const enabledCount = ['diet','training','weight','goal'].filter(k => contexts[k]).length;
@@ -3144,7 +3147,7 @@ const advicePanel = {
                 const draft = typeof input?.value === 'string' ? input.value : this._adviceDraft;
                 const model = (this.resolveAdviceTaskModel || advicePanel.resolveAdviceTaskModel).call(this);
                 previewEvidence = this.getAdviceContextEvidence?.({ prompt: typeof draft === 'string' ? draft.trim() : '', model });
-            } catch { /* The preview is optional. */ }
+            } catch {}
         }
         return `
             <div class="advice-filter-row">
@@ -3157,7 +3160,7 @@ const advicePanel = {
                     <button class="advice-search-toggle ${searchOpen ? 'active' : ''}" onclick="data.toggleAdviceSearch()" type="button" aria-label="搜索聊天记录"><span class="material-symbols-rounded">search</span></button>
                 </div>
             </div>
-            ${searchOpen ? `<div class="advice-search-panel">
+            ${searchOpen && this._tideSearchAll == null ? `<div class="advice-search-panel">
                 <div class="advice-search-row">
                     <span class="material-symbols-rounded">search</span>
                     <input id="adviceSearchInput" value="${searchQuery}" oninput="data.onAdviceSearchInput(this)" placeholder="搜索聊天记录、日期或模型" autocomplete="off" aria-label="搜索聊天记录">

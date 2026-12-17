@@ -1,0 +1,135 @@
+/* --- Tide Workout Preparation --- */
+.tide-workout-preparation {
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    width: min(460px, 100%);
+    max-width: 100%;
+    max-height: 90dvh;
+    margin: auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--tide-rim);
+    border-radius: 29px;
+    background: var(--tide-sheet);
+    backdrop-filter: blur(var(--tide-blur));
+    box-shadow: 0 28px 100px var(--tide-shade), inset 0 1px 3px var(--tide-rim);
+    color: var(--tide-ink);
+    font: 15px/1.55 Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+.tide-workout-preparation[open] { display: flex; flex-direction: column; }
+.tide-workout-preparation::backdrop {
+    background: color-mix(in srgb, var(--tide-shade) 72%, black 28%);
+    backdrop-filter: blur(calc(var(--tide-blur) / 5));
+}
+.twp-grip { flex: none; display: grid; place-items: center; height: 23px; cursor: grab; touch-action: none; }
+.twp-grip span { width: 36px; height: 4px; border-radius: 2px; background: var(--tide-mute); opacity: .45; }
+.tide-workout-preparation > header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 22px 12px;
+    border-bottom: 1px solid var(--tide-line);
+}
+.tide-workout-preparation h2 { margin: 0; font-size: 19px; font-weight: 650; }
+.tide-workout-preparation svg {
+    flex: none;
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.tide-workout-preparation button {
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+}
+.tide-workout-preparation :focus-visible { outline: 2px solid var(--tide-focus); outline-offset: 2px; }
+.tide-workout-preparation .twp-close {
+    display: grid;
+    place-items: center;
+    position: relative;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--tide-hover);
+    color: var(--tide-ink);
+}
+.twp-close::after { content: ''; position: absolute; inset: -4px; }
+.twp-content {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 11px 22px calc(24px + env(safe-area-inset-bottom));
+}
+.twp-form { display: grid; gap: 13px; }
+.twp-pain { display: grid; gap: 8px; margin-block: 12px; font-size: 14px; font-weight: 530; }
+.twp-pain input { inline-size: 100%; accent-color: var(--tide-accent); }
+.twp-pain small { font-size: 12px; font-weight: 400; color: var(--tide-mute); }
+.twp-feel { font-size: 14px; font-weight: 530; }
+.twp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.twp-chips button {
+    min-height: 36px;
+    padding: 6px 14px;
+    border: 1px solid var(--tide-line);
+    border-radius: 99px;
+    background: var(--tide-inlay);
+    color: var(--tide-ink);
+    font-size: 13px;
+}
+.twp-chips button[aria-pressed="true"] {
+    border-color: var(--tide-accent);
+    background: var(--tide-nav-active);
+    color: var(--tide-accent);
+}
+.twp-gear {
+    margin: 0;
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--tide-hover);
+    color: var(--tide-dim);
+    overflow-wrap: anywhere;
+}
+.twp-checks { margin: 0; padding: 0; list-style: none; }
+.twp-checks > li + li { border-top: 1px solid var(--tide-line); }
+.twp-row {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    width: 100%;
+    min-height: 60px;
+    padding: 12px 0;
+    text-align: start;
+    background: none;
+    color: var(--tide-accent);
+}
+.twp-row strong { font-weight: 550; }
+.twp-row small { display: block; color: var(--tide-dim); font-size: 13px; margin-top: 4px; }
+.twp-row svg:last-child { margin-inline-start: auto; width: 18px; height: 18px; }
+.tide-workout-preparation .twp-start {
+    min-height: 50px;
+    width: 100%;
+    margin-top: 18px;
+    border-radius: 99px;
+    background: linear-gradient(120deg, var(--tide-cta), var(--tide-cta-end));
+    box-shadow: 0 10px 23px -6px color-mix(in srgb, var(--tide-cta) 32%, transparent), inset 0 -1px 3px var(--tide-shade);
+    color: var(--tide-cta-ink);
+    font-size: 16px;
+    font-weight: 580;
+}
+.tide-workout-preparation .twp-start:disabled { opacity: .44; cursor: default; }
+@media (max-width: 640px) {
+    .tide-workout-preparation { margin: auto auto 0; border-radius: 27px 27px 0 0; max-height: 88dvh; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .tide-workout-preparation[open] { animation: twp-reveal .32s cubic-bezier(.22,.78,.23,1) both; }
+    .tide-workout-preparation::backdrop { animation: twp-scrim .24s ease both; }
+    @keyframes twp-reveal { from { transform: translateY(24px); opacity: .5; } }
+    @keyframes twp-scrim { from { opacity: 0; } }
+}

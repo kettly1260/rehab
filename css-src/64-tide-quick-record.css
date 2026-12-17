@@ -1,0 +1,138 @@
+/* --- Tide Quick Record --- */
+body:has(#quickRecordSheet[open]), body:has(#quickRecordSheet[open]) .page.active { overflow: hidden; }
+#quickRecordSheet {
+    position: fixed;
+    inset: 0;
+    width: min(460px, 100%);
+    max-width: 100%;
+    max-height: 90dvh;
+    margin: auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--tide-rim);
+    border-radius: 29px;
+    background: var(--tide-sheet);
+    color: var(--tide-ink);
+    box-shadow: 0 28px 100px var(--tide-shade), inset 0 1px 3px var(--tide-rim);
+    backdrop-filter: blur(var(--tide-blur));
+    font: 15px/1.55 Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+#quickRecordSheet[open] {
+    display: flex;
+    flex-direction: column;
+    animation: tideQuickEnter .39s var(--tide-ease) both;
+}
+#quickRecordSheet::backdrop {
+    background: color-mix(in srgb, var(--tide-shade) 72%, black 28%);
+    backdrop-filter: blur(calc(var(--tide-blur) / 5));
+    animation: tideQuickFade .32s both;
+}
+#quickRecordSheet svg {
+    display: block;
+    flex: none;
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+#quickRecordSheet button {
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+#quickRecordSheet button:focus-visible { outline: 3px solid var(--tide-focus); outline-offset: 3px; }
+#quickRecordSheet .tide-quick-option[hidden] { display: none; }
+.tide-quick-grip {
+    height: 23px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    cursor: grab;
+    touch-action: none;
+}
+.tide-quick-grip span {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--tide-mute);
+    opacity: .45;
+}
+.tide-quick-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--tide-line);
+    padding: 0 22px 12px;
+    flex: none;
+}
+.tide-quick-header h2 {
+    margin: 0;
+    color: inherit;
+    font-size: 22px;
+    line-height: 1.35;
+    font-weight: 630;
+    letter-spacing: -.035em;
+}
+#quickRecordSheet [data-quick-close] {
+    display: grid;
+    place-items: center;
+    margin-left: auto;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    flex: none;
+    border-radius: 50%;
+    background: var(--tide-hover);
+}
+.tide-quick-body {
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 11px 22px calc(24px + env(safe-area-inset-bottom));
+}
+#quickRecordSheet .tide-quick-option:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 60px;
+    padding: 12px 0;
+    text-align: left;
+    border-radius: 0;
+}
+#quickRecordSheet .tide-quick-option + .tide-quick-option:not([hidden]) { border-top: 1px solid var(--tide-line); }
+.tide-quick-emblem {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--tide-inlay);
+    color: var(--tide-quick-color, var(--tide-accent));
+    flex: none;
+}
+.tide-quick-option strong { font-weight: 550; }
+#quickRecordSheet .tide-quick-option > svg { width: 18px; height: 18px; margin-left: auto; color: var(--tide-dim); }
+.tide-quick-option[data-q="diet"] { --tide-quick-color: var(--tide-cardio); }
+.tide-quick-option[data-q="weight"] { --tide-quick-color: var(--tide-strength); }
+.tide-quick-option[data-q="cardio"] { --tide-quick-color: var(--tide-rehab); }
+.tide-quick-option[data-q="ask"] { --tide-quick-color: var(--tide-fatloss); }
+@media (hover: hover) {
+    #quickRecordSheet .tide-quick-option:hover { color: var(--tide-accent); }
+}
+@media (max-width: 640px) {
+    #quickRecordSheet { margin: auto auto 0; border-radius: 27px 27px 0 0; max-height: 88dvh; }
+    .tide-quick-header h2 { font-size: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #quickRecordSheet[open], #quickRecordSheet::backdrop { animation: none; }
+}
+@keyframes tideQuickEnter { from { transform: translateY(42%); opacity: 0; } }
+@keyframes tideQuickFade { from { opacity: 0; } }

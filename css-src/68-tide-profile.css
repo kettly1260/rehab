@@ -76,7 +76,7 @@
     z-index: 2;
     top: max(8px, env(safe-area-inset-top));
     min-width: 0;
-    padding: 9px 13px;
+    padding: 11px 13px;
     background: var(--tp-sheet);
     border: 1px solid var(--tp-rim);
     border-radius: 20px;
@@ -93,15 +93,19 @@
 }
 
 .tide-profile-head-copy { grid-column: 2; min-width: 0; }
-.tide-profile-head-row:has(> [hidden]:first-child) .tide-profile-head-copy { grid-column: 1 / 3; }
-.tide-profile-head-copy[aria-description]:not([aria-description=""])::before {
-    content: attr(aria-description);
-    display: block;
-    margin-block-end: 2px;
-    color: var(--tp-accent);
-    font-size: 11px;
-    font-weight: 640;
+.tide-profile-head-actions { display: flex; align-items: center; gap: 7px; }
+.tide-profile-context-popover {
+    display: grid;
+    gap: 8px;
+    margin-block-start: 10px;
+    padding: 11px 13px;
+    border: 1px solid var(--tp-line);
+    border-radius: 14px;
+    background: var(--tp-surface);
 }
+.tide-profile-context-popover[hidden] { display: none; }
+.tide-profile-context-popover h2 { margin: 0; font-size: 13px; }
+.tide-profile-head-row:has(> [hidden]:first-child) .tide-profile-head-copy { grid-column: 1 / 3; }
 .tide-profile-title,
 .tide-profile-group-title h2,
 .tide-profile-identity h2,
@@ -115,6 +119,9 @@
     font-weight: 660;
     line-height: 1.22;
     letter-spacing: -.02em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .tide-profile-subtitle {
     color: var(--tp-dim);
@@ -122,10 +129,6 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-.tide-profile-pane:not([data-profile-section="home"]) .tide-profile-subtitle {
-    white-space: normal;
-    overflow-wrap: anywhere;
 }
 
 .tide-profile-icon-button,
@@ -140,16 +143,30 @@
     cursor: pointer;
 }
 .tide-profile-icon-button {
-    width: 44px;
-    min-height: 44px;
-    display: inline-grid;
-    place-items: center;
+    position: relative;
+    width: 38px;
+    min-height: 38px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border-radius: 50%;
     border: 1px solid var(--tp-line);
     background: var(--tp-surface);
 }
 .tide-profile-glyph { font-size: 18px; }
-.tide-profile-head-row > button:last-child { grid-column: 3; }
+.tide-profile-icon-button::after { content: ''; position: absolute; inset: -3px; }
+.tide-profile-icon-button > svg { width: 18px; height: 18px; flex: none; }
+.tide-profile-button-text { display: none; }
+@media (min-width: 600px) {
+    .tide-profile-head-actions .tide-profile-icon-button:has(.tide-profile-button-text) {
+        width: auto;
+        gap: 5px;
+        padding-inline: 10px;
+        border-radius: 99px;
+    }
+    .tide-profile-button-text { display: inline; font-size: 13px; white-space: nowrap; }
+}
 
 .tide-profile-search-slot { padding-block-start: 8px; }
 .tide-profile-search {
@@ -370,7 +387,7 @@
     #profileTideRoot { --tp-gutter: clamp(14px, 3vw, 28px); }
     .tide-profile-shell { grid-template-columns: 248px minmax(0, 1fr); padding-block-start: 10px; }
     .tide-profile-header { top: 8px; }
-    .tide-profile-head-row > button[aria-expanded] { display: none; }
+    .tide-profile-head-actions [data-profile-search] { display: none; }
     .tide-profile-rail {
         position: sticky;
         top: 12px;

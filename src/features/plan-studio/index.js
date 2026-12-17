@@ -1,5 +1,6 @@
 import { PLAN_PHASES, planToday, plannedDuration, readPlanStudioWeek, shiftPlanDate, validDateKey } from './model.js';
 import { focusStudioBatch, readStudioHistory, renderStudioHeader, renderStudioRail, renderStudioRoom } from './rooms.js';
+import { renderStudioWeek } from './week.js';
 export { createPlanStudioRoomActions } from './rooms.js';
 
 const PREFIX = 'v7-plan-studio';
@@ -91,39 +92,6 @@ export function mountPlanStudio(host, options) {
         return node;
     }
 
-    /** @param {NonNullable<typeof model>} week */
-    function weekView(week, selectedDay) {
-        const shell = el('section', 'card');
-        const head = el('div', 'week-nav');
-        head.append(el('h2', '', week.start + ' 至 ' + week.end), dateNav(7, week.today));
-        const days = el('div', 'week-days');
-        days.setAttribute('role', 'group');
-        days.setAttribute('aria-label', '按日期查看训练计划');
-        for (const day of week.days) {
-            const dayButton = button('', 'date', { date: day.key });
-            dayButton.className = PREFIX + '-day';
-            const label = plannedDuration(day) || (day.pending ? '待核对' : day.ready ? '待执行'
-                : day.count ? (day.done ? '已完成' : '无待执行') : day.availability?.rest ? '休息日' : '—');
-            dayButton.setAttribute('aria-label', [day.key, day.weekday, label].join(' '));
-            dayButton.setAttribute('aria-pressed', String(day.key === date));
-            if (day.key === week.today) dayButton.setAttribute('aria-current', 'date');
-            if (day.availability?.rest) dayButton.dataset.rest = 'true';
-            dayButton.append(el('span', '', day.key === week.today ? '今天' : day.weekday),
-                el('strong', '', day.key.slice(5).replace('-', '/')),
-                el('small', '', label.replace('约 ', '').replace(' 分钟', '分').replace(' 秒', '秒')));
-            days.append(dayButton);
-        }
-        const summary = el('section', 'day-summary');
-        const facts = selectedDay.count
-            ? ['待执行 ' + selectedDay.ready + ' 项', '已完成 ' + selectedDay.done + ' 项',
-                ...(selectedDay.pending ? [selectedDay.pending + ' 项待核对'] : []),
-                ...(selectedDay.stopped ? [selectedDay.stopped + ' 项停做'] : [])].join(' · ')
-            : selectedDay.availability?.rest ? '已设为休息日' : '当天还没有训练计划';
-        summary.append(el('h3', '', date + ' · ' + selectedDay.weekday), el('p', '', facts),
-            button('查看单日', 'view', { view: 'day' }, 'tonal'));
-        shell.append(head, days, summary);
-        return [shell];
-    }
 
     function planSection(plan, label, rows, today, group) {
         const section = el('section', 'section');
@@ -223,7 +191,7 @@ export function mountPlanStudio(host, options) {
                 facts: options.briefFacts,
                 history: view === 'review' ? readStudioHistory(options.data) : [] });
             panel.append(...(Array.isArray(node) ? node : [node]));
-        } else if (day && model) panel.append(...(view === 'week' ? weekView(model, day) : dayView(day, model.today)));
+        } else if (day && model) panel.append(...(view === 'week' ? renderStudioWeek(el, button, dateNav, model, day, date) : dayView(day, model.today)));
         else panel.append(el('p', 'guard', '暂时无法读取训练计划。'), button('重试', 'retry', {}, 'tonal'));
         if (failure) {
             const status = el('p', 'guard', failure);

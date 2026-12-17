@@ -14,14 +14,6 @@ const key = 'rehab_pro_theme_cfg';
 const cssKinds = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
     '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const pane = id => '#profileTideRoot [data-profile-section="' + id + '"]';
-const modalEntry = async (page, section, label, selector) => {
-    await page.locator('#profileTideRoot [data-profile-entry="' + section + '"]').tap();
-    const trigger = page.locator(pane(section)).getByRole('button', { name: label, exact: true });
-    await trigger.tap();
-    const dialog = page.locator(selector);
-    await dialog.waitFor();
-    return { trigger, dialog };
-};
 const back = async (page, dialog) => {
     await page.evaluate(() => history.back());
     await dialog.waitFor({ state: 'hidden' });
@@ -38,19 +30,6 @@ const palette = page => page.evaluate(() => {
         document.documentElement.dataset.themeMode];
 });
 const localState = page => page.evaluate(key => ({ cfg: JSON.parse(localStorage.getItem(key)), writes: window.__themeWrites }), key);
-const slotStyles = page => page.evaluate(() => {
-    const modal = [...document.querySelectorAll('.md-modal:not(.hidden)')].at(-1);
-    const card = modal.querySelector('.md-modal-card');
-    const cs = getComputedStyle(card);
-    const rect = card.getBoundingClientRect();
-    const sample = document.createElement('i');
-    sample.style.backgroundColor = 'var(--tide-surface)';
-    modal.append(sample);
-    const paper = getComputedStyle(sample).backgroundColor;
-    sample.remove();
-    return { x: rect.left, right: rect.right, bottom: rect.bottom, top: rect.top,
-        paper, color: cs.backgroundColor, overflow: card.scrollWidth - card.clientWidth };
-});
 
 const viewports = [
     [390, 844, 'tide', '#43674d', 'light'],
@@ -106,65 +85,75 @@ for (const [width, height, mode, seed, colorMode] of viewports) {
             await page.goto(origin + '/#/profile');
             await page.locator(pane('home')).waitFor();
             assert.equal(themeRequests.length, 0);
-            const checkCard = async label => {
-                await page.waitForFunction(() => {
-                    const modal = [...document.querySelectorAll('.md-modal:not(.hidden)')].at(-1);
-                    const box = modal?.querySelector('.md-modal-card')?.getBoundingClientRect();
-                    return box && box.bottom <= innerHeight + 1 && box.top >= -1;
-                });
-                const measured = await slotStyles(page);
-                assert.ok(measured.x >= 0 && measured.right <= width + 1 && measured.top >= 0 && measured.bottom <= height + 1
-                    && measured.overflow <= 1, JSON.stringify(measured));
-                assert.equal(measured.color, measured.paper);
-                await page.screenshot({ path: path.join(out, label + '-' + width + 'x' + height + '.png') });
-            };
 
-            const usage = await modalEntry(page, 'ai-usage', '查看用量统计', '.md-modal:has(.ai-usage-grid)');
-            assert.equal(await usage.dialog.locator('.ai-usage-grid').count(), 1);
-            assert.deepEqual(await usage.dialog.locator('.ai-usage-period-label').allTextContents(), ['今日', '本周', '本月']);
-            await checkCard('usage');
-            await back(page, usage.dialog);
-            assert.equal(await usage.trigger.evaluate(node => node === document.activeElement), true);
+            const usageTrigger = page.locator('[data-profile-entry="ai-usage"]');
+            await usageTrigger.tap();
+            const usage = page.locator('[data-tide-ai-insights="ai-usage"]');
+            await usage.waitFor();
+            assert.match(await usage.textContent(), /今日.*本周.*本月/s);
+            assert.equal(await page.locator('.md-modal:not(.hidden):has(.ai-usage-grid)').count(), 0);
+            await page.screenshot({ path: path.join(out, 'usage-' + width + 'x' + height + '.png') });
             await home(page);
+            assert.equal(await usageTrigger.evaluate(node => node === document.activeElement), true);
 
             await page.evaluate(() => {
                 window.__voiceSpoken = 0;
-                window.workoutVoice.speak = async () => { window.__voiceSpoken++; throw new Error('Unexpected automatic TTS'); };
+                window.workoutVoice.speak = async () => { window.__voiceSpoken++; return { engineId: 'offline-test', elapsedMs: 8, status: 'ok' }; };
             });
-            const voice = await modalEntry(page, 'voice', '打开语音设置', '#voiceSettingsSheet');
-            assert.equal(await voice.dialog.getByRole('radio').count(), 4);
-            const preference = voice.dialog.locator('.voice-priority-option').filter({ has: page.locator('input[value="local-only"]') });
-            assert.ok((await preference.boundingBox()).height >= 44);
+            const voiceTrigger = page.locator('[data-profile-entry="voice"]');
+            await voiceTrigger.tap();
+            const voice = page.locator('[data-tide-voice]');
+            await voice.waitFor();
+            assert.equal(await voice.locator('.pfSeg button').count(), 4);
+            assert.equal(await page.locator('#voiceSettingsSheet:not(.hidden)').count(), 0);
+            const preference = voice.locator('#pfVoicePrio_local-only');
+            assert.ok((await preference.boundingBox()).height >= 36);
             await preference.tap();
-            assert.equal(await preference.getByRole('radio').isChecked(), true);
-            assert.equal(await voice.dialog.getByLabel('测试文本', { exact: true }).count(), 1);
-            await checkCard('voice');
-            const importTrigger = voice.dialog.getByRole('button', { name: /导入 Legado/ });
+            assert.equal(await preference.getAttribute('aria-pressed'), 'true');
+            assert.equal(await page.evaluate(() => window.data.db.voice.priority), 'local-only');
+            assert.equal(await voice.getByLabel('测试播报文本', { exact: true }).count(), 1);
+            if (width === 390 || width === 820) {
+                const ref = await context.newPage();
+                await ref.goto(origin + '/docs/rehab-today-tide/profile.html?section=voice');
+                const stock = ref.locator('#pfContent .pfCard').first();
+                await stock.waitFor();
+                const [live, frozen] = await Promise.all([voice.locator('.pfCard').first().boundingBox(), stock.boundingBox()]);
+                assert.ok(Math.abs(live.x - frozen.x) <= 2 && Math.abs(live.width - frozen.width) <= 2
+                    && Math.abs(live.y - frozen.y) <= 6, JSON.stringify({ live, frozen }));
+                await ref.screenshot({ path: path.join(out, 'voice-frozen-' + width + 'x' + height + '.png') });
+                await ref.close();
+                await page.bringToFront();
+            }
+            await page.screenshot({ path: path.join(out, 'voice-' + width + 'x' + height + '.png') });
+            const importTrigger = voice.getByRole('button', { name: /导入 Legado/ });
             await importTrigger.tap();
-            const importDialog = page.locator('#voiceImportDialog');
+            const importDialog = page.locator('#pfServiceSheet:modal');
             await importDialog.waitFor();
-            assert.equal(await voice.dialog.evaluate(node => node.inert), true);
             await importDialog.getByLabel('Legado JSON', { exact: true }).fill('{"name":"离线校验","url":"https://voice-fixture.invalid/read"}');
-            await importDialog.getByRole('button', { name: /校验/ }).tap();
-            assert.notEqual(await importDialog.locator('#voiceImportStatus').innerText(), '');
-            await checkCard('legado');
+            await importDialog.getByRole('button', { name: '预览解析结果' }).tap();
+            assert.match(await importDialog.getByRole('status').innerText(), /校验通过/);
+            assert.equal(await page.evaluate(() => window.data.db.voice.engines.length), 0);
+            await page.screenshot({ path: path.join(out, 'legado-' + width + 'x' + height + '.png') });
             await back(page, importDialog);
-            assert.equal(await voice.dialog.evaluate(node => node.inert), false);
             assert.equal(await importTrigger.evaluate(node => node === document.activeElement), true);
-            await back(page, voice.dialog);
-            assert.equal(await voice.trigger.evaluate(node => node === document.activeElement), true);
             assert.equal(await page.evaluate(() => window.__voiceSpoken), 0);
+            await voice.locator('#pfVoiceTestBtn').tap();
+            await voice.getByText(/offline-test/).waitFor();
+            assert.equal(await page.evaluate(() => window.__voiceSpoken), 1);
             await home(page);
+            assert.equal(await voiceTrigger.evaluate(node => node === document.activeElement), true);
 
             const baseline = await palette(page);
             const original = await localState(page);
+            const openAppearance = () => page.locator('#profileTideRoot [data-profile-entry="appearance"]').first().tap();
+            const editor = page.locator(pane('appearance') + ' [data-tide-appearance]');
+            const quick = page.locator('#tideAppearanceDialog[open]');
             if (width === 531) {
-                await page.locator('#profileTideRoot [data-profile-entry="appearance"]').tap();
-                const open = page.locator(pane('appearance')).getByRole('button', { name: '打开主题设置', exact: true });
-                await open.tap();
-                await page.getByText('主题设置未能打开，请重试。', { exact: true }).waitFor();
-                assert.equal(await page.locator('#themeSheet').isHidden(), true);
-                await open.tap();
+                await openAppearance();
+                const retry = page.locator(pane('appearance')).getByRole('button', { name: '重试', exact: true });
+                await retry.waitFor();
+                assert.equal(await editor.count(), 0);
+                await retry.tap();
                 await retryStarted;
                 await page.evaluate(() => window.ui.tab('today', document.querySelector('[data-v7-page="today"]')));
                 await page.waitForFunction(() => window.rehabV7?.lifecycle.activeId === 'today');
@@ -172,77 +161,76 @@ for (const [width, height, mode, seed, colorMode] of viewports) {
                 release();
                 await settled;
                 await page.evaluate(() => new Promise(requestAnimationFrame));
-                assert.equal(await page.locator('#themeSheet').isHidden(), true);
+                assert.equal(await quick.count(), 0);
+                assert.equal(await editor.count(), 0);
                 assert.deepEqual(await localState(page), original);
                 await page.locator('[data-v7-page="profile"]').tap();
                 await page.locator(pane('home')).waitFor();
             }
-            const ap = await modalEntry(page, 'appearance', '打开主题设置', '#themeSheet');
-            const originalTrigger = await ap.trigger.elementHandle();
-            const picker = ap.dialog.getByLabel('自定义主题颜色', { exact: true });
-            const save = ap.dialog.getByRole('button', { name: '保存主题', exact: true });
-            const openAgain = async () => { await ap.trigger.tap(); await ap.dialog.waitFor(); };
+            await openAppearance();
+            await editor.waitFor();
+            const picker = page.locator('#pfThemeSeedPicker');
+            const save = editor.locator('#pfThemeSaveBtn');
             const active = () => page.evaluate(() => document.documentElement.dataset.themeMode);
             assert.deepEqual(themeRequests.map(url => new URL(url).search), width === 531 ? ['', '?retry=1'] : ['']);
-            assert.equal(await picker.inputValue(), seed);
-            assert.equal(await save.isDisabled(), true);
-            await checkCard('theme');
-            await ap.dialog.locator('[data-color-mode="' + (colorMode === 'dark' ? 'light' : 'dark') + '"]').tap();
+            assert.equal(await picker.inputValue(), mode === 'blue' ? '#155d87' : seed);
+            assert.equal(await save.isHidden(), true);
+            assert.equal(await page.locator('#themeSheet').count(), 0);
+            await page.screenshot({ path: path.join(out, 'theme-' + width + 'x' + height + '.png') });
+            await page.locator('#pfThemeMode_' + (colorMode === 'dark' ? 'light' : 'dark')).tap();
             assert.notEqual(await active(), colorMode);
             await picker.fill('#70479d');
-            await ap.dialog.getByText(/正在预览/).waitFor();
+            await editor.getByText(/正在预览/).waitFor();
             assert.deepEqual(await localState(page), original);
             assert.notDeepEqual(await palette(page), baseline);
             assert.equal(await page.evaluate(() => window.theme.cfg.seed), seed, 'a preview does not mutate the committed theme');
-            await checkCard('preview');
-            await ap.dialog.getByRole('button', { name: '取消预览', exact: true }).tap();
-            await ap.dialog.waitFor({ state: 'hidden' });
-            await page.waitForFunction(() => !window.navStack?._suppress);
+            await page.screenshot({ path: path.join(out, 'preview-' + width + 'x' + height + '.png') });
+            await page.locator('#pfThemeCancelBtn').tap();
             assert.deepEqual(await palette(page), baseline);
             assert.deepEqual(await localState(page), original);
-            const focus = await page.evaluate(old => ({
-                active: document.activeElement?.outerHTML?.slice(0, 240), originalStillMounted: old.isConnected,
-                focusMovedToVisibleTrigger: document.activeElement?.closest('[data-profile-section]')?.dataset.profileSection === 'appearance'
-            }), originalTrigger);
-            assert.equal(await ap.trigger.evaluate(node => node === document.activeElement), true, JSON.stringify(focus));
-
+            const trigger = editor.locator('#pfThemeOpenDialogBtn');
+            const originalTrigger = await trigger.elementHandle();
+            const openQuick = async () => { await trigger.tap(); await quick.waitFor(); };
             for (const close of [
-                () => ap.dialog.locator('[data-modal-close]').tap(),
-                () => ap.dialog.locator('[data-modal-close]').press('Escape'),
+                () => quick.locator('[data-modal-close]').tap(),
+                () => quick.locator('[data-modal-close]').press('Escape'),
                 () => page.evaluate(() => history.back())
             ]) {
-                await openAgain();
-                await ap.dialog.locator('[data-theme="green"]').tap();
+                await openQuick();
+                await quick.locator('#pfThemePreset_forest').tap();
                 await close();
-                await ap.dialog.waitFor({ state: 'hidden' });
+                await quick.waitFor({ state: 'detached' });
                 await page.waitForFunction(() => !window.navStack?._suppress);
                 assert.deepEqual(await localState(page), original);
                 assert.deepEqual(await palette(page), baseline);
+                assert.equal(await page.evaluate(el => el.isConnected && document.activeElement === el, originalTrigger), true);
             }
             if (width === 531) {
-                await openAgain();
-                await ap.dialog.locator('[data-theme="blue"]').tap();
+                await openQuick();
+                await quick.locator('#pfThemePreset_ocean').tap();
                 await page.evaluate(() => window.ui.tab('today', document.querySelector('[data-v7-page="today"]')));
                 await page.waitForFunction(() => window.rehabV7?.lifecycle.activeId === 'today');
-                await ap.dialog.waitFor({ state: 'hidden' });
+                await quick.waitFor({ state: 'detached' });
                 assert.deepEqual(await palette(page), baseline);
                 assert.deepEqual(await localState(page), original);
                 await page.locator('[data-v7-page="profile"]').tap();
-                await page.locator('#profileTideRoot [data-profile-entry="appearance"]').tap();
+                await openAppearance();
             }
-            await openAgain();
-            await ap.dialog.locator('[data-color-mode="dark"]').tap();
+            await editor.locator('#pfThemeMode_dark').tap();
             await picker.fill('#6252a3');
             await save.tap();
-            await ap.dialog.waitFor({ state: 'hidden' });
-            await page.waitForFunction(() => !window.navStack?._suppress);
-            const committed = { mode: 'custom', seed: '#6252a3', colorMode: 'dark' };
-            assert.deepEqual(await localState(page), { cfg: committed, writes: original.writes + 1 });
+            await save.waitFor({ state: 'hidden' });
+            const stored = await localState(page);
+            assert.equal(stored.writes, original.writes + 1);
+            assert.equal(stored.cfg.mode, 'tide');
+            assert.equal(stored.cfg.seed, '#6252a3');
+            assert.equal(stored.cfg.colorMode, 'dark');
+            assert.equal(stored.cfg.tide.seed, stored.cfg.seed);
             await page.reload();
-            await page.waitForFunction(() => window.rehabV7);
-            assert.deepEqual(await localState(page), { cfg: committed, writes: 0 });
+            await page.waitForFunction(() => window.rehabV7 && document.documentElement.dataset.tidePreset);
+            assert.deepEqual(await localState(page), { cfg: stored.cfg, writes: 0 });
             assert.equal(await active(), 'dark');
-            assert.equal(await page.evaluate(() => window.theme.cfg.seed), committed.seed);
+            assert.equal(await page.evaluate(() => window.theme.cfg.seed), stored.cfg.seed);
             assert.deepEqual(errors, []);
             assert.deepEqual(external, []);
             await context.close();

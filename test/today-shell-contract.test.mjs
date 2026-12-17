@@ -35,8 +35,9 @@ test('retained compatibility helpers keep their ordering, but production Today u
     const shellSheet = html.slice(sheetStart, html.indexOf('<nav class="md-nav-rail"', sheetStart));
     assert.equal(html.match(/id="quickRecordFab"/g)?.length, 1);
     assert.equal(html.match(/id="quickRecordSheet"/g)?.length, 1);
-    assert.match(shellSheet, /data-q="diet"[\s\S]*data-q="cardio"[\s\S]*data-q="weight"/);
-    assert.doesNotMatch(shellSheet, /data-q="ai"/);
+    assert.match(html, /<dialog id="quickRecordSheet"/);
+    assert.match(shellSheet, /data-q="diet"[\s\S]*data-q="weight"[\s\S]*data-q="cardio"[\s\S]*data-q="ask"/);
+    assert.doesNotMatch(shellSheet, /md-modal|quick-record-panel/);
 });
 
 function loadBridge(surface) {

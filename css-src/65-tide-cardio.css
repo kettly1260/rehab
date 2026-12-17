@@ -1,0 +1,120 @@
+/* --- Tide Cardio --- */
+.tw-cardio:not(.hidden) { display: grid; gap: 14px; min-width: 0; }
+.tw-cardio-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.tw-cardio-fields label, .tw-cardio-extra label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: var(--tide-dim);
+  font-size: 13px;
+  line-height: 1.55;
+  font-weight: 550;
+}
+.tw-cardio-fields label > span { display: flex; position: relative; align-items: center; }
+.tw-cardio-fields small {
+  position: absolute;
+  right: 13px;
+  font-size: 12.5px;
+  color: var(--tide-mute);
+  pointer-events: none;
+}
+.tw-cardio-fields input, .tw-cardio-extra select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 13px;
+  min-height: 44px;
+  border: 1px solid var(--tide-line);
+  background: var(--tide-inlay);
+  border-radius: 15px;
+  font: inherit;
+  font-size: 14.5px;
+  color: var(--tide-ink);
+  font-weight: 450;
+}
+.tw-cardio-fields span input { padding-right: 48px; }
+.tw-cardio-fields input:user-invalid { border-color: var(--tide-error); }
+.tw-cardio-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 13px 16px;
+  gap: 10px;
+  background: var(--tide-inlay);
+  border-radius: 18px;
+}
+.tw-cardio-metrics div, .tw-cardio-rx { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.tw-cardio-metrics span, .tw-cardio-rx small { color: var(--tide-dim); font-size: 12px; }
+.tw-cardio-metrics strong { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tw-cardio-rx { padding-block: 12px; }
+.tw-start-cardio, .tw-calibration button {
+  display: inline-flex;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+  font: inherit;
+  font-weight: 580;
+  border: 0;
+  cursor: pointer;
+  min-height: 50px;
+  padding: 0 22px;
+  border-radius: 99px;
+  background: linear-gradient(120deg, var(--tide-cta), var(--tide-cta-end));
+  color: var(--tide-cta-ink);
+  box-shadow: 0 10px 23px -6px color-mix(in srgb, var(--tide-cta) 32%, transparent), inset 0 1px 0 var(--tide-rim);
+}
+.tw-start-cardio .material-symbols-rounded { font-size: 20px; font-variation-settings: 'FILL' 1; }
+.tw-calibration {
+  box-sizing: border-box;
+  width: min(460px, 100%);
+  max-width: 100%;
+  max-height: min(90dvh, calc(100dvh - var(--v7-keyboard-inset, 0px) - env(safe-area-inset-top) - 12px));
+  margin: auto;
+  padding: 0;
+  color: var(--tide-ink);
+  background: var(--tide-sheet);
+  border: 1px solid var(--tide-rim);
+  border-radius: 29px;
+  box-shadow: 0 28px 100px var(--tide-shade), inset 0 1px 3px var(--tide-rim);
+  backdrop-filter: blur(var(--tide-blur));
+  overflow: hidden;
+}
+.tw-calibration[open] { display: flex; flex-direction: column; }
+.tw-calibration::backdrop { background: color-mix(in srgb, var(--tide-shade) 72%, black 28%); backdrop-filter: blur(calc(var(--tide-blur) / 5)); }
+.tw-calibration::before { content: ""; width: 36px; height: 4px; margin: 9px auto 10px; flex: none; border-radius: 2px; background: var(--tide-mute); opacity: .45; }
+.tw-calibration header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 22px 12px;
+  border-bottom: 1px solid var(--tide-line);
+}
+.tw-calibration h2 { font-size: 20px; font-weight: 630; letter-spacing: -.035em; margin: 0; }
+.tw-calibration header button, .tw-calibration .tw-discard {
+  background: var(--tide-hover);
+  color: var(--tide-accent);
+  box-shadow: none;
+  font-size: 14px;
+  padding: 0;
+}
+.tw-calibration header button { width: 36px; min-height: 36px; }
+.tw-calibration form { display: grid; gap: 13px; padding: 11px 22px calc(24px + env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain; }
+.tw-calibration .tw-cardio-fields { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.tw-calibration form > .tw-cardio-fields label:last-child { grid-column: 1 / -1; }
+.tw-calibration :is(input, select) { background: var(--tide-surface); }
+.tw-cardio-extra { padding: 8px 12px; background: var(--tide-inlay); border-radius: 16px; }
+.tw-cardio-extra summary { font-size: 14px; line-height: 2; cursor: pointer; color: var(--tide-accent); }
+.tw-cardio-extra > * + * { margin-top: 10px; }
+.tw-calibration .tw-discard { min-height: 45px; border-radius: 15px; }
+@media (max-width: 640px) {
+  .tw-cardio-metrics { padding: 11px 12px; gap: 8px; }
+  .tw-cardio-metrics strong { font-size: 15.5px; }
+  .tw-calibration { margin: auto 0 0; width: 100%; max-height: min(88dvh, calc(100dvh - var(--v7-keyboard-inset, 0px) - 12px)); border-radius: 28px 28px 0 0; }
+}
+@media (max-width: 400px) {
+  .tw-cardio-fields { grid-template-columns: minmax(0,1fr); }
+}

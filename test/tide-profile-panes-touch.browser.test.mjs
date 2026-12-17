@@ -1,5 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -76,18 +77,118 @@ async function shot(page, name) {
     if (process.env.TIDE_PROFILE_PANE_CAPTURE !== '1') return;
     const dir = path.join(root, '.tmp', 'tide-profile-panes');
     await mkdir(dir, { recursive: true });
-    await page.screenshot({ path: path.join(dir, name + '.png') });
+    await page.bringToFront();
+    await page.screenshot({ path: path.join(dir, name + '.png'), animations: 'disabled' });
 }
-async function sheetGeometry(modal) {
-    return modal.evaluate(root => {
-        const body = root.querySelector('.md-modal-body');
-        const foot = root.querySelector('.tide-pane-savebar');
-        const a = body.getBoundingClientRect();
-        const b = foot.getBoundingClientRect();
-        return b.bottom <= innerHeight + 1 && a.bottom <= b.top + 1 &&
-            body.scrollWidth <= body.clientWidth + 1 && b.width <= innerWidth;
+async function assertTide(page, leaf) {
+    await leaf.waitFor();
+    assert.equal(await leaf.locator('.md-modal,.md-field,.weightloss-card,.tide-pane-group').count(), 0);
+    assert.equal(await page.locator('#profileModal,#rehabWeeklySheet').count(), 0);
+    assert.equal(await leaf.evaluate(root => root.classList.contains('pfSectionGroup') &&
+        root.scrollWidth <= root.clientWidth + 1 && root.getBoundingClientRect().right <= innerWidth + 1), true);
+}
+
+for (const [width, height] of [[390, 844], [820, 1180]]) {
+    test('Tide data services ' + width + ': frozen layout, read-only backup and real settings', { timeout: 48_000 }, async () => {
+        const { page, context, outside, errors } = await boot(width, height);
+        try {
+            const network = outside.length;
+            const frozen = await context.newPage();
+            const verify = async (id, heading) => {
+                const area = await go(page, id);
+                const live = area.locator('[data-profile-service="' + id + '"]');
+                await assertTide(page, live);
+                const liveCard = live.locator(':scope > .pfCard').first();
+                assert.match(await liveCard.textContent(), heading);
+                await frozen.goto(origin + '/docs/rehab-today-tide/profile.html?section=' + id);
+                const refCard = frozen.locator('#pfContent > .pfSectionGroup > .pfCard').first();
+                await refCard.waitFor();
+                if (id === 'sync') {
+                    await frozen.locator('#pfSyncMode_none').tap();
+                    await frozen.locator('#pfSyncMode_none[aria-pressed="true"]').waitFor();
+                    await frozen.locator('#toast.visible').waitFor({ state: 'hidden' });
+                    await frozen.evaluate(() => window.scrollTo(0, 0));
+                }
+                assert.match(await refCard.textContent(), heading);
+                const [actual, ref] = await Promise.all([liveCard.boundingBox(), refCard.boundingBox()]);
+                assert.ok(Math.abs(actual.x - ref.x) <= 2 && Math.abs(actual.y - ref.y) <= 2 && Math.abs(actual.width - ref.width) <= 2,
+                    id + ' first card at ' + width + 'px: ' + JSON.stringify({ actual, ref }));
+                await shot(page, id + '-live-' + width);
+                await shot(frozen, id + '-frozen-' + width);
+                return live;
+            };
+            const sync = await verify('sync', /数据状态与同步健康/);
+            assert.equal(await sync.locator('.pfKvCell').count(), 5);
+            assert.equal(await sync.locator('#syncMode').isVisible(), false);
+            await sync.getByRole('button', { name: 'WebDAV', exact: true }).tap();
+            assert.equal(await sync.locator('#davPass').getAttribute('type'), 'password');
+            assert.equal(await sync.getByRole('button', { name: 'WebDAV', exact: true }).getAttribute('aria-pressed'), 'true');
+            assert.equal(await page.evaluate(() => window.data.cfg.mode), 'none');
+            await sync.getByRole('button', { name: '仅本地', exact: true }).tap();
+            await alertAction(page, sync.locator('#pfSyncSaveCfgBtn'), /本地保存/);
+            await home(page);
+            const backup = await verify('backup', /本地数据摘要与安全导出/);
+            const original = await page.evaluate(() => JSON.stringify(window.data.db));
+            const file = backup.locator('#backupImportInput');
+            await file.setInputFiles({ name: 'synthetic-bad.json', mimeType: 'application/json', buffer: Buffer.from('{"db":[]}', 'utf8') });
+            await backup.getByText('校验失败 · 已阻止导入', { exact: true }).waitFor();
+            await backup.locator('#pfImportCancelBtn').tap();
+            const synthetic = { schemaVersion: 1, history: [{ id: 'isolated-profile-proof' }] };
+            const payload = { db: synthetic, checksum: createHash('sha256').update(JSON.stringify(synthetic)).digest('hex') };
+            await file.setInputFiles({ name: 'synthetic-pass.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) });
+            await backup.getByText('校验和匹配。', { exact: true }).waitFor();
+            await backup.getByText('当前版本暂停覆盖导入和恢复。原数据未更改。').waitFor();
+            assert.equal(await page.evaluate(() => JSON.stringify(window.data.db)), original);
+            await shot(page, 'backup-inspection-live-' + width);
+            await backup.locator('#pfImportCancelBtn').tap();
+            await home(page);
+            const system = await verify('system', /实验功能/);
+            const ble = system.getByRole('checkbox', { name: '小米体重秤实验开关' });
+            const acp = system.getByRole('checkbox', { name: '远程 ACP 实验开关' });
+            assert.equal(await ble.isChecked(), false);
+            await ble.check();
+            await page.waitForFunction(() => window.data.db?.prefs?.experiments?.miScaleBle === true);
+            await acp.check();
+            await page.waitForFunction(() => window.data.isAcpPluginEnabled());
+            assert.equal(await page.evaluate(() => window.data.db.prefs.experiments.miScaleBle && window.data.isAcpPluginEnabled()), true);
+            await ble.uncheck();
+            await acp.uncheck();
+            await system.getByText(/调试与诊断工具/).tap();
+            const diag = JSON.parse(await system.locator('#pfSanitizedDiagOutput').textContent());
+            assert.equal(diag.redacted, true);
+            assert.match(diag.version, /^\d+$/);
+            assert.equal(diag.experiments.acp, false);
+            assert.ok(!/(token|password|apikey|https?:)/i.test(JSON.stringify(diag)));
+            assert.equal(outside.length, network);
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
     });
 }
+
+test('Tide Backup snapshot opens only a real impact preview and browser Back returns to its row', { timeout: 35_000 }, async () => {
+    const { page, context, outside, errors } = await boot(390, 844);
+    try {
+        const baseline = await page.evaluate(async () => {
+            const envelope = JSON.stringify({ db: { schemaVersion: 1, history: [{ id: 'ring-synthetic' }] } });
+            await window.backup.snapshotToRing(new Blob([envelope], { type: 'application/json' }), 'synthetic-ring.json', 'manual');
+            return JSON.stringify(window.data.db);
+        });
+        const network = outside.length;
+        const room = (await go(page, 'backup')).locator('[data-profile-backup]');
+        await room.locator('#pfBackupRefreshRingBtn').tap();
+        const item = room.locator('[id^="pfSnapshotRow_"]');
+        await item.tap();
+        const dialog = room.locator('dialog#pfServiceSheet');
+        await dialog.waitFor();
+        await dialog.getByText('当前版本暂停覆盖导入和恢复。原数据未更改。').waitFor();
+        assert.equal(await page.evaluate(() => JSON.stringify(window.data.db)), baseline);
+        await page.goBack();
+        await dialog.waitFor({ state: 'detached' });
+        assert.equal(await item.evaluate(el => document.activeElement === el), true);
+        assert.equal(outside.length, network);
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
 
 for (const [width, height] of [[390, 844], [820, 1180], [1180, 820]]) {
     test('Profile inner editors ' + width + '×' + height + ': real Rx discard and local-only sync', { timeout: 46_000 }, async () => {
@@ -104,33 +205,37 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820]]) {
                 return JSON.stringify(d.db.health.rehabWeekly);
             });
             const rxPane = await go(page, 'prescriptions');
-            await rxPane.getByRole('button', { name: '录入周处方' }).tap();
-            const rx = page.locator('#rehabWeeklySheet[data-tide-pane="rx-editor"]');
-            await rx.waitFor();
-            assert.equal(await rx.locator('#rehabSaveBtn').count(), 1);
-            assert.equal(await rx.locator('#rehabSaveBtn').isVisible(), false);
-            assert.equal(await sheetGeometry(rx), true);
+            const rx = rxPane.locator('[data-tide-rx]');
+            await assertTide(page, rx);
+            assert.equal(await rx.locator('#pfRxTab_current').getAttribute('aria-pressed'), 'true');
+            assert.equal(await rx.locator('.pfKvCell').count(), 4);
+            assert.equal(await rx.locator('.pfDiffItem.conflict').count(), 1);
+            await shot(page, 'rx-current-' + width + 'x' + height);
+            await rx.locator('#pfRxTab_nl').tap();
+            assert.equal(await rx.locator('#rehabSaveBtn').count(), 0);
+            assert.equal(await rx.locator('.pfStep').count(), 3);
+            await assertTide(page, rx);
             await shot(page, 'rx-' + width + 'x' + height);
             await rx.locator('#rehabPrescriptionText').fill('这是尚未确认的测试草稿，不应写入原处方。');
-            await rx.getByRole('button', { name: '关闭', exact: true }).tap();
+            await rx.getByRole('button', { name: '取消', exact: true }).tap();
             await rx.getByRole('region', { name: '未保存的更改' }).waitFor();
             await rx.getByRole('button', { name: '继续编辑' }).tap();
             assert.match(await rx.locator('#rehabPrescriptionText').inputValue(), /尚未确认/);
             await rx.getByRole('button', { name: '取消', exact: true }).tap();
             await rx.getByRole('button', { name: '放弃更改' }).tap();
-            await rx.waitFor({ state: 'hidden' });
+            await rx.locator('#rehabPrescriptionText').waitFor({ state: 'hidden' });
             assert.equal(await page.evaluate(() => JSON.stringify(window.data.db.health.rehabWeekly)), savedRx);
             await home(page);
 
             const externalBefore = outside.length;
             const syncPane = await go(page, 'sync');
-            const form = syncPane.locator('#profileSettings [data-tide-pane="sync"]');
-            await form.getByLabel('同步方式').selectOption('webdav');
+            const form = syncPane.locator('#profileSettings[data-profile-sync]');
+            await form.getByRole('button', { name: 'WebDAV', exact: true }).tap();
             await form.locator('#davUrl').fill('https://never-send.invalid/dav');
             assert.equal(await page.evaluate(() => window.data.cfg.mode), 'none');
-            await form.getByLabel('同步方式').selectOption('none');
+            await form.getByRole('button', { name: '仅本地', exact: true }).tap();
             const save = form.getByRole('button', { name: /保存同步配置/ });
-            assert.equal(await form.locator('.tide-pane-savebar button[onclick="sync.saveConfig()"]').count(), 1);
+            assert.equal(await form.locator('#pfSyncSaveCfgBtn[data-sync-save]').count(), 1);
             await alertAction(page, save, /本地保存/);
             assert.equal(await page.evaluate(() => window.data.cfg.mode), 'none');
             assert.equal(await form.locator('#webdavFields').isVisible(), false);
@@ -143,12 +248,54 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820]]) {
     });
 }
 
-test('Profile Rx sheet ignores a closed request resolving or rejecting during a new entry', { timeout: 48_000 }, async () => {
+test('Profile partial Rx commits only after review, and omitted stop survives IndexedDB reload', { timeout: 48_000 }, async () => {
+    const { page, context, errors, outside } = await boot(390, 844);
+    try {
+        const initial = await page.evaluate(async () => {
+            const d = window.data, week = d.rehabWeekStart();
+            d.db.health.rehabWeekly = [{ id: 'synthetic-merge', weekStart: week, rxVersion: 'R8', visitDate: week,
+                actions: [
+                    { actionId: 'fixture-a', name: '合成臀桥', status: 'continued', spec: { sets: 3, reps: 0, work: 30, mode: 'hold' } },
+                    { actionId: 'fixture-b', name: '合成步行', status: 'watch', spec: { sets: 1, reps: 0, work: 50, mode: 'hold' } },
+                    { actionId: 'fixture-c', name: '合成单脚跳', status: 'dropped', spec: null }
+                ]
+            }];
+            await d.save({ render: false });
+            window.ai.runJson = async () => ({ value: { actions: [{
+                name: '合成臀桥', status: 'progressed', rawDescription: '合成臀桥调整为 1 组 10 秒',
+                confidence: 100, spec: { sets: 3, reps: 0, work: 60, mode: 'hold' }
+            }] } });
+            return JSON.stringify(d.db.health.rehabWeekly);
+        });
+        const outsideStart = outside.length;
+        const room = (await go(page, 'prescriptions')).locator('[data-tide-rx]');
+        await room.locator('#pfRxTab_nl').tap();
+        await room.locator('#rehabPrescriptionText').fill('合成臀桥调整为 1 组 10 秒');
+        await room.locator('#rehabParseBtn').tap();
+        await room.locator('[data-tide-protected="true"]').first().waitFor();
+        assert.equal(await room.locator('[data-tide-protected="true"]').count(), 2);
+        assert.equal(await page.evaluate(() => JSON.stringify(window.data.db.health.rehabWeekly)), initial);
+        await room.locator('#pfRxReviewNext').tap();
+        await room.locator('#rehabSaveBtn').tap();
+        await page.waitForFunction(() => window.data.db.health.rehabWeekly[0]?.updateMode === 'partial');
+        await page.evaluate(() => window.data.flush?.());
+        await page.reload();
+        await page.waitForFunction(() => window.data?.db?.health?.rehabWeekly?.[0]?.updateMode === 'partial');
+        const saved = await page.evaluate(() => window.data.db.health.rehabWeekly[0].actions);
+        assert.deepEqual(saved.map(x => [x.actionId, x.status, x.spec?.work]), [
+            ['fixture-a', 'progressed', 10], ['fixture-b', 'watch', 50], ['fixture-c', 'dropped', undefined]
+        ]);
+        assert.equal(outside.length, outsideStart);
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('Profile Rx tab ignores a closed request resolving or rejecting during a new entry', { timeout: 48_000 }, async () => {
     const { page, context, errors, outside } = await boot(390, 844);
     try {
         const rxPane = await go(page, 'prescriptions');
-        const open = () => rxPane.getByRole('button', { name: '录入周处方' }).tap();
-        const modal = page.locator('#rehabWeeklySheet[data-tide-pane="rx-editor"]');
+        const open = () => rxPane.locator('#pfRxTab_nl').tap();
+        const modal = rxPane.locator('[data-tide-rx]');
         const raw = modal.locator('#rehabPrescriptionText');
         const parse = modal.locator('#rehabParseBtn');
         const outsideAtStart = outside.length;
@@ -163,7 +310,7 @@ test('Profile Rx sheet ignores a closed request resolving or rejecting during a 
         const drop = async () => {
             await modal.getByRole('button', { name: '取消', exact: true }).tap();
             await modal.getByRole('button', { name: '放弃更改' }).tap();
-            await modal.waitFor({ state: 'hidden' });
+            await raw.waitFor({ state: 'hidden' });
         };
         for (const rejected of [false, true]) {
             const base = rejected ? 2 : 0;
@@ -190,14 +337,14 @@ test('Profile Rx sheet ignores a closed request resolving or rejecting during a 
             await page.evaluate(index => window.__rxHeld[index].resolve({ value: {
                 actions: [{ name: '新动作', status: 'new', confidence: 99, spec: { sets: 1, reps: 6, work: 0, mode: 'reps' } }]
             } }), base + 1);
-            await modal.locator('#rehabStepDiff[open]').getByText('新动作', { exact: true }).waitFor();
-            assert.equal(await parse.isDisabled(), false);
+            await modal.locator('[data-rehab-action-index="0"] .pfDiffHead').getByText(/^新动作/).waitFor();
+            assert.equal(await page.evaluate(() => window.data._rehabParseOwner), null);
             assert.equal(await modal.locator('#rehabSaveBtn').isVisible(), false);
-            assert.match(await raw.inputValue(), /新编辑器/);
+            assert.match(await page.evaluate(() => window.data._rehabWeeklyDraft.rawText), /新编辑器/);
             assert.deepEqual(await page.evaluate(() => window.data._rehabWeeklyDraft.actions.map(a => a.name)), ['新动作']);
             if (!rejected) {
-                await modal.locator('#rehabStepCommit > summary').tap();
-                assert.equal(await modal.locator('.tide-pane-savebar #rehabSaveBtn:visible').count(), 1);
+                await modal.locator('#pfRxReviewNext').tap();
+                assert.equal(await modal.locator('#rehabSaveBtn:visible').count(), 1);
                 await shot(page, 'rx-review-390x844');
             }
             await drop();
@@ -208,13 +355,16 @@ test('Profile Rx sheet ignores a closed request resolving or rejecting during a 
     } finally { await context.close(); }
 });
 
-test('Profile health save preserves exact-ID provenance on reload, never copies a deleted namesake', { timeout: 40_000 }, async () => {
-    const { page, context, errors } = await boot(390, 844);
+for (const [width, height] of [[390, 844], [820, 1180]]) {
+test('Profile health ' + width + ': save preserves exact-ID provenance on reload, never copies a deleted namesake', { timeout: 40_000 }, async () => {
+    const { page, context, errors } = await boot(width, height);
     try {
         await page.evaluate(() => {
             const d = window.data;
+            d.db.health.weights = [{ id: 'test-weight', weight: 69.9, date: d.logicalDateKey() }];
+            d.db.health.dietGoal = { targetWeight: 66.5 };
             d.db.health.profile = {
-                ...(d.db.health.profile || {}), age: 31,
+                ...(d.db.health.profile || {}), name: '林夏', gender: 'male', age: 31, heightCm: 175,
                 conditions: [
                     { id: 'test-keep', label: '隔离医生来源', source: 'doctor', addedAt: '2020-01-02', sourceRecordId: 'fixture-only' },
                     { id: 'test-delete', label: '同名合成记录', source: 'rehab', addedAt: '2019-03-04' }
@@ -223,20 +373,36 @@ test('Profile health save preserves exact-ID provenance on reload, never copies 
             d.renderProfilePage();
         });
         const health = await go(page, 'health-profile');
-        await health.getByRole('button', { name: '编辑档案' }).tap();
-        const sheet = page.locator('#profileModal[data-tide-pane="health-editor"]');
-        assert.equal(await sheetGeometry(sheet), true);
-        await shot(page, 'health-390x844');
-        await sheet.getByLabel('年龄', { exact: true }).fill('42');
-        await sheet.locator('details > summary').filter({ hasText: '诊断结果' }).tap();
-        await sheet.locator('[data-condition-id="test-delete"]').getByRole('button', { name: /删除此条/ }).tap();
-        await sheet.getByRole('button', { name: /添加诊断/ }).tap();
-        await sheet.locator('.profile-cond-row[data-condition-id=""] .prof-cond-label').fill('同名合成记录');
-        await sheet.getByRole('button', { name: '保存', exact: true }).tap();
-        await sheet.waitFor({ state: 'hidden' });
+        const sheet = health.locator('[data-tide-health]');
+        await assertTide(page, sheet);
+        assert.equal(await sheet.locator('.pfKvGrid').first().locator('.pfKvCell').count(), 4);
+        assert.equal(await sheet.locator('.pfGrid2').first().evaluate(n =>
+            getComputedStyle(n).gridTemplateColumns.split(' ').length), width === 390 ? 1 : 2);
+        await shot(page, 'health-' + width + 'x' + height);
+        await sheet.locator('#profAge').fill('39');
+        await sheet.locator('#pfDirtyBar').getByRole('button', { name: '放弃修改' }).tap();
+        await page.waitForFunction(() => document.querySelector('#profAge')?.value === '31');
+        assert.equal(await page.evaluate(() => window.data.db.health.profile.age), 31);
+        await sheet.locator('#profAge').fill('42');
+        await sheet.locator('[data-condition-id="test-delete"]').tap();
+        const child = sheet.locator('dialog#pfHealthDetail[open]');
+        await child.waitFor();
+        assert.equal(await child.evaluate(n => n.scrollWidth <= n.clientWidth + 1 &&
+            n.getBoundingClientRect().right <= innerWidth + 1 && n.getBoundingClientRect().bottom <= innerHeight + 1), true);
+        await shot(page, 'health-condition-' + width + 'x' + height);
+        await alertAction(page, child.getByRole('button', { name: '删除此诊断' }), /当前草稿/);
+        await sheet.locator('#pfAddConditionBtn').tap();
+        await child.locator('#pfCondLabel').fill('同名合成记录');
+        await child.getByRole('button', { name: '保存诊断' }).tap();
+        assert.equal(await page.evaluate(() => window.data.db.health.profile.conditions[1].id), 'test-delete');
+        await sheet.locator('#pfDirtyBar').getByRole('button', { name: '保存更改' }).tap();
+        await page.waitForFunction(() => document.querySelector('[data-tide-health]')?.dataset.tideDirty === 'false'
+            && window.data.db.health.profile.age === 42);
+        await page.evaluate(() => window.data.flush?.());
         await page.reload();
         await page.waitForFunction(() => window.data?.db?.health?.profile?.age === 42);
         const list = await page.evaluate(() => window.data.db.health.profile.conditions);
+        assert.equal(await page.evaluate(() => window.data.db.health.weights[0].weight), 69.9);
         assert.equal(list.length, 2);
         assert.ok(!list.some(item => item.id === 'test-delete'));
         const exact = list.find(item => item.id === 'test-keep');
@@ -248,8 +414,8 @@ test('Profile health save preserves exact-ID provenance on reload, never copies 
     } finally { await context.close(); }
 });
 
-test('Profile body goal uses compact real time and frequency fields and saves a five-day choice', { timeout: 40_000 }, async () => {
-    const { page, context, errors, outside } = await boot(390, 844);
+test('Profile body goal ' + width + ': uses compact real time and frequency fields and saves a five-day choice', { timeout: 40_000 }, async () => {
+    const { page, context, errors, outside } = await boot(width, height);
     try {
         await page.evaluate(() => {
             window.data.db.health.height = 175;
@@ -260,14 +426,16 @@ test('Profile body goal uses compact real time and frequency fields and saves a 
             };
         });
         const goal = await go(page, 'goals');
-        const form = goal.locator('#profileContent[data-tide-pane="goals"]');
-        const time = form.locator('.tide-pane-budget-grid #planTrainMin');
-        const frequency = form.locator('.tide-pane-budget-grid #planWeeklyFreq');
+        const form = goal.locator('[data-tide-goals]');
+        const time = form.locator('.pfGoalInlineInputs #planTrainMin');
+        const frequency = form.locator('.pfGoalInlineInputs #planWeeklyFreq');
         await time.waitFor();
+        await assertTide(page, form);
+        assert.equal(await form.locator('.pfBodyCycleBox .tideChip').count(), 6);
         const [a,b] = await Promise.all([time.boundingBox(), frequency.boundingBox()]);
         assert.ok(Math.abs(a.y - b.y) <= 1 && a.x + a.width <= b.x);
         await time.scrollIntoViewIfNeeded();
-        await shot(page, 'goal-budget-390x844');
+        await shot(page, 'goal-budget-' + width + 'x' + height);
         await time.fill('20');
         await frequency.fill('2');
         await form.locator('#planCurrentWeight').fill('70');
@@ -283,7 +451,7 @@ test('Profile body goal uses compact real time and frequency fields and saves a 
             const draft = window.data.db.health.bodyPlan.meta;
             return [draft.dailyTrainMin, draft.weeklyFreq];
         }), [undefined, undefined], 'Successful preview preserves its old DB shape, without unconfirmed time/frequency');
-        // Returning to the legacy recipe preview must not restore an abandoned input transaction.
+        // Returning to the saved recipe preview must not restore an abandoned input transaction.
         await home(page);
         await go(page, 'goals');
         assert.equal(await time.inputValue(), '30');
@@ -293,7 +461,7 @@ test('Profile body goal uses compact real time and frequency fields and saves a 
         await time.fill('25');
         await frequency.fill('4');
         await form.getByRole('button', { name: /AI 预览减重方案/ }).tap();
-        const apply = form.locator('#planPreview [onclick*="applyWeightLossPlan"]');
+        const apply = form.locator('#planPreview [data-apply-pace]');
         await apply.waitFor();
         await alertAction(page, apply, /已应用/);
         await page.evaluate(() => window.data.flush?.());
@@ -309,3 +477,5 @@ test('Profile body goal uses compact real time and frequency fields and saves a 
         assert.deepEqual(errors, []);
     } finally { await context.close(); }
 });
+
+}

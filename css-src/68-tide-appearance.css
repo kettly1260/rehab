@@ -1,0 +1,233 @@
+/* --- Tide Appearance --- */
+.ta-studio, .ta-prompt, #tideAppearanceDialog {
+    color: var(--tide-ink);
+    font: 15px/1.55 Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.ta-studio, .ta-card, .ta-heading, .ta-swatches, .ta-wells, .ta-well,
+.ta-range, .ta-tuning, .ta-samples, .ta-sample, .ta-sampleBody, .ta-list {
+    display: grid;
+    min-width: 0;
+}
+.ta-studio { gap: 8px; }
+.ta-card {
+    padding: 16px;
+    gap: 13px;
+    border-radius: 22px;
+    border: 1px solid var(--tide-line);
+    background: var(--tide-surface);
+}
+.ta-card[data-draft] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--tide-inlay);
+}
+.ta-card[data-draft] .ta-actions:not(:has(button:not([hidden]))) { display: none; }
+.ta-card[data-draft=true] {
+    background: color-mix(in srgb, var(--tide-warning) 12%, var(--tide-surface));
+    border-color: color-mix(in srgb, var(--tide-warning) 30%, var(--tide-line));
+}
+.ta-heading { gap: 3px; }
+.ta-heading strong, .ta-prompt strong { font-size: 16px; font-weight: 650; }
+.ta-studio small, .ta-prompt small { font-size: 12.5px; color: var(--tide-dim); line-height: 1.5; }
+.ta-actions, .ta-seed, .ta-saved, .ta-segments {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 9px;
+}
+.ta-saved { justify-content: space-between; padding-block: 12px; border-top: 1px solid var(--tide-line); }
+.ta-saved strong { font-size: 14px; }
+:is(.ta-studio, .ta-prompt, #tideAppearanceDialog) button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 36px;
+    padding: 0 13px;
+    border-radius: 99px;
+    border: 1px solid var(--tide-line);
+    background: var(--tide-surface);
+    color: var(--tide-ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 580;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+:is(.ta-studio, .ta-prompt, #tideAppearanceDialog) button[hidden] { display: none; }
+:is(.ta-studio, .ta-prompt, #tideAppearanceDialog) button:disabled { opacity: .44; cursor: default; }
+:is(.ta-studio, .ta-prompt, #tideAppearanceDialog) button.ta-primary, .ta-cta {
+    background: linear-gradient(120deg, var(--tide-cta), var(--tide-cta-end));
+    color: var(--tide-cta-ink);
+    border-color: transparent;
+}
+:is(.ta-studio, .ta-prompt, #tideAppearanceDialog) button.ta-outline {
+    background: var(--tide-nav-active);
+    border-color: var(--tide-accent);
+    color: var(--tide-accent);
+}
+:is(.ta-studio, #tideAppearanceDialog) button.ta-danger { color: var(--tide-stop); }
+.ta-segments {
+    gap: 4px;
+    padding: 4px;
+    border-radius: 16px;
+    background: var(--tide-inlay);
+    border: 1px solid var(--tide-line);
+}
+:is(.ta-studio, #tideAppearanceDialog) .ta-segments button {
+    flex: 1 1 auto;
+    padding: 6px 12px;
+    border-radius: 12px;
+    border: none;
+    background: transparent;
+    color: var(--tide-dim);
+    font-weight: 550;
+}
+:is(.ta-studio, #tideAppearanceDialog) .ta-segments button[aria-pressed=true] {
+    background: var(--tide-elevated);
+    color: var(--tide-accent);
+    font-weight: 650;
+    box-shadow: 0 1px 4px var(--tide-shade);
+}
+.ta-swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+:is(.ta-studio, #tideAppearanceDialog) button.ta-swatch {
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 8px;
+    border-radius: 16px;
+    background: var(--tide-inlay);
+    font-size: 12.5px;
+}
+:is(.ta-studio, #tideAppearanceDialog) .ta-swatch[aria-pressed=true] {
+    background: var(--tide-nav-active);
+    color: var(--tide-accent);
+    border-color: var(--tide-accent);
+    box-shadow: inset 0 0 0 1px var(--tide-accent);
+}
+.ta-stripes {
+    display: grid;
+    grid-template-columns: 1.5fr 1.25fr 1.15fr .7fr 1fr 1fr;
+    width: min(100%, 102px);
+    height: 24px;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px var(--tide-line);
+}
+.ta-wells {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+    padding: 11px 8px;
+    border-radius: 16px;
+    background: var(--tide-inlay);
+}
+.ta-well { justify-items: center; gap: 5px; color: var(--tide-dim); font-size: 12px; cursor: pointer; }
+.ta-well input, .ta-seed input[type=color] {
+    width: 100%;
+    max-width: 42px;
+    min-width: 0;
+    height: 30px;
+    padding: 0;
+    border-radius: 10px;
+    background: none;
+    border: 1px solid var(--tide-line);
+    cursor: pointer;
+}
+.ta-seed { gap: 8px; }
+.ta-seed input[type=color] { width: 34px; height: 34px; border: 0; border-radius: 50%; }
+.ta-studio input[type=text], .ta-prompt input, .ta-studio select {
+    min-width: 0;
+    min-height: 44px;
+    flex: 1 1 14em;
+    padding: 10px 13px;
+    border-radius: 15px;
+    border: 1px solid var(--tide-line);
+    background: var(--tide-inlay);
+    color: var(--tide-ink);
+    font-size: 14.5px;
+}
+.ta-seed #pfThemeSeedHex {
+    flex: none;
+    width: 96px;
+    min-height: 38px;
+    padding: 6px 8px;
+    border-radius: 12px;
+    text-align: center;
+    font: 13.5px/1.4 Consolas, monospace;
+}
+.ta-tuning { gap: 13px; }
+.ta-range {
+    grid-template-columns: 6.2em minmax(0, 1fr) 52px;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    font-size: 13.5px;
+}
+.ta-range input { width: 100%; margin: 0; accent-color: var(--tide-accent); cursor: pointer; }
+.ta-range output { text-align: right; font-size: 12.5px; color: var(--tide-dim); }
+.ta-samples { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; }
+.ta-sample, .ta-sampleBody {
+    border-radius: 16px;
+    padding: 11px;
+    border: 1px solid var(--tide-line);
+    background: var(--tide-base);
+    gap: 7px;
+}
+.ta-sampleBody { border-radius: 11px; padding: 8px 10px; background: var(--tide-surface); gap: 3px; }
+.ta-sampleBody strong { font-size: 12.5px; }
+.ta-sampleBody small { font-size: 11.5px; }
+.ta-cta, .ta-badge { border-radius: 99px; padding: 5px 10px; font-size: 11.5px; font-weight: 620; justify-self: start; }
+.ta-badge { background: color-mix(in srgb, currentColor 10%, var(--tide-surface)); }
+.ta-card summary { cursor: pointer; font-weight: 650; }
+.ta-card[open] > :not(summary) { margin-top: 12px; }
+.ta-prompt, #tideAppearanceDialog {
+    box-sizing: border-box;
+    padding: 16px;
+    width: min(425px, 100% - 16px);
+    max-height: min(85dvh, 100dvh - 2rem);
+    overscroll-behavior: contain;
+    overflow: auto;
+    background: var(--tide-sheet);
+    border: 1px solid var(--tide-rim);
+    border-radius: 26px;
+    box-shadow: 0 12px 44px var(--tide-shade);
+}
+.ta-prompt[open] { display: grid; gap: 13px; }
+.ta-prompt:has(.ta-samples) { width: min(900px, 100% - 16px); }
+.ta-prompt::backdrop, #tideAppearanceDialog::backdrop { background: var(--tide-shade); }
+#tideAppearanceDialog { margin: auto auto max(8px, env(safe-area-inset-bottom)); padding: 0 10px 10px; }
+#tideAppearanceDialog > header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 12px 5px;
+    font-size: 18px;
+    font-weight: 650;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--tide-sheet);
+}
+:is(.ta-studio,.ta-prompt,#tideAppearanceDialog) :focus-visible { outline: 3px solid var(--tide-focus); outline-offset: 2px; }
+@media (min-width: 861px) {
+    #tideAppearanceDialog { margin: auto max(5%, (100% - 1080px)/2) auto auto; }
+}
+@media (max-width: 480px) {
+    .ta-swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ta-wells { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 360px) {
+    .ta-card { padding: 13px; border-radius: 18px; }
+    .ta-range { grid-template-columns: 5.2em minmax(0, 1fr) 46px; font-size: 12.5px; }
+    :is(.ta-studio, #tideAppearanceDialog) .ta-segments button { padding-inline: 4px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    :is(.ta-studio, .ta-prompt, #tideAppearanceDialog) button { transition: background-color .25s, color .25s, box-shadow .25s, transform .3s var(--tide-ease); }
+    :is(.ta-studio, .ta-prompt, #tideAppearanceDialog) button:active { transform: scale(.966); }
+}

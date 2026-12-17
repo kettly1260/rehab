@@ -1,0 +1,226 @@
+/* --- Tide Health Studio --- */
+/* Profile's health, prescription and goal patterns. Shared cards, inputs,
+   lists and segmented controls belong to Tide Profile Frozen Components. */
+:where([data-tide-health], [data-tide-rx], [data-tide-goals]) :is(.note, .secondary) {
+  display: block;
+  font-size: 13px;
+  color: var(--tp-dim);
+  margin: 3px 0 0;
+  line-height: 1.6;
+}
+:where([data-tide-health], [data-tide-rx], [data-tide-goals]) .note:empty,
+:where([data-tide-health], [data-tide-rx], [data-tide-goals]) [hidden] {
+  display: none;
+}
+:where(#profileTideRoot) .pfSteps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+:where(#profileTideRoot) .pfStep {
+  padding: 8px 10px;
+  border-radius: 13px;
+  background: var(--pf-inlay);
+  border: 1px solid var(--pf-border);
+  font-size: 12px;
+  color: var(--tp-dim);
+  display: grid;
+  gap: 2px;
+}
+:where(#profileTideRoot) .pfStep.active {
+  background: var(--pf-active-bg);
+  border-color: var(--tp-accent);
+  color: var(--tp-accent);
+  font-weight: 640;
+}
+:where(#profileTideRoot) .pfStep.done {
+  background: var(--pf-ok-bg);
+  color: var(--tide-success, var(--tp-rehab));
+}
+
+:where(#profileTideRoot) .pfDiffItem {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--pf-inlay);
+  border: 1px solid var(--pf-border);
+  display: grid;
+  gap: 8px;
+}
+:where(#profileTideRoot) .pfDiffItem.conflict {
+  background: var(--pf-danger-bg);
+  border-color: color-mix(in srgb, var(--tide-danger, var(--tp-accent)) 35%, var(--pf-border));
+}
+:where(#profileTideRoot) .pfDiffHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+:where(#profileTideRoot) .pfDiffHead strong {
+  font-size: 14.5px;
+  font-weight: 640;
+  color: var(--tp-ink);
+}
+
+:where(#profileTideRoot) .pfStickySaveBar {
+  position: fixed;
+  z-index: 6;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  width: min(560px, calc(100% - 24px));
+  padding: 10px 14px;
+  border-radius: 20px;
+  background: var(--pf-glass-bar);
+  border: 1px solid var(--tp-rim);
+  box-shadow: 0 12px 32px var(--tp-shade);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+:where(#profileTideRoot) .pfDirtyCopy {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+:where(#profileTideRoot) .pfDirtyCopy strong { font-size: 13.5px; color: var(--tp-ink); }
+:where(#profileTideRoot) .pfDirtyCopy small { font-size: 12px; color: var(--tp-dim); }
+:where(#profileTideRoot) .pfDirtyBtns { display: flex; gap: 8px; flex: none; }
+
+:where(#profileTideRoot) .pfGoalCard.compact {
+  padding: 12px 14px;
+  gap: 8px;
+}
+:where(#profileTideRoot) .pfGoalCard.compact .pfCardHead {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+:where(#profileTideRoot) .pfGoalInlineInputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+:where(#profileTideRoot) .pfGoalMiniField {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-border);
+  font-size: 12px;
+  color: var(--tp-dim);
+}
+:where(#profileTideRoot) .pfGoalMiniField span {
+  white-space: normal;
+}
+:where(#profileTideRoot) .pfGoalMiniField .tideInput {
+  width: 62px;
+  min-height: 30px;
+  padding: 3px 6px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 620;
+}
+:where(#profileTideRoot) .pfGoalMore {
+  border-top: 1px dashed var(--pf-border);
+  padding-top: 6px;
+}
+:where(#profileTideRoot) .pfGoalMore > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--tp-accent);
+  font-weight: 560;
+}
+:where(#profileTideRoot) .pfGoalMore > summary::-webkit-details-marker { display: none; }
+:where(#profileTideRoot) .pfGoalMoreBody {
+  margin-top: 8px;
+  display: grid;
+  gap: 6px;
+}
+:where(#profileTideRoot) .pfBodyCycleBox {
+  display: grid;
+  gap: 10px;
+}
+:where(#profileTideRoot) .pfBodyCycleBox .tideChips {
+  flex-wrap: wrap;
+}
+
+:where(#profileTideRoot) :is(.pfGoalMiniField, .pfStep, .pfDiffItem) { min-width: 0; }
+:where(#profileTideRoot) .pfStickySaveBar {
+  backdrop-filter: var(--tp-header-filter, blur(12px));
+}
+[data-tide-health][data-tide-dirty=true] {
+  padding-bottom: 110px;
+}
+[data-tide-health][data-tide-dirty=true] :is(button, input, select, textarea) {
+  scroll-margin-bottom: 190px;
+}
+:where(#profileTideRoot) .pfHealthSheet {
+  position: fixed;
+  margin: auto;
+  padding: 0;
+  width: min(100%, 460px);
+  max-width: 100%;
+  max-height: calc(90dvh - var(--v7-keyboard-inset, 0px));
+  border-radius: 29px;
+  border: 1px solid var(--tp-rim);
+  overflow: hidden;
+  color: var(--tp-ink);
+  background: var(--pf-glass-bar);
+  box-shadow: 0 12px 32px var(--tp-shade);
+  backdrop-filter: var(--tp-header-filter, blur(12px));
+}
+:where(#profileTideRoot) .pfHealthSheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+:where(#profileTideRoot) .pfHealthSheet::backdrop {
+  background: var(--tide-scrim, #13171358);
+}
+:where(#profileTideRoot) .pfHealthSheet .pfSheetHead {
+  display: flex;
+  gap: 10px;
+  padding: 16px 22px 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--pf-border);
+}
+:where(#profileTideRoot) .pfHealthSheet h2 { margin: 0; font-size: 18px; }
+:where(#profileTideRoot) .pfHealthSheetClose {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 0;
+  color: var(--tp-ink);
+  background: var(--pf-hover);
+  cursor: pointer;
+}
+:where(#profileTideRoot) .pfHealthSheet .tideForm {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 11px 22px calc(24px + env(safe-area-inset-bottom));
+}
+@media (min-width: 861px) {
+  :where(#profileTideRoot) .pfStickySaveBar { bottom: 24px; }
+}
+@media (max-width: 640px) {
+  :where(#profileTideRoot) .pfHealthSheet {
+    margin: auto auto var(--v7-keyboard-inset, 0px);
+    border-radius: 27px 27px 0 0;
+  }
+}
+@media (max-width: 480px) {
+  :where(#profileTideRoot) .pfSteps { grid-template-columns: minmax(0, 1fr); }
+}

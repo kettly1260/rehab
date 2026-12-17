@@ -6,7 +6,7 @@ const ICONS = {
     clock: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM12 6.5V12l3.7 2.4',
     smile: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM9 9.6v.5m6-.5v.5m-6.5 4a4 4 0 0 0 7 0',
     calendar: 'M7 2v4m10-4v4M3 10h18M6 4h12q3 0 3 3v11q0 3-3 3H6q-3 0-3-3V7q0-3 3-3Zm1 11h3',
-    down: 'M5 9l7 7 7-7', right: 'm9 5 7 7-7 7', arrow: 'M5 19 19 5M6 5h13v13',
+    down: 'M5 9l7 7 7-7', right: 'm9 5 7 7-7 7', left: 'm15 5-7 7 7 7', arrow: 'M5 19 19 5M6 5h13v13',
     play: 'M6 5q0-3 2.6-1.6l11 7q2.4 1.6 0 3.2l-11 7Q6 22 6 19Z',
     check: 'm4.5 12 5 5 10-10', plus: 'M12 3v18M3 12h18', close: 'M5 5l14 14M5 19 19 5',
     bridge: 'M7 14a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 0 1 7 14ZM4 18h16M6 17h3l6-9 4 9M9 17h4',
@@ -24,6 +24,9 @@ export function createTodayView(page, surface, context, scope) {
     let state;
     let pickedOverview = context.data?._todayOverviewTab;
     let closePicker;
+    let closeTaskRoom;
+    let closeFeedback;
+    let openingTasks = false;
     const signatures = new WeakMap();
 
     function node(tag, css = '', text = '') {
@@ -73,22 +76,40 @@ export function createTodayView(page, surface, context, scope) {
         return context.legacy.getUi?.()?.tab?.(pageId, doc.querySelector('[data-v7-page="' + pageId + '"]'));
     }
 
-    function drawer() {
-        if (state?.selectedId != null) return call('openPlanTaskDrawer', state.selectedId);
-        return call('openNewPlanSheet');
+    /** @param {Event|null} [event] @param {string|number|null} [taskId] */
+    async function drawer(event = null, taskId = null) {
+        if (openingTasks || doc.getElementById('tideTodayTaskRoom')) return;
+        const planId = state?.selectedId;
+        if (planId == null) return call('openNewPlanSheet');
+        const expectedDate = context.data.logicalDateKey?.();
+        openingTasks = true;
+        const trigger = event?.currentTarget || doc.activeElement;
+        try {
+            const [module] = await Promise.all([import('./task-room.js'), host.loadAppCss?.('64-tide-today-tasks')]);
+            if (scope.disposed || !page.classList.contains('active') || state?.selectedId !== planId) return;
+            const current = module.todayTaskRoomState(context.data, host, planId, expectedDate);
+            if (!current) return;
+            const read = () => module.todayTaskRoomState(context.data, host, planId, current.key);
+            closeTaskRoom = module.openTaskRoom({
+                doc, host, trigger, initial: current, taskId, read, svg: svgIcon,
+                start: (id, day) => call('handlePlanTaskTap', planId, id, { expectedPlanDate: day }),
+                resume: () => route('workout'),
+                manage: () => picker(true)
+            });
+        } catch {
+            if (!scope.disposed) host.ui?.showToast?.('今日训练任务未能加载，请重试');
+        } finally { openingTasks = false; }
     }
 
-    function primary() {
-        // Use the existing latest-prescription/lock gates, never the renderer's state,
-        // as execution authority. Continue opens the live page without starting again.
+    function primary(event) {
         const current = todaySnapshot(context.data, host);
         if (current.active) return route('workout');
         if (current.selectedId == null) return call('openNewPlanSheet');
         if (current.nextId != null) return call('handlePlanTaskTap', current.selectedId, current.nextId);
-        return call('openPlanTaskDrawer', current.selectedId);
+        return drawer(event);
     }
 
-    function picker() {
+    function picker(advanced = false) {
         if (!state || closePicker) return;
         if (!state.plans.length) return call('openNewPlanSheet');
         const dialog = /** @type {HTMLDialogElement} */ (node('dialog', 'picker'));
@@ -124,14 +145,17 @@ export function createTodayView(page, surface, context, scope) {
             choice.setAttribute('aria-pressed', String(selected));
             list.append(choice);
         }
-        for (const [label, glyph, action] of [
+        const operations = [
             ['近期计划', 'calendar', 'openPlanWeeklySheet'],
             ['手动创建计划', 'plus', 'openNewPlanSheet'],
             ['AI 安排今日计划', 'spark', 'openPlanTodayAiSheet']
-        ]) {
+        ];
+        if (advanced === true) operations.push(['任务管理：编辑与批量', 'calendar', 'openPlanTaskDrawer']);
+        for (const [label, glyph, action] of operations) {
             list.append(button('picker-option', () => {
                 dismiss();
                 if (action === 'openPlanWeeklySheet') call(action, { trigger: from });
+                else if (action === 'openPlanTaskDrawer') call(action, state.selectedId);
                 else call(action);
             }, svgIcon(glyph), node('span', '', label)));
         }
@@ -145,10 +169,14 @@ export function createTodayView(page, surface, context, scope) {
         close.focus();
     }
 
-    function recoveryFeedback() {
-        const feedback = state?.feedbackTask;
-        if (feedback && context.data?.openPlanFeedback) return call('openPlanFeedback', feedback.planId, feedback.taskId);
-        return route('records', 'training');
+    async function feedback(event) {
+        if (closeFeedback) return;
+        const trigger = event.currentTarget;
+        const [room] = await Promise.all([import('./feedback-room.js'), host.loadAppCss?.('64-tide-today-tasks')]).catch(() => []);
+        if (scope.disposed || closeFeedback) return;
+        if (!room) return host.toast?.show?.('未能打开反馈', 'error');
+        closeFeedback = room.openFeedback(doc, host, trigger, state, svgIcon,
+            () => { closeFeedback = null; }, () => route('records', 'training'));
     }
 
     function selectOverview(name) {
@@ -291,13 +319,13 @@ export function createTodayView(page, surface, context, scope) {
         commit(overview, [mode, label, detail, ringLabel, stats], () => {
             const copy = node('span');
             copy.append(node('strong', '', label), node('small', 'secondary', detail));
-            const top = button('metric', () => recovered ? recoveryFeedback() : route('records', 'diet'),
+            const top = button('metric', event => recovered ? feedback(event) : route('records', 'diet'),
                 ring(ringLabel, recovered ? state.recovery : percent), copy, svgIcon('right', 'trail-icon'));
             top.dataset.todayFocus = 'summary';
             const strips = node('div', 'stats');
             for (const [name, value, destination] of stats) {
-                const metric = button('stat', () => {
-                    if (destination === 'feedback') return recoveryFeedback();
+                const metric = button('stat', event => {
+                    if (destination === 'feedback') return feedback(event);
                     if (destination === 'plans') return picker();
                     return route('records', destination);
                 }, name, node('strong', '', value));
@@ -344,7 +372,7 @@ export function createTodayView(page, surface, context, scope) {
             const done = task.status === 'done';
             const label = done ? '已完成' : task.status === 'skipped' ? '已跳过' :
                 task.status === 'in-progress' ? '进行中' : task.minutes ? task.minutes + ' 分钟' : '待完成';
-            const row = button('task-row', drawer, svgIcon(task.symbol, 'emblem-icon'), copy,
+            const row = button('task-row', event => drawer(event, task.id), svgIcon(task.symbol, 'emblem-icon'), copy,
                 node('span', 'trail', label), svgIcon(done ? 'check' : 'play', 'row-end'));
             row.dataset.todayFocus = 'task-' + task.id;
             row.dataset.shade = task.shade;
@@ -378,7 +406,7 @@ export function createTodayView(page, surface, context, scope) {
             state.remaining ? '还有 ' + state.remaining + ' 项计划任务待完成。' : '可在教练中回顾今日训练。'));
     }
 
-    scope.add(() => closePicker?.());
+    scope.add(() => { closePicker?.(); closeTaskRoom?.(); closeFeedback?.(); });
     scope.listen(host, 'workout:state', () => {
         const active = Boolean(host.workout?.isPlaying || host.cardio?.isRunning || host.trainingRuntime?.hasActiveSession?.());
         if (state?.active !== active) render();

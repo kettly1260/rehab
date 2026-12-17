@@ -26,7 +26,7 @@ export const PROFILE_GROUPS = [
         row('ai-usage', 'AI 用量与费用', '查看近期调用、Token 与用量记录', 'monitoring', 'ai', '次数 yongliang yl')
     ] },
     { key: 'D', title: '外观与体验', hint: '共用主题、语音和动效偏好', items: [
-        row('appearance', '主题与外观', '主题预设、明暗模式与动效', 'palette', 'home', '颜色 配色 暗色 夜间 zhuti zt'),
+        row('appearance', '主题与外观', '6 套主题、明暗独立 6 色源、材质与命名方案', 'palette', 'home', '颜色 配色 暗色 夜间 zhuti zt'),
         row('voice', '训练语音与偏好', '语速、语音来源、在线缓存与播报', 'record_voice_over', 'home', 'audio web speech legado yuyin yy')
     ] },
     { key: 'E', title: '数据与同步', hint: '数据归属与可核查恢复', items: [
@@ -111,7 +111,7 @@ export function profileIdentity(data, host) {
         Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)
     );
     const latest = weights[0];
-    const height = realNumber(profile.heightCm ?? old.height ?? old.heightCm);
+    const height = realNumber(health.height ?? profile.heightCm ?? old.height ?? old.heightCm);
     const weight = realNumber(latest?.weight);
     const prescriptions = live(data, health.rehabWeekly).filter(week => typeof week.weekStart === 'string' &&
         /^\d{4}-\d{2}-\d{2}$/.test(week.weekStart) && (!today || week.weekStart <= today)).sort((a, b) =>

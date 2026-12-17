@@ -141,10 +141,10 @@ test('Tide Profile keeps six purposeful groups, the real health destination and 
         assert.equal(editors.length, 0, 'Resizing and browsing the overview must not preload the editor module');
         await edit.tap();
         const health = pane(page, 'health-profile');
-        await health.locator('.tide-profile-content').getByText('界面验证档案', { exact: true }).waitFor();
+        await health.locator('[data-tide-health] #profName').waitFor();
+        assert.equal(await health.locator('#profName').inputValue(), '界面验证档案');
         assert.equal(editors.length, 1, 'The first editor path requests the editor module exactly once');
         assert.equal(await page.locator('#profileModal').count(), 0, 'The summary CTA enters Profile detail, not the old modal');
-        assert.match(await health.textContent(), /界面验证档案|69\.9 kg/);
         assert.match(await heading.locator('[aria-description]').getAttribute('aria-description'), /A.*我的健康/);
         const scroll = await page.evaluate(() => {
             const page = document.getElementById('profile');
@@ -153,7 +153,11 @@ test('Tide Profile keeps six purposeful groups, the real health destination and 
         });
         assert.ok(scroll > 100, 'Focus and sticky bounds were measured while the page was scrolling');
         const rect = await back(page).boundingBox();
-        assert.ok(rect && rect.y >= 0 && rect.y < 110 && rect.width >= 44 && rect.height >= 44);
+        assert.ok(rect && rect.y >= 0 && rect.y < 110 && rect.width >= 38 && rect.height >= 38);
+        assert.equal(await back(page).evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.left - 2, r.top + r.height / 2));
+        }), true, '44px touch target without visually enlarging the frozen circular button');
         assert.equal(await heading.evaluate(el => getComputedStyle(el).position), 'sticky');
         await page.screenshot({ path: path.join(proof, 'health-sticky-531.png'), animations: 'disabled' });
         await back(page).tap();
@@ -185,7 +189,7 @@ test('Tide Profile keeps six purposeful groups, the real health destination and 
 
         await entry(page, 'actions').tap();
         await pane(page, 'actions').waitFor();
-        const tabs = heading.locator('.tide-profile-library-tab');
+        const tabs = pane(page, 'actions').locator('.tide-profile-library-tab');
         assert.equal(await tabs.count(), 4);
         assert.equal(await tabs.evaluateAll(items => items.every(el => el.getBoundingClientRect().height >= 44)), true);
         await tabs.filter({ hasText: '训练方案' }).tap();
@@ -203,21 +207,21 @@ test('Each of the 17 frozen Profile entries reaches its real inner destination',
         // Match FUNCTION_MAPPING.md: name the real inner renderer rather
         // than equating the new header with a migrated downstream editor.
         const destinations = [
-            ['health-profile', 'Tide + 真实编辑', '.tide-profile-card', '编辑档案', '#profileModal[data-tide-pane="health-editor"]'],
-            ['goals', '真实体型与目标；保留旧链接', '#profileContent[data-native-panel="goals"]'],
-            ['prescriptions', 'Tide + 真实处方编辑', '.tide-profile-card', '核对本周处方', '#rehabWeeklySheet[data-tide-pane="rx-editor"]'],
-            ['actions', '真实动作库；单一活动面', '#profileContent[data-native-panel="actions"]'],
-            ['routines', '真实方案库；单一活动面', '#profileContent[data-native-panel="routines"]'],
-            ['equipment', '真实器材与日程偏好', '#profileContent[data-native-panel="equipment"]'],
-            ['ai-overview', 'Tide + 真实配置路由', '.tide-profile-card'],
-            ['ai-providers', '旧共享真实管理器', '.tide-profile-card', '打开供应商管理', '#aiProviderManager'],
-            ['ai-tasks', '真实任务模型表单', '#aiTaskSettingsMatrix'],
-            ['ai-search', '旧共享真实管理器', '.tide-profile-card', '打开搜索服务设置', '#searchProviderManager'],
-            ['ai-prompts', '真实 Prompt 偏好与模板', '#aiRetryMode'],
-            ['ai-usage', '旧共享只读用量', '.tide-profile-card', '查看用量统计', '.md-modal:has(.ai-usage-grid)'],
-            ['appearance', '共享主题真实界面', '.tide-profile-card', '打开主题设置', '#themeSheet'],
-            ['voice', '旧共享真实语音设置', '.tide-profile-card', '打开语音设置', '#voiceSettingsSheet'],
-            ['sync', '真实本地配置；打开不联网', '#syncMode'],
+            ['health-profile', '原稿行内档案编辑', '[data-tide-health] #profName'],
+            ['goals', '原稿体型与目标，沿用实际设置', '[data-tide-goals]'],
+            ['prescriptions', '原稿处方三段与审阅', '[data-tide-rx] #pfRxTab_nl'],
+            ['actions', '原稿动作库；单一活动面', '[data-tide-library="actions"]'],
+            ['routines', '原稿方案库；单一活动面', '[data-tide-library="routines"]'],
+            ['equipment', '原稿器材与实际偏好', '[data-tide-library="equipment"]'],
+            ['ai-overview', '原稿智能配置总览', '[data-tide-ai-insights="ai-overview"]'],
+            ['ai-providers', '原稿内嵌供应商与模型；编辑沿用真实 owner', '[data-tide-provider-room] #pfAddProviderBtn'],
+            ['ai-tasks', '原稿分组任务路由', '[data-profile-task-routes] #pfTaskList'],
+            ['ai-search', '原稿直接联网检索设置', '[data-tide-search-room] #pfSearchAddBtn'],
+            ['ai-prompts', '原稿 Prompt 偏好与模板页', '[data-tide-prompt-room] #aiRetryMode'],
+            ['ai-usage', '原稿只读用量页', '[data-tide-ai-insights="ai-usage"]'],
+            ['appearance', '原稿内嵌主题编辑', '[data-tide-appearance] #pfThemePreset_ocean'],
+            ['voice', '原稿直接语音设置与 Legado 音源', '[data-tide-voice] #pfVoiceTestBtn'],
+            ['sync', '原稿同步分段；打开不联网', '[data-profile-sync] #pfSyncMode_webdav'],
             ['backup', '真实检查与导出；恢复按生产门禁', '#backupImportInput'],
             ['system', '真实系统和实验选项', '#miScaleExperimentToggle']
         ];
@@ -226,9 +230,13 @@ test('Each of the 17 frozen Profile entries reaches its real inner destination',
             const area = pane(page, id).locator('.tide-profile-content');
             const target = area.locator(selector).first();
             await target.waitFor({ state: ['backup', 'system'].includes(id) ? 'attached' : 'visible' });
-            if (selector.startsWith('#profileContent')) {
-                assert.ok((await target.innerText()).trim().length > 8, id + ' may not be a blank legacy mount');
-                assert.equal(await area.locator('#profileContent').count(), 1);
+            if (['health-profile', 'goals', 'prescriptions', 'ai-providers', 'ai-search', 'ai-tasks', 'appearance', 'actions', 'routines', 'equipment'].includes(id)) {
+                assert.equal(await area.locator('#profileSettings,#profileContent,[data-profile-launcher],.md-modal,.theme-sheet-card').count(), 0,
+                    id + ' must render its own room without the old form, a legacy modal, or a launcher');
+            }
+            if (selector.startsWith('[data-tide-library')) {
+                assert.ok((await target.innerText()).trim().length > 8, id + ' may not be blank');
+                assert.equal(await area.locator('[data-tide-library]').count(), 1);
             }
             if (id === 'ai-tasks') {
                 assert.doesNotMatch(await target.innerText(), /\b(?:advice|plan|coach)\.[a-z_]+\b/i,

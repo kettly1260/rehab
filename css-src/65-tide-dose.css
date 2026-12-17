@@ -1,0 +1,125 @@
+/* --- Tide Workout Dose --- */
+.td-form { display: grid; align-content: start; gap: 13px; min-width: 0; }
+.td-form [hidden] { display: none; }
+.td-form p, .td-form ul { margin: 0; }
+.td-scope, .td-fold small { font-size: 12.5px; color: var(--tide-dim); }
+.td-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.td-field { display: grid; gap: 8px; min-width: 0; color: var(--tide-ink); font-size: 14px; font-weight: 530; }
+.td-field > :is(input, textarea) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 11px 13px;
+    border: 1px solid var(--tide-line);
+    border-radius: 15px;
+    background: var(--tide-surface);
+    color: var(--tide-ink);
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 1.4;
+}
+.td-stepper {
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1fr) 38px;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    border: 1px solid var(--tide-line);
+    border-radius: 15px;
+    background: var(--tide-surface);
+}
+.td-stepper button {
+    width: 34px;
+    height: 36px;
+    justify-self: center;
+    padding: 0;
+    border: 0;
+    border-radius: 11px;
+    background: var(--tide-inlay);
+    color: var(--tide-ink);
+    font: 18px/1 system-ui;
+    cursor: pointer;
+}
+.td-stepper button:disabled { opacity: .35; cursor: default; }
+.td-stepper input {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: center;
+    appearance: textfield;
+    background: none;
+    color: var(--tide-ink);
+    font-size: 16px;
+    font-weight: 580;
+    font-variant-numeric: tabular-nums;
+}
+.td-stepper input::-webkit-inner-spin-button, .td-stepper input::-webkit-outer-spin-button { appearance: none; }
+.td-stepper input::placeholder { font-size: 12px; font-weight: 450; color: var(--tide-mute); }
+.td-chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.td-chips button, .td-pill {
+    min-height: 36px;
+    padding: 6px 11px;
+    border: 1px solid var(--tide-line);
+    border-radius: 99px;
+    background: var(--tide-inlay);
+    color: var(--tide-ink);
+    font: 530 13px/1.3 system-ui, sans-serif;
+    cursor: pointer;
+}
+.td-chips button[aria-pressed="true"] { border-color: var(--tide-accent); background: var(--tide-nav-active); color: var(--tide-accent); }
+.td-chips button:disabled { opacity: .4; cursor: default; }
+.td-fold { padding-top: 8px; border-top: 1px solid var(--tide-line); }
+.td-fold > summary {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    list-style: none;
+    color: var(--tide-accent);
+    font-size: 13.5px;
+    font-weight: 580;
+}
+.td-fold > summary::-webkit-details-marker { display: none; }
+.td-fold > summary::after {
+    content: '';
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border: solid var(--tide-accent);
+    border-width: 1.6px 1.6px 0 0;
+    transform: rotate(45deg);
+}
+.td-fold[open] > summary::after { transform: rotate(135deg); }
+.td-fold-body, .td-per-set, .td-form .td-set-card { display: grid; gap: 12px; min-width: 0; }
+.td-fold-body, .td-fold > .td-grid { padding-block: 10px 4px; }
+.td-set-card, .td-origin, .td-risk, .td-form p.td-error { border-radius: 16px; padding: 12px 14px; background: var(--tide-inlay); }
+.td-set-card > header, .td-origin, .td-check { display: flex; align-items: start; gap: 8px; flex-wrap: wrap; }
+.td-set-card > header, .td-origin { justify-content: space-between; }
+.td-origin { font-size: 12.5px; color: var(--tide-dim); overflow-wrap: anywhere; }
+.td-origin strong { color: var(--tide-ink); }
+.td-risk, .td-form p.td-error { background: color-mix(in srgb, var(--tide-stop, #ae3020) 10%, var(--tide-surface)); }
+.td-error, .td-risk strong { color: var(--tide-stop, #ae3020); font-size: 13px; }
+.td-check { flex-wrap: nowrap; font-size: 13.5px; }
+.td-check input { accent-color: var(--tide-accent); }
+.td-actions { display: grid; gap: 7px; }
+.td-actions small { font-size: 12px; color: var(--tide-dim); }
+.td-save {
+    flex: 1;
+    min-height: 50px;
+    border: 0;
+    border-radius: 99px;
+    background: linear-gradient(120deg, var(--tide-cta), var(--tide-cta-end));
+    color: var(--tide-cta-ink);
+    font: 580 16px/1.35 system-ui, sans-serif;
+    cursor: pointer;
+}
+@media (max-width: 400px) {
+    .td-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 370px) {
+    .td-stepper { grid-template-columns: 27px minmax(0, 1fr) 27px; gap: 2px; }
+    .td-stepper button { width: 26px; }
+}

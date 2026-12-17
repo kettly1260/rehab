@@ -1,5 +1,6 @@
 const BLOCKING_SELECTOR = [
     '.md-modal:not(.hidden)',
+    '.tide-diet-sheet:not(.hidden)',
     '.md-modal-overlay:not(.hidden)',
     '.ai-provider-manager:not(.hidden)',
     '.advice-attachment-preview:not(.hidden)'
@@ -7,6 +8,7 @@ const BLOCKING_SELECTOR = [
 
 const SECONDARY_SELECTOR = [
     '.md-modal',
+    '.tide-diet-sheet',
     '.md-modal-overlay',
     '.ai-provider-manager',
     '.advice-attachment-preview',

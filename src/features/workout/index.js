@@ -100,7 +100,7 @@ function configureStart(view, state, info) {
     button.disabled = false;
     let title = state.status === 'paused' ? '继续训练' : '暂停训练';
     if (!view.active) {
-        title = '开始训练';
+        title = info?.cardio ? '开始有氧' : '开始训练';
         if (state.status === 'resume') {
             title = '继续上次训练';
             button.dataset.twResume = 'true';
@@ -167,7 +167,10 @@ function refresh(root, services, host, detail = {}) {
 }
 
 function handleInput(event, view) {
-    if (event.target?.matches?.('.tw-search input')) tide.renderLibrary(view, actionKind);
+    if (event.target?.matches?.('.tw-search input')) {
+        view.libraryLimit = 4;
+        tide.renderLibrary(view, actionKind);
+    }
 }
 
 function handleClick(event, view, workout, paint) {
@@ -185,6 +188,8 @@ function handleClick(event, view, workout, paint) {
         else if (v7PlanDrawer) d?.openPlanTaskDrawer?.(v7PlanDrawer);
         else if (v7EmptyPlan) openPicker(host);
         else if (!button.disabled) {
+            const invalid = !view.active && view.state.mode === 'cardio' && root.querySelector('#twCardio input:invalid');
+            if (invalid) return invalid.reportValidity();
             Promise.resolve(workout?.toggle?.()).then(() => paint()).catch((error) => host.errorBus?.report?.('workout.tide.play', error));
         }
         return;
@@ -215,6 +220,17 @@ function handleClick(event, view, workout, paint) {
     if (twTask) {
         if (!view.active && view.model?.selectedPlan) d?.handlePlanTaskTap?.(view.model.selectedPlan.id, twTask);
         return;
+    }
+    if (tw === 'more') {
+        view.libraryLimit = view.hasMore ? (view.libraryLimit || 4) + 24 : 4;
+        tide.renderLibrary(view, actionKind);
+        if (view.libraryLimit === 4) root.querySelector('.tw-library').scrollIntoView({ block: 'start' });
+        return;
+    }
+    if (twLibrary || button.dataset.twGear != null) view.libraryLimit = 4;
+    if (button.dataset.twGear != null) {
+        view.gear = button.dataset.twGear;
+        return tide.renderLibrary(view, actionKind);
     }
     if (twLibrary) {
         view.library = twLibrary;
@@ -346,9 +362,6 @@ export const workoutFeature = Object.freeze({
         paint();
 
         scope.listen(root, 'input', (event) => handleInput(event, view));
-        scope.listen(root, 'change', (event) => {
-            if (event.target?.closest?.('.cardio-card')) paint();
-        });
         scope.listen(root, 'click', (event) => handleClick(event, view, services?.workout || host.workout, paint), true);
         scope.listen(host.document, 'keydown', (event) => {
             if (!view.active || !root.classList.contains('active')) return;

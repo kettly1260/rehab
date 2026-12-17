@@ -20,7 +20,7 @@ test('42 health profile CSS is lazy for profile and records training only', () =
     const html = readRootFile('index.html');
     const cssDeps = extractBlock(html, 'const CSS_DEPS = {', 'const _loaded');
 
-    assert.match(cssDeps, /profile:\s*\['42-health-profile'\]/);
+    assert.match(cssDeps, /profile:\s*\['42-health-profile', '68-tide-profile-components'\]/);
     assert.doesNotMatch(cssDeps, /records:\s*\['42-health-profile'\]/);
     assert.match(html, /page === 'records' && view === 'training'\) deps\.add\('42-health-profile'\)/);
 });

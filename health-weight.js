@@ -105,6 +105,9 @@
 
         async scanMiScale() {
             var self = this;
+            const generation = this._weightModalGeneration;
+            const valid = () => generation === this._weightModalGeneration && document.getElementById('weightModal')?.open;
+            if (!valid()) return;
             if (!this.isMiScaleExperimentEnabled()) {
                 alert('小米体重秤读取仍是实验功能，请先在「我的 → 设置 → 实验功能」中开启。');
                 return;
@@ -114,19 +117,23 @@
             try {
                 await this.prepareMiScaleRuntime();
             } catch (error) {
+                if (!valid()) return;
                 if (btn) btn.disabled = false;
                 if (window.toast) toast.show(error?.message || '蓝牙读取模块加载失败', 'error');
                 return;
             }
+            if (!valid()) return;
             var bt = window.miScaleBluetooth;
             var support = bt && typeof bt.supportInfo === 'function'
                 ? bt.supportInfo()
                 : { ok: false, reason: '蓝牙读取模块未加载，请刷新页面后重试' };
             if (!support.ok) {
+                if (btn) btn.disabled = false;
                 alert(support.reason || '此浏览器不支持蓝牙读取，请使用 Android Chrome');
                 return;
             }
             var scanHandle = bt.scan(function (result, sourceId) {
+                if (!valid()) return;
                 self._miScaleReading = result;
                 if (sourceId) self._miScaleReading.sourceId = sourceId;
                 if (result.weight) {
@@ -143,13 +150,18 @@
                     (self.db && self.db.health && self.db.health.height) || 0;
                 if (h > 0 && result.weight) {
                     result.bmi = window.miScalePure.computeBmi(result.weight, h);
+                    const hint = document.getElementById('tideWeightBmi');
+                    if (hint && Number.isFinite(result.bmi)) hint.textContent = '预计 BMI：' + result.bmi.toFixed(1);
                 }
                 if (btn) btn.disabled = false;
                 if (window.toast) toast.show('体重秤读取成功: ' + result.weight.toFixed(1) + ' kg');
             }, function (err) {
+                if (!valid()) return;
                 if (btn) btn.disabled = false;
                 if (window.toast) toast.show(err.message || '蓝牙扫描失败', 'error');
             });
+            if (valid()) this._miScaleScanHandle = scanHandle;
+            else scanHandle?.cancel?.();
         },
 
         deleteWeight(id) {
@@ -201,30 +213,27 @@
             const points = this.weightChartPointsForDisplay(rawPoints, granularity);
             const analysis = this.weightAnalysis(points);
             const ranges = [['week', '7天'], ['month', '30天'], ['quarter', '90天'], ['year', '1年'], ['all', '全部']];
-            const reportNew = this.hasNewWeightReport?.() ? ' data-has-new="true"' : '';
-            return `<div class="md-card weight-card weight-trend-card">
-                <div class="weight-section-head weight-trend-head">
-                    <div class="weight-section-title">
-                        <span class="cardio-kicker">趋势</span>
-                        <h3>体重变化</h3>
-                        <small>${this.weightTrendMetaText(range, rawPoints, points, granularity, true)}</small>
-                    </div>
-                    <div class="weight-section-actions">
-                        <button class="md-icon-btn weight-report-btn" onclick="data.openWeightReport('weekly')" type="button" aria-label="查看周报与月报"${reportNew}><span class="material-symbols-rounded">assignment</span></button>
-                        <span class="material-symbols-rounded weight-section-icon">show_chart</span>
-                    </div>
+            return `<section class="tr-section tr-weight-trend" data-weight-panel="trend">
+                <div class="tr-card-head" data-weight-head>
+                    <h2>体重变化趋势</h2>
+                    <small>${rawPoints.length} 条测量</small>
                 </div>
-                <div class="weight-range-tabs weight-range-tabs-scroll weight-trend-tabs">
-                    ${ranges.map(([key, label]) => `<button class="weight-range ${range === key ? 'active' : ''}" onclick="data.setWeightTrendRange('${key}')" type="button">${label}</button>`).join('')}
+                <div class="tr-weight-ranges" data-weight-ranges="trend" aria-label="趋势范围">
+                    ${ranges.map(([key, label]) => `<button data-weight-range="${key}" aria-pressed="${range === key}" onclick="data.setWeightTrendRange('${key}')" type="button">${label}</button>`).join('')}
                 </div>
                 ${this.renderWeightGranularityTabs('trend', range, granularity)}
-                ${this.renderWeightChart(points, { id: 'weightTrendChartWrap', emptyLabel: '至少需要 2 条记录生成趋势', enablePinch: true, pinchKind: 'trend' })}
-                <div class="weight-analysis">
+                <div class="tr-chart tr-weight-plot">
+                    <h3>体重趋势（${granularity === 'record' ? '原始测量轨迹' : granularity === 'week' ? '周均值趋势' : '月均值趋势'}）</h3>
+                    <p data-weight-meta>${this.weightTrendMetaText(range, rawPoints, points, granularity, true)}</p>
+                    ${this.renderWeightChart(points, { id: 'weightTrendChartWrap', emptyLabel: '至少需要 2 条记录生成趋势', enablePinch: true, pinchKind: 'trend' })}
+                    <small>按真实日期间隔排布，未测量日期不补齐。</small>
+                </div>
+                <div class="tr-weight-analysis" data-weight-analysis>
                     <div><b>${analysis.avgText}</b><small>日均变化</small></div>
                     <div><b>${analysis.trend}</b><small>阶段判断</small></div>
                     <div><b>${analysis.deltaText}</b><small>区间变化</small></div>
                 </div>
-            </div>`;
+            </section>`;
         },
 
         renderWeightRecordsCard() {
@@ -235,22 +244,18 @@
             const chartPoints = this.weightChartPointsForDisplay(points, granularity);
             const ranges = [['week', '周'], ['month', '月'], ['year', '年'], ['all', '全部']];
             const canShift = range !== 'all';
-            return `<div class="md-card weight-card weight-record-card">
-                <div class="weight-section-head weight-record-head">
-                    <div>
-                        <span class="cardio-kicker">记录</span>
-                        <h3>${period.title}</h3>
-                        <small>${points.length ? `${points.length} 条体重记录` : '当前范围暂无记录'}</small>
-                    </div>
-                    <button class="md-btn md-btn-tonal weight-open-btn" onclick="data.openWeightModal()" type="button"><span class="material-symbols-rounded">add</span> 记录</button>
+            return `<section class="tr-section tr-weight-record" data-weight-panel="record">
+                <div class="tr-card-head" data-weight-head>
+                    <div><h2>体重记录账本</h2><small>${points.length ? `${points.length} 条体重记录` : '当前范围暂无记录'}</small></div>
+                    <button class="tr-text" data-rc-action="add-weight" type="button">＋记录</button>
                 </div>
-                <div class="weight-range-tabs weight-record-tabs">
-                    ${ranges.map(([key, label]) => `<button class="weight-range ${range === key ? 'active' : ''}" onclick="data.setWeightRecordRange('${key}')" type="button">${label}</button>`).join('')}
+                <div class="tr-weight-ranges" data-weight-ranges="record" aria-label="账本周期">
+                    ${ranges.map(([key, label]) => `<button data-weight-range="${key}" aria-pressed="${range === key}" onclick="data.setWeightRecordRange('${key}')" type="button">${label}</button>`).join('')}
                 </div>
-                <div class="weight-period-nav ${canShift ? '' : 'is-all'}">
-                    <button class="weight-period-btn" onclick="data.shiftWeightRecordPeriod(-1)" type="button" ${canShift ? '' : 'disabled'} aria-label="上一周期"><span class="material-symbols-rounded">chevron_left</span></button>
+                <div class="tr-weight-period" data-weight-period>
+                    <button class="tr-step" onclick="data.shiftWeightRecordPeriod(-1)" type="button" ${canShift ? '' : 'disabled'} aria-label="上一周期"><span class="material-symbols-rounded">chevron_left</span></button>
                     <div><b>${period.title}</b><small>${period.sub}</small></div>
-                    <button class="weight-period-btn" onclick="data.shiftWeightRecordPeriod(1)" type="button" ${canShift ? '' : 'disabled'} aria-label="下一周期"><span class="material-symbols-rounded">chevron_right</span></button>
+                    <button class="tr-step" onclick="data.shiftWeightRecordPeriod(1)" type="button" ${canShift ? '' : 'disabled'} aria-label="下一周期"><span class="material-symbols-rounded">chevron_right</span></button>
                 </div>
                 ${this.renderWeightGranularityTabs('record', range, granularity)}
                 ${this.renderWeightChart(chartPoints, {
@@ -266,7 +271,7 @@
                     collapseAfter: ['week', 'month', 'all'].includes(range) ? 3 : 0,
                     collapseKey: `weight_${range}_older`
                 })}
-            </div>`;
+            </section>`;
         },
 
         defaultWeightGranularity(range) {
@@ -290,8 +295,8 @@
             if (options.length < 2) return '';
             const labels = { record: '记录', week: '周均', month: '月均' };
             const method = kind === 'record' ? 'setWeightRecordGranularity' : 'setWeightTrendGranularity';
-            return `<div class="weight-range-tabs weight-granularity-tabs" aria-label="体重图表显示粒度">
-                ${options.map(option => `<button class="weight-range ${granularity === option ? 'active' : ''}" onclick="data.${method}('${option}')" type="button">${labels[option] || option}</button>`).join('')}
+            return `<div class="tr-weight-ranges" data-weight-ranges="granularity" aria-label="体重图表显示粒度">
+                ${options.map(option => `<button data-weight-range="${option}" aria-pressed="${granularity === option}" onclick="data.${method}('${option}')" type="button">${labels[option] || option}</button>`).join('')}
             </div>`;
         },
 
@@ -444,8 +449,8 @@
         },
 
         refreshWeightChartSurface(kind) {
-            if (kind === 'trend') return this.replaceWeightCardFromHtml('.weight-trend-card', this.renderWeightTrendCard());
-            if (kind === 'record') return this.replaceWeightCardFromHtml('.weight-record-card', this.renderWeightRecordsCard());
+            if (kind === 'trend') return this.replaceWeightCardFromHtml('[data-weight-panel="trend"]', this.renderWeightTrendCard());
+            if (kind === 'record') return this.replaceWeightCardFromHtml('[data-weight-panel="record"]', this.renderWeightRecordsCard());
             return false;
         },
 
@@ -473,7 +478,7 @@
         },
 
         refreshWeightChartGraph(kind) {
-            const card = document.querySelector(kind === 'trend' ? '.weight-trend-card' : '.weight-record-card');
+            const card = document.querySelector(kind === 'trend' ? '[data-weight-panel="trend"]' : '[data-weight-panel="record"]');
             const current = card?.querySelector?.('.weight-chart-node');
             if (!card || !current) return false;
             const template = document.createElement('template');
@@ -488,10 +493,8 @@
         },
 
         updateWeightRangeTabs(container, activeRange) {
-            container?.querySelectorAll?.('.weight-range').forEach((btn) => {
-                const handler = btn.getAttribute('onclick') || '';
-                btn.classList.toggle('active', handler.includes(`'${activeRange}'`) || handler.includes(`"${activeRange}"`));
-            });
+            container?.querySelectorAll?.('[data-weight-range]').forEach(btn =>
+                btn.setAttribute('aria-pressed', String(btn.getAttribute('data-weight-range') === activeRange)));
         },
 
         updateWeightChartMeta(kind, card) {
@@ -501,11 +504,15 @@
                 const granularity = this.normalizeWeightGranularity('trend', range);
                 const points = this.weightChartPointsForDisplay(rawPoints, granularity);
                 const analysis = this.weightAnalysis(points);
-                const small = card.querySelector('.weight-trend-head small');
-                if (small) small.textContent = this.weightTrendMetaText(range, rawPoints, points, granularity);
-                this.updateWeightRangeTabs(card.querySelector('.weight-trend-tabs'), range);
-                this.updateWeightRangeTabs(card.querySelector('.weight-granularity-tabs'), granularity);
-                const values = card.querySelectorAll('.weight-analysis b');
+                const small = card.querySelector('[data-weight-head] small');
+                const meta = card.querySelector('[data-weight-meta]');
+                const headline = card.querySelector('.tr-weight-plot h3');
+                if (small) small.textContent = rawPoints.length + ' 条测量';
+                if (meta) meta.textContent = this.weightTrendMetaText(range, rawPoints, points, granularity);
+                if (headline) headline.textContent = granularity === 'record' ? '体重趋势（原始测量轨迹）' : granularity === 'week' ? '体重趋势（周均值趋势）' : '体重趋势（月均值趋势）';
+                this.updateWeightRangeTabs(card.querySelector('[data-weight-ranges="trend"]'), range);
+                this.updateWeightRangeTabs(card.querySelector('[data-weight-ranges="granularity"]'), granularity);
+                const values = card.querySelectorAll('[data-weight-analysis] b');
                 if (values[0]) values[0].textContent = analysis.avgText;
                 if (values[1]) values[1].textContent = analysis.trend;
                 if (values[2]) values[2].textContent = analysis.deltaText;
@@ -516,13 +523,11 @@
             const points = this.weightRecordPointsForRange(range, period);
             const granularity = this.normalizeWeightGranularity('record', range);
             const canShift = range !== 'all';
-            const title = card.querySelector('.weight-record-head h3');
-            const small = card.querySelector('.weight-record-head small');
-            if (title) title.textContent = period.title;
+            const small = card.querySelector('[data-weight-head] small');
             if (small) small.textContent = points.length ? `${points.length} 条体重记录` : '当前范围暂无记录';
-            this.updateWeightRangeTabs(card.querySelector('.weight-record-tabs'), range);
-            this.updateWeightRangeTabs(card.querySelector('.weight-granularity-tabs'), granularity);
-            const nav = card.querySelector('.weight-period-nav');
+            this.updateWeightRangeTabs(card.querySelector('[data-weight-ranges="record"]'), range);
+            this.updateWeightRangeTabs(card.querySelector('[data-weight-ranges="granularity"]'), granularity);
+            const nav = card.querySelector('[data-weight-period]');
             nav?.classList.toggle('is-all', !canShift);
             nav?.querySelectorAll('button').forEach(btn => { btn.disabled = !canShift; });
             const navTitle = nav?.querySelector('b');

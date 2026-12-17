@@ -1,84 +1,92 @@
-// The global palette still uses the existing configuration. Only this dialog
-// keeps a transient draft, and only its Save invokes the existing persist.
-export function createThemeSheet(theme) {
-    const { document } = window;
+// One editor, presented inline in Profile or moved into a native Today dialog.
+import * as palette from './tide-palette.js';
+import { createAppearance } from './tide-appearance.js';
+
+await /** @type {any} */ (window).loadAppCss('68-tide-appearance');
+
+export function mountAppearance(content, theme) {
+    theme.themeSheet?.dispose();
+    const owner = theme.themeSheet = createThemeSheet(theme, content);
+    return owner.dispose;
+}
+
+/** @param {HTMLElement|null} host */
+export function createThemeSheet(theme, host = null) {
     const root = document.documentElement;
-    const sheet = document.getElementById('themeSheet');
-    const status = document.getElementById('themePreviewStatus');
-    const saveButton = /** @type {HTMLButtonElement|null} */ (document.getElementById('themeSheetSave'));
-    if (!sheet) throw new Error('Theme sheet missing');
-    const focus = node => node?.focus?.({ preventScroll: true });
-    let draft, trigger, observer;
-    const dirty = () => draft && ['mode', 'seed', 'colorMode'].some(key => draft[key] !== theme.cfg[key]);
-    const notify = (state) => {
-        const message = status?.dataset[state];
-        if (status && status.textContent !== message) status.textContent = message || '';
-        if (saveButton) saveButton.disabled = !dirty();
-    };
+    const owner = root.dataset.activePage;
+    const system = matchMedia('(prefers-color-scheme: dark)');
+    let sheet, trigger, disposed = false;
+    theme.palette = palette;
+    const editor = createAppearance(theme, () => !!sheet, () => close());
     const closeInternal = () => {
-        if (!draft) return true;
-        const restore = dirty();
-        draft = null;
-        observer?.disconnect();
-        sheet.classList.add('hidden');
-        sheet.setAttribute('aria-hidden', 'true');
-        window.focusTrap?.release?.();
-        sheet.removeEventListener('keydown', escape);
-        window.removeEventListener('pagehide', closeInternal);
-        if (restore) theme.paint(theme.cfg, true);
-        focus(trigger);
+        if (!sheet) return true;
+        editor.cancel();
+        sheet.close();
+        sheet.remove();
+        sheet = null;
+        if (host && !disposed) {
+            host.replaceChildren(editor.body);
+            editor.refresh();
+        } else dispose();
+        trigger?.focus?.({ preventScroll: true });
         trigger = null;
         return true;
     };
-    const close = () => window.navStack?.requestClose?.('modal', 'themeSheet') || closeInternal();
-    const escape = event => {
-        if (event.key === 'Escape' && !event.isComposing) close();
-    };
-    return {
-        get draft() { return draft; },
-        open(from, language) {
-            if (!sheet?.classList.contains('hidden')) return;
-            trigger = from;
-            draft = theme.cfg;
-            theme.syncUI(draft);
-            notify('clean');
-            const locale = /** @type {HTMLSelectElement|null} */ (document.getElementById('localeSelectSheet'));
-            if (locale) locale.value = language;
-            const owner = root.dataset.activePage;
-            observer = new MutationObserver(() => {
-                if (root.dataset.activePage === owner) return;
-                trigger = null;
-                closeInternal();
-                window.navStack?.popType?.('modal', 'themeSheet');
-            });
-            observer.observe(root, { attributeFilter: ['data-active-page'] });
-            sheet.classList.remove('hidden');
-            sheet.setAttribute('aria-hidden', 'false');
-            window.navStack?.open?.('modal', 'themeSheet', closeInternal);
-            window.addEventListener('pagehide', closeInternal);
-            if (window.focusTrap?.trap) window.focusTrap.trap(sheet);
-            else {
-                focus(sheet.querySelector('[data-modal-close]'));
-                sheet.addEventListener('keydown', escape);
-            }
-        },
-        preview(patch) {
-            if (!draft) return;
-            draft = { ...draft, ...patch };
-            theme.paint(draft, true);
-            notify(dirty() ? 'dirty' : 'clean');
-        },
-        close,
-        save() {
-            if (!dirty()) return;
-            const saved = theme.cfg;
-            theme.cfg = draft;
-            try { theme.persist(); } catch {
-                theme.cfg = saved;
-                notify('failed');
-                return;
-            }
-            close();
+    const close = () => window.navStack?.requestClose?.('modal', 'tideAppearanceDialog') || closeInternal();
+    const open = from => {
+        if (sheet || disposed) return;
+        trigger = from;
+        sheet = document.createElement('dialog');
+        sheet.id = 'tideAppearanceDialog';
+        sheet.setAttribute('aria-label', '主题与材质');
+        const head = document.createElement('header');
+        const exit = document.createElement('button');
+        exit.type = 'button';
+        exit.dataset.modalClose = '';
+        exit.textContent = '关闭';
+        exit.onclick = close;
+        head.append('主题与材质', exit);
+        if (host) {
+            const slot = document.createElement('span');
+            slot.hidden = true;
+            slot.dataset.tidePaneOwner = 'appearance';
+            host.replaceChildren(slot);
         }
+        sheet.append(head, editor.body);
+        document.body.append(sheet);
+        sheet.oncancel = e => { e.preventDefault(); close(); };
+        sheet.showModal();
+        window.navStack?.open?.('modal', 'tideAppearanceDialog', closeInternal);
+        editor.refresh();
     };
+    const outside = () => root.dataset.activePage !== owner || (host && (!host.isConnected || (!sheet && !host.contains(editor.body))));
+    const observer = new MutationObserver(() => { if (outside()) dispose(); });
+    const refresh = () => editor.refresh();
+    function dispose() {
+        if (disposed) return;
+        disposed = true;
+        observer.disconnect();
+        window.removeEventListener('pagehide', dispose);
+        system.removeEventListener('change', refresh);
+        if (sheet) {
+            trigger = null;
+            closeInternal();
+            window.navStack?.popType?.('modal', 'tideAppearanceDialog');
+        }
+        if (theme.themeSheet === api) theme.themeSheet = null;
+        editor.dispose();
+    }
+    const api = {
+        get draft() { return editor.draft; },
+        open, close, dispose, sync: editor.sync, preview: editor.preview, save: editor.save
+    };
+    if (host) {
+        host.replaceChildren(editor.body);
+        observer.observe(host, { childList: true });
+    }
+    observer.observe(root, { attributeFilter: ['data-active-page'] });
+    window.addEventListener('pagehide', dispose);
+    system.addEventListener('change', refresh);
+    editor.refresh();
+    return api;
 }

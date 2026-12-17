@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
@@ -11,6 +11,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
 const origin = 'http://127.0.0.1:39536';
 const chromeSizes = [[390, 844], [820, 1180], [1180, 820]];
+const briefArtifacts = path.join(root, '.tmp', 'tide-studio-brief');
 const mime = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
     '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -67,6 +68,63 @@ async function fixture(browser, width, height, seed = false, gate = null) {
     return { context, page, errors, outside, studioRequests };
 }
 
+test('Plan Studio brief follows the frozen two-section layout without writing or exposing unimplemented coverage', { timeout: 65000 }, async () => {
+    const { browser } = await launchAuditBrowser(playwright().chromium);
+    await mkdir(briefArtifacts, { recursive: true });
+    try {
+        for (const [w, h] of chromeSizes.slice(0, 2)) {
+            const { context, page, errors, outside } = await fixture(browser, w, h);
+            try {
+                const trigger = page.locator('#todayTideRoot .tide-today-training').getByRole('button', { name: '近期计划' });
+                const dialog = page.locator('dialog#tidePlanStudioHost');
+                const snapshot = () => page.evaluate(() => {
+                    const host = /** @type {any} */ (window);
+                    return JSON.stringify([host.data.db.dailyPlans, host.data.db.planAdjustments, host.data.db.health.dietGoal]);
+                });
+                const before = await snapshot();
+                await trigger.tap();
+                await dialog.getByRole('tab', { name: '简报', exact: true }).tap();
+                const period = dialog.locator('#psPeriodConfigCard');
+                const card = dialog.locator('#psPlanBriefCard');
+                await card.waitFor();
+                assert.match(await period.innerText(), /训练计划覆盖周期.*体型目标周期/);
+                assert.match(await card.innerText(), /AI 生成前计划简报.+当前处方/s);
+                assert.deepEqual(await card.locator('button').allTextContents(), ['生成今日计划', '从今天起生成 7 天']);
+                assert.equal(await dialog.locator('input, select, #psContinuePlanBtn, [data-plan-studio-action="undoBatch"]').count(), 0);
+                assert.equal(await snapshot(), before);
+                const ref = await context.newPage();
+                await ref.goto(origin + '/docs/rehab-today-tide/plan-studio.html?view=brief', { waitUntil: 'domcontentloaded' });
+                await ref.locator('#psPlanBriefCard').waitFor();
+                const layout = (locator, selector) => locator.evaluate((section, row) => {
+                    const computed = getComputedStyle(section);
+                    const grid = section.querySelector(row);
+                    if (!grid) throw new Error('Missing visual grid');
+                    return { radius: computed.borderRadius, padding: computed.paddingLeft,
+                        columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length };
+                }, selector);
+                assert.deepEqual(await layout(card, '.v7-plan-studio-brief-grid'), await layout(ref.locator('#psPlanBriefCard'), '.psKvGrid'));
+                assert.equal(await period.evaluate((node) => node.nextElementSibling?.id), 'psPlanBriefCard');
+                await ref.screenshot({ path: path.join(briefArtifacts, `frozen-period-${w}.png`), animations: 'disabled' });
+                await page.bringToFront();
+                await page.screenshot({ path: path.join(briefArtifacts, `live-period-${w}.png`), animations: 'disabled' });
+                await ref.bringToFront();
+                await ref.locator('#psPlanBriefCard').scrollIntoViewIfNeeded();
+                await ref.screenshot({ path: path.join(briefArtifacts, `frozen-brief-${w}.png`), animations: 'disabled' });
+                await page.bringToFront();
+                await card.scrollIntoViewIfNeeded();
+                await page.screenshot({ path: path.join(briefArtifacts, `live-brief-${w}.png`), animations: 'disabled' });
+                await page.keyboard.press('Escape');
+                await dialog.waitFor({ state: 'detached' });
+                await waitForSource(page);
+                assert.equal(await snapshot(), before);
+                assert.equal(await trigger.evaluate((node) => node.ownerDocument.activeElement === node), true);
+                assert.deepEqual(errors, []);
+                assert.deepEqual(outside, []);
+            } finally { await context.close(); }
+        }
+    } finally { await browser.close(); }
+});
+
 async function seedPlans(page) {
     await page.evaluate(async () => {
         const host = /** @type {any} */ (window);
@@ -95,6 +153,134 @@ async function seedPlans(page) {
         host.__studioTestDates = { today, tomorrow };
     });
 }
+
+test('Plan Studio week uses the frozen calendar, four facts and read-only selected-day task rows', { timeout: 60000 }, async () => {
+    const { browser } = await launchAuditBrowser(playwright().chromium);
+    const artifacts = path.join(root, '.tmp', 'tide-studio-week-parity');
+    await mkdir(artifacts, { recursive: true });
+    try {
+        for (const [w, h] of chromeSizes.slice(0, 2)) {
+            const { context, page, errors, outside } = await fixture(browser, w, h, true);
+            try {
+                const source = page.locator('#todayTideRoot .tide-today-training').getByRole('button', { name: '近期计划' });
+                const stored = () => page.evaluate(() => JSON.stringify((/** @type {any} */ (window)).data.db.dailyPlans));
+                const before = await stored();
+                await source.tap();
+                const week = page.locator('dialog#tidePlanStudioHost #psWeekCalendar');
+                const day = page.locator('dialog#tidePlanStudioHost #psWeekSelectedDay');
+                await week.waitFor();
+                assert.match(await week.locator('h2').innerText(), /^\d{4}-W\d{2}$/);
+                assert.equal(await week.locator('#psWeekStrip button').count(), 7);
+                assert.equal(await week.locator('.v7-plan-studio-week-metrics > div').count(), 4);
+                await day.locator('[data-plan-studio-week-state="ready"]').getByText('独立动作甲', { exact: true }).waitFor();
+                await day.locator('[data-plan-studio-week-state="pending"]').getByText('缺剂量动作', { exact: true }).waitFor();
+                assert.deepEqual(await day.locator('button').allTextContents(), ['查看单日']);
+                assert.equal(await stored(), before);
+                const ref = await context.newPage();
+                await ref.goto(origin + '/docs/rehab-today-tide/plan-studio.html?view=week', { waitUntil: 'domcontentloaded' });
+                const frozenCalendar = ref.locator('#psWeekStrip');
+                await frozenCalendar.waitFor();
+                const metrics = (block, selector) => block.evaluate((strip, query) => {
+                    const style = getComputedStyle(strip);
+                    const card = strip.closest(query);
+                    if (!card) throw new Error('No week card');
+                    return { columns: style.gridTemplateColumns.split(' ').length,
+                        radius: getComputedStyle(card).borderRadius, padding: getComputedStyle(card).paddingLeft };
+                }, selector);
+                assert.deepEqual(await metrics(week.locator('#psWeekStrip'), 'section'),
+                    await metrics(frozenCalendar, 'section.psCard'));
+                const columns = (node) => node.evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+                assert.equal(await columns(week.locator('.v7-plan-studio-week-metrics')),
+                    await columns(ref.locator('section.psCard:has(#psWeekStrip) .psKvGrid.cols4')));
+                await ref.screenshot({ path: path.join(artifacts, `frozen-${w}.png`), animations: 'disabled' });
+                await page.bringToFront();
+                await page.screenshot({ path: path.join(artifacts, `live-${w}.png`), animations: 'disabled' });
+                await day.getByRole('button', { name: '查看单日' }).tap();
+                await page.locator('dialog#tidePlanStudioHost').getByRole('tab', { name: '单日训练', selected: true }).waitFor();
+                assert.equal(await stored(), before);
+                assert.deepEqual(errors, []);
+                assert.deepEqual(outside, []);
+            } finally { await context.close(); }
+        }
+    } finally { await browser.close(); }
+});
+
+test('Plan Studio review compares saved differences and refused suggestions without exposing writes', { timeout: 70000 }, async () => {
+    const { browser } = await launchAuditBrowser(playwright().chromium);
+    const artifacts = path.join(root, '.tmp', 'tide-studio-review-parity');
+    await mkdir(artifacts, { recursive: true });
+    try {
+        for (const [w, h] of chromeSizes.slice(0, 2)) {
+            const { context, page, errors, outside } = await fixture(browser, w, h, true);
+            try {
+                await page.evaluate(() => {
+                    const data = (/** @type {any} */ (window)).data;
+                    const day = data.logicalDateKey();
+                    const task = (name) => ({ name, date: day });
+                    data.createPlanAdjustmentBatch({ id: 'review-fixture-preview', source: 'ai', status: 'previewed',
+                        summary: '合成待确认批次', targetDates: [day], rejectedChangeIds: ['declined'],
+                        changes: [
+                            { id: 'pending', status: 'pending', risk: 'medium', sourceTask: task('原有动作甲'),
+                                targetTask: task('调整动作甲'), reason: '合成待确认原因', loadDelta: { sets: -1, reps: 2 } },
+                            { id: 'declined', status: 'pending', sourceTask: task('原有动作乙'),
+                                targetTask: task('未采用动作乙'), reason: '合成保留原因' }
+                        ] }, { save: false });
+                    data.createPlanAdjustmentBatch({ id: 'review-fixture-history', source: 'manual', status: 'applied',
+                        summary: '合成已保存记录', targetDates: [day], beforePlans: [], afterPlans: [{ date: day }],
+                        changes: [{ status: 'applied', type: 'remove', sourceTask: task('已经移出的合成动作') }] }, { save: false });
+                });
+                const stored = () => page.evaluate(() => {
+                    const db = (/** @type {any} */ (window)).data.db;
+                    return JSON.stringify([db.dailyPlans, db.planAdjustments]);
+                });
+                const before = await stored();
+                const trigger = page.locator('#todayTideRoot .tide-today-training').getByRole('button', { name: '近期计划' });
+                await trigger.tap();
+                const dialog = page.locator('dialog#tidePlanStudioHost');
+                await dialog.getByRole('tab', { name: '审阅', exact: true }).tap();
+                const pending = dialog.locator('#psReviewListCard article');
+                const saved = dialog.locator('#psAppliedHistoryCard article');
+                await pending.locator('summary').tap();
+                const diff = pending.locator('[data-plan-studio-change-state="pending"]');
+                await diff.getByText('待确认', { exact: true }).waitFor();
+                await diff.getByText('原有动作甲', { exact: true }).waitFor();
+                await diff.getByText('调整动作甲', { exact: true }).waitFor();
+                await diff.getByText('已记录参数变化：组数 -1 · 次数 +2', { exact: true }).waitFor();
+                await pending.locator('[data-plan-studio-change-state="rejected"]').getByText('未采用', { exact: true }).waitFor();
+                await saved.locator('summary').tap();
+                await saved.getByText('移出本次计划', { exact: true }).waitFor();
+                assert.equal(await dialog.locator('[data-plan-studio-action$="Undo"], [data-plan-studio-action="undoBatch"], #psApplyAcceptedBtn, #psBatchAcceptLowRiskBtn').count(), 0);
+                assert.equal(await dialog.getByRole('button', { name: '打开今日计划 AI 调整' }).count(), 1);
+                assert.equal(await stored(), before);
+
+                const ref = await context.newPage();
+                await ref.goto(origin + '/docs/rehab-today-tide/plan-studio.html?view=review', { waitUntil: 'domcontentloaded' });
+                const compare = ref.locator('#psReviewListCard .psDiffCompare').first();
+                await compare.waitFor();
+                const layout = (node) => node.evaluate((grid) => {
+                    const style = getComputedStyle(grid);
+                    const cell = grid.firstElementChild;
+                    if (!cell) throw new Error('Missing diff cell');
+                    return { columns: style.gridTemplateColumns.split(' ').length, gap: style.gap,
+                        radius: getComputedStyle(cell).borderRadius, padding: getComputedStyle(cell).paddingLeft };
+                });
+                assert.deepEqual(await layout(diff.locator('.v7-plan-studio-review-compare')), await layout(compare));
+                await ref.bringToFront();
+                await compare.scrollIntoViewIfNeeded();
+                await ref.screenshot({ path: path.join(artifacts, `frozen-${w}.png`), animations: 'disabled' });
+                await page.bringToFront();
+                await diff.scrollIntoViewIfNeeded();
+                await page.screenshot({ path: path.join(artifacts, `live-${w}.png`), animations: 'disabled' });
+                await page.keyboard.press('Escape');
+                await dialog.waitFor({ state: 'detached' });
+                await waitForSource(page);
+                assert.equal(await stored(), before);
+                assert.deepEqual(errors, []);
+                assert.deepEqual(outside, []);
+            } finally { await context.close(); }
+        }
+    } finally { await browser.close(); }
+});
 
 const navFrame = (page) => page.evaluate(() => {
     const host = /** @type {any} */ (window);

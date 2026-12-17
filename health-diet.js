@@ -76,71 +76,19 @@
             if (select && select.value !== unit) select.value = unit;
         },
 
-        renderDietModalContent() {
-            const mode = this._dietInputMode || this.db.health.dietInputMode || 'ai';
-            const meal = this._dietMeal || this.defaultDietMealForTime?.() || 'lunch';
-            const mealBtn = (key, label) => `<button class="diet-meal-pill ${meal === key ? 'active' : ''}" onclick="data.setDietMeal('${key}')" type="button">${this.escapeHtml(label)}</button>`;
-            const photoInfo = this.getDietPhotoSupportInfo();
-            const photoTitle = this.escapeHtml(this.dietPhotoTitle());
-            return `
-                <div class="diet-mode-tabs" style="margin-bottom:10px">
-                    <button class="diet-mode-tab ${mode === 'ai' ? 'active' : ''}" data-mode="ai" onclick="data.setDietInputMode('ai')" type="button"><span class="material-symbols-rounded">auto_awesome</span> AI</button>
-                    <button class="diet-mode-tab ${mode === 'manual' ? 'active' : ''}" data-mode="manual" onclick="data.setDietInputMode('manual')" type="button"><span class="material-symbols-rounded">edit_note</span> 手动</button>
-                </div>
-                <div class="diet-meal-selector" style="margin-bottom:10px">
-                    ${mealBtn('breakfast', '早餐')}${mealBtn('lunch', '午餐')}${mealBtn('dinner', '晚餐')}${mealBtn('snack', '加餐')}
-                </div>
-                <div id="foodAiArea" class="diet-ai-entry ${mode === 'ai' ? '' : 'hidden'}">
-                    <textarea id="foodAiText" class="diet-ai-input" placeholder="说说你这顿吃了什么，例如：鸡胸肉饭加一杯豆浆" oninput="data.autoResizeDietInput(this)"></textarea>
-                    <div class="diet-ai-actions">
-                        <div class="diet-ai-action-row">
-                            <button class="md-btn md-btn-filled" onclick="data.aiParseFood()" type="button"><span class="material-symbols-rounded">auto_awesome</span> 文本识别</button>
-                            <div class="diet-ai-model-control" data-ai-task-picker="food.text"></div>
-                        </div>
-                        <div class="diet-ai-action-row">
-                            <button id="dietPhotoButton" class="md-btn md-btn-tonal" type="button" title="${photoTitle}"><span class="material-symbols-rounded">visibility</span> 图片识别</button>
-                            <div class="diet-ai-model-control" data-ai-task-picker="food.vision"></div>
-                        </div>
-                        <input id="dietPhotoInput" class="hidden" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif">
-                    </div>
-                    <small id="foodAiStatus" class="food-ai-status"></small>
-                    <div id="foodAiResults"></div>
-                </div>
-                <div id="foodManualArea" class="${mode === 'manual' ? '' : 'hidden'}">
-                    <div class="md-grid modal-grid">
-                        <div class="md-field span-full"><input id="foodName" type="text" placeholder=" " oninput="data.onFoodSearchInput()" onblur="data.autoFillFoodByName()"><label>食物</label></div>
-                        <div id="foodSearchSuggest" class="span-full"></div>
-                        <div class="food-dedupe-row span-full">
-                            <button class="md-btn md-btn-tonal food-dedupe-btn" onclick="data.aiDedupeFoodHistory()" type="button"><span class="material-symbols-rounded">auto_awesome</span> AI 合并历史同类项</button>
-                            <small id="foodDedupeStatus">把“煎鸡胸/鸡胸肉煎”等同类历史名称合并成一个候选</small>
-                        </div>
-                        <div class="md-field"><input id="foodGrams" type="number" step="1" placeholder=" " oninput="data.updateFoodComputedPreview()"><label>克数</label></div>
-                        <div class="md-field"><select id="foodCalUnit" onchange="data.changeFoodCalUnit(this.value)"><option value="kj">千焦 kJ</option><option value="kcal">千卡 kcal</option></select><label>热量单位</label></div>
-                        <div class="md-field"><input id="foodCal" type="number" step="0.1" placeholder=" " oninput="data.updateFoodComputedPreview()"><label id="foodCalLabel">千焦 kJ/100g</label></div>
-                        <div class="md-field"><input id="foodPro" type="number" step="0.1" placeholder=" " oninput="data.updateFoodComputedPreview()"><label>蛋白/100g</label></div>
-                        <div class="md-field"><input id="foodCarb" type="number" step="0.1" placeholder=" " oninput="data.updateFoodComputedPreview()"><label>碳水/100g</label></div>
-                        <div class="md-field"><input id="foodFat" type="number" step="0.1" placeholder=" " oninput="data.updateFoodComputedPreview()"><label>脂肪/100g</label></div>
-                        <small id="foodCalUnitHint" class="span-full"></small>
-                        <small id="foodComputed" class="span-full">输入食物和重量后自动计算</small>
-                    </div>
-                    <div class="md-row modal-actions">
-                        <button class="md-btn md-btn-tonal" onclick="data.closeDietModal()" type="button">取消</button>
-                        <button class="md-btn md-btn-filled" onclick="data.addFoodLog()" type="button"><span class="material-symbols-rounded">save</span> 保存记录</button>
-                    </div>
-                </div>
-            `;
-        },
-
         async openDietModal(options = {}) {
             const modal = document.getElementById('dietModal');
             const content = document.getElementById('dietModalContent');
-            if (!content || !this.canOpenRecordDialog?.(modal, options)) return false;
+            const request = { ...options, originHash: options.originHash ?? window.location.hash,
+                trigger: options.trigger || document.activeElement };
+            if (!content || !this.canOpenRecordDialog?.(modal, request)) return false;
+            const { buildDietForm } = await import('./src/features/records/tide-diet-form.js');
+            if (!this.canOpenRecordDialog?.(modal, request)) return false;
             this.applyClockDietMealDefault();
-            content.innerHTML = this.renderDietModalContent();
+            buildDietForm(this, content);
             this.syncFoodCalLabel?.();
-            this.setDietInputMode(this._dietInputMode || this.db.health.dietInputMode || 'ai');
             this.bindDietPhotoControls?.();
-            this.showRecordDialog(modal, () => this.closeDietModalInternal(), options);
+            this.showRecordDialog(modal, () => this.closeDietModalInternal(), request);
             void this.mountDietAiPickers?.(content);
             window.ai?.loadVisionWhitelist?.().then(() => {
                 const button = document.getElementById('dietPhotoButton');
@@ -588,9 +536,8 @@
             if (manualArea) manualArea.classList.toggle('hidden', mode !== 'manual');
             if (aiArea) aiArea.classList.toggle('hidden', mode !== 'ai');
             if (mode === 'manual') this.clearAiResults?.();
-            document.querySelectorAll('.diet-mode-tab').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.mode === mode);
-            });
+            document.querySelectorAll('#dietModal [data-mode]').forEach(btn =>
+                btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode)));
             this.save?.();
         },
 
@@ -605,9 +552,8 @@
             this._dietMeal = nextMeal;
             const select = document.getElementById('foodMeal');
             if (select) select.value = nextMeal;
-            document.querySelectorAll('.diet-meal-pill').forEach(btn => {
-                btn.classList.toggle('active', btn.textContent === { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐' }[nextMeal]);
-            });
+            document.querySelectorAll('#dietModal [data-diet-meal]').forEach(btn =>
+                btn.setAttribute('aria-pressed', String(btn.dataset.dietMeal === nextMeal)));
         },
 
         autoResizeDietInput(el) {

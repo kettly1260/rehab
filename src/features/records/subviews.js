@@ -1,4 +1,6 @@
 import { recordsDate, shiftRecordsDay, shiftRecordsMonth, activeRecordRows, recordAmount } from './snapshot.js';
+import { feedbackLog } from './tide-journal.js';
+import { rehabSection, insightsSection } from './tide-training-lenses.js';
 import { resolveDayKey } from './index.js';
 
 export const calendarKinds = Object.freeze([
@@ -82,11 +84,10 @@ export function recordsHistoryDetails(record) {
 
 const detailId = 'tide-records-detail';
 
-export function createRecordSubviews({ outlet, host, data, scope, icon, empty, escape, meals, minutes, pretty, choices, card }) {
+export function createRecordSubviews({ outlet, host, data, scope, icon, empty, escape, meals, minutes, pretty, section }) {
     let openDetail = /** @type {{element: HTMLDialogElement, dismiss: (restore?:boolean) => boolean}|null} */ (null);
 
     let monthCache = /** @type {{key: string, db: any, value: ReturnType<typeof recordsCalendarMonth>}|null} */ (null);
-    const trainingLenses = [['history', '训练历史'], ['rehab', '康复追踪'], ['insights', '训练洞察']];
 
     function recordActions(record, type = 'history') {
         const manual = type === 'exercise';
@@ -109,17 +110,16 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
                 '</small></span>' + recordActions(record, type) + '</div>';
         }).join('');
         const historyLink = isManual ? '' : '<button type="button" class="tr-text" data-rc-go="calendar">查看全部记录</button>';
-        return card(isManual ? '当天手动运动' : '当天训练记录', rows || empty(isManual ? '当天没有补录运动。' : '当天没有训练记录。'), historyLink);
+        return section(isManual ? '当天手动运动' : '当天训练记录', rows || empty(isManual ? '当天没有补录运动。' : '当天没有训练记录。'), historyLink);
     }
 
-    function trainingParts(snapshot, lens) {
-        const selector = choices('rc-training-lens', trainingLenses, lens, '训练记录分类');
-        const body = lens === 'rehab' ? (data.renderRehabWeeklyCard?.() || empty('暂无康复周记录。')) :
-            lens === 'insights' ? (data.renderTrainingReviewSection?.() || empty('暂无足够历史生成训练复盘。')) :
+    function trainingParts(snapshot, lens, selectedWeek = '') {
+        const body = lens === 'rehab' ? rehabSection(data, snapshot, selectedWeek) :
+            lens === 'insights' ? insightsSection(host, data) :
                 trainingRecords(data, snapshot.current.training, 'history');
         const extra = lens === 'history' ? trainingRecords(data, snapshot.current.exercises, 'exercise') :
-            lens === 'rehab' ? (data.renderHealthProfileCard?.() || '') : '';
-        return { main: '<div class="tr-lens-select">' + selector + '</div>' + body, extra };
+            lens === 'rehab' ? feedbackLog(snapshot) : '';
+        return { main: body, extra };
     }
 
     function calendarModel(month) {
@@ -167,25 +167,21 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
             ]) || '未保存单组参数')).join('') : empty('这条历史没有保存实际组数据。计划剂量不等于本次完成剂量。'));
     }
 
-    function calendarGrid(month, date, today) {
+    function calendarGrid(month, date, today, kind = 'all') {
         const { leading, days } = calendarModel(month);
         const selected = date.slice(0, 7) === month ? date : days[0]?.key;
         const marks = calendarKinds.map(([key, name]) => '<span><i data-kind="' + key + '" aria-hidden="true"></i>' + name + '</span>').join('');
         const grid = Array.from({ length: leading }, () => '<span aria-hidden="true"></span>').join('') + days.map(day => {
-            const names = calendarKinds.filter(([kind]) => day.kinds.has(kind));
+            const names = calendarKinds.filter(([type]) => (kind === 'all' || kind === type) && day.kinds.has(type));
             const label = day.key + (day.key === today ? '，今天' : '') + (names.length ? '，' + names.map(([, name]) => name).join('、') : '，无记录');
             return '<button type="button" data-rc-calendar-day="' + day.key + '" tabindex="' + (day.key === selected ? '0' : '-1') +
                 '" aria-pressed="' + (day.key === date) + '" aria-label="' + label + '"' + (day.key === today ? ' aria-current="date"' : '') +
                 '><strong>' + Number(day.key.slice(8)) + '</strong><span class="tr-calendar-marks" aria-hidden="true">' +
                 names.map(([kind]) => '<i data-kind="' + kind + '"></i>').join('') + '</span>' +
-                (day.minutes > 0 ? '<small aria-hidden="true">' + Math.round(day.minutes) + '分</small>' : '') + '</button>';
+                (day.minutes > 0 && (kind === 'all' || kind === 'training') ? '<small aria-hidden="true">' + Math.round(day.minutes) + '分</small>' : '') + '</button>';
         }).join('');
         const week = ['一', '二', '三', '四', '五', '六', '日'].map(text => '<span>' + text + '</span>').join('');
-        return '<section class="tr-card calendar-card tr-calendar"><div class="tr-card-head"><h2>记录日历</h2>' +
-            '<button type="button" class="tr-text" data-rc-action="today">本月</button></div>' +
-            '<div class="tr-month"><button type="button" data-rc-month-shift="-1" aria-label="上个月">' + icon('chevron_left') + '</button>' +
-            '<label><input type="month" data-rc-month-input value="' + month + '" aria-label="选择记录月份"></label>' +
-            '<button type="button" data-rc-month-shift="1" aria-label="下个月">' + icon('chevron_right') + '</button></div>' +
+        return '<section class="tr-section tr-calendar" aria-label="记录日历">' +
             '<div class="tr-calendar-week" aria-hidden="true">' + week + '</div><div class="tr-calendar-days" role="group" aria-label="日历日期">' +
             grid + '</div><div class="tr-calendar-marks tr-calendar-legend" aria-label="记录类型图例">' + marks + '</div></section>';
     }
@@ -197,16 +193,24 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
         const planInfo = tasks.length ? '<p class="tr-detail-meta">计划完成 ' + tasks.filter(task => task.status === 'done').length + ' / ' + tasks.length + ' 项</p>' : '';
         const section = (name, type, contents) => '<section class="tr-calendar-domain"><header><h3>' + name + '</h3>' +
             '<button type="button" class="tr-text" data-rc-drill="' + type + '">查看' + name + '</button></header>' + contents + '</section>';
-        const row = (name, value) => '<div class="tr-row"><span><strong>' + escape(name) + '</strong><small>' + escape(value) + '</small></span></div>';
+        const row = (name, value, actions = '') => '<div class="tr-row"><span><strong>' + escape(name) + '</strong><small>' +
+            escape(value) + '</small></span>' + actions + '</div>';
         const food = current.foods.length ? section('饮食', 'diet', current.foods.slice(0, 10).map(item =>
             row(item.name || '饮食记录', (meals[item.meal] || '饮食') + ' · ' + (item.cal == null ? '未记录热量' : item.cal + ' kcal'))).join('')) : '';
         const weight = current.weights.length ? section('体重', 'weight', current.weights.slice(0, 8).map(item =>
             row(pretty(item.weight, 2) + ' kg', item.note || '测量记录')).join('')) : '';
         const training = current.training.length || current.exercises.length ? section('训练与运动', 'training',
-            current.training.slice(0, 8).map(h => row((data.historyNames?.(h) || []).join('、') || '训练记录', minutes(Number(h.duration || h.totalSec) || 0) + ' 分钟')).join('') +
-            current.exercises.slice(0, 8).map(e => row(data.exerciseLabel?.(e.type, e) || '手动运动', (e.minutes ?? '未记录') + ' 分钟')).join('')) : '';
-        return '<section class="tr-card day-detail-card tr-day-archive"><div class="tr-card-head"><h2>当日档案</h2><time datetime="' + date + '">' +
-            date + '</time></div>' + planInfo + (training + food + weight || empty('当天暂无记录。空白不代表训练失败。')) + '</section>';
+            current.training.slice(0, 8).map(h => row((data.historyNames?.(h) || []).join('、') || '训练记录',
+                minutes(Number(h.duration || h.totalSec) || 0) + ' 分钟', recordActions(h))).join('') +
+            current.exercises.slice(0, 8).map(e => row(data.exerciseLabel?.(e.type, e) || '手动运动',
+                (e.minutes ?? '未记录') + ' 分钟')).join('')) : '';
+        const rehab = current.feedback?.length ? section('康复反馈', 'training',
+            current.feedback.slice(0, 8).map(item => row(item.name || '康复反馈',
+                '疼痛 ' + (item.pain === null ? '未填写' : item.pain + '/10') + ' · RPE ' +
+                (item.rpe === null ? '未填写' : item.rpe + '/5'))).join('')) : '';
+        const archive = training + food + weight + rehab;
+        return '<section class="tr-section tr-day-archive"><div class="tr-card-head"><h2>当日档案</h2><time datetime="' + date + '">' +
+            date + '</time></div>' + planInfo + (archive || empty('当天暂无记录。空白不代表训练失败。')) + '</section>';
     }
 
     function showRecordDialog(trigger, id, kind) {
@@ -269,5 +273,5 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
             openDetail.dismiss(false);
         }
     });
-    return { calendarGrid, calendarArchive, dateInMonth, trainingParts, recordActions, showRecordDialog };
+    return { calendarModel, calendarGrid, calendarArchive, dateInMonth, trainingParts, recordActions, showRecordDialog };
 }

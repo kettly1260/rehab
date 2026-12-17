@@ -576,33 +576,18 @@
                 </span>
                 <button class="md-fab fab-pip" id="pipBtn" onclick="workout.togglePip()" aria-label="&#25171;&#24320;&#30011;&#20013;&#30011;"><span class="material-symbols-rounded" id="pipIcon">picture_in_picture_alt</span></button>
             </div>
-            <div class="md-card cardio-card hidden">
-                <div class="cardio-header">
-                    <div>
-                        <span class="cardio-kicker">&#26377;&#27687;&#27169;&#24335;</span>
-                        <h3>&#26377;&#27687;&#36816;&#21160;&#28909;&#37327;&#20272;&#31639;</h3>
-                    </div>
-                    <span class="material-symbols-rounded">directions_run</span>
+            <div id="twCardio" class="tw-cardio hidden">
+                <div hidden><label for="cardioType">有氧项目</label><select id="cardioType"><option value="walk">步行</option></select></div>
+                <div class="tw-chips" role="group" aria-label="有氧项目"></div>
+                <div class="tw-cardio-fields">
+                    <label for="cardioWeight">体重<span><input id="cardioWeight" type="number" inputmode="decimal" required min="0.01" step="any" value="70"><small>kg</small></span></label>
+                    <label for="cardioTarget">目标时长<span><input id="cardioTarget" type="number" inputmode="numeric" required min="1" step="1" value="30"><small>分钟</small></span></label>
                 </div>
-                <div class="md-grid cardio-grid">
-                    <div class="md-field span-full">
-                        <select id="cardioType" onchange="cardio.updatePlan()">
-                            <option value="walk">&#27493;&#34892; 3.5 MET</option>
-                            <option value="brisk_walk">&#24555;&#36208; 4.3 MET</option>
-                            <option value="jog">&#24930;&#36305; 7.0 MET</option>
-                            <option value="run">&#36305;&#27493; 9.8 MET</option>
-                            <option value="cycling">&#39569;&#34892; 6.8 MET</option>
-                            <option value="swim">&#28216;&#27891; 7.0 MET</option>
-                            <option value="elliptical">&#26925;&#22278;&#26426; 5.0 MET</option>
-                            <option value="rowing">&#21010;&#33337;&#26426; 7.0 MET</option>
-                            <option value="battle_rope">&#25112;&#32483; 8.0 MET</option>
-                            <option value="spin_bike">&#21160;&#24863;&#21333;&#36710; 7.5 MET</option>
-                        </select>
-                        <label for="cardioType">&#26377;&#27687;&#39033;&#30446;</label>
-                    </div>
-                    <div class="md-field"><input type="number" id="cardioWeight" placeholder=" " value="70" oninput="cardio.updatePlan()"><label for="cardioWeight">&#20307;&#37325; kg</label></div>
-                    <div class="md-field"><input type="number" id="cardioTarget" placeholder=" " value="30" oninput="cardio.updatePlan()"><label for="cardioTarget">&#30446;&#26631;&#20998;&#38047;</label></div>
+                <div class="tw-cardio-metrics" aria-live="polite">
+                    <div><span>MET 系数</span><strong></strong></div><div><span>预计消耗</span><strong></strong></div><div><span>保存门槛</span><strong>20 秒</strong></div>
                 </div>
+                <div class="tw-cardio-rx" hidden></div>
+                <button type="button" class="tw-start-cardio"><span class="material-symbols-rounded" aria-hidden="true">play_arrow</span><span></span></button>
             </div>
             <div class="md-card strength-log-card hidden" id="strengthLogCard">
                 <div class="md-grid">
@@ -664,176 +649,6 @@
         <section id="profile" class="page" aria-labelledby="profilePageTitle">
             <h1 id="profilePageTitle" class="visually-hidden">我的</h1>
             <div id="profileTideRoot"><p role="status">正在加载档案和设置…</p></div>
-            <template id="profileSettingsTemplates">
-                <div class="md-card sync-card" data-settings="ai">
-                    <div class="ai-card-header"><span class="material-symbols-rounded">psychology</span><strong>连接与语音</strong><span id="aiStatus" class="ai-status ai-off">&#26410;&#37197;&#32622;</span></div>
-                    <button class="ai-provider-summary" type="button" onclick="window.aiProviderManager?.open()">
-                        <span class="material-symbols-rounded" aria-hidden="true">psychology</span>
-                        <span><strong>&#20379;&#24212;&#21830;</strong><small id="aiProviderSummary">0 &#24050;&#21551;&#29992; / 0 &#20010;&#20379;&#24212;&#21830;</small></span>
-                        <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
-                    </button>
-                    <button class="ai-provider-summary" type="button" onclick="window.searchSettings?.open()">
-                        <span class="material-symbols-rounded" aria-hidden="true">manage_search</span>
-                        <span><strong>联网检索</strong><small id="searchProviderSummary">未配置 · 仅使用本地估算</small></span>
-                        <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
-                    </button>
-                    <button class="ai-provider-summary" type="button" onclick="window.workoutVoice?.openSettings()">
-                        <span class="material-symbols-rounded" aria-hidden="true">record_voice_over</span>
-                        <span><strong>语音播报</strong><small>本地语音 / 语速 / 在线音源与缓存</small></span>
-                        <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
-                    </button>
-                    <button class="ai-provider-summary" type="button" id="profileAiUsageBtn" onclick="data.showAiUsageDialog?.()">
-                        <span class="material-symbols-rounded" aria-hidden="true">monitoring</span>
-                        <span><strong>AI 用量统计</strong><small>查看近期调用次数与 Token 消耗</small></span>
-                        <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
-                    </button>
-                    <div id="aiModelCacheStatus" class="ai-task-settings-status" role="status" aria-live="polite"></div>
-                    <div class="md-divider"></div>
-                    <div class="ai-settings-section" aria-labelledby="aiTimeoutSettingsTitle">
-                        <div class="ai-settings-section-head">
-                            <div>
-                                <strong id="aiTimeoutSettingsTitle">AI &#35831;&#27714;&#36229;&#26102;</strong>
-                                <small id="aiTimeoutSettingsHint">&#40664;&#35748; 300 &#31186;&#12290;&#27969;&#24335;&#22238;&#22797;&#26377;&#26032;&#20869;&#23481;&#26102;&#20250;&#37325;&#32622;&#35745;&#26102;&#65292;&#36866;&#21512;&#28145;&#24230;&#25512;&#29702;&#27169;&#22411;&#12290;</small>
-                            </div>
-                        </div>
-                        <div class="md-field">
-                            <input type="number" id="aiRequestTimeoutSeconds" min="30" max="900" step="30" value="300" placeholder=" " aria-describedby="aiTimeoutSettingsHint" onchange="ai.setRequestTimeoutSeconds(this.value)">
-                            <label for="aiRequestTimeoutSeconds">&#36830;&#32493;&#26080;&#21709;&#24212;&#36229;&#26102;&#65288;&#31186;&#65289;</label>
-                        </div>
-                    </div>
-                    <div class="md-divider"></div>
-                    <div class="ai-settings-section" aria-labelledby="aiTaskSettingsTitle">
-                        <div class="ai-settings-section-head">
-                            <div>
-                                <strong id="aiTaskSettingsTitle">&#21151;&#33021;&#27169;&#22411;</strong>
-                                <small>&#40664;&#35748;&#20351;&#29992;&#20840;&#23616;&#40664;&#35748;&#27169;&#22411;&#65292;&#20063;&#21487;&#23637;&#24320;&#25353;&#21151;&#33021;&#21333;&#29420;&#35206;&#30422;&#12290;</small>
-                            </div>
-                            <button class="ai-task-refresh" type="button" onclick="window.aiTaskSettings?.render()" aria-label="&#21047;&#26032;&#21151;&#33021;&#27169;&#22411;&#21015;&#34920;" title="&#21047;&#26032;">
-                                <span class="material-symbols-rounded">refresh</span>
-                            </button>
-                        </div>
-                        <div class="ai-default-model-bar">
-                            <span><strong>全局默认模型</strong><small>教练对话与未单独指定的功能默认使用</small></span>
-                            <div id="aiGlobalDefaultPicker" data-ai-task-picker="advice.chat"><div class="ai-task-settings-empty">&#27491;&#22312;&#21152;&#36733;&#27169;&#22411;&#8230;</div></div>
-                        </div>
-                        <details class="ai-task-overrides-fold">
-                            <summary class="ai-task-overrides-summary">
-                                <span>按功能单独覆盖模型</span>
-                                <span class="material-symbols-rounded" aria-hidden="true">expand_more</span>
-                            </summary>
-                            <div id="aiTaskSettingsMatrix" class="ai-task-settings-matrix" aria-live="polite">
-                                <div class="ai-task-settings-empty">&#27491;&#22312;&#21152;&#36733;&#21151;&#33021;&#37197;&#32622;&#8230;</div>
-                            </div>
-                        </details>
-                    </div>
-                    <div class="md-divider"></div>
-                         <div class="ai-encrypt-section">
-                             <div class="ai-encrypt-title"><span class="material-symbols-rounded">lock</span> &#21152;&#23494;&#21516;&#27493; AI &#37197;&#32622;</div>
-                             <small>&#25226;&#24403;&#21069; AI &#37197;&#32622;&#21152;&#23494;&#21518;&#19978;&#20256;&#21040;&#20113;&#31471;&#12290;&#21482;&#26377;&#36755;&#20837;&#27491;&#30830;&#23494;&#30721;&#65292;&#25165;&#33021;&#22312;&#20854;&#20182;&#35774;&#22791;&#19978;&#24674;&#22797;&#36825;&#20123;&#37197;&#32622;&#12290;</small>
-                             <div class="md-field"><input type="text" id="aiEncryptPass" class="masked-input credential-masked" placeholder=" " autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" data-lpignore="true" data-1p-ignore="true" data-form-type="other" name="ai-encrypt-pass-secret-rnd"><label>&#21152;&#23494;&#23494;&#30721;</label></div>
-                             <button class="md-btn md-btn-tonal" onclick="ai.exportToSync()"><span class="material-symbols-rounded">upload</span> &#21152;&#23494;&#24182;&#19978;&#20256;&#21040;&#20113;&#31471;</button>
-                         </div>
-                         <div class="md-divider"></div>
-                         <div class="ai-encrypt-section">
-                             <div class="ai-encrypt-title"><span class="material-symbols-rounded">clinical_notes</span> AI Prompt &#27169;&#26495;</div>
-                             <small>&#31649;&#29702; AI &#20998;&#26512;&#26102;&#20351;&#29992;&#30340; prompt &#27169;&#26495;&#65292;&#21487;&#23548;&#20986;&#22791;&#20221;&#65292;&#20063;&#21487;&#23548;&#20837;&#20320;&#20445;&#23384;&#36807;&#30340;&#27169;&#26495;&#12290;</small>
-                             <div class="md-field" style="margin-top:10px">
-                                 <select id="aiRetryMode" onchange="data.db.aiRetryMode=this.value;data.saveAdviceSettings?.()">
-                                     <option value="versioned">&#20445;&#30041;&#22810;&#29256;&#26412;&#22238;&#22797;</option>
-                                     <option value="replace">&#30452;&#25509;&#26367;&#25442;&#24403;&#21069;&#22238;&#22797;</option>
-                                 </select>
-                                 <label>&#37325;&#35797;&#31574;&#30053;</label>
-                             </div>
-                               <div class="md-row ai-template-actions">
-                                   <button class="md-btn md-btn-tonal" onclick="data.toggleTemplateManager?.()" type="button"><span class="material-symbols-rounded">edit_note</span> &#32534;&#36753;</button>
-                                   <button class="md-btn md-btn-tonal" onclick="data.exportTemplates?.()" type="button"><span class="material-symbols-rounded">download</span> &#23548;&#20986;</button>
-                                   <button class="md-btn md-btn-tonal" onclick="data.importTemplates?.()" type="button"><span class="material-symbols-rounded">upload</span> &#23548;&#20837;</button>
-                                  <input id="aiTemplateImportInput" class="hidden" type="file" accept="application/json" onchange="data.handleTemplateImport?.(event)">
-                              </div>
-                          </div>
-                    <div id="aiDecryptSection" class="ai-encrypt-section hidden">
-                        <div class="ai-encrypt-title"><span class="material-symbols-rounded">lock_open</span> &#23548;&#20837; AI &#37197;&#32622;</div>
-                        <small>&#22914;&#26524;&#20113;&#31471;&#24050;&#32463;&#20445;&#23384;&#20102;&#21152;&#23494;&#30340; AI &#37197;&#32622;&#65292;&#22312;&#36825;&#37324;&#36755;&#20837;&#23494;&#30721;&#21518;&#21363;&#21487;&#19979;&#36733;&#24182;&#24674;&#22797;&#12290;</small>
-                        <div class="md-field"><input type="text" id="aiDecryptPass" class="masked-input credential-masked" placeholder=" " autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" data-lpignore="true" data-1p-ignore="true" data-form-type="other" name="ai-decrypt-pass-secret-rnd"><label>&#35299;&#23494;&#23494;&#30721;</label></div>
-                        <button class="md-btn md-btn-tonal" onclick="ai.importFromSync()"><span class="material-symbols-rounded">download</span> &#19979;&#36733;&#24182;&#23548;&#20837;</button>
-                    </div>
-                </div>
-                <div class="md-card sync-card hidden" data-settings="experiments">
-                    <div class="ai-card-header"><span class="material-symbols-rounded">science</span><strong>实验功能</strong></div>
-                    <label class="md-switch" role="switch" aria-label="开启小米体重秤网页读取实验功能">
-                        <span><span class="material-symbols-rounded" style="font-size:18px;vertical-align:middle;margin-right:6px">monitor_weight</span>小米体重秤网页读取<br><small>实验性：依赖 Android Chrome、HTTPS、Web Bluetooth 扫描能力，可能无法发现设备。</small></span>
-                        <span class="switch-track"><input type="checkbox" id="miScaleExperimentToggle" onchange="data.toggleMiScaleExperiment?.(this.checked)" data-pref-sync="mi-scale-experiment"><span class="switch-thumb"></span></span>
-                    </label>
-                    <div class="md-divider"></div>
-                    <label class="md-switch" role="switch" aria-label="开启远程 Antigravity ACP 插件">
-                        <span><span class="material-symbols-rounded" style="font-size:18px;vertical-align:middle;margin-right:6px">account_tree</span>远程 Antigravity ACP 插件<br><small>可选插件：通过 WebSocket 原生 ACP 协议直连远端 agy acp，在教练聊天窗切换远程 Agent 模型并附带上下文。</small></span>
-                        <span class="switch-track"><input type="checkbox" id="acpExperimentToggle" onchange="data.toggleAcpPlugin?.(this.checked)" data-pref-sync="acp-agent-experiment"><span class="switch-thumb"></span></span>
-                    </label>
-                    <div id="acpExperimentQuickAction" class="md-row hidden" style="margin-top:10px">
-                        <button class="md-btn md-btn-tonal" type="button" onclick="data.setRoutineView('ai');data.renderProfilePage?.();window.aiProviderManager?.open()"><span class="material-symbols-rounded">link</span> 前往 AI 供应商配置远程 ACP</button>
-                    </div>
-                </div>
-                <div class="md-card sync-card" data-settings="sync">
-                    <div class="md-field">
-                        <select id="syncMode" onchange="sync.toggleFields(this.value)">
-                            <option value="none">&#20165;&#26412;&#22320;&#65292;&#19981;&#21516;&#27493;</option>
-                            <option value="s3">S3 &#23384;&#20648;</option>
-                            <option value="webdav">WebDAV</option>
-                        </select>
-                        <label>&#21516;&#27493;&#26041;&#24335;</label>
-                    </div>
-                    <div id="s3Fields" class="hidden">
-                        <div class="md-field"><input type="text" id="s3Endpoint" placeholder=" "><label>Endpoint URL</label></div>
-                        <div class="md-field"><input type="text" id="s3Region" placeholder=" "><label>Region (&#22914; us-east-1)</label></div>
-                        <div class="md-field"><input type="text" id="s3Bucket" placeholder=" "><label>Bucket</label></div>
-                        <div class="md-field"><input type="text" id="s3Key" placeholder=" "><label>Access Key</label></div>
-                        <div class="md-field"><input type="text" id="s3Secret" class="masked-input credential-masked" placeholder=" " autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" data-lpignore="true" data-1p-ignore="true" data-form-type="other" name="s3-secret-secret-rnd"><label>Secret Key</label></div>
-                    </div>
-                    <div id="webdavFields" class="hidden">
-                        <div class="md-field"><input type="text" id="davUrl" placeholder=" "><label>WebDAV &#22320;&#22336;</label></div>
-                        <div class="md-field"><input type="text" id="davUser" placeholder=" "><label>&#29992;&#25143;&#21517;</label></div>
-                        <div class="md-field"><input type="text" id="davPass" class="masked-input credential-masked" placeholder=" " autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" data-lpignore="true" data-1p-ignore="true" data-form-type="other" name="dav-pass-secret-rnd"><label>&#23494;&#30721; / App Password</label></div>
-                        <div class="md-field"><input type="text" id="davPath" placeholder=" "><label>&#36828;&#31243;&#30446;&#24405;</label></div>
-                    </div>
-                    <div id="syncSpaceFields" class="hidden">
-                        <div class="md-field">
-                            <select id="syncSpace" aria-describedby="syncSpaceNote">
-                                <option value="legacy-readonly">旧同步空间（只读检查）</option>
-                                <option value="isolated-v2">Sol 独立同步空间</option>
-                            </select>
-                            <label for="syncSpace">同步空间</label>
-                        </div>
-                        <p id="syncSpaceNote" class="sync-detail-status">旧空间只检查，不写入或自动恢复。Sol 使用独立子目录，且服务端必须拒绝冲突写入；请勿把旧客户端指向此目录。</p>
-                    </div>
-                    <div class="sync-actions">
-                        <button class="md-btn md-btn-filled" onclick="sync.saveConfig()"><span class="material-symbols-rounded">save</span> &#20445;&#23384;&#21516;&#27493;&#37197;&#32622;</button>
-                        <div class="md-row hidden" id="syncIsolatedActions">
-                            <button class="md-btn md-btn-tonal" onclick="sync.pull()"><span class="material-symbols-rounded">download</span> &#20174;&#20113;&#31471;&#19979;&#36733;</button>
-                            <button class="md-btn md-btn-tonal" onclick="sync.push()"><span class="material-symbols-rounded">backup</span> &#22791;&#20221;&#21040;&#20113;&#31471;</button>
-                            <button class="md-btn md-btn-tonal" type="button" onclick="syncUi.rebuildIsolated()"><span class="material-symbols-rounded">inventory_2</span> 重建独立快照</button>
-                        </div>
-                        <div class="md-row hidden" id="syncLegacyActions">
-                            <button class="md-btn md-btn-tonal" type="button" onclick="syncUi.inspectLegacy()"><span class="material-symbols-rounded">inventory_2</span> 检查旧同步空间</button>
-                        </div>
-                        <div class="md-row sync-backup-row">
-                            <button class="md-btn md-btn-tonal" onclick="backup.exportData()"><span class="material-symbols-rounded">download_for_offline</span> &#23548;&#20986;&#22791;&#20221;</button>
-                            <button class="md-btn md-btn-tonal" onclick="backup.promptImport()"><span class="material-symbols-rounded">upload_file</span> 检查备份</button>
-                            <button class="md-btn md-btn-tonal" onclick="backup.previewCurrentData?.()"><span class="material-symbols-rounded">inventory_2</span> &#26412;&#22320;&#25968;&#25454;&#39044;&#35272;</button>
-                        </div>
-                        <div class="md-row sync-backup-row">
-                            <button class="md-btn md-btn-tonal" onclick="backup.exportCSV('food')"><span class="material-symbols-rounded">restaurant</span> &#23548;&#20986;&#39278;&#39135; CSV</button>
-                            <button class="md-btn md-btn-tonal" onclick="backup.exportCSV('exercise')"><span class="material-symbols-rounded">fitness_center</span> &#23548;&#20986;&#35757;&#32451; CSV</button>
-                        </div>
-                        <div class="md-row sync-backup-row">
-                            <button class="md-btn md-btn-tonal" id="syncRetryBtn" onclick="sync.flushQueue?.()" aria-disabled="true" disabled><span class="material-symbols-rounded">sync</span> &#37325;&#35797;&#22833;&#36133;&#38431;&#21015;</button>
-                            <button class="md-btn md-btn-tonal" onclick="syncStatus.renderHealth?.()"><span class="material-symbols-rounded">health_and_safety</span> &#21516;&#27493;&#20581;&#24247;&#26816;&#26597;</button>
-                        </div>
-                        <input id="backupImportInput" class="hidden" type="file" accept=".json,.json.gz,.gz,application/json,application/gzip,application/x-gzip" onchange="backup.importFile(event)">
-                        <div id="syncDetailStatus" class="sync-detail-status"></div>
-                        <div id="syncPwaHealth" class="sync-detail-status sync-pwa-health"></div>
-                    </div>
-                </div>
-            </template>
         </section>
         <section id="aiProviderManager" class="ai-provider-manager hidden" aria-hidden="true" aria-labelledby="aiProviderManagerTitle">
             <header class="ai-provider-manager-bar">
@@ -865,40 +680,27 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="plus" aria-hidden="true"><path d="M12 3v18M3 12h18"/></svg>
     </button>
 
-    <!-- Quick Record Bottom Sheet Modal -->
-    <div id="quickRecordSheet"
-         class="md-modal quick-record-sheet hidden"
-         role="dialog"
-         aria-modal="true"
-         aria-labelledby="quickRecordSheetTitle"
-         aria-hidden="true">
-        <div class="quick-record-backdrop" onclick="window.quickRecord?.close()"></div>
-        <div class="quick-record-panel" role="document">
-            <div class="quick-record-header">
-                <h2 id="quickRecordSheetTitle" class="quick-record-title">快捷记录</h2>
-                <button type="button" class="quick-record-close-icon" onclick="window.quickRecord?.close()" aria-label="关闭">
-                    <span class="material-symbols-rounded">close</span>
-                </button>
-            </div>
-            <div class="quick-record-list" role="menu">
-                <button type="button" class="quick-record-row" data-q="diet" onclick="window.quickRecord?.choose('diet')" role="menuitem">
-                    <span class="material-symbols-rounded quick-record-icon">restaurant</span>
-                    <span class="quick-record-label">记饮食</span>
-                </button>
-                <button type="button" class="quick-record-row" data-q="cardio" onclick="window.quickRecord?.choose('exercise')" role="menuitem">
-                    <span class="material-symbols-rounded quick-record-icon">fitness_center</span>
-                    <span class="quick-record-label">记运动</span>
-                </button>
-                <button type="button" class="quick-record-row" data-q="weight" onclick="window.quickRecord?.choose('weight')" role="menuitem">
-                    <span class="material-symbols-rounded quick-record-icon">monitor_weight</span>
-                    <span class="quick-record-label">记体重</span>
-                </button>
-            </div>
-            <div class="quick-record-footer">
-                <button type="button" class="md-btn md-btn-tonal quick-record-cancel-btn" onclick="window.quickRecord?.close()">取消</button>
-            </div>
+    <dialog id="quickRecordSheet" class="tide-quick-sheet hidden" aria-labelledby="quickRecordSheetTitle">
+        <div class="tide-quick-grip" aria-hidden="true"><span></span></div>
+        <header class="tide-quick-header">
+            <h2 id="quickRecordSheetTitle">快捷记录</h2>
+            <button type="button" data-quick-close onclick="window.quickRecord?.close()" aria-label="关闭"><svg viewBox="0 0 24 24" data-tide-icon="close" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
+        </header>
+        <div class="tide-quick-body">
+            <button type="button" class="tide-quick-option" data-q="diet" onclick="window.quickRecord?.choose('diet')">
+                <span class="tide-quick-emblem"><svg viewBox="0 0 24 24" data-tide-icon="meal" aria-hidden="true"><path d="M4 3v5c0 4 7 4 7 0V3M7.5 3v18M19.5 21V3Q15 5 15 14h4.5"/></svg></span><strong>记饮食</strong><svg viewBox="0 0 24 24" data-tide-icon="right" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+            <button type="button" class="tide-quick-option" data-q="weight" onclick="window.quickRecord?.choose('weight')">
+                <span class="tide-quick-emblem"><svg viewBox="0 0 24 24" data-tide-icon="scale" aria-hidden="true"><path d="M7 3h10q4 0 4 4v10q0 4-4 4H7q-4 0-4-4V7q0-4 4-4ZM7 8q5-3 10 0l-2 4q-3-1.5-6 0ZM12 11l1-2"/></svg></span><strong>记体重</strong><svg viewBox="0 0 24 24" data-tide-icon="right" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+            <button type="button" class="tide-quick-option" data-q="cardio" onclick="window.quickRecord?.choose('exercise')">
+                <span class="tide-quick-emblem"><svg viewBox="0 0 24 24" data-tide-icon="run" aria-hidden="true"><path d="M17 4a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 1 1 17 4ZM5 11l2-3 5-1 4 4h4m-8-4-2 6 5 2 1.5 6M3 18h4l2-3"/></svg></span><strong>记运动</strong><svg viewBox="0 0 24 24" data-tide-icon="right" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+            <button type="button" class="tide-quick-option" data-q="ask" onclick="window.quickRecord?.choose('ask')" hidden>
+                <span class="tide-quick-emblem"><svg viewBox="0 0 24 24" data-tide-icon="spark" aria-hidden="true"><path d="M10 3c.9 6.2 2.3 7.6 8 9-5.7 1.4-7.1 2.8-8 9-1-6.2-2.4-7.6-8-9 5.6-1.4 7-2.8 8-9ZM19 2v5m-2.5-2.5h5M19 17v4m-2-2h4"/></svg></span><strong>问 AI</strong><svg viewBox="0 0 24 24" data-tide-icon="right" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
         </div>
-    </div>
+    </dialog>
 
     <nav class="md-nav-rail" aria-label="主导航">
         <button class="nav-item active" onclick="ui.tab('today', this)">
@@ -980,48 +782,82 @@
     <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=512"></script>
     <script data-rehab-entry data-kind="classic" data-src="data.js?v=512"></script>
     <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=512"></script>
-    <div id="weightModal" class="md-modal md-modal-sheet hidden" aria-hidden="true">
-        <div class="md-modal-backdrop" onclick="data.closeWeightModal()"></div>
-        <div class="md-modal-card md-modal-sheet-card">
-            <div class="md-modal-head">
-                <strong>&#35760;&#24405;&#20307;&#37325;</strong>
-                <button class="icon-btn" onclick="data.closeWeightModal()" aria-label="&#20851;&#38381;"><span class="material-symbols-rounded">close</span></button>
+    <dialog id="weightModal" class="tide-weight-sheet hidden" aria-labelledby="weightModalTitle" aria-hidden="true">
+        <div class="tide-weight-handle" aria-hidden="true"></div>
+        <header class="tide-weight-head">
+            <h2 id="weightModalTitle">记录体重</h2>
+            <button type="button" data-weight-close onclick="data.closeWeightModal()" aria-label="关闭"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
+        <form class="tide-weight-form" autocomplete="off" novalidate>
+            <div class="tide-weight-grid">
+                <label>日期<input type="date" id="modalWeightDate"></label>
+                <label>体重 kg<input type="number" id="modalWeightValue" inputmode="decimal" min="0.05" step="0.05" placeholder="例如 64.05"></label>
             </div>
-            <div class="md-grid modal-grid">
-                <div class="md-field span-full"><input type="date" id="modalWeightDate" placeholder=" "><label>日期</label></div>
-                <div class="weight-input-row span-full">
-                    <div class="md-field"><input type="number" id="modalWeightValue" step="0.1" placeholder=" "><label>体重 kg</label></div>
-                    <button class="md-icon-btn mi-scale-scan-btn" id="miScaleScanBtn" onclick="data.scanMiScale()" type="button" aria-label="读取小米体重秤" title="读取小米体重秤"><span class="material-symbols-rounded">monitor_weight</span></button>
-                </div>
-                <div class="md-field span-full"><input type="number" id="modalHeight" step="1" placeholder=" "><label>身高 cm</label></div>
-                <div class="md-field span-full"><input type="text" id="modalWeightNote" placeholder=" "><label>备注</label></div>
-            </div>
-            <div class="md-row modal-actions">
-                <button class="md-btn md-btn-tonal" onclick="data.closeWeightModal()">&#21462;&#28040;</button>
-                <button class="md-btn md-btn-filled" onclick="data.addWeight()"><span class="material-symbols-rounded">save</span> &#20445;&#23384;&#35760;&#24405;</button>
-            </div>
-        </div>
-    </div>
-    <div id="dietModal" class="md-modal md-modal-sheet hidden" aria-hidden="true">
-        <div class="md-modal-backdrop" onclick="data.closeDietModal()"></div>
-        <div class="md-modal-card md-modal-sheet-card">
-            <div class="md-modal-head">
-                <strong>&#35760;&#24405;&#39278;&#39135;</strong>
-                <button class="icon-btn" onclick="data.closeDietModal()" aria-label="&#20851;&#38381;"><span class="material-symbols-rounded">close</span></button>
-            </div>
+            <label>备注<input type="text" id="modalWeightNote" placeholder="例如：晨起空腹"></label>
+            <p id="tideWeightBmi" class="tide-weight-note" role="status"></p>
+            <details class="tide-weight-options" id="tideWeightDetails">
+                <summary>调整身高</summary>
+                <label>身高 cm<input type="number" id="modalHeight" step="1" inputmode="numeric"></label>
+            </details>
+            <section class="tide-weight-device" aria-label="蓝牙体重秤">
+                <strong>小米体重秤蓝牙读取</strong>
+                <p class="tide-weight-note" id="tideWeightScaleStatus"></p>
+                <button class="tide-weight-secondary" id="miScaleScanBtn" onclick="data.scanMiScale()" type="button" aria-label="读取小米体重秤">开始读取体重秤</button>
+            </section>
+            <button class="tide-weight-save" type="submit">保存记录</button>
+        </form>
+    </dialog>
+    <div id="dietModal" class="tide-diet-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="dietModalTitle" aria-hidden="true">
+        <div class="tide-diet-scrim" onclick="data.closeDietModal()" aria-hidden="true"></div>
+        <div class="tide-diet-paper">
+            <div class="tide-weight-handle" aria-hidden="true"></div>
+            <header class="tide-weight-head">
+                <h2 id="dietModalTitle" data-tide-record-title>记录饮食</h2>
+                <button class="tide-weight-close" onclick="data.closeDietModal()" data-tide-record-close data-modal-close type="button" aria-label="关闭"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+            </header>
             <div id="dietModalContent"></div>
         </div>
     </div>
-    <div id="exerciseModal" class="md-modal md-modal-sheet hidden" aria-hidden="true">
-        <div class="md-modal-backdrop" onclick="data.closeExerciseModal()"></div>
-        <div class="md-modal-card md-modal-sheet-card">
-            <div class="md-modal-head">
-                <strong>&#35760;&#24405;&#36816;&#21160;</strong>
-                <button class="icon-btn" onclick="data.closeExerciseModal()" aria-label="&#20851;&#38381;"><span class="material-symbols-rounded">close</span></button>
+    <dialog id="exerciseModal" class="tide-weight-sheet hidden" aria-labelledby="exerciseModalTitle" aria-hidden="true">
+        <div class="tide-weight-handle" aria-hidden="true"></div>
+        <header class="tide-weight-head">
+            <h2 id="exerciseModalTitle" data-tide-record-title>补录运动 / 力量训练</h2>
+            <button type="button" data-tide-record-close onclick="data.closeExerciseModal()" aria-label="关闭"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
+        <form id="exerciseModalContent" class="tide-weight-form tide-exercise-form" autocomplete="off" novalidate>
+            <div class="tide-weight-grid">
+                <div class="tide-exercise-field">
+                    <label for="manualExerciseType">运动类型</label>
+                    <select id="manualExerciseType"></select>
+                </div>
+                <div class="tide-exercise-field" id="tideExerciseProjectField">
+                    <label for="tideExerciseProject">项目 / 动作名称</label>
+                    <input id="tideExerciseProject" type="text" readonly>
+                </div>
+                <div class="tide-exercise-field hidden" id="manualExerciseCustomField">
+                    <label for="manualExerciseCustom">项目 / 动作名称</label>
+                    <input id="manualExerciseCustom" type="text">
+                </div>
+                <label>实际时长 (分钟)<input type="number" id="manualExerciseMinutes" inputmode="numeric" step="1"></label>
+                <label>备注<input type="text" id="manualExerciseNote" placeholder="备注（可选）"></label>
             </div>
-            <div id="exerciseModalContent"></div>
-        </div>
-    </div>
+            <div class="tide-exercise-field">
+                <label for="manualExerciseLibraryAction" id="tideExerciseLibraryLabel">关联动作库</label>
+                <select id="manualExerciseLibraryAction"></select>
+            </div>
+            <div class="tide-weight-grid hidden" id="tideExerciseStrength">
+                <label id="manualExerciseWeightField" class="hidden">负重 (kg)<input type="number" id="manualExerciseWeight" inputmode="decimal" step="0.5"></label>
+                <label id="manualExerciseSetsField" class="hidden">实际组数<input type="number" id="manualExerciseSets" inputmode="numeric" step="1"></label>
+                <label id="manualExerciseRepsField" class="hidden">每组次数<input type="number" id="manualExerciseReps" inputmode="numeric" step="1"></label>
+            </div>
+            <div class="tide-weight-grid" id="tideExerciseCardio">
+                <label>距离 km（选填）<input type="number" id="manualExerciseDistance" inputmode="decimal" step="0.1"></label>
+                <label id="tideExerciseCaloriesField">热量 kcal（选填）<input type="number" id="manualExerciseCalories" inputmode="numeric" step="1"></label>
+            </div>
+            <label class="tide-exercise-remember"><input type="checkbox" id="manualExerciseSaveToLibrary"><span>记住到我的动作库（用于下次快速带入）</span></label>
+            <button type="submit" class="tide-weight-save">保存补录记录</button>
+        </form>
+    </dialog>
     <div id="planFeedbackSheet" class="md-modal md-modal-sheet hidden" aria-hidden="true">
         <div class="md-modal-backdrop" onclick="data.closePlanFeedback?.()"></div>
         <div class="md-modal-card md-modal-sheet-card">
@@ -1042,78 +878,65 @@
             <div class="md-modal-body" id="planAiSheetBody"></div>
         </div>
     </div>
-    <div id="cardioEditModal" class="md-modal md-modal-sheet hidden" aria-hidden="true">
-        <div class="md-modal-backdrop" onclick="cardio.closeEditModal()"></div>
-        <div class="md-modal-card md-modal-sheet-card">
-            <div class="md-modal-head">
-                <strong>&#26657;&#20934;&#26377;&#27687;&#35760;&#24405;</strong>
-                <button class="icon-btn" onclick="cardio.closeEditModal()" aria-label="&#20851;&#38381;"><span class="material-symbols-rounded">close</span></button>
+    <dialog id="cardioEditModal" class="tw-calibration" aria-labelledby="twCalibrationTitle" aria-hidden="true" oncancel="event.preventDefault();cardio.closeEditModal()">
+        <header><h2 id="twCalibrationTitle">校准有氧记录</h2><button type="button" onclick="cardio.closeEditModal()" aria-label="关闭"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header>
+        <form onsubmit="event.preventDefault();cardio.saveCardioEdit()">
+            <div class="tw-cardio-fields">
+                <label for="cardioEditMin">校准时长 (分钟)<input id="cardioEditMin" type="number" inputmode="numeric" required min="0" oninput="cardio.updateEditCalories()"></label>
+                <label for="cardioEditSec">秒<input id="cardioEditSec" type="number" inputmode="numeric" required min="0" max="59" oninput="cardio.updateEditCalories()"></label>
+                <label for="cardioEditCal">热量 (kcal，可修正)<input id="cardioEditCal" type="number" inputmode="numeric" required min="0"></label>
             </div>
-            <div class="md-grid modal-grid">
-                <div class="md-field span-full">
-                    <select id="cardioEditType" onchange="cardio.updateEditCalories()">
-                        <option value="walk">&#27493;&#34892; 3.5 MET</option>
-                        <option value="brisk_walk">&#24555;&#36208; 4.3 MET</option>
-                        <option value="jog">&#24930;&#36305; 7.0 MET</option>
-                        <option value="run">&#36305;&#27493; 9.8 MET</option>
-                        <option value="cycling">&#39569;&#34892; 6.8 MET</option>
-                        <option value="swim">&#28216;&#27891; 7.0 MET</option>
-                        <option value="elliptical">&#26925;&#22278;&#26426; 5.0 MET</option>
-                        <option value="rowing">&#21010;&#33337;&#26426; 7.0 MET</option>
-                        <option value="battle_rope">&#25112;&#32483; 8.0 MET</option>
-                        <option value="spin_bike">&#21160;&#24863;&#21333;&#36710; 7.5 MET</option>
-                    </select>
-                    <label>&#26377;&#27687;&#39033;&#30446;</label>
+            <details class="tw-cardio-extra">
+                <summary>项目、体重与目标时长</summary>
+                <label for="cardioEditType">有氧项目<select id="cardioEditType" onchange="cardio.updateEditCalories()"></select></label>
+                <div class="tw-cardio-fields">
+                    <label for="cardioEditWeight">体重 (kg)<input id="cardioEditWeight" type="number" min="0.01" step="any" required inputmode="decimal" oninput="cardio.updateEditCalories()"></label>
+                    <label for="cardioEditTarget">目标时长 (分钟)<input id="cardioEditTarget" type="number" inputmode="numeric" min="1" required></label>
                 </div>
-                <div class="md-field"><input type="number" id="cardioEditMin" min="0" placeholder=" " oninput="cardio.updateEditCalories()"><label>&#20998;&#38047;</label></div>
-                <div class="md-field"><input type="number" id="cardioEditSec" min="0" max="59" placeholder=" " oninput="cardio.updateEditCalories()"><label>&#31186;</label></div>
-                <div class="md-field"><input type="number" id="cardioEditWeight" step="0.01" placeholder=" " oninput="cardio.updateEditCalories()"><label>&#20307;&#37325; kg</label></div>
-                <div class="md-field"><input type="number" id="cardioEditTarget" placeholder=" " oninput="cardio.updateEditCalories()"><label>&#30446;&#26631;&#20998;&#38047;</label></div>
-                <div class="md-field span-full"><input type="number" id="cardioEditCal" placeholder=" "><label>&#28909;&#37327; kcal&#65288;&#21487;&#25163;&#21160;&#20462;&#27491;&#65289;</label></div>
-            </div>
-            <div class="md-row modal-actions">
-                <button class="md-btn md-btn-tonal" onclick="cardio.closeEditModal()">&#25918;&#24323;</button>
-                <button class="md-btn md-btn-filled" onclick="cardio.saveCardioEdit()"><span class="material-symbols-rounded">save</span> &#20445;&#23384;&#35760;&#24405;</button>
-            </div>
-        </div>
-    </div>
-    <div id="setReviewModal" class="md-modal md-modal-sheet hidden" aria-hidden="true">
-        <div class="md-modal-backdrop" onclick="workout.closeSetReview()"></div>
-        <div class="md-modal-card md-modal-sheet-card">
-            <div class="md-modal-head">
-                <strong id="setReviewTitle">&#26657;&#20934;&#36825;&#32452;</strong>
-                <button class="icon-btn" onclick="workout.closeSetReview()"><span class="material-symbols-rounded">close</span></button>
-            </div>
-            <div class="md-grid modal-grid">
-                <div class="md-field"><input type="number" id="setReviewWeight" step="0.5" placeholder=" "><label>实际重量 kg</label></div>
-                <details class="set-review-rpe span-full">
-                    <summary>记录主观强度（可选）</summary>
-                    <div class="set-review-rpe-options" role="radiogroup" aria-label="RPE">
-                        <button class="set-review-rpe-btn" type="button" onclick="workout.setReviewRpe(6)" data-rpe="6">6<span>轻松</span></button>
-                        <button class="set-review-rpe-btn" type="button" onclick="workout.setReviewRpe(7)" data-rpe="7">7<span>可控</span></button>
-                        <button class="set-review-rpe-btn" type="button" onclick="workout.setReviewRpe(8)" data-rpe="8">8<span>接近力竭</span></button>
-                        <button class="set-review-rpe-btn" type="button" onclick="workout.setReviewRpe(9)" data-rpe="9">9<span>还剩 1-2</span></button>
-                        <button class="set-review-rpe-btn" type="button" onclick="workout.setReviewRpe(10)" data-rpe="10">10<span>已力竭</span></button>
-                    </div>
-                    <div class="set-review-rpe-label">RIR</div>
-                    <div class="set-review-rpe-options" role="radiogroup" aria-label="RIR">
-                        <button class="set-review-rpe-btn" type="button" onclick="workout.setReviewRir(4)" data-rir="4">4<span>余力充足</span></button>
-                        <button class="set-review-rpe-btn" type="button" onclick="workout.setReviewRir(3)" data-rir="3">3<span>还能 3 次</span></button>
-                        <button class="set-review-rpe-btn" type="button" onclick="workout.setReviewRir(2)" data-rir="2">2<span>还能 2 次</span></button>
-                        <button class="set-review-rpe-btn" type="button" onclick="workout.setReviewRir(1)" data-rir="1">1<span>还能 1 次</span></button>
-                        <button class="set-review-rpe-btn" type="button" onclick="workout.setReviewRir(0)" data-rir="0">0<span>力竭</span></button>
+            </details>
+            <button type="submit">保存有氧记录</button>
+            <button type="button" class="tw-discard" onclick="cardio.closeEditModal()">放弃本次有氧</button>
+        </form>
+    </dialog>
+    <div id="setReviewModal" class="md-modal tw-review hidden" role="dialog" aria-modal="true" aria-labelledby="setReviewTitle" aria-hidden="true">
+        <div class="tw-review-scrim" aria-hidden="true" onclick="workout.closeSetReview()"></div>
+        <section class="tw-review-paper">
+            <div class="tw-review-grip" aria-hidden="true"><span></span></div>
+            <header class="md-modal-head tw-review-head">
+                <h2 id="setReviewTitle">本组反馈</h2>
+                <button type="button" aria-label="关闭" data-modal-close onclick="workout.closeSetReview()"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+            </header>
+            <div class="tw-review-form">
+                <div class="tw-review-grid">
+                    <label for="setReviewReps">实际次数<input type="number" id="setReviewReps" inputmode="numeric"></label>
+                    <label for="setReviewWeight">实际负重（kg）<input type="number" id="setReviewWeight" step="0.5" inputmode="decimal"></label>
+                </div>
+                <div class="tw-review-field">
+                    <span id="setReviewRpeLabel">主观强度 RPE（可选）</span>
+                    <div class="tw-review-chips" role="group" aria-labelledby="setReviewRpeLabel">
+                        <button aria-pressed="false" type="button" onclick="workout.setReviewRpe(6)" data-rpe="6">6 轻松</button>
+                        <button aria-pressed="false" type="button" onclick="workout.setReviewRpe(7)" data-rpe="7">7 可控</button>
+                        <button aria-pressed="false" type="button" onclick="workout.setReviewRpe(8)" data-rpe="8">8 接近力竭</button>
+                        <button aria-pressed="false" type="button" onclick="workout.setReviewRpe(9)" data-rpe="9">9 剩 1-2</button>
+                        <button aria-pressed="false" type="button" onclick="workout.setReviewRpe(10)" data-rpe="10">10 力竭</button>
                     </div>
                     <input type="hidden" id="setReviewRpe" value="">
+                </div>
+                <div class="tw-review-field">
+                    <span id="setReviewRirLabel">保留次数 RIR（可选）</span>
+                    <div class="tw-review-chips" role="group" aria-labelledby="setReviewRirLabel">
+                        <button aria-pressed="false" type="button" onclick="workout.setReviewRir(4)" data-rir="4">RIR 4</button>
+                        <button aria-pressed="false" type="button" onclick="workout.setReviewRir(3)" data-rir="3">RIR 3</button>
+                        <button aria-pressed="false" type="button" onclick="workout.setReviewRir(2)" data-rir="2">RIR 2</button>
+                        <button aria-pressed="false" type="button" onclick="workout.setReviewRir(1)" data-rir="1">RIR 1</button>
+                        <button aria-pressed="false" type="button" onclick="workout.setReviewRir(0)" data-rir="0">RIR 0</button>
+                    </div>
                     <input type="hidden" id="setReviewRir" value="">
-                </details>
-                <div class="md-field"><input type="number" id="setReviewReps" placeholder=" "><label>&#23454;&#38469;&#27425;&#25968;</label></div>
-                <div class="md-field span-full"><input type="text" id="setReviewNote" placeholder=" "><label>备注（可空）</label></div>
+                </div>
+                <label for="setReviewNote">备注<input type="text" id="setReviewNote" placeholder="本组感受（可选）"></label>
+                <button class="tw-review-save" type="button" onclick="workout.saveSetReview()">保存本组反馈</button>
             </div>
-            <div class="md-row modal-actions">
-                <button class="md-btn md-btn-tonal" onclick="workout.closeSetReview()">&#36339;&#36807;</button>
-                <button class="md-btn md-btn-filled" onclick="workout.saveSetReview()">&#20445;&#23384;</button>
-            </div>
-        </div>
+        </section>
     </div>
     <div id="workoutLibrarySheet" class="md-modal md-modal-sheet hidden" aria-hidden="true">
         <div class="md-modal-backdrop" onclick="data.closeWorkoutLibrary()"></div>
@@ -1237,87 +1060,6 @@
             <div id="aiModelPickerContent"></div>
         </div>
     </div>
-    <div id="themeSheet" class="md-modal md-modal-sheet hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="themeSheetTitle">
-        <div class="md-modal-backdrop" onclick="theme.closeSheet()"></div>
-        <div class="md-modal-card md-modal-sheet-card theme-sheet-card">
-            <div class="md-modal-head">
-                <strong id="themeSheetTitle">&#20010;&#24615;&#21270;</strong>
-                <button class="icon-btn" data-modal-close onclick="theme.closeSheet()" aria-label="&#20851;&#38381;">
-                    <span class="material-symbols-rounded">close</span>
-                </button>
-            </div>
-            <div class="theme-preview-box">
-                <p id="themePreviewStatus" role="status" data-clean="配色和明暗可先预览，再保存或取消。"
-                    data-dirty="正在预览，尚未保存。关闭会还原原配色。" data-failed="主题未能保存，预览仍保留。"></p>
-                <div class="theme-actions">
-                    <button class="md-btn md-btn-tonal" type="button" onclick="theme.closeSheet()">取消预览</button>
-                    <button class="md-btn md-btn-filled" id="themeSheetSave" type="button" onclick="theme.saveSheet()" disabled>保存主题</button>
-                </div>
-            </div>
-            <div class="theme-sheet-section">
-                <div class="theme-panel-title">
-                    <span class="material-symbols-rounded">palette</span> &#20027;&#39064;&#39068;&#33394;
-                </div>
-                <div class="theme-actions">
-                    <button class="theme-swatch theme-tide active" data-theme="tide" aria-pressed="true" onclick="theme.setPreset('tide', true)" aria-label="潮汐鼠尾草主题"></button>
-                    <button class="theme-swatch theme-blue" data-theme="blue" aria-pressed="false" onclick="theme.setPreset('blue', true)" aria-label="&#34013;&#33394;&#20027;&#39064;"></button>
-                    <button class="theme-swatch theme-purple" data-theme="purple" aria-pressed="false" onclick="theme.setPreset('purple', true)" aria-label="&#32043;&#33394;&#20027;&#39064;"></button>
-                    <button class="theme-swatch theme-green" data-theme="green" aria-pressed="false" onclick="theme.setPreset('green', true)" aria-label="&#32511;&#33394;&#20027;&#39064;"></button>
-                    <button class="theme-swatch theme-orange" data-theme="orange" aria-pressed="false" onclick="theme.setPreset('orange', true)" aria-label="&#27225;&#33394;&#20027;&#39064;"></button>
-                    <button class="theme-swatch theme-rose" data-theme="rose" aria-pressed="false" onclick="theme.setPreset('rose', true)" aria-label="&#29611;&#32418;&#20027;&#39064;"></button>
-                    <button class="md-btn md-btn-tonal theme-monet" data-theme="monet" onclick="theme.useMonet(true)" aria-label="&#33707;&#22856;&#21462;&#33394;">
-                        <span class="material-symbols-rounded">auto_awesome</span>
-                    </button>
-                    <label class="color-picker">
-                        <input type="color" id="themeColorSheet" value="#0061a4" aria-label="自定义主题颜色" oninput="theme.setCustom(this.value, true)">
-                        <span class="material-symbols-rounded">format_color_fill</span>
-                    </label>
-                </div>
-            </div>
-            <div class="theme-sheet-section">
-                <div class="theme-panel-title">
-                    <span class="material-symbols-rounded">dark_mode</span> &#28145;&#33394;&#27169;&#24335;
-                </div>
-                <div class="theme-actions">
-                    <button class="md-btn md-btn-tonal theme-mode-btn" data-color-mode="auto" aria-pressed="false" onclick="theme.setMode('auto', true)"><span class="material-symbols-rounded" aria-hidden="true">brightness_auto</span> &#33258;&#21160;</button>
-                    <button class="md-btn md-btn-tonal theme-mode-btn" data-color-mode="light" aria-pressed="false" onclick="theme.setMode('light', true)"><span class="material-symbols-rounded" aria-hidden="true">light_mode</span> &#27973;&#33394;</button>
-                    <button class="md-btn md-btn-tonal theme-mode-btn" data-color-mode="dark" aria-pressed="false" onclick="theme.setMode('dark', true)"><span class="material-symbols-rounded" aria-hidden="true">dark_mode</span> &#28145;&#33394;</button>
-                </div>
-            </div>
-            <div class="theme-sheet-section">
-                <div class="theme-panel-title">
-                    <span class="theme-effects-mark" aria-hidden="true">Fx</span> &#35270;&#35273;&#25928;&#26524;
-                </div>
-                <div class="theme-actions">
-                    <button class="md-btn md-btn-tonal theme-effects-btn" data-v7-effects-mode="full" onclick="window.rehabV7?.effects?.setMode('full')">&#23436;&#25972;</button>
-                    <button class="md-btn md-btn-tonal theme-effects-btn" data-v7-effects-mode="balanced" onclick="window.rehabV7?.effects?.setMode('balanced')">&#24179;&#34913;</button>
-                    <button class="md-btn md-btn-tonal theme-effects-btn" data-v7-effects-mode="economy" onclick="window.rehabV7?.effects?.setMode('economy')">&#33410;&#33021;</button>
-                </div>
-            </div>
-            <div class="theme-sheet-section">
-                <div class="theme-panel-title">
-                    <span class="material-symbols-rounded">notifications_active</span> &#35302;&#24863;&#21453;&#39304;
-                </div>
-                <div class="md-switch" role="switch" aria-checked="true">
-                    <span>Android &#38663;&#21160;&#21453;&#39304;</span>
-                    <label class="switch-track"><input type="checkbox" id="hapticsEnabled" checked><span class="switch-thumb"></span></label>
-                </div>
-            </div>
-            <div class="theme-sheet-section">
-                <div class="theme-panel-title">
-                    <span class="theme-language-mark" aria-hidden="true">A/&#20013;</span> Language
-                </div>
-                <div class="md-field theme-language-field">
-                    <select id="localeSelectSheet" onchange="i18n.setLocale(this.value)">
-                        <option value="auto">Auto</option>
-                        <option value="zh-CN">&#20013;&#25991;</option>
-                        <option value="en-US">en-US</option>
-                    </select>
-                    <label>Language</label>
-                </div>
-            </div>
-        </div>
-    </div>
     <script type="text/plain" id="rehab-app-main">
         const PAGE_DEPS = {
             workout: ['voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','workout-readiness','strength-form','weekly-plan','action-history','plan-chains','plan-progression','plan-store','plan-feedback','plan-cooldown','plan-auto-adjust','plan-equipment','plan-ui','workout-system','workout-pip','workout-core','workout-cardio-pure','workout-cardio','workout-engine','workout-tab-lock','workout-state','swipe-actions','training-dose-pure','training-catalog-pure','training-migration-pure','training-compiler-pure','training-ui','training-runtime','routine-plan','routine-library','workout-wakelock','workout-media-session','ai-store','ai-profile','ai-reasoning-pure','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
@@ -1327,7 +1069,7 @@
             today: ['history-view', 'today-view-core']
         };
         const CSS_DEPS = {
-            profile: ['42-health-profile']
+            profile: ['42-health-profile', '68-tide-profile-components']
         };
         // FIND-15: seed must equal every sync boot entry base name from data-rehab-entry tags above.
         const _loaded = new Set(['m3e-ripple','toast','error-bus','i18n','theme','render-safe','nav-stack','app-route','data-utils-pure','action-taxonomy-pure','action-identity','data-utils','storage/idb','storage/migrate','data-records','data-schema','data-store','data-ui-core','data-views','data','sync-status']);
@@ -1376,6 +1118,7 @@
             'advice-prompt': ['advice-panel','coach-context'],
             'advice-stream-renderer': ['advice-panel'],
             'workout-cardio': ['workout-cardio-pure','workout-tab-lock'],
+            'health-diet': ['data-ui-state'],
             'health-weight': ['data-ui-state'],
             'health-exercise': ['data-ui-state'],
             'voice-cache': ['voice-engine'],
@@ -1555,6 +1298,7 @@
                 document.head.appendChild(script);
             });
 
+            window.loadRehabAppUpdate = loadAppUpdate;
             const registerQuietly = async () => {
                 try {
                     // Do not re-register / normalize while an intentional SW navigate is in flight.

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 const css = readFileSync(join(process.cwd(), 'css-src/20-settings-ai.css'), 'utf8');
-const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8');
+const tideTaskRoutes = readFileSync(join(process.cwd(), 'src/features/profile/tide-task-routes.js'), 'utf8');
 const taskSettings = readFileSync(join(process.cwd(), 'ai-task-settings.js'), 'utf8');
 const searchSettings = readFileSync(join(process.cwd(), 'search-settings.js'), 'utf8');
 
@@ -41,7 +41,8 @@ test('model picker has one immediate touch scroll surface', () => {
 });
 
 test('AI settings expose a bounded configurable inactivity timeout', () => {
-    assert.match(html, /id="aiRequestTimeoutSeconds"/);
-    assert.match(html, /id="aiRequestTimeoutSeconds"[^>]*min="30"[^>]*max="900"[^>]*value="300"/);
-    assert.match(html, /onchange="ai\.setRequestTimeoutSeconds\(this\.value\)"/);
+    assert.match(tideTaskRoutes, /id: 'aiRequestTimeoutSeconds', min: '30', max: '900'/);
+    assert.match(tideTaskRoutes, /默认 300 秒/);
+    assert.match(tideTaskRoutes, /timeout\.onchange[^\n]*ai\.setRequestTimeoutSeconds\(timeout\.value\)/);
+    assert.match(tideTaskRoutes, /normalizeRequestTimeoutMs\(ai\.cfg\.requestTimeoutMs\)/);
 });

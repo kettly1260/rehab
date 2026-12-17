@@ -1,5 +1,4 @@
 /* --- Tide Shared Shell --- */
-.theme-swatch.theme-tide { background: #758d69; }
 :root[data-tide-shell] {
     --tide-canvas: #89a58d;
     --tide-base: #cbd4c2;

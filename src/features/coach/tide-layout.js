@@ -1,3 +1,6 @@
+import { createTideHistory } from './tide-history.js';
+import { createTideEvidence } from './tide-evidence.js';
+
 const icon = glyph => `<span class="material-symbols-rounded" aria-hidden="true">${glyph}</span>`;
 
 export function createTideCoachLayout(root, data, scope, host) {
@@ -23,20 +26,21 @@ export function createTideCoachLayout(root, data, scope, host) {
             <button data-tc-action="clear" type="button">清空对话</button>
             <button data-tc-action="providers" type="button">供应商设置</button>
         </div>`);
-    const history = make('aside', 'tc-history', '<strong>对话历史</strong><small>仅查本地，不会触发 AI 联网</small><div class="tc-filters"></div>');
-    history.id = 'tc-history';
-    history.setAttribute('aria-label', '对话历史与检索');
+    const wide = host.matchMedia?.('(min-width: 1024px)') || { matches: false };
+    const historyView = createTideHistory(doc, data, wide);
+    const history = historyView.section;
     const evidence = make('aside', 'tc-evidence', `
         <div class="tc-evidence-tabs" role="group" aria-label="依据类型">
             <button class="tc-pill" data-tc-action="preview" type="button" aria-pressed="true">发送前依据</button>
             <button class="tc-pill" data-tc-action="evidence" type="button" aria-pressed="false">回答证据</button>
         </div>
-        <div class="tc-evidence-preview"></div>
-        <div class="tc-evidence-answer" hidden><strong>最近一条回答的依据</strong><p></p><button class="tc-pill" data-tc-action="latest" type="button">回到对话查看</button></div>`);
+        <div class="tc-evidence-preview coCtxStack"></div>
+        <div class="tc-evidence-answer coCtxStack" hidden></div>`);
     evidence.id = 'tc-evidence';
     evidence.setAttribute('aria-label', '上下文与证据检查');
     const drawer = make('dialog', 'tc-context-drawer', `
-        <header class="tc-drawer-head"><h2 id="tc-context-title">分析依据与上下文</h2>
+        <div class="tc-drawer-handle" aria-hidden="true"><span></span></div>
+        <header class="tc-drawer-head"><h2 id="tc-context-title">本次分析依据与上下文管理</h2>
         <button class="tc-pill" data-tc-action="close-context" type="button" aria-label="关闭分析依据" autofocus>${icon('close')}</button></header>`);
     drawer.id = 'tc-context-drawer';
     drawer.setAttribute('aria-labelledby', 'tc-context-title');
@@ -47,16 +51,19 @@ export function createTideCoachLayout(root, data, scope, host) {
     const searchButton = bar.querySelector('[data-tc-action="search"]');
     const preview = evidence.querySelector('.tc-evidence-preview');
     const answer = evidence.querySelector('.tc-evidence-answer');
+    const drawerTitle = drawer.querySelector('h2');
+    const details = createTideEvidence(root, data);
     const tabs = evidence.querySelector('.tc-evidence-tabs');
-    const filterContent = history.querySelector('.tc-filters');
     const divider = make('div', 'tc-divider', '<span></span>');
-    const wide = host.matchMedia?.('(min-width: 1024px)');
     let page = null;
     let tools = null;
     let composer = null;
     let insightOpen = false;
     let insightButton = null;
     let insight = null;
+    let lastAnswer;
+    let previewTimer;
+    let drawerTrigger;
     if (wide?.matches && data) {
         data.adviceSearchOpen = true;
         data.adviceContextOpen = true;
@@ -83,33 +90,31 @@ export function createTideCoachLayout(root, data, scope, host) {
         insightButton?.setAttribute('aria-expanded', String(open));
     };
 
-    function setPreview(context) {
-        context?.querySelector('.advice-context-popover-head')?.remove();
-        const dimensions = context?.querySelector('.advice-context-toggles');
-        dimensions?.querySelector('button:nth-child(2)')?.lastChild?.replaceWith('训练与康复');
-        context?.querySelector('.advice-context-preview-section > small')?.replaceChildren('本次分析依据（发送前预估）');
-        if (data?.adviceContextMode === 'none') {
-            dimensions?.querySelectorAll('button').forEach(button => {
-                button.disabled = true;
-                button.setAttribute('aria-pressed', 'false');
-            });
-        }
-        preview.replaceChildren(...(context ? [context] : []));
+    const previewVisible = () => (wide.matches || drawer.open) && !preview.hidden;
+    function renderPreview(key = '') {
+        if (!previewVisible()) return;
+        const manage = typeof data?.toggleTemplateManager === 'function' ? () => {
+            if (!drawer.open) return data.toggleTemplateManager();
+            requestContextClose();
+            scope.timeout(() => { if (!scope.disposed && !drawer.open) data.toggleTemplateManager(); }, 140);
+        } : null;
+        preview.replaceChildren(...details.preview(renderPreview, manage));
+        if (key) focus(preview.querySelector('[data-ctx-value="' + host.CSS.escape(key) + '"]'));
+    }
+    function renderAnswer() {
+        const selected = details.currentAnswer();
+        if (selected === lastAnswer && answer.firstChild) return;
+        lastAnswer = selected;
+        answer.replaceChildren(...details.answer(selected));
     }
 
     function place(nextPage) {
         page = nextPage;
-        const filter = page.querySelector('.advice-v6-filter-bar');
-        const range = filter?.querySelector('.advice-range-tabs');
-        const search = filter?.querySelector('.advice-search-panel');
-        const context = filter?.querySelector('.advice-context-popover');
         const list = page.querySelector('[data-advice-virtual-list]');
         const quicks = page.querySelector('.advice-v6-suggestions-card');
         const latest = page.querySelector('#adviceNewMessageBtn');
         insight = page.querySelector('.ai-insight');
         composer = page.querySelector('.advice-composer-stack');
-        filterContent.replaceChildren(...[range, search].filter(Boolean));
-        setPreview(context);
         if (quicks) {
             more.querySelector('.advice-v6-suggestions-card')?.remove();
             quicks.open = false;
@@ -163,12 +168,14 @@ export function createTideCoachLayout(root, data, scope, host) {
         setText(divider.firstElementChild, data?.adviceSearchQuery ? '本地聊天搜索' : dateScope || (day ? `今天 · ${day}` : '今天'));
         const enabled = ['diet', 'training', 'weight', 'goal'].filter(key => data?.adviceContexts?.[key] !== false).length;
         setText(contextButton.lastElementChild, mode === '自动' && enabled < 4 ? `${enabled}/4` : mode);
-        const hasSearch = Boolean(filterContent.querySelector('#adviceSearchInput'));
+        const hasSearch = historyView.refresh();
         root.classList.toggle('tc-has-search', hasSearch);
         searchButton.setAttribute('aria-expanded', String(hasSearch));
         contextButton.setAttribute('aria-expanded', String(Boolean(wide?.matches || drawer.open)));
         contextButton.setAttribute('aria-controls', wide?.matches ? evidence.id : drawer.id);
         contextButton.setAttribute('aria-haspopup', wide?.matches ? 'false' : 'dialog');
+        if (!preview.firstChild && previewVisible()) renderPreview();
+        if ((wide.matches || drawer.open) && !answer.hidden) renderAnswer();
         const empty = page.querySelector('.advice-empty');
         if (empty && !data?.adviceSearchQuery && !empty.classList.contains('tc-welcome')) {
             empty.classList.add('tc-welcome');
@@ -185,12 +192,8 @@ export function createTideCoachLayout(root, data, scope, host) {
         answer.hidden = !answering;
         tabs.firstElementChild.setAttribute('aria-pressed', String(!answering));
         tabs.lastElementChild.setAttribute('aria-pressed', String(answering));
-        if (answering) {
-            const recent = data?.db?.health?.aiAdviceChat?.findLast(row => row?.role === 'assistant' && !row.deleted && !row.pending && !row.error);
-            setText(answer.querySelector('p'), recent
-                ? [recent.contextEvidence?.rangeLabel, `联网来源 ${recent.searchEvidence?.length || 0} 条`].filter(Boolean).join(' · ')
-                : '还没有可查看的回答。');
-        }
+        if (answering) renderAnswer();
+        else renderPreview();
     }
 
     function closeContext() {
@@ -201,19 +204,27 @@ export function createTideCoachLayout(root, data, scope, host) {
             preview.replaceChildren();
         }
         contextButton.setAttribute('aria-expanded', String(Boolean(wide?.matches)));
-        if (root.classList.contains('active')) focus(contextButton);
+        if (root.classList.contains('active')) focus(drawerTrigger?.isConnected ? drawerTrigger : contextButton);
+        drawerTrigger = null;
         return true;
     }
     const requestContextClose = () => {
         if (!host.navStack?.requestClose?.('modal', drawer.id)) closeContext();
     };
+    function openContext(trigger, answering) {
+        if (host.navStack?._suppress || drawer.open) return;
+        if (!wide.matches) {
+            drawerTrigger = trigger;
+            setText(drawerTitle, answering ? '回答详情与快照依据' : '本次分析依据与上下文管理');
+            drawer.showModal();
+            host.navStack?.open?.('modal', drawer.id, closeContext);
+        }
+        showEvidence(answering);
+        refresh();
+        if (wide.matches) focus(answering ? tabs.lastElementChild : tabs.firstElementChild);
+    }
     const showPreview = () => {
         showEvidence(false);
-        if (!preview.firstChild && data) {
-            data.adviceContextOpen = true;
-            const filter = make('template', '', data.renderAdviceFilterControls?.());
-            setPreview(filter.content.querySelector('.advice-context-popover'));
-        }
         refresh();
     };
     if (wide) scope.listen(wide, 'change', () => {
@@ -230,19 +241,22 @@ export function createTideCoachLayout(root, data, scope, host) {
         event.preventDefault();
         requestContextClose();
     });
-    // Host rerenders the context options after selection. Keep focus on the same chip.
-    scope.listen(evidence, 'click', ({ target }) => {
-        const selector = '.advice-pill';
-        const index = [...preview.querySelectorAll(selector)].indexOf(target.closest?.(selector));
-        if (index >= 0) {
-            refresh();
-            focus(preview.querySelectorAll(selector)[index]);
-        }
+    scope.listen(root, 'input', event => {
+        if (event.target?.id !== 'advicePrompt' || !previewVisible()) return;
+        host.clearTimeout(previewTimer);
+        previewTimer = host.setTimeout(renderPreview, 250);
     });
+    scope.listen(host, 'ai:task-route-change', () => renderPreview());
     scope.listen(root, 'click', event => {
+        const provenance = event.target?.closest?.('.advice-evidence-card, .advice-source-trail');
+        if (provenance) details.select(provenance.closest('[data-advice-id]')?.dataset.adviceId);
         const button = event.target?.closest?.('[data-tc-action]');
         if (!button || !root.contains(button)) return;
         const action = button.dataset.tcAction;
+        if (action === 'message-evidence') {
+            details.select(button.closest('[data-advice-id]')?.dataset.adviceId);
+            return openContext(button, true);
+        }
         if (action === 'insight') return showInsights(!insightOpen);
         if (action === 'more') {
             more.hidden = !more.hidden;
@@ -252,23 +266,11 @@ export function createTideCoachLayout(root, data, scope, host) {
         }
         if (action === 'search') {
             if (!wide?.matches || !data?.adviceSearchOpen) data?.toggleAdviceSearch?.();
-            // Reparent before focusing so a touch can open the keyboard on the actual field.
             refresh();
-            focus(wide?.matches || data?.adviceSearchOpen ? root.querySelector('#adviceSearchInput') : searchButton);
+            focus(wide.matches || data?.adviceSearchOpen ? historyView.input : searchButton);
             return;
         }
-        if (action === 'context') {
-            if (host.navStack?._suppress || drawer.open) return;
-            showPreview();
-            if (wide?.matches) {
-                focus(tabs.firstElementChild);
-            } else {
-                drawer.showModal();
-                host.navStack?.open?.('modal', drawer.id, closeContext);
-                contextButton.setAttribute('aria-expanded', 'true');
-            }
-            return;
-        }
+        if (action === 'context') return openContext(button, false);
         if (action === 'close-context') return requestContextClose();
         if (action === 'preview') return showPreview();
         if (action === 'evidence') return showEvidence(true);
@@ -288,6 +290,11 @@ export function createTideCoachLayout(root, data, scope, host) {
         if (event.key === 'Escape' && !event.isComposing && !more.hidden) {
             event.preventDefault();
             closeMore(true);
+        } else if (event.key === 'Escape' && !event.isComposing && !wide.matches && history.contains(event.target)) {
+            event.preventDefault();
+            data?.toggleAdviceSearch?.();
+            refresh();
+            focus(searchButton);
         }
     });
 
@@ -295,6 +302,7 @@ export function createTideCoachLayout(root, data, scope, host) {
         refresh,
         dispose() {
             host.navStack?.popType?.('modal', drawer.id);
+            host.clearTimeout(previewTimer);
             drawer.remove();
             observer?.disconnect();
             root.style.removeProperty('--tc-compose-size');

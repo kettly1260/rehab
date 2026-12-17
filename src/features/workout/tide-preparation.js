@@ -1,96 +1,133 @@
+import { preparationFacts, preparationIcon } from './tide-preparation-facts.js';
+
 const opening = new WeakSet();
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
-function recordedPain(plans) {
-    let last = null;
-    let at = -Infinity;
-    for (const plan of plans || []) for (const item of plan?.items || []) {
-        const value = item?.feedback?.painScore;
-        if (item?.deleted || item?.deletedAt || value == null || value === '') continue;
-        const number = Number(value);
-        const time = Number(item.feedback.doneAt || item.updatedAt || plan.updatedAt || 0);
-        if (Number.isFinite(number) && number >= 0 && number <= 10 && time >= at) {
-            at = time;
-            last = number;
-        }
-    }
-    return last;
-}
-
-function machineState(value, yes, no) {
-    return value === true ? yes : value === false ? no : '未能检测';
-}
-
-/**
- * Read-only preparation owned by Workout. Current data is read after the
- * shared focus trap is ready; no draft, training state or exercise log is written.
- * @param {{view:any, trigger:HTMLButtonElement, current:()=>boolean, getRows:()=>any[]}} options
- */
+/** @param {{view:any, trigger:HTMLButtonElement, current:()=>boolean, getRows:()=>any[]}} options */
 export async function openWorkoutPreparation({ view, trigger, current, getRows }) {
     const { host, root } = view;
-    const data = host.data;
-    const canOpen = () => current() && !data?._activeModalEl && host.navStack?.top?.()?.type !== 'modal';
-    if (opening.has(root) || !canOpen() || typeof data?._openModal !== 'function') return false;
+    const nav = host.navStack;
+    const doc = root.ownerDocument;
+    const key = 'tide-workout-preparation';
+    const canOpen = () => current() && nav?.top()?.type !== 'modal' && !doc.querySelector('dialog[open]');
+    if (opening.has(root) || !canOpen()) return false;
     opening.add(root);
     try {
-        if (!host.focusTrap?.trap && typeof data.ensureFocusTrapReady === 'function') {
-            const ready = await data.ensureFocusTrapReady();
-            if (!ready || !canOpen()) return false;
-        }
+        await host.loadAppCss('65-tide-preparation');
         if (!canOpen()) return false;
-        const model = view.model || {};
-        const cardio = model.source === 'cardio' ? host.cardio?.currentPlan?.() : null;
-        const rows = cardio ? [] : getRows().filter((item) => !['done', 'skipped'].includes(item.status));
-        const title = cardio ? cardio.name : model.source === 'plan' ? model.selectedPlanTitle : '自由训练';
-        const count = cardio ? (cardio.target > 0 ? `目标 ${cardio.target} 分钟` : '未设时间目标') : `${rows.length} 项待执行`;
-        const equipment = new Set();
-        for (const item of rows) {
-            const values = [item.gear, item.equipment, item.spec?.gear, item.spec?.equipment].flat();
-            for (const entry of values) {
-                if (typeof entry === 'string' && entry.trim()) {
-                    const label = entry.trim();
-                    equipment.add(['none', 'bodyweight', '无'].includes(label) ? '自重／无需额外器械' : label);
-                }
+        const node = (tag, cls = '', text = '') => {
+            const el = doc.createElement(tag);
+            if (cls) el.className = cls;
+            if (text) el.textContent = text;
+            return el;
+        };
+        const button = (text, cls, click) => {
+            const el = node('button', cls, text);
+            el.type = 'button';
+            el.onclick = click;
+            return el;
+        };
+        const icon = (name) => preparationIcon(doc, name);
+        const { pain: initialPain, gear, statuses, voice } = preparationFacts(view, getRows);
+
+        const sheet = node('dialog', 'tide-workout-preparation');
+        const grip = node('div', 'twp-grip');
+        grip.append(node('span'));
+        const head = node('header');
+        const title = node('h2', '', '训练准备与体感');
+        title.id = key + '-title';
+        sheet.setAttribute('aria-labelledby', title.id);
+        const dismiss = () => {
+            sheet.close();
+            sheet.remove();
+            trigger.focus({ preventScroll: true });
+            return true;
+        };
+        const close = () => nav?.requestClose('modal', key) || (nav ? false : dismiss());
+        const afterClose = (fn) => {
+            if (!close()) return;
+            const proceed = () => { if (current()) fn(); };
+            if (!nav?._suppress) proceed();
+            else host.setTimeout(proceed, 130);
+        };
+        const x = button('', 'twp-close', close);
+        x.setAttribute('aria-label', '关闭');
+        x.append(icon('close'));
+        head.append(title, x);
+
+        const body = node('div', 'twp-content');
+        const label = node('label', 'twp-pain');
+        const range = node('input');
+        range.type = 'range';
+        range.min = '0';
+        range.max = '10';
+        range.value = String(initialPain ?? 0);
+        const value = node('span');
+        const hint = node('small');
+        const pain = (next) => {
+            value.textContent = '疼痛反馈 · ' + (next == null ? '未记录' : next + ' / 10');
+            hint.textContent = next == null ? '可先自评，不填则保持未记录。' : '仅用于本次准备，不写入历史。';
+            range.setAttribute('aria-valuetext', next == null ? '未记录' : next + ' / 10');
+        };
+        pain(initialPain);
+        range.oninput = () => pain(Number(range.value));
+        label.append(value, range, hint);
+
+        const chips = (names, multi) => {
+            const group = node('div', 'twp-chips');
+            for (const name of names) {
+                const chip = button(name, '', () => {
+                    const on = chip.getAttribute('aria-pressed') !== 'true';
+                    if (!multi) for (const b of group.children) b.setAttribute('aria-pressed', 'false');
+                    chip.setAttribute('aria-pressed', String(on));
+                });
+                chip.setAttribute('aria-pressed', 'false');
+                group.append(chip);
             }
-            if (equipment.size >= 8) break;
+            return group;
+        };
+        const checks = node('ul', 'twp-checks');
+        for (const [glyph, name, copy] of statuses) {
+            const li = node('li');
+            const voiceRow = glyph === 'volume' && typeof voice?.openSettings === 'function';
+            const row = voiceRow ? button('', 'twp-row', () => afterClose(() => voice.openSettings())) : node('div', 'twp-row');
+            const text = node('div');
+            text.append(node('strong', '', name), node('small', '', copy));
+            row.append(icon(glyph), text);
+            if (voiceRow) row.append(icon('right'));
+            else if (copy === '设备支持' || copy === '缓存已接管') row.append(icon('check'));
+            li.append(row);
+            checks.append(li);
         }
-        const pain = recordedPain(model.todayPlans);
-        let recovery;
-        try {
-            recovery = typeof data.recoveryIndex === 'function' ? data.recoveryIndex(data.db)
-                : host.planAnalytics?.recoveryIndex?.(data.db);
-        } catch {}
-        const capabilities = host.workoutReadiness?.available?.() || {};
-        const info = [
-            ['恢复指数', Number.isFinite(recovery) ? `${Math.round(recovery)} / 100` : '暂无可计算记录'],
-            ['今日已记疼痛', pain === null ? '未记录' : `${pain} / 10`],
-            ['所需器械（已填）', [...equipment].slice(0, 8).join(' · ') || '未记录']
-        ].map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('');
-        const checks = [
-            ['屏幕常亮', machineState(capabilities.wakeLock, '设备支持', '设备不支持')],
-            ['画中画', machineState(capabilities.pip, '设备支持', '设备不支持')],
-            ['通知栏控制', machineState(capabilities.mediaSession, '设备支持', '设备不支持')],
-            ['离线缓存', machineState(capabilities.serviceWorker, '缓存已接管', '缓存尚未接管')]
-        ].map(([label, value]) => `<li><span>${esc(label)}</span><strong>${esc(value)}</strong></li>`).join('');
-        trigger.focus({ preventScroll: true });
-        return await data._openModal({
-            title: '训练准备与体感',
-            icon: 'shield',
-            bodyHtml: `<div class="tw-prepare-sheet">
-                <section class="tw-prepare-overview" aria-label="当前训练">
-                    <span>当前训练</span><strong>${esc(title || '训练清单')}</strong><span>${esc(count)}</span>
-                </section>
-                <dl class="tw-prepare-metrics">${info}</dl>
-                <h3>设备与离线能力</h3><ul class="tw-prepare-checks">${checks}</ul>
-                <p class="tw-prepare-note">这里只核对已有记录。开始训练仍使用当前剂量与有效处方校验。</p>
-            </div>`,
-            actionsHtml: '<button type="button" class="md-btn md-btn-tonal" data-modal-close>返回训练</button>',
-            onMount: (modal) => {
-                modal.classList.add('tw-prepare-overlay');
-                modal.setAttribute('aria-label', '训练准备与体感');
-            }
-        });
+        const play = root.querySelector('#playBtn');
+        const start = button('开始训练', 'twp-start', () => afterClose(() => play?.click()));
+        start.disabled = !play || play.disabled || play.hidden;
+        const form = node('div', 'twp-form');
+        form.append(label, node('span', 'twp-feel', '今日体感'), chips(['轻松', '微疲劳', '有不适'], false),
+            chips(['睡眠正常', '晨僵', '轻微肿胀', '心情不错'], true),
+            node('p', 'twp-gear', '当前范围所需器械：' + (gear || '未记录')));
+        body.append(form, checks, start);
+        sheet.append(grip, head, body);
+        grip.onpointerdown = (event) => {
+            const origin = event.clientY;
+            grip.setPointerCapture(event.pointerId);
+            grip.onpointermove = (move) => { sheet.style.translate = '0 ' + Math.max(0, move.clientY - origin) + 'px'; };
+            grip.onlostpointercapture = (end) => {
+                grip.onpointermove = null;
+                sheet.style.translate = '';
+                if (end.clientY - origin > 72) close();
+            };
+        };
+        sheet.oncancel = (event) => { event.preventDefault(); close(); };
+        sheet.onclick = (event) => {
+            if (event.target !== sheet) return;
+            const box = sheet.getBoundingClientRect();
+            if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
+        };
+        doc.body.append(sheet);
+        sheet.showModal();
+        nav?.open('modal', key, dismiss);
+        x.focus({ preventScroll: true });
+        return true;
     } finally {
         opening.delete(root);
     }
