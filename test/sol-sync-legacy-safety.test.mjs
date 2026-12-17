@@ -63,7 +63,10 @@ function client(server, { mode = 's3', legacy = false, now = 900010, secure = tr
     };
     const data = {
         cfg, SCHEMA_VERSION: 3,
-        db: { schemaVersion: 3, syncMeta: {}, actions: [], history: [], health: {} },
+        db: {
+            schemaVersion: 3, syncMeta: {}, actions: [], health: {},
+            history: /** @type {Array<{id: string, updatedAt?: number, deleted?: boolean, deletedAt?: number}>} */ ([])
+        },
         normalizeDb() {}, render() {}, touchRecord() {},
         save(opts) { saves++; assert.equal(opts.sync, false); },
         async flush() { window.sync.scheduleAutoPush(); }

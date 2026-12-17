@@ -9,6 +9,7 @@ const adapters = readFileSync(new URL('../sync-adapters.js', import.meta.url), '
 const client = readFileSync(new URL('../sync.js', import.meta.url), 'utf8');
 function setup(statuses = [], mode = 'webdav') {
     const calls = [];
+    /** @type {{mode: string, solSyncSpace?: string, dav: Record<string, string>, s3: Record<string, string>}} */
     const cfg = {
         mode, solSyncSpace: 'isolated-v2',
         dav: { url: 'https://dav.invalid/home/', path: '/chosen/old.json', user: 'a', pass: '合成' },
