@@ -16,7 +16,7 @@ function node(tag, cls = '', value = '') {
     return el;
 }
 
-function icon(key) {
+function svgIcon(key) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('aria-hidden', 'true');
@@ -31,7 +31,7 @@ function button(label, cls, fn, symbol = '') {
     el.type = 'button';
     if (symbol) {
         el.setAttribute('aria-label', label);
-        el.append(icon(symbol));
+        el.append(svgIcon(symbol));
     }
     el.onclick = fn;
     return el;
@@ -181,7 +181,7 @@ export function createActionPicker(api) {
     }
     function mark(toggle, checked) {
         toggle.setAttribute('aria-pressed', String(checked));
-        toggle.lastElementChild.replaceWith(icon(checked ? 'check' : 'right'));
+        toggle.lastElementChild.replaceWith(svgIcon(checked ? 'check' : 'right'));
     }
     function option(choice) {
         const row = node('div', 'tap-option');
@@ -206,7 +206,7 @@ export function createActionPicker(api) {
         toggle.dataset.pickerToggle = choice.choiceId;
         const copy = node('span');
         copy.append(node('strong', '', choice.name), node('small', '', doseText(choice, api.describe)));
-        toggle.append(copy, icon('right'));
+        toggle.append(copy, svgIcon('right'));
         mark(toggle, selected.has(choice.choiceId));
         row.append(info, toggle);
         return row;

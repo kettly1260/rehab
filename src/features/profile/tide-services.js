@@ -28,7 +28,7 @@ export function serviceKit(host) {
         if (id) btn.id = id;
         return btn;
     };
-    function icon(key) {
+    function svgIcon(key) {
         const ns = 'http://www.w3.org/2000/svg';
         const svg = doc.createElementNS(ns, 'svg');
         const path = doc.createElementNS(ns, 'path');
@@ -48,9 +48,9 @@ export function serviceKit(host) {
     const grid = pairs => box('pfKvGrid', ...pairs.map(([key, value]) =>
         box('pfKvCell', el('span', '', key), strong(value))));
     const fold = (label, ...nodes) => el('details', 'pfFold',
-        el('summary', '', el('span', '', label), icon('down')), box('pfFoldBody', ...nodes));
+        el('summary', '', el('span', '', label), svgIcon('down')), box('pfFoldBody', ...nodes));
     function row(label, description, symbol, tone, end, id = '') {
-        const item = el(id ? 'button' : 'div', 'pfListRow', el('span', 'pfRowIcon ' + tone, icon(symbol)),
+        const item = el(id ? 'button' : 'div', 'pfListRow', el('span', 'pfRowIcon ' + tone, svgIcon(symbol)),
             box('pfRowBody', box('pfRowTitleLine', strong(label)), hint(description)), box('pfRowEnd', end));
         if (id) { item.id = id; item.type = 'button'; }
         return item;
@@ -64,7 +64,7 @@ export function serviceKit(host) {
         control.autocomplete = 'one-time-code';
         Object.assign(control.dataset, { visibilityBound: 'true', lpignore: 'true', formType: 'other' });
         control.setAttribute('data-1p-ignore', 'true');
-        const reveal = button('', icon('eye'));
+        const reveal = button('', svgIcon('eye'));
         reveal.className = 'pfSecretEye';
         reveal.setAttribute('aria-controls', id);
         reveal.setAttribute('aria-label', '短暂显示或遮蔽：' + label);
@@ -96,7 +96,7 @@ export function serviceKit(host) {
         const modal = el('dialog', 'pfServiceSheet');
         modal.id = 'pfServiceSheet';
         modal.setAttribute('aria-label', label);
-        const done = button('', icon('close'));
+        const done = button('', svgIcon('close'));
         done.className = 'pfServiceClose';
         done.setAttribute('aria-label', '关闭');
         modal.append(box('pfServiceGrip', el('span', '')), box('pfServiceHead', el('h2', '', label), done),
@@ -122,6 +122,6 @@ export function serviceKit(host) {
         nav?.open('modal', modal.id, dismiss);
         return close;
     }
-    return { el, box, button, strong, hint, note, actions, icon, tag, title, card, grid, fold, row, field, input,
+    return { el, box, button, strong, hint, note, actions, icon: svgIcon, tag, title, card, grid, fold, row, field, input,
         bindSecrets, listen, sheet, dispose: () => controller.abort() };
 }

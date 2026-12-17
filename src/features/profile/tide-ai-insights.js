@@ -44,12 +44,12 @@ export function mountAiInsights(section, { host, data, content, jump }) {
     const { el, wrap, btn, badge, kv, note, card } = paneKit({ host });
     const page = wrap('pfSectionGroup tp-provider-room');
     page.dataset.tideAiInsights = section;
-    const icon = name => providerRoomGlyph(host, name);
+    const svgIcon = name => providerRoomGlyph(host, name);
     const row = (glyph, title, subtitle, status, click) => {
         const entry = click ? btn('', click) : el('div');
         entry.className = 'pfListRow';
-        entry.append(wrap('pfRowIcon', icon(glyph)), wrap('pfRowBody', el('strong', '', title), el('small', '', subtitle)),
-            wrap('pfRowEnd', status && badge(status), click && icon('right')));
+        entry.append(wrap('pfRowIcon', svgIcon(glyph)), wrap('pfRowBody', el('strong', '', title), el('small', '', subtitle)),
+            wrap('pfRowEnd', status && badge(status), click && svgIcon('right')));
         return entry;
     };
     const render = () => {

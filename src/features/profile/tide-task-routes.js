@@ -31,7 +31,7 @@ export function mountTaskRoutes({ host, content, jump }) {
         right: 'm9 5 7 7-7 7', down: 'M5 9l7 7 7-7', close: 'M5 5l14 14M5 19 19 5',
         check: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8.5 12.2l2.3 2.3 4.7-4.8'
     };
-    function icon(name) {
+    function svgIcon(name) {
         const ns = 'http://www.w3.org/2000/svg';
         const svg = doc.createElementNS(ns, 'svg');
         svg.setAttribute('viewBox', '0 0 24 24');
@@ -47,7 +47,7 @@ export function mountTaskRoutes({ host, content, jump }) {
         div('pfCardHead', div('pfCardTitle', div('pfRowTitleLine', strong(title)), hint(sub))), ...body);
     const tag = (text, tone = '') => node('span', 'pfTagBadge ' + tone, text);
     const fold = (title, ...nodes) => node('details', 'pfFold',
-        node('summary', '', node('span', '', title), icon('down')), div('pfFoldBody', ...nodes));
+        node('summary', '', node('span', '', title), svgIcon('down')), div('pfFoldBody', ...nodes));
     const field = (name, input) => node('label', 'tideField', node('span', '', name), input);
     /** @param {any} [change] */
     function select(choices, value, change = null) {
@@ -70,9 +70,9 @@ export function mountTaskRoutes({ host, content, jump }) {
     }
     function row(title, badges, sub, iconId, tone, status, press, id = '') {
         const b = btn('', press, 'pfListRow', id);
-        b.append(node('span', 'pfRowIcon ' + tone, icon(iconId)),
+        b.append(node('span', 'pfRowIcon ' + tone, svgIcon(iconId)),
             div('pfRowBody', div('pfRowTitleLine', strong(title), ...badges), node('small', '', sub)),
-            div('pfRowEnd', node('span', 'pfStatusText', status), icon('right')));
+            div('pfRowEnd', node('span', 'pfStatusText', status), svgIcon('right')));
         return b;
     }
 
@@ -97,7 +97,7 @@ export function mountTaskRoutes({ host, content, jump }) {
             return true;
         };
         const close = () => nav ? nav.requestClose('modal', id) : dismiss();
-        const done = btn(icon('close'), close, 'pfTaskClose');
+        const done = btn(svgIcon('close'), close, 'pfTaskClose');
         done.setAttribute('aria-label', '关闭');
         pop.append(div('pfTaskGrip', node('span', '')), div('pfTaskHead', label, done), body);
         pop.oncancel = event => { event.preventDefault(); close(); };

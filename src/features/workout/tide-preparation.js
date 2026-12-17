@@ -26,7 +26,7 @@ export async function openWorkoutPreparation({ view, trigger, current, getRows }
             el.onclick = click;
             return el;
         };
-        const icon = (name) => preparationIcon(doc, name);
+        const svgIcon = (name) => preparationIcon(doc, name);
         const { pain: initialPain, gear, statuses, voice } = preparationFacts(view, getRows);
 
         const sheet = node('dialog', 'tide-workout-preparation');
@@ -51,7 +51,7 @@ export async function openWorkoutPreparation({ view, trigger, current, getRows }
         };
         const x = button('', 'twp-close', close);
         x.setAttribute('aria-label', '关闭');
-        x.append(icon('close'));
+        x.append(svgIcon('close'));
         head.append(title, x);
 
         const body = node('div', 'twp-content');
@@ -92,9 +92,9 @@ export async function openWorkoutPreparation({ view, trigger, current, getRows }
             const row = voiceRow ? button('', 'twp-row', () => afterClose(() => voice.openSettings())) : node('div', 'twp-row');
             const text = node('div');
             text.append(node('strong', '', name), node('small', '', copy));
-            row.append(icon(glyph), text);
-            if (voiceRow) row.append(icon('right'));
-            else if (copy === '设备支持' || copy === '缓存已接管') row.append(icon('check'));
+            row.append(svgIcon(glyph), text);
+            if (voiceRow) row.append(svgIcon('right'));
+            else if (copy === '设备支持' || copy === '缓存已接管') row.append(svgIcon('check'));
             li.append(row);
             checks.append(li);
         }

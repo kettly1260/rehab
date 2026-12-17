@@ -108,3 +108,4 @@ bookmarks
 delete_forever
 delete_sweep
 egg_alt
+science

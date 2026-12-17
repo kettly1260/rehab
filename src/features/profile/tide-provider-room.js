@@ -29,7 +29,7 @@ export function providerRoomGlyph(host, name) {
 
 export function mountProviderRoom({ host, content }) {
     const { el, wrap, btn, badge, note, card, input, select } = paneKit({ host });
-    const icon = name => providerRoomGlyph(host, name);
+    const svgIcon = name => providerRoomGlyph(host, name);
     const page = wrap('pfSectionGroup tp-provider-room');
     page.setAttribute('data-tide-provider-room', '');
     const ai = () => host.ai;
@@ -45,9 +45,9 @@ export function mountProviderRoom({ host, content }) {
     const row = (glyph, title, mark, subtitle, status, tone, click) => {
         const rowButton = btn('', click);
         rowButton.className = 'pfListRow';
-        rowButton.append(wrap('pfRowIcon ' + tone, icon(glyph)), wrap('pfRowBody',
+        rowButton.append(wrap('pfRowIcon ' + tone, svgIcon(glyph)), wrap('pfRowBody',
             wrap('pfRowTitleLine', el('strong', '', title), mark), el('small', '', subtitle)),
-        wrap('pfRowEnd', status && el('span', 'pfStatusText', status), icon('right')));
+        wrap('pfRowEnd', status && el('span', 'pfStatusText', status), svgIcon('right')));
         return rowButton;
     };
     let tab = 'providers', archived = false, query = '', provider = 'all', capability = 'all', count = 24;
@@ -168,7 +168,7 @@ export function mountProviderRoom({ host, content }) {
         source.addEventListener('change', filter);
         cap.addEventListener('change', filter);
         area.replaceChildren(card('模型发现与缓存管理', '同名模型按供应商隔离，显示能力与收藏。', [
-            wrap('tideForm', wrap('tpr-search', icon('search'), search), wrap('pfGrid2', source, cap), wrap('tideActions', refresh, manual))
+            wrap('tideForm', wrap('tpr-search', svgIcon('search'), search), wrap('pfGrid2', source, cap), wrap('tideActions', refresh, manual))
         ]), results);
         update();
     };

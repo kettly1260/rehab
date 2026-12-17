@@ -7,7 +7,7 @@ export function mountSearchRoom({ host, content }) {
     const manager = host.searchSettings;
     const room = wrap('pfSectionGroup tp-provider-room');
     room.dataset.tideSearchRoom = '';
-    const icon = name => providerRoomGlyph(host, name);
+    const svgIcon = name => providerRoomGlyph(host, name);
     const types = { tavily: 'Tavily', brave: 'Brave Search', searxng: 'SearXNG', exa: 'Exa',
         jina: 'Jina', serper: 'Serper', duckduckgo: 'DuckDuckGo' };
     let loaded = false;
@@ -21,10 +21,10 @@ export function mountSearchRoom({ host, content }) {
             const line = btn('', e => manager.openRoomEditor(provider, e.currentTarget));
             line.className = 'pfListRow';
             line.id = 'pfSearchProv_' + provider.id;
-            line.append(wrap('pfRowIcon' + (provider.enabled && !provider.archived ? ' ok' : ''), icon('globe')),
+            line.append(wrap('pfRowIcon' + (provider.enabled && !provider.archived ? ' ok' : ''), svgIcon('globe')),
                 wrap('pfRowBody', wrap('pfRowTitleLine', el('strong', '', name), badge(types[provider.type] || provider.type)),
                     el('small', '', provider.archived ? '已归档' : provider.enabled ? '已启用' : '已停用')),
-                wrap('pfRowEnd', icon('right')));
+                wrap('pfRowEnd', svgIcon('right')));
             const item = wrap('tpr-search-provider', line);
             if (!provider.archived) {
                 const update = btn('', async e => {
