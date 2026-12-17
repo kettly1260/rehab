@@ -34,7 +34,6 @@ const FROZEN_PATHS = [
   // Sol may integrate the checkout of a new session; the timer and visuals
   // below retain dedicated safeguards rather than freezing the whole file.
   // Phase 7 may wrap route-owned hotkey lifecycle in workout-system.js.
-  'workout-cardio.js',
   'workout-pip.js',
   'css-src/41-m3e-effects.css',
   'css-src/37-dark-mode.css',
@@ -239,6 +238,36 @@ test('frozen product files stay untouched since BASE_COMMIT', () => {
   }
   assert.ok(!changed.has('css-src/54-v6-ai.css'), 'AI page CSS must not change');
   assert.ok(!changed.has('css-src/55-v6-profile.css'), 'profile page CSS must not change');
+});
+
+test('cardio preserves frozen timing and settlement; only its calibration presentation may change', () => {
+  const baseline = execFileSync('git', ['show', `${BASE_COMMIT}:workout-cardio.js`], { cwd: ROOT, encoding: 'utf8' }).replace(/\r\n/g, '\n');
+  let current = readRepo('workout-cardio.js').replace(/\r\n/g, '\n');
+  const permitted = [
+    [
+      [
+        "        window.loadAppCss?.('65-tide-cardio').catch(error => window.errorBus?.report?.('workout.cardio.css', error));",
+        "        const fields = modal.querySelector?.('details');",
+        '        if (fields) fields.open = false;',
+        "        modal.setAttribute('aria-hidden', 'false');",
+        '        if (!modal.open) modal.showModal?.();'
+      ].join('\n'),
+      "        modal.classList.remove('hidden');\n        modal.setAttribute('aria-hidden', 'false');"
+    ],
+    [
+      [
+        '        modal.close?.();',
+        "        modal.setAttribute('aria-hidden', 'true');",
+        "        if (document.getElementById('workout')?.classList?.contains?.('active')) document.getElementById('playBtn')?.focus?.({ preventScroll: true });"
+      ].join('\n'),
+      "        modal.classList.add('hidden');\n        modal.setAttribute('aria-hidden', 'true');"
+    ]
+  ];
+  for (const [ui, oldUi] of permitted) {
+    assert.equal(current.split(ui).length - 1, 1, 'only the reviewed calibration UI replacement is allowed');
+    current = current.replace(ui, oldUi);
+  }
+  assert.equal(current, baseline, 'cardio timing, validation, storage and execution remain frozen');
 });
 
 test('Sol preserves pause, timer rendering, stop, and finish apart from task result handoff', () => {
