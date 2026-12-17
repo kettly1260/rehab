@@ -33,6 +33,7 @@ function template() {
                 ${action('resume', '继续训练', 'history')}
                 <header class="tw-section-head"><h2 data-tw-text="queueTitle">训练清单</h2><small hidden>保存门槛 ≥ 20 秒</small><button type="button" data-tw="add" data-v7-workout-editor-toggle>${icon('add')}<span>添加</span></button>${action('manage', '管理', 'expand_more')}</header>
                 ${slot('queue')}
+                <p class="tw-empty" data-tw-text="freeEmpty" role="status" hidden></p>
                 <div class="tw-form-storage" hidden></div>
                 <div class="tw-config"></div>
             </section>
@@ -252,18 +253,26 @@ export function renderHub(view, state, model, kindOf) {
     const cardio = state.mode === 'cardio';
     const logging = state.mode === 'strengthLog';
     const mode = cardio ? 'cardio' : view.mode;
+    const category = !cardio && !logging && mode !== 'all' ? labels[mode] : '';
     const rows = activeRows(model, mode, kindOf);
     const pending = rows.filter((item) => !plan || !['done', 'skipped'].includes(item.status));
     const done = plan ? rows.filter((item) => ['done', 'skipped'].includes(item.status)) : [];
+    const sourceTitle = plan ? model.selectedPlanTitle : '自由训练';
     const title = cardio ? '低冲击有氧训练'
-        : logging ? '补录力量训练' : plan ? model.selectedPlanTitle : '自由训练';
+        : logging ? '补录力量训练' : category ? `${sourceTitle} · ${category}` : sourceTitle;
     view.text('title', title);
+    const secondary = by('.tw-actions button[data-tw]');
+    if (secondary) {
+        secondary.dataset.tw = mode === 'strength' ? 'log' : mode === 'recovery' ? 'rx' : 'prepare';
+        write(secondary.querySelector('.material-symbols-rounded'), mode === 'strength' ? 'edit_note' : mode === 'recovery' ? 'health_and_safety' : 'checklist');
+        write(secondary.querySelector('span:last-child'), mode === 'strength' ? '补录力量' : mode === 'recovery' ? '查看处方' : '训练准备');
+    }
     by('.tw-queue .tw-section-head small').hidden = !cardio;
     if (cardio) renderCardio(view);
     else {
         const minutes = (plan ? model.planMetrics : model.freeMetrics)?.minutes || 0;
         view.text('duration', minutes ? `预计 ${minutes} 分钟` : '时长待定');
-        view.text('queueTitle', logging ? '力量训练补录' : `待完成 · ${pending.length} 项`);
+        view.text('queueTitle', logging ? '力量训练补录' : `${category}待完成 · ${pending.length} 项`);
         write(by('[data-tw="progress"] span'), plan ? `待完成 ${pending.length} / ${rows.length} 项` : `${pending.length} 项`);
         const rx = by('[data-tw="rx"]');
         rx.hidden = !plan && !host.data?.db?.health?.rehabWeekly?.length;
@@ -285,8 +294,11 @@ export function renderHub(view, state, model, kindOf) {
             ? `data-tw-task="${esc(item.id)}"` : '',
         suffix: '开始 ' + item.name
     });
+    const emptyPlanText = category
+        ? (done.length ? `${category}没有待完成动作，已处理的动作见下方。` : `当前计划没有${category}动作。可切回「全部」查看其他动作。`)
+        : '暂无待完成动作';
     fill(view.slot('queue'), !plan ? ''
-        : (pending.map(render).join('') || '<p class="tw-empty">暂无待完成动作</p>')
+        : (pending.map(render).join('') || `<p class="tw-empty">${esc(emptyPlanText)}</p>`)
         + (done.length ? `<details class="tw-done"><summary>已完成 / 跳过 · ${done.length} 项</summary>${done.map(render).join('')}</details>` : ''));
     by('[data-tw="manage"]').hidden = cardio || logging;
     by('.tw-queue [data-tw="add"]').hidden = cardio || logging || Boolean(plan);
@@ -308,9 +320,15 @@ export function renderHub(view, state, model, kindOf) {
             for (const card of cards) card.hidden = !scope.selected.has(card.dataset.itemId);
         }
     }
+    const emptyFree = by('[data-tw-text="freeEmpty"]');
+    emptyFree.hidden = Boolean(!category || plan || pending.length);
+    if (!emptyFree.hidden) {
+        view.text('freeEmpty', `自由清单里还没有${category}动作。可添加动作，或切回「全部」。`);
+        old.list.hidden = true;
+    }
     renderLibrary(view, kindOf);
     renderHistory(view);
-    return { plan, next: pending[0], count: pending.length, cardio, logging, scopeReady };
+    return { plan, next: pending[0], count: pending.length, cardio, logging, scopeReady, category };
 }
 
 export function renderLive(view, state, stepLabel) {

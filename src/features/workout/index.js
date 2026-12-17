@@ -156,13 +156,13 @@ function configureStart(view, state, info) {
     button.disabled = false;
     let title = state.status === 'paused' ? '继续训练' : '暂停训练';
     if (!view.active) {
-        title = info?.cardio ? '开始有氧' : '开始训练';
+        title = info?.cardio ? '开始有氧' : info?.category ? `开始${info.category}训练` : '开始训练';
         if (state.status === 'resume') {
             title = '继续上次训练';
             button.dataset.twResume = 'true';
         } else if (info?.plan) {
             if (info.next) {
-                if (view.mode !== 'all') title = '开始当前项';
+                if (info.category) title = `开始${info.category}动作`;
                 button.dataset.v7PlanId = info.plan.id;
                 button.dataset.v7PlanTaskId = info.next.id;
             } else {
@@ -274,7 +274,10 @@ function handleClick(event, view, workout, paint) {
     }
 
     if (twMode) {
-        if (view.active) return;
+        if (view.active) {
+            if (twMode !== view.mode) host.toast?.show?.('当前训练仍在进行，结束后可切换训练类型。', 'info');
+            return;
+        }
         view.mode = twMode;
         setIntent(view);
         workout?.setMode?.(twMode === 'cardio' ? 'cardio' : 'strength');

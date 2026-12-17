@@ -173,6 +173,24 @@ test('resolveIdleModel selects Today Plan over stale free queue and ignores tran
     assert.equal(freeModel.freeActions[0].name, '杠铃深蹲');
 });
 
+test('Workout category estimate uses only matching plan actions without removing other tasks', () => {
+    const plan = {
+        id: 'mixed-plan', date: '2026-12-05',
+        items: [
+            { id: 'strength-task', nature: 'strength', spec: { sets: 2, reps: 1, work: 30 } },
+            { id: 'recovery-task', nature: 'recovery', spec: { sets: 2, reps: 1, work: 60 } }
+        ]
+    };
+    const { sandbox } = createWorkoutCoreSandbox({ todayPlans: [plan] });
+    for (const [filter, minutes] of [['all', 3], ['strength', 1], ['recovery', 2], ['stretch', 0]]) {
+        const model = sandbox.workout.resolveIdleModel(sandbox.window, {
+            mode: 'strength', filter, actionKind: item => item.nature
+        });
+        assert.equal(model.planItems.length, 2);
+        assert.equal(model.planMetrics.minutes, minutes);
+    }
+});
+
 test('formatPlanTaskSpec renders seconds for timed hold tasks instead of 1 rep', () => {
     const { sandbox } = createWorkoutCoreSandbox();
     const holdText = sandbox.workout.formatPlanTaskSpec({

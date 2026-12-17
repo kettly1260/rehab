@@ -110,6 +110,23 @@ for (const [width, height] of dims) {
             assert.equal(dialRequests(requests).length, 0);
             assert.equal(await page.evaluate(() => window.__clockObservers), 0);
             await page.waitForFunction(() => window.data._storageMode === 'idb');
+            const cards = workout.locator('#currentActionList .tw-draft-entry:visible strong');
+            const heading = workout.locator('[data-tw-text="title"]');
+            const empty = workout.locator('[data-tw-text="freeEmpty"]');
+            for (const [mode, label] of [['strength', '力量'], ['recovery', '康复']]) {
+                const tab = workout.locator(`[data-tw-mode="${mode}"]`);
+                await tab.tap();
+                assert.equal(await tab.getAttribute('aria-pressed'), 'true');
+                assert.equal(await heading.innerText(), '自由训练 · ' + label);
+                assert.equal(await empty.isVisible(), true);
+                assert.match(await empty.innerText(), new RegExp('还没有' + label + '动作'));
+                assert.equal(await workout.locator('.tw-actions button[data-tw] span:last-child').innerText(),
+                    mode === 'strength' ? '补录力量' : '查看处方');
+                assert.equal(await cards.count(), 0);
+            }
+            await workout.locator('[data-tw-mode="all"]').tap();
+            assert.equal(await empty.isVisible(), false);
+            assert.equal(await heading.innerText(), '自由训练');
             // Seed synthetic data only; every step that affects the live session is a visible tap.
             await page.evaluate(() => {
                 const ms = Date.now();
@@ -122,7 +139,6 @@ for (const [width, height] of dims) {
                 ].map((x) => ({ ...x, phase: 'main', sets: 1, reps: 1, repRest: 0, actionRest: 0, groupRest: 0, deleted: false, updatedAt: ms }));
                 window.data.save();
             });
-            const cards = workout.locator('#currentActionList .tw-draft-entry:visible strong');
             await page.waitForFunction(() => document.querySelectorAll('#workout .tw-draft-entry[data-item-id]').length === 3);
             assert.match(await workout.locator('[data-tw-text="queueTitle"]').innerText(), /3 项/);
             await page.waitForFunction(() => window.__workoutWaveStrokes >= 200);
@@ -163,8 +179,13 @@ for (const [width, height] of dims) {
                 assert.equal(visual[name], true, name);
             }
             await shot(page, width + 'x' + height + '-hub');
+            await workout.locator('[data-tw-mode="strength"]').tap();
+            assert.deepEqual(await cards.allTextContents(), ['测试动作甲']);
+            assert.equal(await workout.locator('#playBtn').getAttribute('aria-label'), '开始力量训练');
             await workout.locator('[data-tw-mode="recovery"]').tap();
             assert.deepEqual(await cards.allTextContents(), ['康复测试动作乙']);
+            assert.equal(await workout.locator('#playBtn').getAttribute('aria-label'), '开始康复训练');
+            assert.equal(await empty.isVisible(), false);
             assert.equal(await page.evaluate(() => window.workoutEngine?.supportsCanonicalIntent === true), true);
             const expectedNames = ['康复测试动作乙'];
             const expectedWork = [7];

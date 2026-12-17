@@ -220,7 +220,8 @@ Object.assign(workout, {
         const progressPct = totalCount > 0 ? Math.max(0, Math.min(100, Math.round((doneCount / totalCount) * 100))) : 0;
         const filter = options.filter;
         const kindFn = host?.workoutEngine?.actionKind || options.actionKind || host?.actionKind || (() => 'strength');
-        const shownFreeActions = mode === 'strength' && ['strength', 'recovery', 'stretch'].includes(filter)
+        const scoped = mode === 'strength' && ['strength', 'recovery', 'stretch'].includes(filter);
+        const shownFreeActions = scoped
             ? freeActions.filter((a) => !a.deletedAt && kindFn(a) === filter)
             : freeActions;
         const estimateMetrics = (list = [], isPlanTask = false) => {
@@ -265,7 +266,7 @@ Object.assign(workout, {
             doneCount,
             totalCount,
             progressPct,
-            planMetrics: estimateMetrics(planItems, true),
+            planMetrics: estimateMetrics(scoped ? planItems.filter((item) => kindFn(item) === filter) : planItems, true),
             freeActions,
             shownFreeActions,
             freeMetrics: estimateMetrics(shownFreeActions, false),
