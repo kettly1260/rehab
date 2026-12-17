@@ -189,33 +189,15 @@
             document.addEventListener('pointerdown', (event) => {
                 const target = event.target;
                 if (!(target instanceof Element)) return;
-                if (target.closest('[data-health-view="training"], [data-route-view="training"], [data-health-entry="training"]')) {
+                if (target.closest('[data-rc-view="training"], [data-health-view="training"], [data-route-view="training"], [data-health-entry="training"]')) {
                     request('pointerdown');
                 }
             }, true);
             document.addEventListener('focusin', (event) => {
                 const target = event.target;
                 if (!(target instanceof Element)) return;
-                if (target.closest('[data-health-view="training"]')) request('focus');
+                if (target.closest('[data-rc-view="training"], [data-health-view="training"]')) request('focus');
             }, true);
-            document.addEventListener('pointerdown', (event) => {
-                const deck = document.getElementById('healthSwipeDeck');
-                if (!deck || !(event.target instanceof Element) || !deck.contains(event.target)) return;
-                this._healthSwipeIntent = { x: event.clientX, y: event.clientY, active: true };
-            }, true);
-            document.addEventListener('pointermove', (event) => {
-                const intent = this._healthSwipeIntent;
-                if (!intent?.active) return;
-                const dx = Math.abs(event.clientX - intent.x);
-                const dy = Math.abs(event.clientY - intent.y);
-                if (dx >= 8 && dx > dy) {
-                    intent.active = false;
-                    request('swipe-start');
-                }
-            }, true);
-            const clearIntent = () => { this._healthSwipeIntent = null; };
-            document.addEventListener('pointerup', clearIntent, true);
-            document.addEventListener('pointercancel', clearIntent, true);
         },
 
         toggleCollapse(id) {

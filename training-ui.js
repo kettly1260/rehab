@@ -1224,6 +1224,7 @@
     }
 
     window.trainingUi = {
+        formatDoseSummary,
         openActionPicker,
         openDoseEditor,
         openLibraryExerciseEditor,

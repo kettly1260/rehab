@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 
 function readRootFile(file) {
     return readFileSync(path.join(process.cwd(), file), 'utf8');
@@ -24,13 +25,45 @@ test('42 health profile CSS is lazy for profile and records training only', () =
     assert.match(html, /page === 'records' && view === 'training'\) deps\.add\('42-health-profile'\)/);
 });
 
-test('records training triggers health profile CSS without blocking records entry', () => {
-    const state = readRootFile('data-ui-state.js');
+test('records cold overview skips health profile CSS and training renders while it loads', async () => {
+    const html = readRootFile('index.html');
+    const requests = [];
+    const rendered = [];
+    const cssGate = { finish: () => undefined };
+    const pendingCss = new Promise(resolve => {
+        cssGate.finish = () => { resolve(undefined); return undefined; };
+    });
+    const loadCss = name => {
+        requests.push(name);
+        return pendingCss;
+    };
+    const window = { loadAppCss: loadCss, __rehabHealthCssIntentBound: true };
+    const data = {
+        healthView: 'overview',
+        renderRecordsPage() { rendered.push(this.healthView); }
+    };
+    runInNewContext(readRootFile('data-ui-state.js'), { window }, { filename: 'data-ui-state.js' });
+    Object.assign(data, window.dataUiState);
+    const ensureCss = runInNewContext([
+        extractBlock(html, 'const CSS_DEPS = {', 'const _loaded'),
+        extractBlock(html, 'function cssDepsForView(', 'function loadScript('),
+        'ensureCss'
+    ].join('\n'), { data, loadCss }, { filename: 'index.html#ensureCss' });
 
-    assert.match(state, /ensureHealthViewCss\(view\)/);
-    assert.match(state, /window\.loadAppCss\?\.\('42-health-profile'\)/);
-    assert.match(state, /this\.ensureHealthViewCss\(view\)/);
-    assert.match(state, /this\.ensureHealthViewCss\(nextView\)/);
+    try {
+        const coldEntry = ensureCss('records');
+        assert.deepEqual(requests, [], 'cold overview does not request health profile CSS');
+        await coldEntry;
+        data.syncRecordsRouteDom();
+        data.scrollToHealthView('diet');
+        assert.deepEqual(requests, [], 'diet navigation does not request it either');
+
+        data.scrollToHealthView('training');
+        assert.deepEqual(requests, ['42-health-profile']);
+        assert.deepEqual(rendered, ['overview', 'diet', 'training'], 'training renders before CSS settles');
+    } finally {
+        cssGate.finish();
+    }
 });
 
 test('lazy CSS failures are reported without rejecting page dependency loading', () => {

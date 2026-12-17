@@ -178,9 +178,27 @@
             const top = this.top();
             const workoutGuard = window.workoutSystem || window.workout;
             if (workoutGuard?.isPlaying) {
-                workoutGuard.handleBackGuard?.();
-                writeNav('pushState', meta(top));
-                return;
+                // Only the live set-review overlay can return to its verified
+                // immediate Workout owner without treating Back as an exit.
+                const state = event?.state;
+                const previous = this.stack[this.stack.length - 2];
+                const review = top?.type === 'modal' && top.id === 'setReviewModal'
+                    ? document.getElementById('setReviewModal') : null;
+                const dismissingReview = event?.isTrusted === true && review?.getAttribute('aria-hidden') === 'false'
+                    && !review.classList.contains('hidden') && window.workout?._reviewCtx
+                    && document.getElementById('workout')?.classList.contains('active') && location.hash === '#/workout'
+                    && previous?.type === 'tab' && previous.id === 'workout'
+                    && state?.rehabNav === true && state.mode === this.mode && state.navIndex === this.stack.length - 2
+                    && state.type === previous.type && state.id === previous.id;
+                if (!dismissingReview) {
+                    workoutGuard.handleBackGuard?.();
+                    writeNav('pushState', meta(top));
+                    // The traversal already changed the hash. Keep a blocked
+                    // Workout exit from being replayed by the app hash listener.
+                    if (event?.isTrusted === true && top?.type === 'tab' && top.id === 'workout'
+                        && document.getElementById('workout')?.classList.contains('active')) syncUrl();
+                    return;
+                }
             }
             if (!top || top === ROOT || (top.type === 'tab' && top.id === 'today' && this.stack.length <= 1)) {
                 if (this.mode === 'pwa' || isStandaloneDisplay()) {

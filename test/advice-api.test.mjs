@@ -120,6 +120,7 @@ const LEGACY_ADVICE_ATTACH_KEYS = [
     'renderAdviceTopChromeInner',
     'renderAdviceVirtualShell',
     'renderAdviceVirtualSkeleton',
+    'renderContextEvidence',
     'renderTemplateManagerContent',
     'requestAdviceWakeLock',
     'requestAiAdvice',

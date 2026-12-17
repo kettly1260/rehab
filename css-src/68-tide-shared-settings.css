@@ -1,0 +1,66 @@
+/* --- Tide Shared Settings --- */
+[data-tide-shell] :is(#themeSheet, #voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) .md-modal-card {
+    --md-sys-on-surface: var(--tide-ink);
+    --md-sys-on-surface-variant: var(--tide-dim);
+    --md-sys-outline-variant: var(--tide-line);
+    --md-sys-primary: var(--tide-accent);
+    --md-sys-on-primary: var(--tide-cta-ink);
+    --md-sys-primary-container: var(--tide-nav-active);
+    --md-sys-on-primary-container: var(--tide-nav-active-ink);
+    --md-sys-secondary-container: var(--tide-inlay);
+    --md-sys-on-secondary-container: var(--tide-ink);
+    --md-sys-surface-container-lowest: var(--tide-surface);
+    --md-sys-surface-container-low: var(--tide-inlay);
+    --md-sys-surface-container-high: var(--tide-inlay);
+    --v7-primary-soft: var(--tide-nav-active);
+    --v7-primary-strong: var(--tide-nav-active-ink);
+    --v7-surface: var(--tide-light);
+    --v7-text: var(--tide-ink);
+    --v7-border-strong: var(--tide-line);
+    --v7-focus: var(--tide-focus);
+    background: var(--tide-surface);
+    color: var(--tide-ink);
+    accent-color: var(--tide-accent);
+    border-color: var(--tide-line);
+    border-start-start-radius: 24px;
+    border-start-end-radius: 24px;
+    box-shadow: var(--tide-shadow);
+    overflow-wrap: anywhere;
+}
+[data-tide-shell] :is(#themeSheet, #voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) .md-modal-head { color: var(--tide-ink); }
+[data-tide-shell] :is(#themeSheet, #voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) :is(button, input:not([type="radio"], [type="checkbox"]), select) { min-block-size: 44px; }
+[data-tide-shell] :is(#themeSheet, #voiceSettingsSheet, #voiceImportDialog, .md-modal:has(.ai-usage-grid)) :is(.icon-btn, .md-icon-btn) { min-inline-size: 44px; }
+
+#themeSheet .theme-preview-box {
+    margin: 8px 16px 4px;
+    padding: 12px;
+    background: var(--tide-inlay);
+    border: 1px solid var(--tide-line);
+    border-radius: 16px;
+}
+#themeSheet .theme-preview-box p { margin: 0 0 8px; color: var(--tide-dim); }
+#themeSheet :is(.theme-swatch, .theme-monet, .color-picker) { width: 44px; height: 44px; }
+#themeSheet .theme-mode-btn[aria-pressed="true"],
+#voiceSettingsSheet .voice-priority-option:has(input:checked) {
+    background: var(--tide-nav-active);
+    color: var(--tide-nav-active-ink);
+    border-color: var(--tide-line);
+    box-shadow: none;
+}
+#voiceSettingsSheet :is(.voice-priority-option, .voice-cache-toggle) { min-block-size: 44px; }
+#voiceSettingsSheet :is(.voice-mode-card, .voice-editor, .voice-engine-item) {
+    background: var(--tide-inlay);
+    border-color: var(--tide-line);
+}
+#voiceSettingsSheet .voice-engine-actions { flex-wrap: wrap; }
+:is(#voiceSettingsSheet, #voiceImportDialog) .voice-status[data-type="warn"] { color: var(--tide-warning); }
+#voiceImportDialog textarea { font-size: 1rem; }
+[data-tide-shell] .ai-usage-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    font-variant-numeric: tabular-nums;
+}
+[data-tide-shell] .ai-usage-period:first-child {
+    background: var(--tide-inlay);
+    border-color: var(--tide-line);
+}
+[data-tide-shell] .ai-usage-period-label { font-size: .8125rem; }

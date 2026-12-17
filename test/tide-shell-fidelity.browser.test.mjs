@@ -397,3 +397,115 @@ test('Tide shell matches the frozen Sage chrome and preserves production navigat
         await new Promise((resolve) => http.server.close(() => resolve(undefined)));
     }
 });
+
+test('Profile deep links fill the Tide dock with the same five navigation buttons', { timeout: 90000 }, async () => {
+    const http = await serve();
+    const { browser } = await launchAuditBrowser(loadPlaywright().chromium);
+    const pages = ['today', 'workout', 'records', 'ai-coach', 'profile'];
+    const near = (observed, expected, detail) => assert.ok(Math.abs(observed - expected) < 1.2,
+        detail + ': ' + observed + ' vs ' + expected);
+    try {
+        for (const [width, height] of sizes) {
+            const context = await browser.newContext({
+                viewport: { width, height }, hasTouch: true, isMobile: true, serviceWorkers: 'block', colorScheme: 'light'
+            });
+            try {
+                await context.route('**/*', (route) => route.request().url().startsWith(http.origin + '/') ? route.continue() : route.abort());
+                const page = await context.newPage();
+                const errors = /** @type {string[]} */ ([]);
+                page.on('pageerror', (error) => errors.push(error.message));
+                await observeFirstPaint(page, width);
+                await page.goto(http.origin + '/index.html#/profile', { waitUntil: 'domcontentloaded' });
+                await waitForRoute(page, 'profile');
+                await waitForStableChrome(page);
+                assert.equal(new URL(page.url()).hash, '#/profile');
+                const paint = await page.evaluate(() => (/** @type {ShellTestWindow} */ (window)).__tideFirstPaint?.stop());
+                assert.ok(paint?.samples > 0);
+                assert.equal(paint.maxOverflow, 0);
+
+                const nav = page.locator('#appShell .md-nav-rail');
+                const fab = page.locator('#quickRecordFab');
+                const tab = (route) => nav.locator('[data-v7-page="' + route + '"]');
+                assert.equal(await page.locator('.md-nav-rail').count(), 1);
+                assert.deepEqual(await nav.getByRole('button').evaluateAll((nodes) =>
+                    nodes.map((node) => node.getAttribute('data-v7-page'))), pages);
+                assert.deepEqual(await nav.locator('small').allTextContents(), ['今日', '训练', '记录', 'AI 教练', '我的']);
+                assert.equal(await fab.count(), 1);
+                assert.equal(await nav.locator('.v7-bottom-nav__indicator').count(), 1);
+
+                const geometry = async (route, { safe = 0, bottom = 14 } = {}) => {
+                    await waitForRoute(page, route);
+                    await page.waitForFunction((name) => document.documentElement.dataset.activePage === name, route);
+                    const noFab = route === 'profile' || route === 'ai-coach';
+                    await fab.waitFor({ state: noFab ? 'hidden' : 'visible', timeout: 5000 });
+                    await waitForStableChrome(page);
+                    const { nav: dock, fab: button, lens, scrollWidth, viewportWidth } = await capture(page, false);
+                    assert.ok(dock && button && lens);
+                    assert.equal(scrollWidth, viewportWidth);
+                    assert.equal(await fab.isVisible(), !noFab, route + ' FAB visibility');
+                    assert.equal(await nav.locator('[aria-current="page"]').count(), 1);
+                    assert.equal(await tab(route).getAttribute('aria-current'), 'page');
+                    const selected = await tab(route).boundingBox();
+                    assert.ok(selected);
+                    near(lens.x + lens.width / 2, selected.x + selected.width / 2, route + ' active lens');
+                    const hitTargets = await nav.getByRole('button').evaluateAll((nodes, minHeight) => nodes.map((node) => {
+                        const r = node.getBoundingClientRect();
+                        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                        return r.width >= 44 && r.height >= minHeight && hit?.closest('.nav-item') === node;
+                    }), width <= 860 ? 44 : 39);
+                    assert.deepEqual(hitTargets, [true, true, true, true, true]);
+
+                    if (width <= 860) {
+                        const slot = Math.min(550, width - 28 - 2 * safe);
+                        near(dock.x, (width - slot) / 2, route + ' left safe margin');
+                        near(height - dock.bottom, bottom, route + ' bottom safe clearance');
+                        if (noFab) {
+                            near(dock.width, slot, route + ' continuous width');
+                            near(width - dock.right, dock.x, route + ' balanced margins');
+                        } else {
+                            near(dock.width, slot - 68, route + ' reserved FAB width');
+                            near(button.width, 58, route + ' FAB size');
+                            near(button.x - dock.right, 10, route + ' FAB gap');
+                            near(width - button.right, dock.x, route + ' balanced split margins');
+                        }
+                    } else {
+                        near(dock.width, 474, route + ' desktop dock width');
+                        near(width - dock.right, dock.x, route + ' centered desktop dock');
+                        assert.ok(dock.y >= 0 && dock.bottom < 80, 'desktop chrome must stay in the header');
+                    }
+                };
+
+                await geometry('profile');
+                if (width === 390) {
+                    // Stress the production safe-area variables without claiming a simulated device notch.
+                    await page.evaluate(() => {
+                        document.documentElement.style.setProperty('--tide-inline-safe', '19px');
+                        document.documentElement.style.setProperty('--tide-dock-offset', '37px');
+                    });
+                    await geometry('profile', { safe: 19, bottom: 37 });
+                    await page.evaluate(() => {
+                        document.documentElement.style.removeProperty('--tide-inline-safe');
+                        document.documentElement.style.removeProperty('--tide-dock-offset');
+                    });
+                }
+
+                await tab('profile').focus();
+                await page.keyboard.press('ArrowRight');
+                assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-v7-page')), 'today');
+                assert.equal(await tab('profile').getAttribute('aria-current'), 'page', 'roving focus does not switch routes');
+                await page.keyboard.press('Enter');
+                await geometry('today');
+                for (const route of ['workout', 'ai-coach', 'profile']) {
+                    await tab(route).tap();
+                    await geometry(route);
+                }
+                assert.deepEqual(errors, []);
+            } finally {
+                await context.close();
+            }
+        }
+    } finally {
+        await browser.close();
+        await new Promise((resolve) => http.server.close(() => resolve(undefined)));
+    }
+});

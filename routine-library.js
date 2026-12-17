@@ -1,5 +1,13 @@
 // @ts-nocheck
 (function () {
+    function routinePreviewDose(action, index) {
+        // Match the real import's snapshot precedence, normalizer and summary.
+        const dose = window.trainingDosePure?.normalizeDose?.(action?.doseV2 || action, {
+            seed: String(action?.id || action?.sourceActionId || index),
+        })?.dose;
+        return (dose && window.trainingUi?.formatDoseSummary?.({ dose })) || '剂量暂未加载';
+    }
+
     window.dataRoutineLibrary = {
         _textPromptModal({
             title,
@@ -1724,8 +1732,8 @@
                                 .map(
                                     (a, ai) => `<div class="routine-action-item">
                                 <span class="routine-action-idx">${ai + 1}</span>
-                                <span class="routine-action-name">${this.escapeHtml(a.name || '未命名动作')}</span>
-                                <small>${a.sets || 1}组×${a.reps || 1}次·${a.work || 5}s</small>
+                                <span class="routine-action-name">${this.escapeHtml(String(a?.name || '').trim() || '未命名动作')}</span>
+                                <small>${this.escapeHtml(routinePreviewDose(a, ai))}</small>
                                 <div class="routine-inline-actions">
                                     <button class="icon-btn" data-rl-action="move-routine-action" data-routine-id="${routineId}" data-action-index="${ai}" data-direction="-1" type="button" aria-label="上移"><span class="material-symbols-rounded">expand_less</span></button>
                                     <button class="icon-btn" data-rl-action="move-routine-action" data-routine-id="${routineId}" data-action-index="${ai}" data-direction="1" type="button" aria-label="下移"><span class="material-symbols-rounded">expand_more</span></button>

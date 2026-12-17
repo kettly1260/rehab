@@ -44,7 +44,8 @@ const geometry = page => page.evaluate(() => {
     const box = selector => {
         const node = document.querySelector(selector), rect = node?.getBoundingClientRect();
         return rect ? { x: rect.left, y: rect.top, w: rect.width, right: rect.right, bottom: rect.bottom,
-            h: rect.height, display: getComputedStyle(node).display, backdrop: getComputedStyle(node).backdropFilter } : null;
+            h: rect.height, display: node.getClientRects().length ? getComputedStyle(node).display : 'none',
+            backdrop: getComputedStyle(node).backdropFilter } : null;
     };
     return {
         vw: innerWidth, vh: innerHeight, app: box('#appShell'),
@@ -89,7 +90,8 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                 assert.equal(layout.composers, 1, label);
                 assert.equal(layout.titleIds, 1, label);
                 assert.ok(layout.app.w >= width - 2 && layout.overflow <= 1, label);
-                assert.ok(layout.top.y <= 35 && layout.top.h <= 62 && layout.prompt.w >= 140, label);
+                const aligned = width >= 1024 ? layout.top.y >= layout.nav.bottom && layout.top.y <= layout.nav.bottom + 30 : layout.top.y <= 35;
+                assert.ok(aligned && layout.top.h <= 62 && layout.prompt.w >= 140, label);
                 assert.ok(layout.send.w >= 44 && layout.model.y >= layout.prompt.bottom - 1, label);
                 assert.equal(layout.welcomeButtons.length, 2, label);
                 assert.ok(layout.welcomeButtons.every(size => size >= 44 && size <= 58), label);

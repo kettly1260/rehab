@@ -4,6 +4,14 @@
     const paces = gain => gain ? ['conservative', 'moderate', 'aggressive'] : ['fast', 'moderate', 'slow'];
     const label = (pace, gain) => ({ custom: '自定义', conservative: '精益', moderate: gain ? '稳定' : '中等', aggressive: '进取', fast: '快速', slow: '慢速' })[pace] || '原方案';
     const numeric = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : '';
+    const bodyPane = () => field('Status')?.closest?.('.weightloss-card');
+    function trainingBudget(source) {
+        const min = Number(source?.dailyTrainMin), times = Number(source?.weeklyFreq);
+        return {
+            ...(Number.isInteger(min) && min > 0 && min <= 1440 ? { dailyTrainMin: min } : {}),
+            ...(Number.isInteger(times) && times >= 1 && times <= 7 ? { weeklyFreq: times } : {})
+        };
+    }
     // Same protective floor as Tide. Reject incomplete AI output instead of inventing a diet.
     const usableCustom = p => numeric(p?.dailyCal) >= 1450 && ['proteinGoal', 'carbGoal', 'fatGoal'].every(k => numeric(p[k]));
     const cycleFor = (data, days, date, currentWeight, targetWeight) => window.healthSummaryPure.bodyCycle({
@@ -62,6 +70,7 @@
         closeBodyPreview() {
             this._bodyEdit = (this._bodyEdit || 0) + 1;
             this._bodyPreviewClosed = true;
+            this._bodyBudgetPreview = null;
             field('Preview')?.remove();
         },
 
@@ -76,8 +85,9 @@
             const targetWeight = numeric(field('TargetWeight')?.value);
             const height = parseFloat(document.getElementById('planHeight')?.value);
             const activityLevel = document.getElementById('planActivity')?.value || 'sedentary';
-            const dailyTrainMin = parseInt(document.getElementById('planTrainMin')?.value) || 30;
-            const weeklyFreq = parseInt(document.getElementById('planWeeklyFreq')?.value) || 3;
+            const rawBudget = { dailyTrainMin: field('TrainMin')?.value, weeklyFreq: field('WeeklyFreq')?.value };
+            const dailyTrainMin = parseInt(rawBudget.dailyTrainMin) || 30;
+            const weeklyFreq = parseInt(rawBudget.weeklyFreq) || 3;
             const intensity = document.getElementById('planIntensity')?.value || 'moderate';
             const sportType = document.getElementById('planSportType')?.value || (isGain ? 'strength' : 'mixed');
             const experience = document.getElementById('planExperience')?.value || 'beginner';
@@ -90,6 +100,8 @@
             const cycle = custom ? cycleFor(this, days, '', currentWeight, targetWeight) : { cycleMode: 'recommended' };
             if (!cycle || (custom && cycle.feasibility !== 'feasible')) return alert(cycle ? cycleHint(cycle) : '请输入有效目标周期');
             const revision = this._bodyEdit;
+            const origin = bodyPane();
+            this._bodyBudgetPreview = null;
             const statusEl = field('Status');
             if (statusEl) statusEl.textContent = 'AI 分析中...';
             this._bodyPending = true;
@@ -105,11 +117,17 @@
                 this._bodyDraft = normalized.meta;
                 this._bodyPreviewClosed = false;
                 normalized.searchEvidence = window.searchEvidenceUi?.summary?.(result?.meta?.searchEvidence || plan?.searchEvidence, 'goal.body') || [];
+                // Keep time/frequency private to this visible preview until applied.
+                // bodyPlan/weightPlan retain their existing persisted preview contract.
+                const budget = origin?.isConnected && bodyPane() === origin
+                    ? { plan: normalized, values: trainingBudget(rawBudget) } : null;
+                this._bodyBudgetPreview = budget;
                 this.db.health.bodyPlan = normalized;
                 this.db.health.weightPlan = normalized;
                 this.save();
                 if (statusEl) statusEl.textContent = 'AI 方案已生成，请选择';
                 (this.renderProfilePage || this.renderHistory).call(this);
+                if (budget) budget.owner = bodyPane();
             } catch (e) {
                 const message = window.toast ? toast.sanitize(e) : e.message;
                 if (statusEl) statusEl.textContent = '生成失败: ' + message;
@@ -154,6 +172,7 @@
         },
 
         applyWeightLossPlan(pace) {
+            if (this._bodyPending) return;
             const goalType = this.db.health.goalType || 'loss';
             const plan = this.db.health.bodyPlan || this.db.health.weightPlan;
             if (!plan || this._bodyPreviewClosed || (plan.goalType && plan.goalType !== goalType)
@@ -168,7 +187,12 @@
                     return alert('目标或约束已变化，请重新生成方案');
             }
             const isGain = goalType === 'gain';
+            const previous = this.db.health.dietGoal;
+            const review = this._bodyBudgetPreview;
+            const reviewed = review?.plan === plan && review.owner?.isConnected && review.owner === bodyPane();
             this.db.health.dietGoal = {
+                ...(previous?.goalType === goalType ? trainingBudget(previous) : {}),
+                ...(reviewed ? review.values : {}),
                 goalType, pace, source: pace === 'custom' ? 'user_custom_cycle' : 'ai_recommended',
                 desiredDurationDays: p.days, targetDate: meta.desiredTargetDate, needsReeval: false,
                 dailyCal: p.dailyCal,
@@ -184,6 +208,7 @@
                 fatGoal: p.fatGoal || (isGain ? Math.round(p.dailyCal * 0.25 / 9) : Math.round(p.dailyCal * 0.3 / 9)),
                 appliedAt: new Date().toISOString()
             };
+            this._bodyBudgetPreview = null;
             this.saveAndBackup();
             const paceLabel = label(pace, isGain);
             alert(`已应用${paceLabel}${isGain ? '增肌' : '减重'}方案：每日 ${p.dailyCal} kcal`);
@@ -259,6 +284,11 @@
             const candidate = this.db.health.bodyPlan || this.db.health.weightPlan;
             const plan = !this._bodyPreviewClosed && (!candidate?.goalType || candidate.goalType === goalType) ? candidate : null;
             const goal = this.db.health.dietGoal;
+            const review = this._bodyBudgetPreview;
+            const budget = {
+                ...(goal?.goalType === goalType ? trainingBudget(goal) : {}),
+                ...(review && review.plan === plan && (!review.owner || review.owner.isConnected) ? review.values : {})
+            };
             const latest = window.healthSummaryPure?.latestWeight?.(this.db.health?.weights) || this.sortedWeights?.().slice(-1)[0];
             const draft = this._bodyDraft || plan?.meta || {};
             const currentWeight = numeric(this._bodyDraft?.currentWeight ?? latest?.weight ?? draft.currentWeight);
@@ -286,8 +316,8 @@
                     <div class="md-field"><input type="number" id="planTargetWeight" step="0.01" value="${targetWeight}" placeholder=" "><label>目标体重 kg</label></div>
                     <div class="md-field"><input type="number" id="planHeight" step="1" value="${numeric(this.db.health?.height)}" placeholder=" "><label>身高 cm</label></div>
                     <div class="md-field"><select id="planActivity"><option value="sedentary">久坐</option><option value="light">轻度活动</option><option value="moderate">中等活动</option><option value="active">高强度活动</option></select><label>日常活动水平</label></div>
-                    <div class="md-field"><input type="number" id="planTrainMin" value="30" step="5" placeholder=" "><label>每次运动分钟</label></div>
-                    <div class="md-field"><input type="number" id="planWeeklyFreq" value="${isGain ? 4 : 3}" step="1" min="0" max="7" placeholder=" "><label>每周运动次数</label></div>
+                    <div class="md-field"><input type="number" id="planTrainMin" value="${budget.dailyTrainMin ?? 30}" step="5" placeholder=" "><label>每次运动分钟</label></div>
+                    <div class="md-field"><input type="number" id="planWeeklyFreq" value="${budget.weeklyFreq ?? (isGain ? 4 : 3)}" step="1" min="0" max="7" placeholder=" "><label>每周运动次数</label></div>
                     <div class="md-field"><select id="planIntensity"><option value="light">低强度</option><option value="moderate" ${!isGain ? 'selected' : ''}>中等强度</option><option value="vigorous" ${isGain ? 'selected' : ''}>高强度</option></select><label>运动强度</label></div>
                     <div class="md-field"><select id="planSportType"><option value="strength" ${isGain ? 'selected' : ''}>力量训练</option><option value="cardio">有氧运动</option><option value="mixed" ${!isGain ? 'selected' : ''}>力量+有氧混合</option><option value="flexibility">拉伸/瑜伽</option></select><label>主要运动项目</label></div>
                     ${isGain ? `<div class="md-field span-full"><select id="planExperience"><option value="beginner">新手</option><option value="intermediate">中级</option><option value="advanced">高级</option></select><label>训练经验</label></div>` : ''}

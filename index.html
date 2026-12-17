@@ -471,7 +471,7 @@
                 </svg><span>Rehab</span>
             </button>
             <div class="tide-chrome__tools">
-                <button type="button" class="tide-chrome__appearance theme-trigger" onclick="theme.openSheet()" aria-label="主题与材质" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="palette" aria-hidden="true"><path d="M20.7 9C18.8 2 10 1 5 5.7 0 10.5 2.8 20.9 10.9 21.4c2.7.2 3.9-1.4 2.8-3.2-1.4-2.4-.2-4.1 2.2-4.1h2.2Q22 14 20.7 9ZM7.6 9h.1m3.7-2.3h.1m4.4 1.9h.1M7 14h.1"/></svg></button>
+                <button type="button" class="tide-chrome__appearance theme-trigger" onclick="theme.openSheet(this)" aria-label="主题与材质" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="palette" aria-hidden="true"><path d="M20.7 9C18.8 2 10 1 5 5.7 0 10.5 2.8 20.9 10.9 21.4c2.7.2 3.9-1.4 2.8-3.2-1.4-2.4-.2-4.1 2.2-4.1h2.2Q22 14 20.7 9ZM7.6 9h.1m3.7-2.3h.1m4.4 1.9h.1M7 14h.1"/></svg></button>
                 <button type="button" class="tide-chrome__mode" onclick="theme.toggleTideColorMode()" aria-label="切换深色主题"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="moon" aria-hidden="true"><path d="M21 14A9.2 9.2 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-tide-icon="sun" aria-hidden="true"><path d="M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M19 5l-1.4 1.4M6.4 17.6 5 19"/></svg></button>
             </div>
         </div>
@@ -835,18 +835,18 @@
                 </div>
             </template>
         </section>
-        <section id="aiProviderManager" class="ai-provider-manager hidden" aria-hidden="true" aria-label="AI &#20379;&#24212;&#21830;&#31649;&#29702;">
+        <section id="aiProviderManager" class="ai-provider-manager hidden" aria-hidden="true" aria-labelledby="aiProviderManagerTitle">
             <header class="ai-provider-manager-bar">
                 <button class="ai-icon-btn" type="button" onclick="window.aiProviderManager?.back()" aria-label="&#36820;&#22238;"><span class="material-symbols-rounded">arrow_back</span></button>
-                <strong id="aiProviderManagerTitle">&#20379;&#24212;&#21830;</strong>
+                <strong id="aiProviderManagerTitle" role="heading" aria-level="2" tabindex="-1">&#20379;&#24212;&#21830;</strong>
                 <button class="ai-icon-btn" type="button" onclick="window.aiProviderManager?.close()" aria-label="&#20851;&#38381;"><span class="material-symbols-rounded">close</span></button>
             </header>
             <div id="aiProviderManagerBody" class="ai-provider-manager-body"></div>
         </section>
-        <section id="searchProviderManager" class="ai-provider-manager hidden" aria-hidden="true" aria-label="联网检索服务管理">
+        <section id="searchProviderManager" class="ai-provider-manager hidden" aria-hidden="true" aria-labelledby="searchProviderManagerTitle">
             <header class="ai-provider-manager-bar">
                 <button class="ai-icon-btn" type="button" onclick="window.searchSettings?.back()" aria-label="返回"><span class="material-symbols-rounded">arrow_back</span></button>
-                <strong id="searchProviderManagerTitle">联网检索</strong>
+                <strong id="searchProviderManagerTitle" role="heading" aria-level="2" tabindex="-1">联网检索</strong>
                 <button class="ai-icon-btn" type="button" onclick="window.searchSettings?.close()" aria-label="关闭"><span class="material-symbols-rounded">close</span></button>
             </header>
             <div id="searchProviderManagerBody" class="ai-provider-manager-body"></div>
@@ -1246,22 +1246,30 @@
                     <span class="material-symbols-rounded">close</span>
                 </button>
             </div>
+            <div class="theme-preview-box">
+                <p id="themePreviewStatus" role="status" data-clean="配色和明暗可先预览，再保存或取消。"
+                    data-dirty="正在预览，尚未保存。关闭会还原原配色。" data-failed="主题未能保存，预览仍保留。"></p>
+                <div class="theme-actions">
+                    <button class="md-btn md-btn-tonal" type="button" onclick="theme.closeSheet()">取消预览</button>
+                    <button class="md-btn md-btn-filled" id="themeSheetSave" type="button" onclick="theme.saveSheet()" disabled>保存主题</button>
+                </div>
+            </div>
             <div class="theme-sheet-section">
                 <div class="theme-panel-title">
                     <span class="material-symbols-rounded">palette</span> &#20027;&#39064;&#39068;&#33394;
                 </div>
                 <div class="theme-actions">
-                    <button class="theme-swatch theme-tide active" data-theme="tide" aria-pressed="true" onclick="theme.setPreset('tide')" aria-label="潮汐鼠尾草主题"></button>
-                    <button class="theme-swatch theme-blue" data-theme="blue" aria-pressed="false" onclick="theme.setPreset('blue')" aria-label="&#34013;&#33394;&#20027;&#39064;"></button>
-                    <button class="theme-swatch theme-purple" data-theme="purple" aria-pressed="false" onclick="theme.setPreset('purple')" aria-label="&#32043;&#33394;&#20027;&#39064;"></button>
-                    <button class="theme-swatch theme-green" data-theme="green" aria-pressed="false" onclick="theme.setPreset('green')" aria-label="&#32511;&#33394;&#20027;&#39064;"></button>
-                    <button class="theme-swatch theme-orange" data-theme="orange" aria-pressed="false" onclick="theme.setPreset('orange')" aria-label="&#27225;&#33394;&#20027;&#39064;"></button>
-                    <button class="theme-swatch theme-rose" data-theme="rose" aria-pressed="false" onclick="theme.setPreset('rose')" aria-label="&#29611;&#32418;&#20027;&#39064;"></button>
-                    <button class="md-btn md-btn-tonal theme-monet" data-theme="monet" onclick="theme.useMonet()" aria-label="&#33707;&#22856;&#21462;&#33394;">
+                    <button class="theme-swatch theme-tide active" data-theme="tide" aria-pressed="true" onclick="theme.setPreset('tide', true)" aria-label="潮汐鼠尾草主题"></button>
+                    <button class="theme-swatch theme-blue" data-theme="blue" aria-pressed="false" onclick="theme.setPreset('blue', true)" aria-label="&#34013;&#33394;&#20027;&#39064;"></button>
+                    <button class="theme-swatch theme-purple" data-theme="purple" aria-pressed="false" onclick="theme.setPreset('purple', true)" aria-label="&#32043;&#33394;&#20027;&#39064;"></button>
+                    <button class="theme-swatch theme-green" data-theme="green" aria-pressed="false" onclick="theme.setPreset('green', true)" aria-label="&#32511;&#33394;&#20027;&#39064;"></button>
+                    <button class="theme-swatch theme-orange" data-theme="orange" aria-pressed="false" onclick="theme.setPreset('orange', true)" aria-label="&#27225;&#33394;&#20027;&#39064;"></button>
+                    <button class="theme-swatch theme-rose" data-theme="rose" aria-pressed="false" onclick="theme.setPreset('rose', true)" aria-label="&#29611;&#32418;&#20027;&#39064;"></button>
+                    <button class="md-btn md-btn-tonal theme-monet" data-theme="monet" onclick="theme.useMonet(true)" aria-label="&#33707;&#22856;&#21462;&#33394;">
                         <span class="material-symbols-rounded">auto_awesome</span>
                     </button>
                     <label class="color-picker">
-                        <input type="color" id="themeColorSheet" value="#0061a4" oninput="theme.setCustom(this.value)">
+                        <input type="color" id="themeColorSheet" value="#0061a4" aria-label="自定义主题颜色" oninput="theme.setCustom(this.value, true)">
                         <span class="material-symbols-rounded">format_color_fill</span>
                     </label>
                 </div>
@@ -1271,9 +1279,9 @@
                     <span class="material-symbols-rounded">dark_mode</span> &#28145;&#33394;&#27169;&#24335;
                 </div>
                 <div class="theme-actions">
-                    <button class="md-btn md-btn-tonal theme-mode-btn" data-color-mode="auto" onclick="theme.setMode('auto')"><span class="material-symbols-rounded">brightness_auto</span> &#33258;&#21160;</button>
-                    <button class="md-btn md-btn-tonal theme-mode-btn" data-color-mode="light" onclick="theme.setMode('light')"><span class="material-symbols-rounded">light_mode</span> &#27973;&#33394;</button>
-                    <button class="md-btn md-btn-tonal theme-mode-btn" data-color-mode="dark" onclick="theme.setMode('dark')"><span class="material-symbols-rounded">dark_mode</span> &#28145;&#33394;</button>
+                    <button class="md-btn md-btn-tonal theme-mode-btn" data-color-mode="auto" aria-pressed="false" onclick="theme.setMode('auto', true)"><span class="material-symbols-rounded" aria-hidden="true">brightness_auto</span> &#33258;&#21160;</button>
+                    <button class="md-btn md-btn-tonal theme-mode-btn" data-color-mode="light" aria-pressed="false" onclick="theme.setMode('light', true)"><span class="material-symbols-rounded" aria-hidden="true">light_mode</span> &#27973;&#33394;</button>
+                    <button class="md-btn md-btn-tonal theme-mode-btn" data-color-mode="dark" aria-pressed="false" onclick="theme.setMode('dark', true)"><span class="material-symbols-rounded" aria-hidden="true">dark_mode</span> &#28145;&#33394;</button>
                 </div>
             </div>
             <div class="theme-sheet-section">

@@ -8,7 +8,8 @@ const LIBRARY = {
     routines: ['routines', '训练方案'],
     equipment: ['', '器材']
 };
-const CONTENT = { 'prescription-actions': { title: '康复处方动作库', caption: '处方剂量、训练记录与真实动作关联', route: 'library' } };
+const CONTENT = { 'prescription-actions': { title: '康复处方动作库', caption: '处方剂量、训练记录与真实动作关联',
+    route: 'library', group: PROFILE_ENTRIES.get('actions')?.group } };
 const NATIVE_SETTINGS = 'routine';
 
 export function createTideProfile(page, surface, context, scope, drafts) {
@@ -38,16 +39,16 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     };
     const labelled = (el, text) => { el.setAttribute('aria-label', text); return el; };
     const focus = el => el?.focus?.({ preventScroll: true });
-    const call = (name, ...args) => data()?.[name]?.(...args);
 
     const shell = node('div', 'shell');
     const pane = labelled(node('section', 'pane'), '个人档案与设置');
     const rail = labelled(node('aside', 'rail'), '档案和设置');
-    const contextRail = labelled(node('aside', 'context'), '当前环境');
+    const contextRail = labelled(node('aside', 'context'), '当前语境');
     const head = node('header', 'header');
     const headRow = node('div', 'head-row');
     const title = node('h1', 'title', '我的');
     title.tabIndex = -1;
+    title.id = 'profileTideTitle';
     const subtitle = node('p', 'subtitle', '个人健康档案与设置中心');
     const headCopy = node('div', 'head-copy');
     headCopy.append(title, subtitle);
@@ -56,7 +57,6 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     searchToggle.setAttribute('aria-expanded', 'false');
     headRow.append(back, headCopy, searchToggle);
     const searchSlot = node('div', 'search-slot');
-    head.append(headRow, searchSlot);
     const form = labelled(node('form', 'search'), '搜索设置');
     const input = labelled(node('input'), '搜索设置');
     input.type = 'search';
@@ -66,7 +66,8 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     form.append(icon('search'), input);
     const suggestions = labelled(node('section', 'results'), '设置搜索结果');
     const libraryTabs = labelled(node('nav', 'library-tabs'), '训练资源分类');
-    const body = node('div', 'content');
+    const body = node('section', 'content');
+    body.setAttribute('aria-labelledby', title.id);
     const isCurrent = () => !scope.disposed && page.classList.contains('active');
     const panels = profilePanels({ data, host, doc, content: body, elements: { node, icon, button }, jump, isCurrent });
     const medium = host.matchMedia('(min-width: 861px)');
@@ -76,6 +77,8 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     let previousRouteKey = '';
     let selectionTrigger = '';
     let previousHomeScroll = 0;
+    let homeQuery = null;
+    let shownQuery = null;
     let searchOpen = false;
     let syncDirty = false;
     let syncSaveMarker;
@@ -86,22 +89,23 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     let painting = false;
     let scheduled = false;
 
-    function jump(id) {
+    function jump(id, from = 'entry') {
         const item = PROFILE_ENTRIES.get(id) || CONTENT[id];
-        if (!item) return;
+        if (!item) return false;
         if (id === section) {
             if (input.value || searchOpen) {
                 setSearch(false);
                 focus(title);
             }
-            return;
+            return true;
         }
-        if (!allowNavigation()) return;
+        if (!allowNavigation()) return false;
         const current = data();
-        if (!current) return;
+        if (!current) return false;
         if (section === 'home') {
             previousHomeScroll = page.scrollTop;
-            selectionTrigger = id;
+            selectionTrigger = '[data-profile-' + from + '="' + id + '"]';
+            homeQuery = searchOpen || input.value ? input.value : null;
         }
         setSearch(false);
         const route = resolveProfileView(current);
@@ -120,6 +124,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         }
         render();
         focus(title);
+        return section === id;
     }
 
     function allowNavigation() {
@@ -150,32 +155,39 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         if (input.value || searchOpen) setSearch(false);
         leaveApproved = true;
         try {
-            if (resolveProfileView(data()) !== 'home') call('backToProfileHome');
+            if (resolveProfileView(data()) !== 'home') data()?.backToProfileHome?.();
             else if (!nav?.requestClose?.('subtab', NATIVE_SETTINGS)) closeHomeLocal();
         } finally { leaveApproved = false; }
     }
 
-    function setSearch(open, restoreFocus = false) {
+    function setSearch(open, triggered = false) {
         searchOpen = open;
         searchSlot.hidden = medium.matches || !open;
         searchToggle.setAttribute('aria-expanded', String(open));
-        if (open) return focus(input);
-        input.value = '';
-        paintSearch();
-        if (restoreFocus) focus(searchToggle);
+        if (!open) {
+            input.value = '';
+            paintSearch();
+        }
+        if (triggered) focus(open ? input : searchToggle);
     }
 
     function paintSearch() {
         const query = input.value.trim();
         suggestions.hidden = !query;
         body.hidden = Boolean(query);
-        libraryTabs.hidden = body.hidden || resolveProfileView(data()) !== 'library';
+        libraryTabs.hidden = body.hidden || !libraryTabs.childElementCount;
+        if (query === shownQuery) return;
+        shownQuery = query;
         if (!query) return suggestions.replaceChildren();
         const matches = searchProfileSettings(query);
         const summary = node('p', 'result-caption', matches.length ? '找到 ' + matches.length + ' 项设置' : '没有匹配的设置，试试「动作」「备份」或「WebDAV」。');
         summary.setAttribute('role', 'status');
-        suggestions.replaceChildren(summary, ...matches.map(item =>
-            panels.menu(item.title, item.icon, () => jump(item.id), item.group + ' · ' + item.caption)));
+        suggestions.replaceChildren(summary, ...matches.map(item => {
+            const result = panels.menu(item.title, item.icon,
+                () => jump(item.id, 'result'), item.group + ' · ' + item.caption);
+            result.dataset.profileResult = item.id;
+            return result;
+        }));
     }
 
     function identity(model) {
@@ -185,7 +197,8 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         avatar.setAttribute('aria-hidden', 'true');
         const copy = node('div', 'identity-copy');
         copy.append(node('h2', '', model.name), node('p', '', model.goalLabel));
-        const edit = button('action', () => call('openProfileModal'), icon('edit'), '编辑');
+        const edit = button('action', () => jump('health-profile', 'edit'), icon('edit'), '编辑档案');
+        edit.dataset.profileEdit = 'health-profile';
         edit.setAttribute('aria-label', '编辑健康档案');
         row.append(avatar, copy, edit);
         const vitals = [];
@@ -201,7 +214,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     function statusLabels(model) {
         const count = (value, suffix, empty = '') => value ? value + suffix : empty;
         return {
-            'health-profile': count(model.conditions.length, ' 条身体状况', '档案'),
+            'health-profile': [count(model.conditions.length, ' 状况'), count(model.exams.length, ' 检查')].filter(Boolean).join(' · ') || '档案',
             goals: count(model.goalCount, ' 项启用'),
             prescriptions: model.rx ? (model.rxVersion || '已录入') : '未录入',
             actions: count(model.actions, ' 项'),
@@ -216,6 +229,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
 
     function groupCard(group, statuses) {
         const block = node('section', 'group');
+        block.dataset.group = group.key;
         const top = node('div', 'group-title');
         top.append(node('h2', '', group.key + '. ' + group.title), node('small', '', group.hint));
         const list = node('div', 'group-list');
@@ -238,14 +252,19 @@ export function createTideProfile(page, surface, context, scope, drafts) {
 
     function paintContext(model, changed) {
         const signature = JSON.stringify([medium.matches, wide.matches, model.name, model.weight, model.goalCount,
-            model.week, model.rxVersion, model.syncLabel, model.offline, model.activePeers, section]);
+            model.week, model.rxVersion, model.syncLabel, model.offline, model.themeMode, section]);
         if (!changed && signature === lastContextSignature) return;
         lastContextSignature = signature;
         const tiles = wide.matches ? [
-            ['prescriptions', '当前康复处方', model.rxVersion || model.week || '尚未录入', '按周查看处方与剂量'],
-            ['ai-overview', 'AI 连接', model.activePeers ? model.activePeers + ' 个已启用' : '未配置', '不会发送请求'],
-            ['sync', '设备与数据', model.syncLabel, model.offline ? '网络离线' : '打开设置不自动同步']
-        ].map(([id, title, value, tip]) => panels.menu(title, PROFILE_ENTRIES.get(id)?.icon, () => jump(id), value + ' · ' + tip)) : [];
+            ['当前位置', title.textContent],
+            ['康复处方', model.rxVersion || model.week || '尚未录入'],
+            ['外观', model.themeMode],
+            ['数据归属', model.offline ? '网络离线 · ' + model.syncLabel : model.syncLabel]
+        ].map(([label, value]) => {
+            const tile = node('section', 'context-fact');
+            tile.append(node('h2', '', label), node('p', '', value));
+            return tile;
+        }) : [];
         contextRail.replaceChildren(...tiles);
         if (medium.matches) {
             const railNav = labelled(node('nav', 'rail-nav'), '设置目录');
@@ -298,6 +317,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
             if (changed) {
                 syncDirty = false;
                 const item = PROFILE_ENTRIES.get(next) || CONTENT[next];
+                headCopy.setAttribute('aria-description', item?.group || '');
                 title.textContent = item?.title || '我的';
                 subtitle.textContent = item?.caption || '个人健康档案与设置中心';
                 back.hidden = next === 'home';
@@ -309,7 +329,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
             }
             if (next === 'home') {
                 const signature = JSON.stringify([model.name, model.goalLabel, model.weightDate, model.weight, model.height, model.bmi,
-                    model.conditions.length, model.week, model.rxVersion, model.goalCount, model.actions, model.routines,
+                    model.conditions.length, model.exams.length, model.week, model.rxVersion, model.goalCount, model.actions, model.routines,
                     model.peers, model.activePeers, model.overrides, model.themeMode, model.syncMode]);
                 if (changed || signature !== savedSignature) {
                     savedSignature = signature;
@@ -326,9 +346,13 @@ export function createTideProfile(page, surface, context, scope, drafts) {
             }
             guardSyncBack();
             paintContext(model, changed);
+            if (homeReturn && homeQuery != null) {
+                setSearch(true);
+                input.value = homeQuery;
+            }
             paintSearch();
             if (changed) page.scrollTop = homeReturn ? previousHomeScroll : 0;
-            if (homeReturn) focus(body.querySelector('[data-profile-entry="' + selectionTrigger + '"]') || title);
+            if (homeReturn) focus((selectionTrigger && surface.querySelector(selectionTrigger)) || title);
         } finally { painting = false; }
     }
 
@@ -341,9 +365,15 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         });
     }
 
-    pane.append(head, suggestions, libraryTabs, body);
+    head.append(headRow, searchSlot, libraryTabs);
+    pane.append(head, suggestions, body);
     shell.append(rail, pane, contextRail);
     surface.replaceChildren(shell);
+    scope.listen(surface, 'rehab:profile-open-detail', event => {
+        if (event.cancelable && event.detail?.id === 'ai-providers' && isCurrent() && jump('ai-providers')) {
+            event.preventDefault();
+        }
+    });
     scope.listen(form, 'submit', event => event.preventDefault());
     scope.listen(input, 'input', paintSearch);
     scope.listen(input, 'keydown', event => {

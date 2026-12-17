@@ -54,30 +54,6 @@
             document.getElementById('recordsTideRoot')?.dispatchEvent(new Event('rehab:records-render'));
         },
 
-        renderHealthView() {
-            switch (this.healthView) {
-                case 'weight':
-                    return this.renderWeightPanel() + (this.renderContextAiCard?.('weight') || '');
-                case 'training':
-                    return this.renderHealthProfileCard() +
-                        (this.renderRehabWeeklyCard?.() || '') +
-                        this.renderManualExercisePanel() +
-                        '<div class="record-section-title">最近训练记录</div>' +
-                        this.renderRecentHistoryList(5) +
-                        (this.renderTrainingReviewSection?.() || '') +
-                        (this.renderContextAiCard?.('exercise') || '');
-                case 'calendar':
-                    return '<div class="record-section-title">记录日历</div>' +
-                        this.renderHistoryCalendar() +
-                        this.renderCalendarDayDetail() +
-                        '<div class="record-section-title">历史明细</div>' +
-                        this.renderHistoryList();
-                case 'diet':
-                default:
-                    return this.renderDietPanel() + (this.renderContextAiCard?.('diet') || '');
-            }
-        },
-
         renderAiCoachPage() {
             const content = document.getElementById('aiCoachContent');
             if (content && typeof this.renderAdvicePanel === 'function') {

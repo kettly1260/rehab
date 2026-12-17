@@ -1,4 +1,5 @@
 import { createPlanStudioRoomActions, mountPlanStudio } from './index.js';
+import { readTrainingScheduleSettings } from '../profile/training-schedule-settings.js';
 import { planToday, projectPlanStudioTask, validDateKey } from './model.js';
 
 const ID = 'tidePlanStudioHost';
@@ -53,6 +54,43 @@ function exactPlan(data, planId, date) {
 function hasPrescriptions(db) {
     return [db.health?.rehabWeekly, db.rehabWeekly, db.rehabWeeklies, db.health?.prescriptionActions]
         .some((list) => rows(list).some(active));
+}
+
+function localSchedule(host) {
+    try {
+        if (host.sessionStorage.getItem('rehab_sol_local_schedule_pilot') !== 'enabled') return null;
+        return readTrainingScheduleSettings(host.localStorage);
+    } catch { return null; }
+}
+
+function briefFacts(db, policy, today, schedule) {
+    const facts = [];
+    try {
+        const health = db.health || {};
+        const hasRx = hasPrescriptions(db);
+        // The brief needs prescribing facts, not a scan of the archive of old training plans.
+        const context = hasRx && policy?.buildPlanPolicyContext?.({
+            db: { health: { rehabWeekly: health.rehabWeekly || db.rehabWeekly || db.rehabWeeklies,
+                prescriptionActions: health.prescriptionActions } }, targetDate: today
+        });
+        const date = validDateKey(context?.summary?.latestWeek);
+        facts.push('当前处方：' + (date || (context?.allPrescriptionActions?.length ? '按动作目录核对'
+            : hasRx && !context ? '暂时无法核对' : '未找到今天生效的处方')));
+        for (const [label, entries] of [
+            ['停做', context?.hardBlocks],
+            ['处方剂量待补', rows(context?.prescriptionActions).filter((rx) => !policy.prescriptionDoseSnapshot(rx).spec)]
+        ]) {
+            const names = [...new Set(rows(entries).map((rx) => rx.canonicalName || rx.name).filter(Boolean))];
+            if (names.length) facts.push(label + ' ' + names.length + ' 项：' + names.slice(0, 3).join('、')
+                + (names.length > 3 ? ' 等' : ''));
+        }
+    } catch { facts.push('当前处方暂时无法核对。'); }
+    if (schedule?.state === 'ready') {
+        const day = schedule.settings?.availability.find((entry) => entry.date === today);
+        if (day) facts.push((day.rest ? '今天本机设为休息日' : '今天本机可用 ' + day.minutes + ' 分钟')
+            + '。此处仅供查看，不发送给 AI，也不修改预算。');
+    } else if (schedule?.state === 'invalid') facts.push('本机可用时间暂时无法读取。');
+    return facts;
 }
 
 /** @typedef {{kind:string,date:string,planId:string,taskId?:string}} PlanStudioRequest */
@@ -304,9 +342,12 @@ async function raise(host, data, options, route, trigger) {
         const forward = (handler) => typeof handler === 'function' && !data._dbWriteBlocked
             ? () => safeHandoff(record, () => !data._dbWriteBlocked && !liveTraining(host), handler)
             : undefined;
+        const schedule = localSchedule(host);
+        const availability = new Map(schedule?.settings?.availability.map((day) => [day.date, day]));
         record.mount = mountPlanStudio(holder, {
             data, policy: host.planPolicy, date: validDateKey(options.date) || planToday(data),
-            view: options.view, getAvailability: options.getAvailability,
+            view: options.view, getAvailability: options.getAvailability || ((date) => availability.get(date)),
+            briefFacts: (today) => briefFacts(data.db || {}, host.planPolicy, today, schedule),
             roomActions: {
                 generateToday: forward(delegates.generateToday),
                 generateWeek: forward(delegates.generateWeek),

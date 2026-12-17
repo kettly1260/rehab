@@ -23,12 +23,12 @@ export function shortRecordsDate(key) {
     return key ? `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}` : '—';
 }
 
-function active(data, items) {
+export function activeRecordRows(data, items) {
     const list = Array.isArray(items) ? items : [];
     return typeof data.activeRecords === 'function' ? data.activeRecords(list) : list.filter(row => row && !row.deleted);
 }
 
-function amount(value) {
+export function recordAmount(value) {
     const n = Number(value);
     return Number.isFinite(n) && n > 0 ? n : 0;
 }
@@ -56,9 +56,9 @@ export function recordsSnapshot(data, day, period = 'week') {
         return days.get(key);
     };
 
-    const weights = active(data, health.weights).filter(item => recordsDate(item.date) && amount(item.weight));
+    const weights = activeRecordRows(data, health.weights).filter(item => recordsDate(item.date) && recordAmount(item.weight));
     let latestWeight = null, previousWeight = null;
-    const laterWeight = (a, b) => !b || a.date > b.date || (a.date === b.date && amount(a.updatedAt) >= amount(b.updatedAt));
+    const laterWeight = (a, b) => !b || a.date > b.date || (a.date === b.date && recordAmount(a.updatedAt) >= recordAmount(b.updatedAt));
     for (const row of weights) {
         const item = bucket(row.date);
         if (item) item.weights.push(row);
@@ -69,29 +69,29 @@ export function recordsSnapshot(data, day, period = 'week') {
         } else if (laterWeight(row, previousWeight)) previousWeight = row;
     }
 
-    for (const row of active(data, health.foodLogs)) {
+    for (const row of activeRecordRows(data, health.foodLogs)) {
         const item = bucket(recordsDate(row.date));
         if (!item) continue;
         item.foods.push(row);
-        item.kcal += amount(row.cal);
-        item.pro += amount(row.pro);
-        item.carb += amount(row.carb);
-        item.fat += amount(row.fat);
+        item.kcal += recordAmount(row.cal);
+        item.pro += recordAmount(row.pro);
+        item.carb += recordAmount(row.carb);
+        item.fat += recordAmount(row.fat);
     }
-    for (const row of active(data, db.history)) {
+    for (const row of activeRecordRows(data, db.history)) {
         const key = recordsDate(data.historyDayKey?.(row) || row.dayKey || resolveDayKey(row.date));
         const item = bucket(key);
         if (!item) continue;
         item.training.push(row);
-        item.trainingSec += amount(row.duration ?? row.totalSec) || amount(row.minutes ?? row.durationMin) * 60;
-        item.motionCal += amount(row.cardio?.calories);
+        item.trainingSec += recordAmount(row.duration ?? row.totalSec) || recordAmount(row.minutes ?? row.durationMin) * 60;
+        item.motionCal += recordAmount(row.cardio?.calories);
     }
-    for (const row of active(data, health.exerciseLogs)) {
+    for (const row of activeRecordRows(data, health.exerciseLogs)) {
         const item = bucket(recordsDate(row.date));
         if (!item) continue;
         item.exercises.push(row);
-        item.exerciseMin += amount(row.minutes);
-        item.motionCal += amount(row.calories);
+        item.exerciseMin += recordAmount(row.minutes);
+        item.motionCal += recordAmount(row.calories);
     }
 
     const recent = [...days.entries()].sort(([a], [b]) => b.localeCompare(a));
@@ -105,7 +105,7 @@ export function recordsSnapshot(data, day, period = 'week') {
     }
     summary.count = countSessions(periodTraining);
     const goal = health.dietGoal || {};
-    const reports = active(data, health.reports)
+    const reports = activeRecordRows(data, health.reports)
         .filter(item => item.id && ['weekly', 'monthly'].includes(item.kind) && recordsDate(item.periodEnd))
         .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd));
     const current = days.get(lastDate) || dayBucket();
@@ -114,7 +114,7 @@ export function recordsSnapshot(data, day, period = 'week') {
         daySessions: countSessions(current.training),
         goal: {
             label: goal.goalType === 'gain' ? '增肌目标' : goal.goalType === 'loss' ? '减脂目标' : '目标设置',
-            cal: amount(goal.dailyCal)
+            cal: recordAmount(goal.dailyCal)
         }
     };
 }
@@ -131,12 +131,20 @@ export function recordsTrend(snapshot, metric, count) {
         const r = byDay.get(day);
         let value = null;
         if (metric === 'weight' && r?.weights.length) {
-            const latest = r.weights.reduce((latest, row) => amount(row.updatedAt) >= amount(latest.updatedAt) ? row : latest);
-            value = amount(latest.weight);
+            const latest = r.weights.reduce((latest, row) => recordAmount(row.updatedAt) >= recordAmount(latest.updatedAt) ? row : latest);
+            value = recordAmount(latest.weight);
         }
         if (metric === 'diet' && r?.foods.length) value = Math.round(r.kcal);
         if (metric === 'training' && r?.training.length) value = +(r.trainingSec / 60).toFixed(1);
         if (metric === 'exercise' && r?.exercises.length) value = +r.exerciseMin.toFixed(1);
         return { day, value };
     });
+}
+
+export function shiftRecordsMonth(month, delta) {
+    const date = recordsDate(month + '-01');
+    if (!date || !Number.isSafeInteger(delta)) return '';
+    const next = new Date(date + 'T12:00:00Z');
+    next.setUTCMonth(next.getUTCMonth() + delta);
+    return Number.isFinite(next.getTime()) ? recordsDate(next.toISOString().slice(0, 10)).slice(0, 7) : '';
 }

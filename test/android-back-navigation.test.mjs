@@ -24,7 +24,7 @@ test('settings subpages and nested managers participate in Android back navigati
 
 test('new sheets use direct close callbacks so popstate does not recurse through history', () => {
     const contracts = [
-        ['theme.js', 'themeSheet', 'closeSheetInternal'],
+        ['src/features/profile/theme-sheet.js', 'themeSheet', 'closeInternal'],
         ['workout-voice.js', 'voiceSettingsSheet', 'closeSettingsInternal'],
         ['workout-voice.js', 'voiceImportDialog', 'closeImportDialogInternal'],
         ['workout-voice.js', 'voiceEngineEditor', 'cancelEngineEditInternal'],
@@ -41,6 +41,17 @@ test('new sheets use direct close callbacks so popstate does not recurse through
         assert.ok(source.includes('navStack?.open'), `${file} does not register ${id}`);
         assert.ok(source.includes(directClose), `${file} lacks direct close for ${id}`);
     }
+});
+
+test('the lazy theme owner registers only its direct rollback for Android Back', () => {
+    const bridge = read('theme.js');
+    const sheet = read('src/features/profile/theme-sheet.js');
+    assert.match(bridge, /await import\(['"]\.\/src\/features\/profile\/theme-sheet\.js['"]\)/);
+    assert.match(sheet, /navStack\?\.open\?\.\(['"]modal['"],\s*['"]themeSheet['"],\s*closeInternal\)/);
+    assert.match(sheet, /const close = \(\) => window\.navStack\?\.requestClose\?\.\(['"]modal['"],\s*['"]themeSheet['"]\) \|\| closeInternal\(\)/);
+    const direct = sheet.match(/const closeInternal = \(\) => \{([\s\S]*?)\r?\n {4}\};/)?.[1];
+    assert.ok(direct?.includes('theme.paint(theme.cfg, true)'));
+    assert.doesNotMatch(direct, /requestClose|history\./);
 });
 
 test('navigation stack exposes keyed layers and targeted dismissal', () => {

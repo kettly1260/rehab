@@ -153,6 +153,8 @@ function ensureCoachControls(root, data, tools) {
         modelEntry = doc.createElement('button');
         modelEntry.type = 'button';
         modelEntry.className = 'v7-coach-model-entry';
+        modelEntry.setAttribute('aria-haspopup', 'dialog');
+        modelEntry.setAttribute('aria-controls', 'aiModelPickerSheet');
         modelEntry.addEventListener('click', () => data?.openAdviceModelPicker?.());
         capsule.append(modelEntry);
     }

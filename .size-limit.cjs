@@ -83,13 +83,17 @@ module.exports = [
   { name: 'tide-shared-wave', path: 'src/ui/effects/tide-wave.js', limit: '2.5 KB' },
   { name: 'tide-workout-view', path: 'src/features/workout/tide-view.js', limit: '6 KB' },
   { name: 'tide-workout-live-progress', path: 'src/features/workout/tide-progress.js', limit: '1 KB' },
+  { name: 'tide-workout-preparation', path: 'src/features/workout/tide-preparation.js', limit: '2.1 KB' },
   { name: 'tide-coach-layout', path: 'src/features/coach/tide-layout.js', limit: '4 KB' },
   { name: 'tide-plan-studio-view', path: ['src/features/plan-studio/index.js', 'src/features/plan-studio/model.js'], limit: '7.5 KB' },
   { name: 'tide-plan-studio-rooms', path: 'src/features/plan-studio/rooms.js', limit: '4 KB' },
   { name: 'tide-plan-studio-host', path: 'src/features/plan-studio/host.js', limit: '5.3 KB' },
   { name: 'tide-profile-view', path: ['src/features/profile/tide-view.js', 'src/features/profile/tide-catalog.js', 'src/features/profile/tide-panels.js'], limit: '14 KB' },
+  { name: 'tide-profile-editors', path: 'src/features/profile/tide-pane-editors.js', limit: '4 KB' },
+  { name: 'tide-theme-sheet', path: 'src/features/profile/theme-sheet.js', limit: '1.5 KB' },
   { name: 'profile-local-schedule-editor', path: 'src/features/profile/training-schedule-*.js', limit: '5.8 KB' },
   { name: 'tide-records-view', path: ['src/features/records/tide-view.js', 'src/features/records/snapshot.js'], limit: '10 KB' },
+  { name: 'tide-records-subviews', path: 'src/features/records/subviews.js', limit: '5.3 KB' },
   { name: 'workout-bundle', path: ['workout-*.js', 'strength-form.js', 'swipe-actions.js', 'weekly-plan.js'], limit: '50 KB' },
   // AI bundle: includes coach-context, advice-*, AI modules.
   // Growth from baseline 145KB to 152KB (actual 150.35KB brotlied) accommodates:

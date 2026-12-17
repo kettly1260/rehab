@@ -60,7 +60,7 @@ function clampBudget(num) {
     return Math.min(131072, n);
 }
 
-/** Normalize a route/storage reasoning token without losing budget or custom tokens. */
+/** Preserve budget and custom tokens. */
 export function normalizeReasoningToken(value, fallback = 'auto') {
     const s = String(value == null ? '' : value).trim().toLowerCase();
     if (!s) return fallback;
@@ -72,7 +72,6 @@ export function normalizeReasoningToken(value, fallback = 'auto') {
     return fallback;
 }
 
-/** Convert an upstream/user raw level token into a storable route depth token. */
 export function toRouteDepthToken(rawValue, fallback = '') {
     const s = String(rawValue == null ? '' : rawValue).trim().toLowerCase();
     if (!s || s === 'unsupported') return fallback;
@@ -90,7 +89,6 @@ export function fromRouteDepthToken(token) {
     return norm.startsWith('custom:') ? norm.slice(7) : norm;
 }
 
-/** Describe a reasoning depth token for UI labels, chips, and menus. */
 export function describeReasoningDepth(value, profile = null) {
     const token = normalizeReasoningToken(value, 'auto');
     const matched = Array.isArray(profile?.options)
@@ -150,7 +148,7 @@ function normalizeUpstreamLevelsList(rawList) {
     return out;
 }
 
-/** Layer 1: Extract sparse upstream reasoning metadata without adding undefined keys. */
+/** Keep upstream metadata sparse. */
 export function extractUpstreamReasoningMeta(rawModel = {}, provider = '') {
     if (!rawModel || typeof rawModel !== 'object') return {};
     const capArr = Array.isArray(rawModel.capabilities) ? rawModel.capabilities.map(v => String(v || '').trim().toLowerCase()) : null;
@@ -277,7 +275,7 @@ function defaultStorage(storage) {
     try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
 }
 
-/** Layer 3: Read per-model reasoning override from localStorage safely (never writes on read). */
+/** Read-only per-model override. */
 export function readModelReasoningOverride(storage, profileId = '', modelId = '') {
     const store = defaultStorage(storage);
     const mid = String(modelId || '').trim();
@@ -293,7 +291,7 @@ export function readModelReasoningOverride(storage, profileId = '', modelId = ''
     }
 }
 
-/** Layer 3: Save or clear a per-model reasoning override without relying on removeItem. */
+/** Clears without relying on removeItem. */
 export function writeModelReasoningOverride(storage, profileId = '', modelId = '', overrideInput = null) {
     const store = defaultStorage(storage);
     const key = overrideStorageKey(profileId, modelId);
@@ -392,7 +390,7 @@ const makeProfile = (supported, source, sourceLabel, paramStyle, tokens = [], up
     options: buildProfileOptions(tokens, paramStyle, up, includeOff)
 });
 
-/** Resolve all 3 layers (Override > Upstream > Protocol/Family) into one profile. */
+/** Override > upstream > protocol/family. */
 export function resolveModelReasoningProfile(context = {}) {
     const normProtocol = normalizeProtocol(context.protocol || context.provider || 'openai');
     const id = String(context.modelId || context.model || '').trim();
@@ -401,7 +399,7 @@ export function resolveModelReasoningProfile(context = {}) {
     const customOverride = normalizeReasoningOverride(context.customOverride);
     const inferredStyle = inferProtocolParamStyle(normProtocol || 'openai-chat', id, capabilities);
 
-    // Layer 3: User per-model custom override takes highest priority
+    // Per-model override
     if (customOverride) {
         const paramStyle = customOverride.paramStyle === 'auto' ? inferredStyle : customOverride.paramStyle;
         if (paramStyle === 'none') return makeProfile(false, 'custom', '自定义：不支持思考', 'none');
@@ -409,7 +407,7 @@ export function resolveModelReasoningProfile(context = {}) {
         return makeProfile(true, 'custom', '自定义覆盖', paramStyle, tokens);
     }
 
-    // Layer 1: Live ACP thoughtLevels or discovered upstream levels
+    // Discovered levels
     const acpLevels = normProtocol === 'acp' ? normalizeUpstreamLevelsList(context.acpThoughtLevels) : [];
     const upstreamLevels = acpLevels.length
         ? acpLevels
@@ -432,7 +430,7 @@ export function resolveModelReasoningProfile(context = {}) {
         return makeProfile(false, fromUpstream ? 'upstream' : 'capability', fromUpstream ? '上游声明不支持推理' : '模型声明不支持推理', 'none');
     }
 
-    // Layer 2: Protocol & Model-family structural inference
+    // Protocol/family
     if (normProtocol === 'acp') {
         return makeProfile(true, 'protocol', 'ACP 协议（刷新可获取精确档位）', 'acp', ['low', 'medium', 'high']);
     }
@@ -514,7 +512,7 @@ function defaultRoutingError(code, message, details = {}) {
     return error;
 }
 
-/** Unified adaptive request-parameter builder preserving legacy buildReasoningOptions contracts. */
+/** Keeps the legacy request-builder contract. */
 export function buildAdaptiveReasoningOptions(options = {}, { routingError = defaultRoutingError } = {}) {
     const protocol = normalizeProtocol(options.protocol || options.provider);
     const modelId = String(options.modelId || options.model || '').trim();

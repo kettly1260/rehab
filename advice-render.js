@@ -228,11 +228,11 @@ Object.assign(advicePanel, {
                 if (inList) { out.push('</ul>'); inList = false; }
                 continue;
             }
-            const heading = line.match(/^(#{1,3})\s+(.+)$/);
+            const heading = line.match(/^(#{1,3}|&gt;)\s+(.+)$/);
             if (heading) {
                 if (inList) { out.push('</ul>'); inList = false; }
-                const level = heading[1].length;
-                out.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+                const tag = heading[1] === '&gt;' ? 'blockquote' : `h${heading[1].length}`;
+                out.push(`<${tag}>${renderInline(heading[2])}</${tag}>`);
                 continue;
             }
             const bullet = line.match(/^[-*]\s+(.+)$/);
@@ -461,21 +461,23 @@ Object.assign(advicePanel, {
     },
 
     renderContextEvidence(ev, esc = escapeHtml) {
-        if (!ev || typeof ev !== 'object') return '';
+        if (!ev?.counts || ev.mode === 'none') return '';
         const rangeText = ev.rangeLabel || ev.range || '分析范围';
         const dateSpan = ev.startDate && ev.endDate ? `${ev.startDate} 至 ${ev.endDate}` : '';
-        const counts = ev.counts || {};
+        const counts = ev.counts;
         const details = [];
-        if (counts.history != null && counts.history > 0) details.push(`训练记录 ${counts.history} 条`);
-        if (counts.dailyPlans != null && counts.dailyPlans > 0) details.push(`训练计划 ${counts.dailyPlans} 份`);
-        if (counts.futureDailyPlans != null && counts.futureDailyPlans > 0) details.push(`未来安排 ${counts.futureDailyPlans} 份`);
-        if (counts.foods != null && counts.foods > 0) details.push(`饮食记录 ${counts.foods} 条`);
-        if (counts.weights != null && counts.weights > 0) details.push(`体重记录 ${counts.weights} 条`);
-        if (counts.exerciseLogs != null && counts.exerciseLogs > 0) details.push(`手动运动 ${counts.exerciseLogs} 条`);
-        if (counts.rehabWeekly != null && counts.rehabWeekly > 0) details.push(`康复处方 ${counts.rehabWeekly} 周`);
-        if (!details.length) details.push('无关联记录');
+        if (ev.contexts?.training !== false) {
+            if (counts.history > 0) details.push(`训练记录 ${counts.history} 条`);
+            if (counts.dailyPlans > 0) details.push(`训练计划 ${counts.dailyPlans} 份`);
+            if (counts.futureDailyPlans > 0) details.push(`未来安排 ${counts.futureDailyPlans} 份`);
+            if (counts.exerciseLogs > 0) details.push(`手动运动 ${counts.exerciseLogs} 条`);
+            if (counts.rehabWeekly > 0) details.push(`康复处方 ${counts.rehabWeekly} 周`);
+        }
+        if (ev.contexts?.diet !== false && counts.foods > 0) details.push(`饮食记录 ${counts.foods} 条`);
+        if (ev.contexts?.weight !== false && counts.weights > 0) details.push(`体重记录 ${counts.weights} 条`);
+        if (!details.length) return '';
         const truncations = Array.isArray(ev.truncations) && ev.truncations.length
-            ? `<div class="advice-evidence-truncation">${ev.truncations.map(t => `<div>⚠️ ${esc(t)}</div>`).join('')}</div>`
+            ? `<div class="advice-evidence-truncation">${ev.truncations.map(t => `<div>${esc(t)}</div>`).join('')}</div>`
             : '';
         return `<details class="advice-evidence-card">
             <summary class="advice-evidence-summary">

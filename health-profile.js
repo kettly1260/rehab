@@ -580,19 +580,27 @@
             p.preferences.equipment = splitFn(document.getElementById('profEquip')?.value);
             p.preferences.sports = splitFn(document.getElementById('profSports')?.value);
             const rows = document.querySelectorAll('#profCondList .profile-cond-row');
+            const original = new Map();
+            for (const condition of p.conditions || []) {
+                if (typeof condition?.id === 'string' && condition.id) {
+                    original.set(condition.id, original.has(condition.id) ? null : condition);
+                }
+            }
             const conds = [];
             rows.forEach(row => {
                 const label = row.querySelector('.prof-cond-label')?.value.trim();
                 if (!label) return;
+                const id = row.getAttribute('data-condition-id') || createConditionId();
+                const previous = original.get(id);
                 conds.push({
-                    id: row.getAttribute('data-condition-id') || createConditionId(),
+                    ...(previous || { addedAt: new Date().toISOString().slice(0, 10) }),
+                    id,
                     type: row.querySelector('.prof-cond-type')?.value || 'other',
                     severity: row.querySelector('.prof-cond-sev')?.value || 'mild',
                     label,
                     bodyPart: row.querySelector('.prof-cond-body-part')?.value.trim() || inferBodyPart(label),
                     avoid: splitFn(row.querySelector('.prof-cond-avoid')?.value),
-                    note: row.querySelector('.prof-cond-note')?.value.trim() || '',
-                    addedAt: new Date().toISOString().slice(0, 10)
+                    note: row.querySelector('.prof-cond-note')?.value.trim() || ''
                 });
             });
             p.conditions = conds;
@@ -747,7 +755,7 @@
 
         closeRehabWeeklySheetInternal() {
             document.getElementById('rehabWeeklySheet')?.remove();
-            this._rehabWeeklyDraft = null;
+            this._rehabWeeklyDraft = this._rehabParseOwner = null;
             window.focusTrap?.release?.();
             return true;
         },
@@ -954,7 +962,9 @@
         },
 
         async parseRehabWeeklyWithAi() {
-            const rawText = String(document.getElementById('rehabPrescriptionText')?.value || '').trim();
+            if (this._rehabParseOwner) return;
+            const input = document.getElementById('rehabPrescriptionText');
+            const rawText = String(input?.value || '').trim();
             if (!rawText) {
                 this.setRehabParseStatus('先输入康复师原话或动作描述。', 'error');
                 return;
@@ -962,10 +972,15 @@
             const userProvidedUrls = window.searchToolLoop?.urlsFromText?.(rawText) || Object.freeze([]);
             const weekStart = document.getElementById('rehabWeekStart')?.value || this.rehabWeekStart?.() || '';
             const visitDate = document.getElementById('rehabVisitDate')?.value || this.logicalDateKey?.() || '';
+            const owner = this._rehabParseOwner = {};
+            const sheet = input.closest?.('#rehabWeeklySheet');
+            const current = () => this._rehabParseOwner === owner && input === document.getElementById('rehabPrescriptionText')
+                && (!sheet || (sheet.isConnected && !sheet.hidden && sheet.getAttribute('aria-hidden') !== 'true' && !sheet.classList.contains('hidden')));
             this.setRehabParsePending(true);
             this.setRehabParseStatus('正在让 AI 解析自然语言处方...', 'busy');
             try {
                 const aiClient = await this.ensureAiRuntime?.() || window.ai;
+                if (!current()) return;
                 if (!aiClient) throw new Error('AI 模块未加载');
                 if (typeof aiClient.runJson !== 'function') {
                     const err = new Error('AI JSON 运行时不可用，请刷新后重试。');
@@ -985,12 +1000,14 @@
                     userProvidedUrls,
                     parseOptions: REHAB_WEEKLY_PARSE_OPTIONS,
                     onRetry: () => {
+                        if (!current()) return;
                         this.setRehabParseStatus(
                             'AI 返回不完整，正在使用当前模型重新生成…',
                             'busy'
                         );
                     }
                 });
+                if (!current()) return;
                 const parsed = result?.value;
                 if (!parsed) throw new Error('AI 返回不是有效 JSON');
                 const draft = this.normalizeRehabWeeklyPayload(parsed, { weekStart, visitDate, rawText });
@@ -1033,6 +1050,7 @@
                 this.setRehabParseStatus('已解析，请先查看差分，再确认动作。', 'ok');
                 window.haptics?.success?.();
             } catch (e) {
+                if (!current()) return;
                 const pure = window.aiJsonPure;
                 const safeMeta = pure?.sanitizeRehabErrorBusMeta
                     ? pure.sanitizeRehabErrorBusMeta(e)
@@ -1056,7 +1074,10 @@
                 window.errorBus?.report?.('ai-rehab-weekly', safeError, safeMeta);
                 this.setRehabParseStatus(safeError.message || e?.message || 'AI 解析失败', 'error');
             } finally {
-                this.setRehabParsePending(false);
+                if (current()) {
+                    this._rehabParseOwner = null;
+                    this.setRehabParsePending(false);
+                }
             }
         },
 

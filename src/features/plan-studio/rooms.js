@@ -122,9 +122,9 @@ export function createPlanStudioRoomActions(data, { openBodyGoal } = {}) {
 
 /**
  * Only reflects saved values. A separate editor/preview is opened through a host capability.
- * @param {{el:Function, button:Function, view:string, today:string, data:any, actions:any, pendingUndo:string, history:any[]}} ctx
+ * @param {{el:Function, button:Function, view:string, today:string, data:any, actions:any, pendingUndo:string, history:any[], facts?: (date:string) => string[]}} ctx
  */
-export function renderStudioRoom({ el, button, view, today, data, actions, pendingUndo, history }) {
+export function renderStudioRoom({ el, button, view, today, data, actions, pendingUndo, history, facts }) {
     function card(title, note = '') {
         const node = el('section', 'card');
         node.append(el('h2', '', title));
@@ -144,6 +144,7 @@ export function renderStudioRoom({ el, button, view, today, data, actions, pendi
         pair.append(strip('仅今天', today), strip('从今天起 7 天', today + ' 至 ' + shiftPlanDate(today, 6)));
         node.append(pair);
         if (goals.days !== null) node.append(el('p', 'hint', '已保存的体型周期：' + goals.days + ' 天（独立）'));
+        for (const fact of facts?.(today) || []) node.append(el('p', 'inset', fact));
         const controls = el('div', 'actions');
         if (actions.generateToday) controls.append(button('生成今日计划', 'generateToday', {}, 'tonal'));
         if (actions.generateWeek) controls.append(button('从今天起生成 7 天', 'generateWeek', {}, 'filled'));

@@ -149,8 +149,8 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
             const send = document.querySelector('#ai-coach .ai-send');
             const rootStyles = getComputedStyle(document.documentElement);
             return {
-                primary: rootStyles.getPropertyValue('--v7-primary').trim(),
-                send: getComputedStyle(send).backgroundColor
+                primary: rootStyles.getPropertyValue('--tide-cta').trim(),
+                send: getComputedStyle(send).backgroundImage
             };
         });
         await page.evaluate(() => theme.setCustom('#d04a7a'));
@@ -158,14 +158,15 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
         const themeResponse = await page.evaluate(() => {
             const send = document.querySelector('#ai-coach .ai-send');
             const rootStyles = getComputedStyle(document.documentElement);
-            const after = getComputedStyle(send).backgroundColor;
+            const after = getComputedStyle(send).backgroundImage;
             document.documentElement.dataset.v7Effects = 'economy';
             const composerBackdrop = getComputedStyle(document.querySelector('#ai-coach .advice-composer-stack')).backdropFilter;
             document.documentElement.dataset.v7Effects = 'balanced';
-            return { primary: rootStyles.getPropertyValue('--v7-primary').trim(), after, composerBackdrop };
+            return { primary: rootStyles.getPropertyValue('--tide-cta').trim(), after, composerBackdrop };
         });
         assert.notEqual(themeBefore.primary, themeResponse.primary);
         assert.notEqual(themeBefore.send, themeResponse.after);
+        assert.match(themeResponse.after, /linear-gradient/);
         assert.equal(themeResponse.composerBackdrop, 'none');
         await page.evaluate(() => theme.setPreset('green'));
         await page.waitForTimeout(350);
@@ -178,7 +179,8 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
         assert.equal(await page.locator('#ai-coach .v7-coach-advanced-tools').count(), 0);
         assert.equal(await page.locator('#ai-coach .v7-coach-more-btn').count(), 0);
         assert.equal(await page.locator('#ai-coach .v7-coach-usage-btn').count(), 0);
-        assert.equal(await page.locator('#profileSettings [data-settings="ai"] #profileAiUsageBtn').count(), 1);
+        // The only live usage entry is now covered in the Profile Tide route test.
+        assert.equal(await page.locator('#profileAiUsageBtn').count(), 0);
         assert.equal(await page.locator('#ai-coach .v7-coach-model-capsule .advice-reasoning-chip').isVisible(), true);
         await page.locator('#ai-coach .tc-more-trigger').click();
         assert.equal(await page.locator('#tc-more [data-tc-action="regenerate"]').isVisible(), true);
@@ -366,7 +368,9 @@ test('V7 Coach stays idle and opens one reasoning picker per touch or keyboard a
         await page.locator('.advice-context-mode-row [onclick*="auto"]').tap();
         await page.locator('.advice-context-toggles [onclick*="diet"]').tap();
         await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '3/4', badgeSelector);
-        await page.locator('.advice-context-popover-head [aria-label="关闭"]').tap();
+        await page.locator('#tc-context-drawer [aria-label="关闭分析依据"]').tap();
+        await page.locator('#tc-context-drawer').waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => !window.navStack?._suppress);
 
         const sheet = page.locator('#aiModelPickerSheet');
         const reasoning = page.locator('#ai-coach .v7-coach-reasoning-entry');

@@ -183,9 +183,23 @@
         },
 
         openSettings() {
-            this.renderSettingsUI();
             const sheet = document.getElementById('voiceSettingsSheet');
-            if (!sheet) return;
+            if (!sheet?.classList.contains('hidden')) return;
+            this.settingsTrigger = document.activeElement;
+            const title = document.getElementById('voiceSettingsTitle');
+            if (title?.lastChild) title.lastChild.textContent = ' 训练语音与引擎';
+            title?.firstElementChild?.setAttribute('aria-hidden', 'true');
+            const actions = sheet.querySelector('.voice-top-actions');
+            if (actions) document.getElementById('voiceEngineList')?.after(actions);
+            for (const option of sheet.querySelectorAll('.voice-priority-option')) {
+                option.removeAttribute('role');
+                option.removeAttribute('aria-checked');
+                option.querySelector('.material-symbols-rounded')?.setAttribute('aria-hidden', 'true');
+            }
+            for (const field of document.querySelectorAll('#voiceSettingsSheet .md-field > :is(input, textarea), #voiceLegadoJson')) {
+                if (field.nextElementSibling?.tagName === 'LABEL') field.nextElementSibling.htmlFor = field.id;
+            }
+            this.renderSettingsUI();
             sheet.classList.remove('hidden');
             sheet.setAttribute('aria-hidden', 'false');
             window.navStack?.open?.('modal', 'voiceSettingsSheet', () => this.closeSettingsInternal());
@@ -194,12 +208,14 @@
 
         openImportDialog() {
             const dialog = document.getElementById('voiceImportDialog');
-            if (!dialog) return true;
+            if (!dialog?.classList.contains('hidden')) return true;
+            const sheet = document.getElementById('voiceSettingsSheet');
             dialog.classList.remove('hidden');
             dialog.setAttribute('aria-hidden', 'false');
             window.navStack?.open?.('modal', 'voiceImportDialog', () => this.closeImportDialogInternal());
             this.setStatus('', '');
             if (window.focusTrap?.trap) window.focusTrap.trap(dialog);
+            if (sheet && !sheet.classList.contains('hidden')) sheet.inert = true;
             const input = document.getElementById('voiceLegadoJson');
             requestAnimationFrame(() => this.autoResizeJson(input));
             input?.focus?.();
@@ -211,12 +227,13 @@
 
         closeImportDialogInternal(options = {}) {
             const dialog = document.getElementById('voiceImportDialog');
-            if (!dialog) return true;
+            if (!dialog || dialog.classList.contains('hidden')) return true;
             dialog.classList.add('hidden');
             dialog.setAttribute('aria-hidden', 'true');
+            const sheet = document.getElementById('voiceSettingsSheet');
+            if (sheet) sheet.inert = false;
             if (window.focusTrap?.release) window.focusTrap.release();
             const shouldRestoreSettings = options.restoreSettings !== false;
-            const sheet = document.getElementById('voiceSettingsSheet');
             if (shouldRestoreSettings && sheet && !sheet.classList.contains('hidden') && window.focusTrap?.trap) {
                 window.focusTrap.trap(sheet);
             }
@@ -235,6 +252,8 @@
             sheet.setAttribute('aria-hidden', 'true');
             this.cancelEngineEditInternal();
             if (window.focusTrap?.release) window.focusTrap.release();
+            this.settingsTrigger?.focus?.({ preventScroll: true });
+            this.settingsTrigger = null;
             return true;
         },
 
@@ -479,7 +498,6 @@
             if (modeDetail) modeDetail.textContent = meta.detail;
             document.querySelectorAll('input[name="voicePriority"]').forEach(input => {
                 input.checked = input.value === voice.priority;
-                input.closest('.voice-priority-option')?.setAttribute('aria-checked', String(input.checked));
             });
             if (cacheEl) cacheEl.checked = !!voice.cache;
             if (timeoutEl) timeoutEl.value = voice.timeoutMs;

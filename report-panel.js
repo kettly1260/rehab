@@ -24,7 +24,8 @@
         thursday.setDate(monday.getDate() + 3);
         const year = thursday.getFullYear();
         const weekOne = startOfIsoWeek(new Date(year, 0, 4));
-        const week = Math.floor((monday.getTime() - weekOne.getTime()) / 604800000) + 1;
+        const civilDay = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+        const week = Math.floor((civilDay(monday) - civilDay(weekOne)) / 604800000) + 1;
         return `${year}-W${String(week).padStart(2, '0')}`;
     }
 
@@ -38,12 +39,31 @@
         return start;
     }
 
+    function reportAnchorForDate(kind, value) {
+        const key = String(value || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return '';
+        const day = new Date(key + 'T12:00:00');
+        if (Number.isNaN(day.getTime()) || dateKey(day) !== key) return '';
+        return kind === 'monthly' ? key.slice(0, 7) : isoWeekKey(day);
+    }
+
+    function hasNumber(value) {
+        return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
+    }
+
     window.dataReport = {
-        openWeightReport(kind = 'weekly') {
+        openWeightReport(kind = 'weekly', options = {}) {
             this.db.health.reports = this.db.health.reports || [];
-            this._weightReportKind = kind === 'monthly' ? 'monthly' : 'weekly';
-            this._weightReportAnchors = this._weightReportAnchors || {};
-            this._weightReportAnchors[this._weightReportKind] = this._weightReportAnchors[this._weightReportKind] || this.defaultWeightReportAnchor(this._weightReportKind);
+            if (options.reportId) {
+                if (!this.selectWeightReportArchive(options.reportId)) {
+                    window.toast?.show?.('该归档无法打开，报告没有改动。', 'warn');
+                    return false;
+                }
+            } else {
+                this._viewedWeightReportId = null;
+                this._weightReportKind = kind === 'monthly' ? 'monthly' : 'weekly';
+                this.currentWeightReportAnchor(this._weightReportKind);
+            }
             let sheet = document.getElementById('weightReportSheet');
             if (!sheet) {
                 sheet = document.createElement('div');
@@ -52,12 +72,13 @@
                 sheet.setAttribute('role', 'dialog');
                 sheet.setAttribute('aria-modal', 'true');
                 sheet.setAttribute('aria-hidden', 'true');
+                sheet.setAttribute('aria-labelledby', 'weightReportTitle');
                 sheet.innerHTML = `
                     <div class="md-modal-backdrop" data-report-close></div>
                     <div class="md-modal-card md-modal-sheet-card weight-report-card">
                         <div class="md-modal-head">
-                            <strong id="weightReportTitle">体重复盘</strong>
-                            <button class="icon-btn" type="button" data-report-close aria-label="关闭"><span class="material-symbols-rounded">close</span></button>
+                            <strong id="weightReportTitle">阶段报告</strong>
+                            <button class="icon-btn" type="button" data-report-close data-modal-close aria-label="关闭"><span class="material-symbols-rounded">close</span></button>
                         </div>
                         <div id="weightReportContent" class="weight-report-content"></div>
                     </div>`;
@@ -67,15 +88,19 @@
                 }));
                 document.body.appendChild(sheet);
             }
+            const opening = sheet.classList.contains('hidden');
             this.renderWeightReportSheet();
             sheet.classList.remove('hidden');
             sheet.setAttribute('aria-hidden', 'false');
-            window.navStack?.push?.({ type: 'sheet', id: 'weightReport', close: () => this.closeWeightReportInternal() });
-            window.focusTrap?.trap?.(sheet);
+            if (opening) {
+                window.navStack?.open?.('sheet', 'weightReport', () => this.closeWeightReportInternal());
+                window.focusTrap?.trap?.(sheet);
+            }
+            return true;
         },
 
         closeWeightReport() {
-            if (!window.navStack?.requestClose?.('sheet')) this.closeWeightReportInternal();
+            if (!window.navStack?.requestClose?.('sheet', 'weightReport')) this.closeWeightReportInternal();
         },
 
         closeWeightReportInternal() {
@@ -89,7 +114,7 @@
 
         defaultWeightReportAnchor(kind = this._weightReportKind || 'weekly') {
             const today = this.logicalDateKey?.() || dateKey(new Date());
-            return kind === 'monthly' ? today.slice(0, 7) : isoWeekKey(new Date(today));
+            return reportAnchorForDate(kind, today) || reportAnchorForDate(kind, dateKey(new Date()));
         },
 
         currentWeightReportAnchor(kind = this._weightReportKind || 'weekly') {
@@ -232,7 +257,9 @@
             if (!el) return;
             const kind = this._weightReportKind || 'weekly';
             const period = this.currentReportPeriod(kind);
-            const current = this.findWeightReport(kind, period.start, period.end);
+            const archive = this._viewedWeightReportId ? this.activeRecords(this.db.health.reports || [])
+                .find(row => row.id === this._viewedWeightReportId && row.kind === kind) : null;
+            const current = archive || this.findWeightReport(kind, period.start, period.end);
             el.innerHTML = `
                 <div class="weight-report-tabs">
                     <button class="${kind === 'weekly' ? 'active' : ''}" onclick="data.switchWeightReportKind('weekly')" type="button">周报</button>
@@ -257,12 +284,14 @@
 
         setWeightReportAnchor(value) {
             const kind = this._weightReportKind || 'weekly';
+        this._viewedWeightReportId = null;
             this._weightReportAnchors = this._weightReportAnchors || {};
             this._weightReportAnchors[kind] = String(value || '').trim() || this.defaultWeightReportAnchor(kind);
             this.renderWeightReportSheet();
         },
 
         switchWeightReportKind(kind) {
+            this._viewedWeightReportId = null;
             this._weightReportKind = kind === 'monthly' ? 'monthly' : 'weekly';
             this._weightReportAnchors = this._weightReportAnchors || {};
             this._weightReportAnchors[this._weightReportKind] = this._weightReportAnchors[this._weightReportKind] || this.defaultWeightReportAnchor(this._weightReportKind);
@@ -292,7 +321,14 @@
             const t = m.training || {};
             const d = m.diet || {};
             const c = m.cardio || {};
-            const highlights = Array.isArray(ai.highlights) ? ai.highlights : [];
+            const hasWeight = hasNumber(w.start) && hasNumber(w.end) && hasNumber(w.delta);
+            const hasDiet = hasNumber(d.avgKcal) && (Number(d.daysLogged) > 0 || (d.daysLogged == null && Number(d.avgKcal) > 0));
+            const hasTraining = hasNumber(t.totalMinutes) && (Number(t.sessions) > 0 || Number(t.totalMinutes) > 0);
+            const hasCardio = hasNumber(c.totalMinutes) && (Number(c.sessions) > 0 || Number(c.totalMinutes) > 0);
+            const weight = hasWeight ? (w.delta > 0 ? '+' : '') + Number(w.delta).toFixed(2) + ' kg' : '未记录';
+            const textOrMissing = (present, value, unit) => present ? Math.round(value) + unit : '未记录';
+            const highlights = Array.isArray(ai.highlights) ? ai.highlights.map(line =>
+                ai.model === 'offline' && !hasDiet && String(line).startsWith('日均摄入') ? '未记录饮食，无法计算日均摄入与蛋白质。' : line) : [];
             const suggestions = Array.isArray(ai.suggestions) ? ai.suggestions : [];
             const index = Math.max(0, report.versions.findIndex(v => v.id === report.activeVersionId));
             return `<article class="weight-report-current">
@@ -302,10 +338,10 @@
                     <small>${esc(ai.model === 'offline' ? '离线规则' : ai.model || 'AI')}${ai.reasoningEffort ? ` · ${esc(ai.reasoningEffort)}` : ''} · ${esc(version.createdAt ? new Date(version.createdAt).toLocaleString() : '')}</small>
                 </div>
                 <div class="weight-report-metrics">
-                    <div><b>${w.delta > 0 ? '+' : ''}${Number(w.delta || 0).toFixed(2)}kg</b><small>体重变化</small></div>
-                    <div><b>${Math.round(t.totalMinutes || 0)}分</b><small>训练时长</small></div>
-                    <div><b>${Math.round(d.avgKcal || 0)}</b><small>日均 kcal</small></div>
-                    <div><b>${Math.round(c.totalMinutes || 0)}分</b><small>有氧</small></div>
+                    <div><b>${weight}</b><small>体重变化</small></div>
+                    <div><b>${textOrMissing(hasTraining, t.totalMinutes, ' 分')}</b><small>训练时长</small></div>
+                    <div><b>${textOrMissing(hasDiet, d.avgKcal, ' kcal')}</b><small>日均摄入</small></div>
+                    <div><b>${textOrMissing(hasCardio, c.totalMinutes, ' 分')}</b><small>有氧</small></div>
                 </div>
                 <section class="weight-report-ai"><h4>总结</h4><p>${esc(ai.summary || '暂无总结')}</p></section>
                 ${highlights.length ? `<section class="weight-report-ai"><h4>亮点</h4>${highlights.slice(0, 3).map(x => `<p>${esc(x)}</p>`).join('')}</section>` : ''}
@@ -361,10 +397,26 @@
             </details>`;
         },
 
-        openArchivedWeightReport(id) {
+        selectWeightReportArchive(id) {
             const report = this.activeRecords(this.db.health.reports || []).find(r => r.id === id);
-            const body = document.querySelector('#weightReportContent .weight-report-body');
-            if (report && body) body.innerHTML = this.renderWeightReport(report);
+            if (!report || !['weekly', 'monthly'].includes(report.kind)) return false;
+            const anchor = reportAnchorForDate(report.kind, report.periodStart);
+            if (!anchor) return false;
+            this._weightReportKind = report.kind;
+            this._weightReportAnchors = this._weightReportAnchors || {};
+            this._weightReportAnchors[report.kind] = anchor;
+            this._viewedWeightReportId = report.id;
+            return true;
+        },
+
+        openArchivedWeightReport(id) {
+            if (!this.selectWeightReportArchive(id)) {
+                window.toast?.show?.('该归档无法打开，报告没有改动。', 'warn');
+                return false;
+            }
+            this.renderWeightReportSheet();
+            document.querySelector('#weightReportContent .weight-report-tabs .active')?.focus({ preventScroll: true });
+            return true;
         }
     };
 })();

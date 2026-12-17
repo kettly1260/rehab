@@ -331,7 +331,7 @@ export function renderHub(view, state, model, kindOf) {
     return { plan, next: pending[0], count: pending.length, cardio, logging, scopeReady };
 }
 
-export function renderLive(view, state) {
+export function renderLive(view, state, stepLabel) {
     const { host, root, old, heroActions, liveControls } = view;
     const playing = liveStates.has(state.status);
     view.active = playing;
@@ -359,7 +359,7 @@ export function renderLive(view, state) {
     const complete = view.live.querySelector('[data-tw="complete"]');
     const rest = state.status === 'resting';
     complete.hidden = !rest && phase?.completion !== 'user';
-    write(complete.querySelector('span:last-child'), rest ? '跳过休息' : '完成本组');
+    write(complete.querySelector('span:last-child'), rest ? '跳过休息' : stepLabel);
     const clockLabel = state.status === 'paused' ? '已暂停'
         : state.mode === 'cardio' ? '有氧计时'
         : rest ? '休息倒计时'

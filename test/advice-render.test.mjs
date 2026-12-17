@@ -103,6 +103,28 @@ test('renderAdviceMarkdown renders small two-column metric tables as compact key
     assert.match(html, /查看原始表格/);
 });
 
+test('Coach quote lines render semantically without treating answer text as HTML', () => {
+    const { renderAdviceMarkdown, escapeHtml } = loadAdvicePanel();
+    const html = renderAdviceMarkdown.call({ escapeHtml }, '- 前项\n> **引用** <em>字面标签</em>\n2 > 1\n\n```\n> 代码\n```');
+    assert.match(html, /<\/ul><blockquote><strong>引用<\/strong> &lt;em&gt;字面标签&lt;\/em&gt;<\/blockquote>/);
+    assert.match(html, /<p>2 &gt; 1<\/p>/);
+    assert.match(html, /<code>&gt; 代码/);
+    assert.doesNotMatch(html, /<em>字面标签<\/em>/);
+});
+
+test('Coach renders only real allowed answer evidence, never merely a range or question-only snapshot', () => {
+    const panel = loadAdvicePanel();
+    const counts = { history: 2, foods: 4, weights: 0, rehabWeekly: 1 };
+    assert.equal(panel.renderContextEvidence({ mode: 'none', counts }), '');
+    assert.equal(panel.renderContextEvidence({ mode: 'auto', counts: { history: 0 } }), '');
+    assert.equal(panel.renderContextEvidence({ mode: 'auto', contexts: { training: false, diet: false }, counts }), '');
+    const evidence = panel.renderContextEvidence({ mode: 'light', rangeLabel: '今日 <复核>', contexts: { diet: false }, counts });
+    assert.match(evidence, /训练记录 2 条/);
+    assert.match(evidence, /康复处方 1 周/);
+    assert.match(evidence, /今日 &lt;复核&gt;/);
+    assert.doesNotMatch(evidence, /饮食记录|体重记录/);
+});
+
 test('renderAdviceMessage previews very long historical assistant replies', () => {
     const panel = loadAdvicePanel();
     const longText = `${'一'.repeat(5000)}TAIL${'二'.repeat(8000)}`;

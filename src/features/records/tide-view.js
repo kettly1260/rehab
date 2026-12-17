@@ -1,5 +1,6 @@
 import {
-    recordViews, recordsDate, shiftRecordsDay, shortRecordsDate, recordsSnapshot, recordsTrend, trendMetrics
+    recordViews, recordsDate, shiftRecordsDay, shortRecordsDate, recordsSnapshot, recordsTrend, trendMetrics,
+    shiftRecordsMonth
 } from './snapshot.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -194,23 +195,7 @@ function dietRecords(data, items) {
     }).join(''));
 }
 
-function trainingRecords(data, items, type) {
-    const isManual = type === 'exercise';
-    const rows = items.map(record => {
-        if (isManual && record.id === data._editingExerciseId) return data.renderManualExerciseEditor(record);
-        const label = isManual ? data.exerciseLabel(record.type, record) : (data.historyNames?.(record) || []).join('、') || '训练记录';
-        const time = isManual ? record.minutes : minutes(Number(record.duration || record.totalSec) || 0);
-        const load = isManual && record.type === 'strength' ? ' · ' + (data.strengthLoadLabel?.(record) || '') + ' × ' + (record.sets ?? 0) + ' × ' + (record.repsPerSet ?? 0) : '';
-        const edit = isManual ? '<button type="button" class="tr-item-btn" aria-label="编辑运动记录" data-rc-edit="' + escape(record.id) + '">' + icon('edit') + '</button>' : '';
-        return '<div class="tr-row">' + icon(isManual ? 'directions_walk' : 'fitness_center') + '<span><strong>' +
-            escape(label) + '</strong><small>' + escape(time + ' 分钟' + load + (record.note ? ' · ' + record.note : '')) +
-            '</small></span>' + edit + '<button type="button" class="tr-item-btn" aria-label="' + (isManual ? '删除运动记录' : '删除训练记录') +
-            '" data-rc-delete="' + escape(record.id) + '" data-rc-delete-kind="' + type + '">' + icon('delete') + '</button></div>';
-    }).join('');
-    const historyLink = isManual ? '' : '<button type="button" class="tr-text" data-rc-go="calendar">查看全部记录</button>';
-    return card(isManual ? '当天手动运动' : '当天训练记录', rows || empty(isManual ? '当天没有补录运动。' : '当天没有训练记录。'), historyLink);
-}
-
+const calendarDrillId = 'tide-records-calendar-drill';
 function sameWeightInput(data, snapshot) {
     const weightRecords = snapshot.weights.map(row => [row.id, row.date, row.weight, row.note, row.updatedAt, row.source, row.sourceId]);
     const reportRecords = snapshot.reports.slice(0, 12).map(row => [row.id, row.updatedAt, row.periodEnd]);
@@ -228,13 +213,21 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
     const dateInput = outlet.querySelector('#tideRecordsDate');
     const goToday = outlet.querySelector('[data-rc-action="today"]');
     const htmlCache = new WeakMap();
-    const state = { date: '', calendarDate: /** @type {string | null} */ (null), view: '', period: 'week', metric: 'weight', chartDays: 7 };
+    const state = {
+        date: '', calendarDate: /** @type {string | null} */ (null), month: '', view: '',
+        period: 'week', metric: 'weight', chartDays: 7, trainingLens: 'history'
+    };
     const frame = host.requestAnimationFrame?.bind(host) || host.setTimeout.bind(host);
     const cancelFrame = host.cancelAnimationFrame?.bind(host) || host.clearTimeout.bind(host);
     let queued = 0;
     let weightKey = '';
     let trendKey = '';
     let trendHtml = '';
+    let focusedDate = '';
+    let subviews = /** @type {ReturnType<typeof import('./subviews.js').createRecordSubviews>|null} */ (null);
+    let subviewsPending = /** @type {Promise<ReturnType<typeof import('./subviews.js').createRecordSubviews>|null>|null} */ (null);
+    let subviewsFailed = false;
+    let scrollAfterPaint = /** @type {{node: Element, top: number}|null} */ (null);
     const now = () => recordsDate(data.logicalDateKey?.());
     const day = () => state.date || now();
 
@@ -242,7 +235,8 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         const node = elements[name];
         if (htmlCache.get(node) === markup) return false;
         const active = outlet.ownerDocument.activeElement;
-        const key = node.contains(active) && ['rcPeriod', 'rcRange', 'rcMetric'].find(key => active.dataset?.[key]);
+        const key = node.contains(active) && ['rcPeriod', 'rcRange', 'rcMetric', 'rcMonthShift', 'rcCalendarDay', 'rcTrainingLens', 'rcAction', 'rcReport']
+            .find(key => active.dataset?.[key]);
         const value = key && active.dataset[key];
         node.innerHTML = markup;
         htmlCache.set(node, markup);
@@ -254,6 +248,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         const value = recordsDate(date);
         if (!value) return;
         state.date = value;
+        state.month = value.slice(0, 7);
         if (data.healthView === 'calendar') {
             const today = now();
             const monthDiff = (Number(value.slice(0, 4)) - Number(today.slice(0, 4))) * 12 +
@@ -262,6 +257,39 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             data.selectedCalendarDate = state.calendarDate = value;
         }
         if (renderNext) schedule();
+    }
+
+    function changeMonth(month) {
+        const next = subviews?.dateInMonth(month, day());
+        if (next) changeDate(next);
+    }
+
+    function ensureSubviews() {
+        if (subviews) return Promise.resolve(subviews);
+        if (!subviewsPending) {
+            subviewsPending = import('./subviews.js').then(module => {
+                if (scope.disposed) return null;
+                subviews = module.createRecordSubviews({ outlet, host, data, scope, icon, empty, escape, meals, minutes, pretty, choices, card });
+                schedule();
+                return subviews;
+            }).catch(error => {
+                subviewsPending = null;
+                subviewsFailed = true;
+                host.errorBus?.report?.('records.tide.subview', error);
+                schedule();
+                return null;
+            });
+        }
+        return subviewsPending;
+    }
+
+    async function openRecord(trigger, id, kind) {
+        const route = host.location.hash;
+        const features = await ensureSubviews();
+        if (scope.disposed || route !== host.location.hash || !trigger.isConnected ||
+            ['modal', 'sheet', 'drawer'].includes(host.navStack?.top?.()?.type)) return;
+        if (features) features.showRecordDialog(trigger, id, kind);
+        else host.toast?.show?.('暂时无法打开记录。请重试。', 'warn');
     }
 
     function trend(snapshot, metric, picker = false) {
@@ -290,7 +318,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         }
         if (view === 'calendar' && data.selectedCalendarDate !== state.calendarDate) {
             state.calendarDate = recordsDate(data.selectedCalendarDate) || null;
-            if (state.calendarDate) state.date = state.calendarDate;
+            if (state.calendarDate) changeDate(state.calendarDate, false);
         }
         const snapshot = recordsSnapshot(data, day(), state.period);
         root.dataset.v7RecordsMode = view === 'overview' ? 'overview' : 'subview';
@@ -329,16 +357,34 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             }
             assign('side', reports(snapshot.reports));
             assign('sideExtra', data.renderContextAiCard?.('weight') || '');
-        } else if (view === 'training') {
-            assign('main', trainingRecords(data, snapshot.current.training, 'history'));
-            assign('mainExtra', trainingRecords(data, snapshot.current.exercises, 'exercise') + (data.renderTrainingReviewSection?.() || ''));
+        } else if (view === 'training' && subviews) {
+            const contents = subviews.trainingParts(snapshot, state.trainingLens);
+            assign('main', contents.main);
+            assign('mainExtra', contents.extra);
             assign('side', trend(snapshot, 'training'));
-            assign('sideExtra', (data.renderHealthProfileCard?.() || '') + (data.renderRehabWeeklyCard?.() || '') + (data.renderContextAiCard?.('exercise') || ''));
-        } else {
-            assign('main', data.renderHistoryCalendar?.() || empty('日历暂未加载。'));
-            assign('mainExtra', data.renderCalendarDayDetail?.() || '');
-            assign('side', card('全部训练历史', data.renderHistoryList?.() || empty('暂无历史。')));
+            assign('sideExtra', data.renderContextAiCard?.('exercise') || '');
+        } else if (!subviews) {
+            if (!subviewsFailed) void ensureSubviews();
+            assign('main', card(view === 'training' ? '训练记录' : '记录日历', subviewsFailed
+                ? empty('暂时无法载入，原记录没有改动。') + quick('retry-calendar', '重试', 'refresh')
+                : empty('正在加载…')));
+            assign('mainExtra', '');
+            assign('side', '');
             assign('sideExtra', '');
+        } else {
+            const month = state.month || snapshot.date.slice(0, 7);
+            assign('main', subviews.calendarGrid(month, snapshot.date, today));
+            assign('mainExtra', subviews.calendarArchive(data, snapshot));
+            assign('side', card('全部训练历史', data.renderHistoryList?.(subviews.recordActions) || empty('暂无历史。')));
+            assign('sideExtra', '');
+            if (focusedDate) {
+                outlet.querySelector('[data-rc-calendar-day="' + focusedDate + '"]')?.focus({ preventScroll: true });
+                focusedDate = '';
+            }
+        }
+        if (scrollAfterPaint) {
+            scrollAfterPaint.node.scrollTop = scrollAfterPaint.top;
+            scrollAfterPaint = null;
         }
         root.dataset.tideRecordsReady = 'true';
         root.dataset.v7RecordsNavReady = 'true';
@@ -352,10 +398,46 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         });
     }
 
+    function setSubview(view) {
+        data.healthView = view;
+        data.syncRecordsRouteDom?.();
+        host.appRoute?.syncFromState?.();
+        schedule();
+    }
+
     function go(view) {
+        const nav = host.navStack;
+        if (nav?.top?.()?.id === calendarDrillId && view !== 'overview') {
+            if (view !== 'calendar') setSubview(view);
+            else nav.requestClose?.('subtab', calendarDrillId);
+            return;
+        }
         if (view === 'overview') data.backToRecordsOverview?.();
         else data.scrollToHealthView?.(view);
         schedule();
+    }
+
+    function drillFromCalendar(view) {
+        const nav = host.navStack;
+        const previous = nav?.top?.();
+        if (previous?.type !== 'subtab' || previous.id !== 'health') return go(view);
+        let node = root;
+        while (node && node.scrollHeight <= node.clientHeight + 1) node = node.parentElement;
+        const scroller = node || outlet.ownerDocument.scrollingElement;
+        const source = { date: day(), month: state.month, top: scroller?.scrollTop || 0 };
+        nav.open('subtab', calendarDrillId, () => {
+            if (scope.disposed) return true;
+            state.date = source.date;
+            state.month = source.month;
+            state.calendarDate = data.selectedCalendarDate = source.date;
+            focusedDate = source.date;
+            if (scroller) scrollAfterPaint = { node: scroller, top: source.top };
+            setSubview('calendar');
+            return true;
+        });
+        if (nav.top?.()?.id !== calendarDrillId) return go(view);
+        if (scroller) scrollAfterPaint = { node: scroller, top: 0 };
+        setSubview(view);
     }
 
     function actionFailure(error) {
@@ -363,30 +445,43 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         host.toast?.show?.('记录入口暂时打不开，稍后可重试。', 'error');
     }
 
-    async function action(code) {
+    async function action(code, trigger) {
+        if (code === 'retry-calendar') { subviewsFailed = false; return ensureSubviews(); }
         if (code === 'today') return changeDate(now());
         if (code === 'goal') return host.appRoute?.apply?.({ page: 'profile', routineView: 'weightloss' });
         if (code === 'rehab') return host.appRoute?.apply?.({ page: 'profile' });
         if (code === 'report') return data.openWeightReport?.('weekly');
+        const options = {
+            trigger, originHash: host.location.hash,
+            resolveTrigger: () => scope.disposed ? null : elements.hero.querySelector('[data-rc-action="' + code + '"]')
+        };
         if (code === 'add-weight') {
-            const date = day();
-            await data.openWeightModal?.();
-            if (scope.disposed) return;
-            const formDate = outlet.ownerDocument.getElementById('modalWeightDate');
-            if (formDate) formDate.value = date;
+            return data.openWeightModal?.({ ...options, date: day() });
         } else if (code === 'add-diet' || code === 'add-exercise') {
-            // Only the weight form currently accepts a date. Keep write semantics explicit.
-            changeDate(now());
-            if (code === 'add-diet') return data.openDietModal?.();
-            return data.openExerciseModal?.();
+            // These two form owners write only to today; a canceled visit must not
+            // move the date of the historical record the user is reading.
+            if (code === 'add-diet') return data.openDietModal?.(options);
+            return data.openExerciseModal?.(options);
         }
     }
 
     scope.listen(outlet, 'rehab:records-render', schedule);
     scope.listen(outlet, 'change', event => {
         if (event.target === dateInput) changeDate(dateInput.value);
+        else if (event.target.matches?.('[data-rc-month-input]')) changeMonth(event.target.value);
     });
     scope.listen(outlet, 'keydown', event => {
+        const date = event.target.dataset?.rcCalendarDay;
+        if (date && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+            const shift = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+            const next = shiftRecordsDay(date, shift);
+            if (next) {
+                event.preventDefault();
+                focusedDate = next;
+                changeDate(next);
+            }
+            return;
+        }
         const tab = event.target.closest?.('[data-rc-view]');
         if (!tab) return;
         const idx = tabs.indexOf(tab);
@@ -404,20 +499,20 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         if (!button || !outlet.contains(button)) return;
         const key = button.dataset;
         if (key.rcView || key.rcGo) go(key.rcView || key.rcGo);
-        else if (key.rcAction) action(key.rcAction).catch(actionFailure);
+        else if (key.rcDrill) drillFromCalendar(key.rcDrill);
+        else if (key.rcAction) action(key.rcAction, button).catch(actionFailure);
         else if (key.rcShift) changeDate(shiftRecordsDay(day(), Number(key.rcShift)));
+        else if (key.rcCalendarDay) changeDate(key.rcCalendarDay);
+        else if (key.rcMonthShift) changeMonth(shiftRecordsMonth(state.month, Number(key.rcMonthShift)));
         else if (key.rcDay) changeDate(key.rcDay);
         else if (key.rcPeriod) { state.period = key.rcPeriod; schedule(); }
         else if (key.rcMetric) { state.metric = key.rcMetric; schedule(); }
         else if (key.rcRange) { state.chartDays = Number(key.rcRange); schedule(); }
+        else if (key.rcTrainingLens) { state.trainingLens = key.rcTrainingLens; schedule(); }
         else if (key.rcEdit) data.startEditManualExercise?.(key.rcEdit);
-        else if (key.rcDelete) {
-            if (key.rcDeleteKind === 'exercise') data.deleteManualExercise?.(key.rcDelete);
-            else data.deleteHistory?.(key.rcDelete);
-        } else if (key.rcReport) {
-            data.openWeightReport?.(key.rcReportKind);
-            data.openArchivedWeightReport?.(key.rcReport);
-        }
+        else if (key.rcDetail) void openRecord(button, key.rcDetail, 'detail');
+        else if (key.rcDelete) void openRecord(button, key.rcDelete, key.rcDeleteKind);
+        else if (key.rcReport) data.openWeightReport?.(key.rcReportKind, { reportId: key.rcReport });
     });
     scope.add(() => { if (queued) cancelFrame(queued); });
     schedule();

@@ -1,7 +1,11 @@
 // @ts-nocheck
 (function attachSearchSettings(root) {
     const el = (tag, className, content) => { const node = document.createElement(tag); if (className) node.className = className; if (content != null) node.textContent = String(content); return node; };
-    const icon = name => el('span', 'material-symbols-rounded', name);
+    const icon = name => {
+        const node = el('span', 'material-symbols-rounded', name);
+        node.setAttribute('aria-hidden', 'true');
+        return node;
+    };
     const NETWORK_ONBOARDING_KEY = 'rehab.ai.networkOnboarding.v1';
     const text = value => String(value == null ? '' : value);
     const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key) || '') || fallback; } catch (_) { return fallback; } };
@@ -123,19 +127,35 @@
         advanced.append(providerBox, domainField); section.append(advanced);
         return section;
     }
+    const byId = id => document.getElementById(id);
+    const focus = node => node?.focus({ preventScroll: true });
+    const focusTitle = () => focus(byId('searchProviderManagerTitle'));
+    const group = (title, className, ...fields) => {
+        const box = el('fieldset', 'tide-provider-fields ' + className);
+        box.append(el('legend', '', title), ...fields);
+        return box;
+    };
     const manager = {
         panel: 'list',
-        open() {
-            document.getElementById('searchProviderManager')?.classList.remove('hidden');
-            document.getElementById('searchProviderManager')?.setAttribute('aria-hidden', 'false');
+        open(trigger) {
+            const frame = byId('searchProviderManager');
+            if (!frame) return;
+            if (frame.classList.contains('hidden')) this.opener = trigger || document.activeElement;
+            frame.classList.remove('hidden');
+            frame.setAttribute('aria-hidden', 'false');
             this.renderList();
+            focusTitle();
             root.navStack?.open?.('modal', 'searchProviderManager', () => this.close(true));
         },
         close(direct = false) {
             if (!direct && root.navStack?.close?.('modal', 'searchProviderManager', () => this.close(true))) return true;
-            document.getElementById('searchProviderManager')?.classList.add('hidden');
-            document.getElementById('searchProviderManager')?.setAttribute('aria-hidden', 'true');
+            byId('searchProviderManager')?.classList.add('hidden');
+            byId('searchProviderManager')?.setAttribute('aria-hidden', 'true');
+            byId('searchProviderManagerBody')?.replaceChildren();
             this.panel = 'list';
+            focus(this.opener);
+            this.opener = null;
+            this.listTrigger = null;
             return true;
         },
         back() {
@@ -143,26 +163,33 @@
         },
         showList(direct = false) {
             if (!direct && root.navStack?.requestClose?.('panel', 'searchProviderEditor')) return true;
-            this.renderList();
+            this.renderList(true);
             return true;
         },
         render() { return this.renderList(); },
-        async renderList() {
+        async renderList(restoreFocus = false) {
             this.panel = 'list';
-            const title = document.getElementById('searchProviderManagerTitle');
+            const title = byId('searchProviderManagerTitle');
             if (title) title.textContent = '联网检索';
-            const body = document.getElementById('searchProviderManagerBody');
+            const body = byId('searchProviderManagerBody');
             if (!body) return;
+            const renderToken = this.listRender = {};
             await root.searchStore?.init?.();
+            if (this.listRender !== renderToken || this.panel !== 'list' || byId('searchProviderManager')?.classList.contains('hidden')) return;
             body.replaceChildren();
             const providers = root.searchStore?.getProviders?.() || [];
             if (!providers.length) body.append(el('p', 'search-settings-empty', '未配置外部搜索服务；食物核实将保持离线或使用模型原生联网。'));
             providers.forEach((provider, index) => body.append(this.providerRow(provider, index, providers.length)));
-            const add = el('button', 'md-btn md-btn-tonal search-provider-add');
+            const add = el('button', 'md-btn md-btn-filled search-provider-add');
             add.type = 'button';
+            add.dataset.managerReturn = 'add';
             add.append(icon('add'), document.createTextNode('添加搜索服务'));
-            add.addEventListener('click', () => this.edit({ id: `search_${Date.now().toString(36)}`, name: '搜索服务', type: 'tavily', enabled: true, archived: false, options: { maxResults: 5, timeoutMs: 8000 } }));
+            add.addEventListener('click', () => this.edit({ id: `search_${Date.now().toString(36)}`, name: '搜索服务', type: 'tavily', enabled: true, archived: false, options: { maxResults: 5, timeoutMs: 8000 } }, add, true));
             body.append(add);
+            if (restoreFocus) {
+                const previous = [...body.querySelectorAll('[data-manager-return]')].find(item => item.dataset.managerReturn === this.listTrigger);
+                if (previous) focus(previous); else focusTitle();
+            }
             this.updateSummary();
         },
         providerRow(provider, index = 0, total = 1) {
@@ -188,19 +215,21 @@
             }
             const edit = el('button', 'md-btn md-btn-tonal search-provider-manage-btn');
             edit.type = 'button';
+            edit.dataset.managerReturn = 'provider:' + provider.id;
             edit.setAttribute('aria-label', `管理 ${provider.name}`);
             edit.append(icon('tune'), el('span', 'search-provider-manage-label', '管理'));
-            edit.addEventListener('click', () => this.edit(provider));
+            edit.addEventListener('click', () => this.edit(provider, edit));
             actions.append(order, edit);
             row.append(meta, actions);
             return row;
         },
-        edit(provider) {
+        edit(provider, trigger, isNew = false) {
+            this.listTrigger = trigger?.dataset.managerReturn;
             this.panel = 'edit';
             root.navStack?.open?.('panel', 'searchProviderEditor', () => this.showList(true));
-            const title = document.getElementById('searchProviderManagerTitle');
-            if (title) title.textContent = '编辑搜索服务';
-            const body = document.getElementById('searchProviderManagerBody');
+            const title = byId('searchProviderManagerTitle');
+            if (title) title.textContent = isNew ? '添加搜索服务' : '编辑搜索服务';
+            const body = byId('searchProviderManagerBody');
             if (!body) return;
             body.replaceChildren();
             const form = el('form', 'search-provider-form');
@@ -249,8 +278,8 @@
             const enabledWrap = el('label', 'md-switch search-provider-enabled');
             enabledWrap.append(el('span', '', '启用此服务'), enabled);
 
-            const actions = el('div', 'search-provider-form-actions');
-            const cancel = el('button', 'md-btn md-btn-tonal', '返回');
+            const actions = el('div', 'search-provider-form-actions tide-provider-savebar');
+            const cancel = el('button', 'md-btn md-btn-tonal', '取消');
             cancel.type = 'button';
             cancel.addEventListener('click', () => this.showList());
             const archive = el('button', 'md-btn md-btn-tonal', provider.archived ? '取消归档' : '归档');
@@ -259,7 +288,7 @@
                 await root.searchStore.archiveProvider(provider.id, !provider.archived);
                 this.showList();
             });
-            const remove = el('button', 'md-btn md-btn-tonal', '删除');
+            const remove = el('button', 'md-btn md-btn-tonal search-provider-remove', '删除');
             remove.type = 'button';
             remove.addEventListener('click', async () => {
                 if (!root.confirm?.('删除此搜索服务及其本机密钥？')) return;
@@ -270,9 +299,13 @@
             test.type = 'button';
             const save = el('button', 'md-btn md-btn-filled search-provider-save', '保存');
             save.type = 'submit';
-            actions.append(cancel, archive, remove, test, save);
+            actions.append(cancel);
+            if (!isNew) actions.append(archive, remove);
+            actions.append(test, save);
 
-            form.append(name.wrap, typeWrap, endpoint.wrap, key.wrap, enabledWrap, actions);
+            form.append(group('名称与类型', 'tide-provider-identity', name.wrap, typeWrap),
+                group('连接设置', 'tide-provider-connection', endpoint.wrap, key.wrap, enabledWrap,
+                    el('small', 'tide-provider-note', '只在手动测试时发送连接请求。')), actions);
             const value = () => ({ ...provider, name: name.input.value, type: type.value, enabled: enabled.checked, options: { ...provider.options, baseUrl: endpoint.input.value } });
             const refreshFields = () => {
                 endpoint.wrap.hidden = type.value !== 'searxng';
@@ -297,6 +330,7 @@
                 this.showList();
             });
             body.append(form);
+            focusTitle();
         },
         updateSummary() {
             const node = document.getElementById('searchProviderSummary'); if (!node) return;

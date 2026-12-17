@@ -17,25 +17,21 @@ const css38 = readFileSync(new URL('../css-src/38-record-page.css', import.meta.
 const css53 = readFileSync(new URL('../css-src/53-v6-records.css', import.meta.url), 'utf8');
 const src = readFileSync(new URL('../data-ui-state.js', import.meta.url), 'utf8');
 
-test('V7 records host renders only the active page', () => {
+test('Records route owns one visible pane without requesting or animating a legacy deck', () => {
   const api = loadUiState();
+  const observed = [];
   const ctx = {
-    ...api,
-    healthView: 'weight',
-    healthViewOrder() { return ['diet', 'weight', 'training', 'calendar']; },
-    renderHealthViewByKey(view) { return `<div class="md-card">${view}</div>`; }
+    ...api, healthView: 'overview',
+    syncHealthSubtabNav(view) { observed.push(['nav', view]); },
+    renderRecordsPage() { observed.push(['render', this.healthView]); }
   };
-  const html = api.renderHealthSwipeDeck.call(ctx);
-  assert.equal([...html.matchAll(/class="health-swipe-page/g)].length, 1);
-  assert.match(html, /data-v7-single-view="true"/);
-  assert.match(html, /data-health-page="weight"[^>]*data-health-active="true"/);
-  assert.doesNotMatch(html, /onscroll=/);
-});
-
-test('V7 tab switch rebuilds one active view instead of retaining a hidden deck', () => {
-  assert.match(src, /data-v7-single-view="true"/);
-  assert.match(src, /if \(!deck \|\| deck\.dataset\.v7SingleView === 'true'\)/);
-  assert.match(src, /this\.renderRecordsPage\(\);/);
+  api.scrollToHealthView.call(ctx, 'weight');
+  assert.equal(ctx.healthView, 'weight');
+  assert.deepEqual(observed, [['nav', 'weight'], ['render', 'weight']]);
+  assert.equal(api.renderHealthSwipeDeck, undefined);
+  assert.doesNotMatch(src, /healthSwipeDeck|updateHealthSwipeEffects/);
+  const views = readFileSync(new URL('../data-views.js', import.meta.url), 'utf8');
+  assert.match(views, /recordsTideRoot.*rehab:records-render/);
 });
 
 test('V7 records surfaces avoid idle paint cost', () => {
@@ -43,7 +39,8 @@ test('V7 records surfaces avoid idle paint cost', () => {
   assert.doesNotMatch(css66, /backdrop-filter:\s*blur/);
   assert.doesNotMatch(css66, /animation\s*:[^;]*\binfinite\b/);
   assert.doesNotMatch(css66, /transition\s*:\s*all/);
-  assert.match(css66, /\.health-swipe-deck\.v7-records-view-host[\s\S]*overflow:\s*visible/);
+  const tide = readFileSync(new URL('../css-src/66-tide-records.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(tide, /animation\s*:[^;]*\binfinite\b/);
   assert.match(css66, /\.weight-chart-wrap[\s\S]*touch-action:\s*pan-y/);
   assert.doesNotMatch(css66, /will-change:\s*transform/);
   assert.doesNotMatch(css38, /\.health-swipe-deck\s*\{[^}]*will-change/);

@@ -255,6 +255,13 @@ body:has(#workout.active.tide-workout .tw-live:not([hidden])) :is(nav.md-nav-rai
   visibility: hidden;
   pointer-events: none;
 }
+/* While a session owns Workout, its real resume affordances replace the idle add button. */
+body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: none !important; }
+@media (max-width: 860px) {
+  [data-tide-shell] body.is-training:has(#workout.active.tide-workout) #appShell .md-nav-rail {
+    width: var(--tide-dock-width);
+  }
+}
 .tide-workout .tw-live-wrap {
   display: grid;
   gap: 9px;
@@ -416,6 +423,65 @@ body:has(#workout.active.tide-workout .tw-live:not([hidden])) :is(nav.md-nav-rai
   font-weight: 650;
 }
 .tw-minibar[hidden], body:not(.is-training) .tw-minibar { display: none; }
+
+/* The Workout readiness sheet uses the shared dialog owner, not its stock content/layout. */
+html.rehab-v7-shell .md-modal.tw-prepare-overlay {
+  place-items: end center;
+}
+html.rehab-v7-shell .md-modal.tw-prepare-overlay > .md-modal-card {
+  box-sizing: border-box;
+  width: min(100%, 550px);
+  max-height: min(760px, calc(100dvh - var(--v7-keyboard-inset, 0px) - max(12px, env(safe-area-inset-top))));
+  min-height: 0;
+  padding: 16px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--tide-rim, var(--md-sys-outline-variant));
+  border-radius: 26px 26px 0 0;
+  background: var(--tide-surface, var(--md-sys-surface));
+  color: var(--tide-ink, var(--md-sys-on-surface));
+}
+@media (min-width: 760px) {
+  html.rehab-v7-shell .md-modal.tw-prepare-overlay { place-items: center; }
+  html.rehab-v7-shell .md-modal.tw-prepare-overlay > .md-modal-card { border-radius: 26px; }
+}
+.tw-prepare-sheet {
+  --tw-prepare-dim: var(--tide-dim, var(--md-sys-on-surface-variant));
+  --tw-prepare-line: var(--tide-line, var(--md-sys-outline-variant));
+  --tw-prepare-inlay: var(--tide-inlay, var(--md-sys-surface-container));
+  display: grid;
+  gap: 12px;
+}
+.tw-prepare-overview, .tw-prepare-metrics > div {
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--tw-prepare-inlay);
+  overflow-wrap: anywhere;
+}
+.tw-prepare-overview { display: grid; gap: 4px; }
+.tw-prepare-overview > strong { font-size: 19px; }
+.tw-prepare-overview > span, .tw-prepare-metrics dt, .tw-prepare-note { color: var(--tw-prepare-dim); font-size: 13px; }
+.tw-prepare-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.tw-prepare-metrics > div:last-child { grid-column: 1 / -1; }
+.tw-prepare-metrics dd { margin: 4px 0 0; font-weight: 650; }
+.tw-prepare-sheet h3 { margin: 1px 0 0; font-size: 15px; }
+.tw-prepare-checks { margin: 0; padding: 0; list-style: none; }
+.tw-prepare-checks li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--tw-prepare-line);
+  font-size: 13px;
+}
+.tw-prepare-checks strong { color: var(--tide-accent, var(--md-sys-primary)); text-align: end; }
+.tw-prepare-note { margin: 0 0 3px; }
 
 .tide-workout .tw-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 10px 0 4px; }
 .tide-workout .tw-days span { display: grid; gap: 4px; min-width: 0; text-align: center; color: var(--tw-dim); }

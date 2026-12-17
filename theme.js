@@ -17,24 +17,30 @@ const theme = {
     init() {
         const saved = localStorage.getItem(this.KEY);
         if (saved) this.cfg = { ...this.cfg, ...JSON.parse(saved) };
-        this.applyColorMode(this.cfg.colorMode || 'auto');
-        this.apply(this.cfg.seed);
-        this.syncUI();
-        this._syncDot();
+        this.paint();
         if (window.matchMedia) {
             window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-                if (this.cfg.colorMode === 'auto') this.apply(this.cfg.seed);
+                const view = this.themeSheet?.draft || this.cfg;
+                if (view.colorMode === 'auto') this.apply(view.seed, view);
             });
         }
     },
 
-    setMode(colorMode) {
-        this.cfg.colorMode = colorMode || 'auto';
+    change(patch, preview) {
+        if (preview) return this.themeSheet?.preview(patch);
+        this.cfg = { ...this.cfg, ...patch };
         this.persist();
-        this.applyColorMode(colorMode);
-        this.apply(this.cfg.seed);
-        this.syncUI();
-        this._syncDot();
+        this.paint();
+    },
+
+    paint(view = this.cfg, direct = view !== this.cfg) {
+        this.applyColorMode(view.colorMode || 'auto');
+        this.apply(view.seed, view, direct);
+        this.syncUI(view);
+    },
+
+    setMode(colorMode, preview) {
+        this.change({ colorMode: colorMode || 'auto' }, preview);
     },
 
     toggleTideColorMode() {
@@ -44,41 +50,19 @@ const theme = {
     },
 
     applyColorMode(colorMode) {
-        const root = document.documentElement;
-        root.removeAttribute('data-theme-mode');
-        if (colorMode === 'auto') {
-            root.setAttribute('data-theme-mode', 'auto');
-        } else if (colorMode === 'dark') {
-            root.setAttribute('data-theme-mode', 'dark');
-        } else {
-            root.setAttribute('data-theme-mode', 'light');
-        }
+        document.documentElement.dataset.themeMode = colorMode === 'dark' || colorMode === 'auto' ? colorMode : 'light';
     },
 
-    setPreset(name) {
-        const seed = this.presets[name] || this.presets.blue;
-        this.cfg = { ...this.cfg, mode: name, seed };
-        this.persist();
-        this.apply(seed);
-        this.syncUI();
-        this._syncDot();
+    setPreset(name, preview) {
+        this.change({ mode: name, seed: this.presets[name] || this.presets.blue }, preview);
     },
 
-    setCustom(seed) {
-        this.cfg = { ...this.cfg, mode: 'custom', seed };
-        this.persist();
-        this.apply(seed);
-        this.syncUI();
-        this._syncDot();
+    setCustom(seed, preview) {
+        this.change({ mode: 'custom', seed }, preview);
     },
 
-    useMonet() {
-        const seed = this.pickMonetSeed();
-        this.cfg = { ...this.cfg, mode: 'monet', seed };
-        this.persist();
-        this.apply(seed);
-        this.syncUI();
-        this._syncDot();
+    useMonet(preview) {
+        this.change({ mode: 'monet', seed: this.pickMonetSeed() }, preview);
     },
 
     pickMonetSeed() {
@@ -88,12 +72,13 @@ const theme = {
         return this.hslToHex(hue, 0.58, 0.40);
     },
 
-    apply(seed) {
-        const themeName = this.seedMap?.[this.cfg.mode] || '';
+    apply(seed, cfg = this.cfg, direct = cfg !== this.cfg) {
+        const token = this._applyToken = (this._applyToken || 0) + 1;
+        const themeName = this.seedMap?.[cfg.mode] || '';
         const rgb = this.hexToRgb(seed);
         const hsl = this.rgbToHsl(rgb.r, rgb.g, rgb.b);
         const systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const colorMode = this.cfg.colorMode || 'auto';
+        const colorMode = cfg.colorMode || 'auto';
         const dark = colorMode === 'dark' ? true : colorMode === 'light' ? false : systemDark;
         const primary = this.hslToHex(hsl.h, Math.max(0.48, hsl.s), 0.36);
         const primaryContainer = this.hslToHex(hsl.h, 0.84, 0.88);
@@ -136,8 +121,9 @@ const theme = {
             '--theme-seed': seed
         };
         const run = () => {
+            if (this._applyToken !== token) return;
             const root = document.documentElement;
-            if (this.cfg.mode === 'tide') delete root.dataset.tidePreset;
+            if (cfg.mode === 'tide') delete root.dataset.tidePreset;
             else root.dataset.tidePreset = 'legacy';
             document.querySelector('.tide-chrome__mode')?.setAttribute('aria-label', dark ? '切换浅色主题' : '切换深色主题');
             if (themeName) {
@@ -152,7 +138,7 @@ const theme = {
             document.querySelector('meta[name="theme-color"]')?.setAttribute('content', primary);
             try { data?.applyPickerThemeFromCache?.(); } catch {}
         };
-        if (document.startViewTransition) {
+        if (document.startViewTransition && !direct) {
             const transition = document.startViewTransition(run);
             // Rotation can cancel the animation without cancelling the theme
             // update. Leave callback failures on updateCallbackDone/finished.
@@ -166,18 +152,22 @@ const theme = {
         Object.entries(vars).forEach(([key, value]) => document.documentElement.style.setProperty(key, value));
     },
 
-    syncUI() {
+    syncUI(view = this.cfg) {
         const legacyColor = document.getElementById('themeColor');
-        if (legacyColor) legacyColor.value = this.cfg.seed;
+        if (legacyColor) legacyColor.value = view.seed;
         const colorSheet = document.getElementById('themeColorSheet');
-        if (colorSheet) colorSheet.value = this.cfg.seed;
+        if (colorSheet) colorSheet.value = view.seed;
         document.querySelectorAll('.theme-swatch').forEach(btn => {
-            const active = btn.dataset.theme === this.cfg.mode;
+            const active = btn.dataset.theme === view.mode;
             btn.classList.toggle('active', active);
             btn.setAttribute('aria-pressed', String(active));
         });
-        const colorMode = this.cfg.colorMode || 'auto';
-        document.querySelectorAll('.theme-mode-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.colorMode === colorMode));
+        const colorMode = view.colorMode || 'auto';
+        document.querySelectorAll('.theme-mode-btn').forEach(btn => {
+            const active = btn.dataset.colorMode === colorMode;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
         this._syncDot();
     },
 
@@ -227,48 +217,26 @@ const theme = {
         return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
     },
 
-    openSheet() {
-        const sheet = document.getElementById('themeSheet');
-        if (!sheet) return;
-        const computed = getComputedStyle(document.documentElement)
-            .getPropertyValue('--md-sys-primary').trim() || '#0061a4';
-        const picker = document.getElementById('themeColorSheet');
-        if (picker) picker.value = computed.startsWith('#') ? computed : '#0061a4';
-        const locale = document.getElementById('localeSelectSheet');
-        if (locale && window.i18n) locale.value = i18n.currentLocale || 'auto';
-        sheet.classList.remove('hidden');
-        sheet.setAttribute('aria-hidden', 'false');
-        window.navStack?.open?.('modal', 'themeSheet', () => this.closeSheetInternal());
-        // focusTrap (when available) handles Escape via [data-modal-close] and
-        // restores focus to the previously active element on release.
-        if (window.focusTrap?.trap) {
-            window.focusTrap.trap(sheet);
-        } else {
-            sheet.querySelector('[data-modal-close]')?.focus?.();
-            document.addEventListener('keydown', this._onSheetKey);
+    async openSheet(from) {
+        const href = location.href;
+        const owner = document.documentElement.dataset.activePage;
+        const trigger = from instanceof HTMLElement ? from : document.activeElement;
+        try {
+            const { createThemeSheet } = this.themeSheetRetry
+                ? await import('./src/features/profile/theme-sheet.js?retry=1')
+                : await import('./src/features/profile/theme-sheet.js');
+            if (location.href !== href || document.documentElement.dataset.activePage !== owner
+                || (trigger && !trigger.isConnected)) return;
+            this.themeSheet ||= createThemeSheet(this);
+            this.themeSheet.open(trigger, window.i18n?.currentLocale || 'auto');
+        } catch {
+            this.themeSheetRetry = true;
+            if (location.href === href) window.toast?.show?.('主题设置未能打开，请重试。', 'error');
         }
     },
 
-    closeSheet() {
-        return window.navStack?.requestClose?.('modal', 'themeSheet') || this.closeSheetInternal();
-    },
-
-    closeSheetInternal() {
-        const sheet = document.getElementById('themeSheet');
-        if (!sheet) return true;
-        sheet.classList.add('hidden');
-        sheet.setAttribute('aria-hidden', 'true');
-        if (window.focusTrap?.release) {
-            window.focusTrap.release();
-        } else {
-            document.removeEventListener('keydown', this._onSheetKey);
-        }
-        return true;
-    },
-
-    _onSheetKey(e) {
-        if (e.key === 'Escape') theme.closeSheet();
-    },
+    closeSheet() { return this.themeSheet?.close(); },
+    saveSheet() { return this.themeSheet?.save(); },
 
     _syncDot() {
         const dot = document.querySelector('.theme-trigger .theme-dot');

@@ -151,7 +151,9 @@ function refresh(root, services, host, detail = {}) {
     root.dataset.v7WorkoutFocus = state.focus;
     root.dataset.v7WorkoutPhase = state.phase;
     view.state = state;
-    const visible = tide.renderLive(view, state);
+    const stepLabel = phase?.kind === 'stepwise-wait' ? '开始下一项'
+        : phase?.totalReps > 1 ? `完成本次 · ${(phase.repIndex || 0) + 1}/${phase.totalReps}` : '完成本次';
+    const visible = tide.renderLive(view, state, stepLabel);
     if (visible) {
         configureStart(view, state, null);
         return;
@@ -237,7 +239,8 @@ function handleClick(event, view, workout, paint) {
     }
     const session = rt?.getSession?.();
     const phase = session?.phases?.[session.cursor];
-    const timerAction = host.workoutEngine?.state?.activeAction;
+    const engine = host.workoutEngine?.state;
+    const timerAction = engine?.activeAction;
     switch (tw) {
     case 'add':
         if (!view.active) openPicker(host);
@@ -254,9 +257,18 @@ function handleClick(event, view, workout, paint) {
             root.querySelector('#strengthLogCard')?.scrollIntoView({ block: 'nearest' });
         }
         break;
-    case 'prepare':
-        showInfo(host, '训练准备', host.workoutReadiness?.message?.() || '开始前核对训练清单、剂量与处方。');
+    case 'prepare': {
+        if (view.active) break;
+        const generation = host.ui?._navigationToken;
+        const current = () => root.classList.contains('active') && !view.active && generation === host.ui?._navigationToken;
+        import('./tide-preparation.js').then(({ openWorkoutPreparation }) => openWorkoutPreparation({
+            view, trigger: button, current, getRows: () => tide.activeRows(view.model || {}, view.mode, actionKind)
+        })).catch((error) => {
+            host.errorBus?.report?.('workout.tide.preparation', error);
+            if (current()) host.toast?.show?.('训练准备暂时无法打开，请重试。', 'info');
+        });
         break;
+    }
     case 'progress':
         if (view.model?.source === 'plan' && view.model.selectedPlan) d?.openPlanTaskDrawer?.(view.model.selectedPlan.id);
         else root.querySelector('.tw-queue')?.scrollIntoView({ block: 'start' });
@@ -288,10 +300,18 @@ function handleClick(event, view, workout, paint) {
             else workout?.skip?.();
         } else if (phase?.completion === 'user') rt.confirmUserPhase?.();
         break;
-    case 'feedback':
-        if (phase || timerAction) workout?.openSetReview?.(phase?.itemName || timerAction.name,
-            phase?.setIndex ?? host.workoutEngine?.state?.setIndex ?? 0, phase?.totalReps || timerAction?.reps || 1);
+    case 'feedback': {
+        const name = phase?.itemName || timerAction?.name;
+        if (!name) break;
+        // The review owner expects a human, one-based group. In the legacy
+        // rest state the engine has already advanced past the completed group.
+        const index = Number(phase?.setIndex ?? engine?.setIndex ?? 0);
+        const advancedLegacy = !phase && (engine?.phase === 'setRest' || engine?.phase === 'actionBreak');
+        workout?.openSetReview?.(name, Math.max(1, index + (advancedLegacy ? 0 : 1)),
+            phase?.totalReps || timerAction?.reps || 1);
+        host.document.querySelector('#setReviewModal[aria-hidden="false"] .md-modal-head button')?.focus({ preventScroll: true });
         break;
+    }
     case 'detail':
         showInfo(host, '动作要点', session?.draftSnapshot?.items?.find((item) => item.itemId === phase?.itemId)?.note
             || timerAction?.note || '暂无动作备注。仍以最新有效处方为准。');
@@ -330,6 +350,22 @@ export const workoutFeature = Object.freeze({
             if (event.target?.closest?.('.cardio-card')) paint();
         });
         scope.listen(root, 'click', (event) => handleClick(event, view, services?.workout || host.workout, paint), true);
+        scope.listen(host.document, 'keydown', (event) => {
+            if (!view.active || !root.classList.contains('active')) return;
+            const top = host.navStack?.top?.();
+            if (top?.type !== 'modal' || top.id !== 'setReviewModal' ||
+                !host.document.querySelector('#setReviewModal[aria-hidden="false"]:not(.hidden)')) return;
+            // Let form controls receive their keys, but never let an active
+            // review bubble Escape/Space/arrows into the Workout stop hotkeys.
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                host.workout?.closeSetReview?.();
+                root.querySelector('.tw-live [data-tw="feedback"]')?.focus({ preventScroll: true });
+            } else if (['Space', 'ArrowRight', 'ArrowLeft'].includes(event.code)) {
+                event.stopPropagation();
+            }
+        });
         scope.listen(host, 'workout:open-adder', (event) => {
             if (!root.classList.contains('active') || view.active || !view.live.hidden ||
                 !host.trainingUi?.openActionPicker || host.navStack?.top?.()?.type === 'modal') return;

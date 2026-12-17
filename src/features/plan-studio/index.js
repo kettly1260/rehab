@@ -13,6 +13,7 @@ let nextId = 0;
  * @param {HTMLElement} host
  * @param {{data: any, policy?: any, date?: string, view?: string, getAvailability?: (date:string) => ({rest?:boolean, minutes?:number}|undefined),
  * roomActions?: ReturnType<typeof import('./rooms.js').createPlanStudioRoomActions>,
+ * briefFacts?: (date:string) => string[],
  * onBack?: (selection:{date:string,view:string}) => any,
  * canAction?: (action:{kind:string,date:string,planId:string,taskId?:string}) => boolean,
  * onAction?: (action:{kind:string,date:string,planId:string,taskId?:string}) => any}} options
@@ -154,6 +155,8 @@ export function mountPlanStudio(host, options) {
     function dayView(day, today) {
         const head = el('div', 'day-summary');
         head.append(el('h2', '', day.key + ' · ' + day.weekday), dateNav(1, today));
+        if (day.availability?.rest || day.availability?.minutes != null) head.append(el('p', 'hint', day.availability.rest ? '本机休息日，现有安排仍保留。'
+            : '本机可用 ' + day.availability.minutes + ' 分钟'));
         const duration = plannedDuration(day);
         if (day.count) head.append(el('p', '', '待执行 ' + day.ready + ' 项' + (duration ? ' · ' + duration : '')));
         if (day.pending || day.stopped) head.append(el('p', 'guard', '待核对或停做的动作不会直接进入训练。'));
@@ -217,6 +220,7 @@ export function mountPlanStudio(host, options) {
         if (view === 'brief' || view === 'goals' || view === 'review') {
             const node = renderStudioRoom({ el, button, view, today: model?.today || planToday(options.data),
                 data: options.data, actions, pendingUndo,
+                facts: options.briefFacts,
                 history: view === 'review' ? readStudioHistory(options.data) : [] });
             panel.append(...(Array.isArray(node) ? node : [node]));
         } else if (day && model) panel.append(...(view === 'week' ? weekView(model, day) : dayView(day, model.today)));

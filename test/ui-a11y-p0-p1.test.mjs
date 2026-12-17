@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -33,9 +34,41 @@ test('P0 accessibility structure keeps zoom, headings, and form labels available
 test('P0 manual theme mode resolves complete semantic colors in both directions', () => {
     const js = read('theme.js');
     const css = read('css-src/37-dark-mode.css');
+    const storage = new Map([['rehab_pro_theme_cfg', '{"mode":"blue","seed":"#0061a4","colorMode":"dark"}']]);
+    const boot = () => {
+        const vars = new Map();
+        const element = { dataset: {}, style: { setProperty: (key, value) => vars.set(key, value) },
+            classList: { add() {}, remove() {} }, setAttribute() {}, removeAttribute() {} };
+        const window = { matchMedia: () => ({ matches: false, addEventListener() {} }) };
+        vm.runInNewContext(js, {
+            window, document: { documentElement: element, querySelector: () => null,
+                querySelectorAll: () => [], getElementById: () => null },
+            localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) },
+            clearTimeout() {}, setTimeout() { return 0; }
+        });
+        const theme = /** @type {any} */ (window).theme;
+        theme.init();
+        return { theme, element, vars };
+    };
+    const saved = () => JSON.parse(storage.get('rehab_pro_theme_cfg') || '{}');
+    const { theme, element, vars } = boot();
+    assert.equal(element.dataset.themeMode, 'dark');
+    const roles = ['--md-sys-primary', '--md-sys-on-primary', '--md-sys-surface', '--md-sys-surface-container-high'];
+    const dark = roles.map(key => vars.get(key));
+    theme.setMode('light');
+    assert.equal(element.dataset.themeMode, 'light');
+    roles.forEach((name, index) => {
+        assert.match(dark[index], /^#[0-9a-f]{6}$/i);
+        assert.match(vars.get(name), /^#[0-9a-f]{6}$/i);
+        assert.notEqual(vars.get(name), dark[index], name);
+    });
+    theme.setCustom('#a74871');
+    assert.deepEqual(saved(), { mode: 'custom', seed: '#a74871', colorMode: 'light' });
+    assert.equal(boot().vars.get('--theme-seed'), '#a74871');
+    theme.useMonet();
+    assert.equal(saved().mode, 'monet');
+    assert.match(saved().seed, /^#[0-9a-f]{6}$/i);
 
-    assert.match(js, /this\.cfg = \{ \.\.\.this\.cfg, mode: 'custom', seed \};/);
-    assert.match(js, /this\.cfg = \{ \.\.\.this\.cfg, mode: 'monet', seed \};/);
     assert.match(css, /:root:not\(\[data-theme-mode="light"\]\)\s*\{[\s\S]*color-scheme:\s*dark;/);
     assert.match(css, /\[data-theme-mode="dark"\]\s*\{[\s\S]*--md-sys-on-surface:\s*#e3e2e6;/);
     assert.match(css, /\[data-theme-mode="dark"\]\s*\{[\s\S]*--md-sys-on-error-container:\s*#ffdad6;/);

@@ -63,7 +63,7 @@ const ADVICE_HOST_KEYS = `DRAFT_KEY SETTINGS_KEY SCROLL_KEY PAGE_SCROLL_KEY
     adviceModelThemeStyle adviceModelVisual adviceConversationContext detectAdviceFocus
     resolveAdviceContexts buildAdviceMessages parsePromptTargetDate classifyAdviceFailure
     renderAdviceErrorRecovery preserveAdviceScroll renderAdviceMarkdown renderAdviceMessages
-    renderAdviceMessage extractAdviceRoutineBlocks normalizeAdviceRoutine openAdviceRoutineSave
+    renderAdviceMessage renderContextEvidence extractAdviceRoutineBlocks normalizeAdviceRoutine openAdviceRoutineSave
     saveAdviceRoutine renderAdvicePanel toggleAiInsight requestInsightAiAdvice
     insightCacheKey getInsightCache setInsightCache parseTrainingClassificationResponse
     cacheTrainingClassifications updateInsightAiBlock resizeInsightBody runInsightAction

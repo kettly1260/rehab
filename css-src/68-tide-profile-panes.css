@@ -1,0 +1,192 @@
+/* --- Tide Profile Panes --- */
+[data-tide-pane] {
+  --tp-form-surface: var(--tide-surface, var(--md-sys-surface, #fbf6e9));
+  --tp-form-inlay: var(--tide-inlay, var(--md-sys-surface-container-high, #f0e2cb));
+  --tp-form-ink: var(--tide-ink, var(--md-sys-on-surface, #3a3125));
+  --tp-form-line: var(--tide-line, var(--md-sys-outline-variant, #2d261d24));
+  --tp-form-accent: var(--tide-accent, var(--md-sys-primary, #35513d));
+}
+
+.tide-pane-group {
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 14px;
+  border: 1px solid var(--tp-form-line);
+  border-radius: 17px;
+  background: var(--tp-form-surface);
+  color: var(--tp-form-ink);
+  overflow-wrap: anywhere;
+}
+.tide-pane-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  margin: 0;
+  color: var(--tp-form-ink);
+  font-size: 15px;
+  font-weight: 680;
+}
+summary.tide-pane-group-title { cursor: pointer; min-height: 44px; list-style: none; }
+summary.tide-pane-group-title::after { margin-inline-start: auto; content: '＋'; color: var(--tp-form-accent); }
+details[open] > summary.tide-pane-group-title::after { content: '−'; }
+.tide-pane-group-title::-webkit-details-marker { display: none; }
+[data-tide-pane="health-summary"] .tide-pane-group {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--tp-form-line);
+  border-radius: 0;
+  background: transparent;
+}
+.tide-pane-budget-grid, [data-tide-pane] .rehab-week-date-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+[data-tide-pane] .md-field {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-tide-pane] .md-field :is(input,select,textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+[data-tide-pane="goals"] .weightloss-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+[data-tide-pane="goals"] .weightloss-form { display: grid; gap: 10px; min-width: 0; }
+[data-tide-pane="goals"] .goal-mode-tabs { flex-wrap: wrap; }
+[data-tide-pane="goals"] .goal-mode-tab { min-height: 44px; }
+[data-tide-pane="goals"] .goal-safety-panel { margin: 0; }
+[data-tide-pane="goals"] .tide-pane-group .weightloss-section-head { display: none; }
+
+#profileTideRoot [data-tide-pane="sync"] {
+  display: grid;
+  gap: 9px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+[data-tide-pane="sync"] .tide-pane-group { margin: 0; }
+[data-tide-pane="sync"] :is(#s3Fields,#webdavFields,#syncSpaceFields) { min-width: 0; }
+[data-tide-pane="sync"] :is(#s3Fields,#webdavFields,#syncSpaceFields) .md-field { margin-block: 10px; }
+[data-tide-pane="sync"] [data-tide-remote]:not(:has(:is(#syncIsolatedActions,#syncLegacyActions):not(.hidden))) { display: none; }
+[data-tide-pane="sync"] .md-row, [data-tide-pane="backup"] .md-row { flex-wrap: wrap; }
+[data-tide-pane="sync"] .tide-pane-savebar { position: static; justify-content: space-between; border: 1px solid var(--tp-form-line); border-radius: 16px; }
+[data-tide-pane="sync"] #syncDetailStatus { flex: 1 1 145px; }
+
+#profileModal[data-tide-pane], #rehabWeeklySheet[data-tide-pane] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+[data-tide-pane] :is(.profile-modal,.rehab-week-modal) {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  inline-size: min(100% - 28px, 690px);
+  max-inline-size: 690px;
+  max-block-size: calc(100dvh - var(--v7-keyboard-inset, 0px) - 32px);
+  overflow: hidden;
+  border: 1px solid var(--tp-form-line);
+  border-radius: 23px;
+  background: var(--tp-form-surface);
+  color: var(--tp-form-ink);
+  box-shadow: 0 14px 44px var(--tide-shade, #38443a22);
+}
+[data-tide-pane] :is(.profile-modal,.rehab-week-modal) > .md-modal-head {
+  flex: none;
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px 16px;
+}
+[data-tide-pane] :is(.profile-modal,.rehab-week-modal) > .md-modal-head h3 {
+  margin: 0;
+  color: var(--tp-form-ink);
+  font-size: clamp(17px, 4.8vw, 23px);
+}
+[data-tide-pane] :is(.profile-modal,.rehab-week-modal) > .md-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 15px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+[data-tide-pane] .profile-form-basic .md-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+[data-tide-pane] .profile-form-basic .md-field:last-child { grid-column: 1 / -1; }
+[data-tide-pane] :is(.profile-cond-row,.profile-exam-row) {
+  margin: 9px 0;
+  padding: 12px;
+  border: 1px solid var(--tp-form-line);
+  border-radius: 13px;
+  background: var(--tp-form-inlay);
+}
+[data-tide-pane] .rehab-week-mobile-summary {
+  flex: none;
+  padding-inline: 15px;
+  background: transparent;
+}
+[data-tide-pane] .rehab-step-card {
+  margin: 8px 0;
+  overflow: clip;
+  border: 1px solid var(--tp-form-line);
+  border-radius: 16px;
+  background: var(--tp-form-surface);
+}
+[data-tide-pane] .rehab-step-card > summary { min-height: 48px; }
+[data-tide-pane] .rehab-step-copy { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+[data-tide-pane] .rehab-step-trailing { flex: none; }
+[data-tide-pane] .rehab-json { max-inline-size: 100%; overflow: auto; }
+[data-tide-pane] .rehab-week-chips { flex-wrap: wrap; }
+[data-tide-pane="rx-editor"] #rehabSaveBtn { display: none; }
+[data-tide-pane="rx-editor"]:has(#rehabStepCommit[open]) #rehabSaveBtn { display: inline-flex; }
+[data-tide-pane] .tide-pane-savebar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 14px max(9px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--tp-form-line);
+  background: var(--tp-form-surface);
+}
+[data-tide-pane] .tide-pane-savebar button { min-height: 44px; max-width: 100%; }
+[data-tide-pane] .tide-pane-button {
+  border: 1px solid var(--tp-form-line);
+  border-radius: 22px;
+  background: var(--tp-form-inlay);
+  color: var(--tp-form-ink);
+  padding: 0 13px;
+}
+[data-tide-pane] .tide-pane-discard:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: 1 0 100%;
+  gap: 8px;
+  border-radius: 12px;
+  padding: 8px;
+  background: var(--tp-form-inlay);
+}
+[data-tide-pane] .tide-pane-discard strong { flex-basis: 100%; }
+
+@media (max-width: 580px) {
+  #profileModal[data-tide-pane], #rehabWeeklySheet[data-tide-pane] { align-items: flex-end; padding: 0; }
+  [data-tide-pane] :is(.profile-modal,.rehab-week-modal) {
+    inline-size: 100%;
+    max-block-size: calc(100dvh - var(--v7-keyboard-inset, 0px) - 10px);
+    border-radius: 23px 23px 0 0;
+  }
+}

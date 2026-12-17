@@ -2,6 +2,34 @@
 (function () {
     if (window.dataPlanAi) return;
 
+    const planRequests = new WeakMap();
+    const previewOwners = new WeakMap();
+
+    function ownedPreview(data, modal) {
+        const nav = window.navStack;
+        const owner = previewOwners.get(modal);
+        const state = window.history?.state;
+        return modal?.isConnected && data._activeModalEl === modal && owner?.preview === nav?.top?.()
+            && owner?.preview && !nav._suppress && state?.id === owner.preview.id
+            && state.navIndex === nav.stack.length - 1 ? owner : null;
+    }
+
+    function closeSavedPlanPreview(data, button) {
+        const nav = window.navStack;
+        if (!nav?.close) {
+            data.closePlanAiSheet();
+            data._closeActiveModal?.();
+            return;
+        }
+        const owner = ownedPreview(data, button?.closest?.('.md-modal'));
+        if (!owner) return;
+        const { preview, sheet } = owner;
+        if (sheet?.type === 'modal' && sheet.id === 'planAiSheet' && nav.stack.at(-2) === sheet
+            && document.getElementById?.('planAiSheet')?.classList.contains('hidden') === false) {
+            nav.close('modal', sheet.id, () => preview.close() !== false && sheet.close() !== false);
+        } else nav.requestClose('modal', preview.id);
+    }
+
     function bodyValue(id) {
         return document.getElementById?.(id)?.value || '';
     }
@@ -1242,6 +1270,10 @@
         },
 
         closePlanAiSheetInternal() {
+            const request = planRequests.get(this);
+            planRequests.delete(this);
+            request?.controller?.abort();
+            this._planAiRequestActive = false;
             this._syncPlanAiDraftFromDom?.();
             const sheet = document.getElementById?.('planAiSheet');
             sheet?.classList.add('hidden');
@@ -1424,6 +1456,16 @@
                 window.toast?.show?.('AI 模块尚未加载完成', 'error');
                 return;
             }
+            const sheet = document.getElementById?.('planAiSheet');
+            const trigger = document.getElementById?.('planAiSubmitBtn');
+            const route = window.ui?._navigationToken;
+            const inView = () => window.ui?._navigationToken === route
+                && (!sheet || (trigger?.isConnected && !sheet.classList.contains('hidden')));
+            const previous = planRequests.get(this);
+            if (!inView() || previous?.current()) return;
+            const controller = typeof AbortController === 'function' ? new AbortController() : null;
+            const current = () => planRequests.get(this) === request && inView();
+            const request = { current, controller };
             const types = normalizePlanTypes(this._planAiTypes);
             const prompt = bodyValue('planAiPrompt').trim();
             const urls = Array.isArray(options?.userProvidedUrls) ? options.userProvidedUrls : (window.searchToolLoop?.urlsFromText?.(prompt) || []);
@@ -1433,14 +1475,24 @@
             const outputTokenBudget = mode === 'week' ? 5200 : 3600;
             const taskId = mode === 'week' ? 'plan.week' : 'plan.today';
             const routeOverride = window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
-            if (this._planAiRequestActive) return;
+            planRequests.set(this, request);
+            previous?.controller?.abort();
             this._planAiRequestActive = true;
             try {
                 this.setPlanAiPending?.(true);
+                if (sheet && !window.focusTrap?.trap) {
+                    await this.ensureFocusTrapReady?.();
+                    if (!current()) return;
+                    if (!window.focusTrap?.trap) {
+                        this.setPlanAiStatus?.('预览暂未就绪，请重试。', 'error');
+                        return;
+                    }
+                }
                 const rxRevision = this.aiPrescriptionRevision?.();
                 const rxIssue = () => this.checkAiPrescriptionRevision?.(rxRevision);
                 if (this.checkAiPrescriptionRevision) {
                     const issue = await rxIssue();
+                    if (!current()) return;
                     if (issue) { this.setPlanAiStatus?.(issue, 'error'); return; }
                 }
                 const messages = [
@@ -1459,11 +1511,14 @@
                         this.setPlanAiStatus?.('正在修正格式…', 'busy');
                     }
                     const result = await ai.runStream(taskId, messages, outputTokenBudget, (_delta, accumulated) => {
+                        if (!current()) return;
                         const length = String(accumulated || '').length;
                         this.setPlanAiStatus?.(length ? `已接收 ${length} 字` : '等待 AI 内容…', 'busy');
-                    }, { routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls });
+                    }, { routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls, signal: controller?.signal });
+                    if (!current()) return;
                     if (this.checkAiPrescriptionRevision) {
                         const issue = await rxIssue();
+                        if (!current()) return;
                         if (issue) { this.setPlanAiStatus?.(issue, 'error'); return; }
                     }
                     text = typeof result === 'string' ? result : String(result?.text || '');
@@ -1512,6 +1567,7 @@
                 this.applyPlanAiBodyParts(parsed.plans, parsed.bodyPartCatalog);
                 this.previewPlanAiPlans(parsed.plans, { rxRevision });
             } catch (error) {
+                if (!current()) return;
                 const message = window.toast?.sanitize ? toast.sanitize(error) : error?.message || error;
                 this.setPlanAiStatus?.(`生成失败：${message}`, 'error');
                 const fallbackTarget = error?.aiFallback?.taskId === taskId
@@ -1522,15 +1578,18 @@
                     timeout: 6000,
                     action: '使用备用模型重试',
                     onAction: () => {
-                        if (retried) return;
+                        if (retried || !inView()) return;
                         retried = true;
                         return this.submitPlanAi(mode, { routeOverride: fallbackTarget, userProvidedUrls: urls });
                     }
                 } : undefined;
                 window.toast?.show?.(`AI 生成失败：${message}`, 'error', retry);
             } finally {
-                this._planAiRequestActive = false;
-                this.setPlanAiPending?.(false);
+                if (planRequests.get(this) === request) {
+                    if (inView()) this.setPlanAiPending?.(false);
+                    planRequests.delete(this);
+                    this._planAiRequestActive = false;
+                }
             }
         },
 
@@ -1615,7 +1674,11 @@
                 : '');
             let localPilot = false;
             try { localPilot = window.sessionStorage.getItem('rehab_sol_local_schedule_pilot') === 'enabled'; } catch {}
-            this._openModal?.({
+            const saveButton = queryPlanAiPreview('[data-plan-ai-confirm-save]');
+            const prior = saveButton?.closest?.('.md-modal');
+            const owner = ownedPreview(this, prior);
+            if (owner) localPilot = owner.localPilot;
+            const content = {
                 title: '确认训练计划',
                 icon: 'auto_awesome',
                 bodyHtml: `<div class="plan-ai-preview">
@@ -1648,16 +1711,31 @@
                     <button class="md-btn" type="button" data-modal-close>取消</button>
                     <button class="md-btn md-btn-filled" type="button" data-plan-ai-confirm-save ${localPilot ? 'disabled' : 'onclick="data.confirmPlanAiPlans(this.dataset.force === \'true\')"'}>确认落库</button>
                 `,
-                ...(localPilot ? { onMount: (modal) => {
+                onMount: (modal) => {
+                    if (!previewOwners.has(modal)) {
+                        const nav = window.navStack;
+                        const preview = nav?.top?.();
+                        if (preview?.type === 'modal') previewOwners.set(modal, { preview, sheet: nav.stack.at(-2), localPilot });
+                    }
+                    if (!localPilot) return;
                     const button = modal.querySelector('[data-plan-ai-confirm-save]');
                     const panel = modal.querySelector('.plan-ai-preview');
                     import('./src/features/profile/training-schedule-preflight.js').then(({ mountTrainingSchedulePreflight }) => {
-                        if (button?.isConnected && panel) mountTrainingSchedulePreflight(this, button, panel, window);
+                        if (button?.isConnected && panel?.isConnected) mountTrainingSchedulePreflight(this, button, panel, window);
                     }).catch(() => {
-                        if (button?.isConnected) this.setPlanAiPreviewIssue?.('无法打开本机时间审核，请关闭预览后重试。');
+                        if (button?.isConnected && panel?.isConnected) this.setPlanAiPreviewIssue?.('无法打开本机时间审核，请关闭预览后重试。');
                     });
-                } } : {})
-            });
+                }
+            };
+            const body = owner && prior.querySelector('.md-modal-body');
+            if (body) {
+                // Validation or draft edits repaint the current preview, not another history entry.
+                body.innerHTML = content.bodyHtml;
+                saveButton.dataset.force = '';
+                saveButton.textContent = '确认落库';
+                saveButton.disabled = localPilot;
+                content.onMount(prior);
+            } else this._openModal?.(content);
             this.syncPlanAiConfirmAllState?.();
             if (initialIssue) {
                 this.setPlanAiPreviewIssue?.(initialIssue);
@@ -2217,8 +2295,7 @@
             this._planAiDraft = null;
             this._pendingPlanAiDraftOrigin = '';
             this.save();
-            this.closePlanAiSheet();
-            this._closeActiveModal?.();
+            closeSavedPlanPreview(this, confirmBtn);
             this.render?.();
             const localSummary = options?.localScheduleSummary?.(scheduleCheck);
             if (localSummary) {

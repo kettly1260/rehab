@@ -563,7 +563,12 @@
         backdrop-filter: blur(var(--tide-blur)) saturate(165%);
     }
 
-    [data-tide-shell]:is([data-v7-active-page="ai-coach"], [data-active-page="ai-coach"]) #appShell .md-nav-rail {
+    /* No separate FAB on these pages: the existing five-tab dock fills its slot. */
+    [data-tide-shell]:is(
+        [data-active-page="ai-coach"],
+        [data-active-page="profile"],
+        :not([data-active-page]):is([data-v7-active-page="ai-coach"], [data-v7-active-page="profile"])
+    ) #appShell .md-nav-rail {
         width: var(--tide-dock-width);
     }
 

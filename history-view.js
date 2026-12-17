@@ -339,19 +339,7 @@
             return '<div class="md-card today-timeline-card"><div class="today-timeline-header"><span class="material-symbols-rounded">timeline</span><strong>今日时间线</strong><small>' + items.length + ' 条</small></div><div class="today-timeline-list">' + items.map(it => '<div class="today-timeline-item today-timeline-' + it.type + '"><span class="today-timeline-icon material-symbols-rounded">' + this.escapeHtml(it.icon) + '</span><div class="today-timeline-body"><div class="today-timeline-main"><strong>' + this.escapeHtml(it.label) + '</strong><span>' + this.escapeHtml(it.detail) + '</span></div>' + (it.meta ? '<small>' + this.escapeHtml(it.meta) + '</small>' : '') + (it.sub ? '<span class="today-timeline-sub">' + this.escapeHtml(it.sub) + '</span>' : '') + '</div></div>').join('') + '</div></div>';
         },
 
-        renderRecentHistoryList(limit = 5) {
-            const liveHistory = this.activeRecords(this.db.history);
-            if (!liveHistory.length) return '<div class="empty-state"><span class="material-symbols-rounded">event_note</span><p>暂无训练记录</p></div>';
-            const sorted = [...liveHistory].sort((a, b) => this.parseHistoryDate(b.date) - this.parseHistoryDate(a.date)).slice(0, limit);
-            return '<div class="recent-history-list">' + sorted.map(h => {
-                const mins = Math.floor(h.duration / 60), secs = h.duration % 60;
-                const names = this.historyNames(h).join('、');
-                const meta = h.type === 'cardio' ? Math.round(h.cardio.calories||0)+' kcal' : h.actions.length+'个动作';
-                return '<div class="list-item"><span class="record-icon material-symbols-rounded">' + this.historyIcon(h) + '</span><div style="flex:1;min-width:0"><strong>' + h.date + '</strong><small>' + mins + '分' + secs + '秒 · ' + meta + '</small><div class="item-chip">' + (names.length > 20 ? names.slice(0, 20) + '...' : names) + '</div></div><button class="delete-btn" onclick="data.deleteHistory(\'' + h.id + '\')"><span class="material-symbols-rounded">delete</span></button></div>';
-            }).join('') + (liveHistory.length > limit ? '<button class="md-btn md-btn-tonal" style="margin:8px auto;display:flex" onclick="data.scrollToHealthView(\'calendar\')"><span class="material-symbols-rounded">calendar_month</span> 查看全部记录</button>' : '') + '</div>';
-        },
-
-        renderHistoryList() {
+        renderHistoryList(recordActions) {
             const liveHistory = this.activeRecords(this.db.history);
             if (liveHistory.length === 0) {
                 return `<div class="empty-state"><span class="material-symbols-rounded">event_note</span><p>暂无训练记录，完成一次训练后自动记录</p></div>`;
@@ -401,7 +389,7 @@
                                     <small>${h.planManualDone ? '手动完成' : `${mins}分${secs}秒`} &middot; ${meta}</small>
                                     <div class="item-chip">${names.length > 20 ? names.slice(0, 20) + '...' : names}</div>
                                 </div>
-                                <button class="delete-btn" onclick="data.deleteHistory('${h.id}')"><span class="material-symbols-rounded">delete</span></button>
+                                ${typeof recordActions === 'function' ? recordActions(h) : `<button class="delete-btn" onclick="data.deleteHistory('${h.id}')"><span class="material-symbols-rounded">delete</span></button>`}
                             </div>`;
                         };
                         let html = recentItems.map(renderOne).join('');
@@ -423,117 +411,6 @@
             }).join('');
         },
 
-        renderHistoryCalendar() {
-            const view = new Date();
-            view.setDate(1);
-            view.setMonth(view.getMonth() + this.historyMonthOffset);
-            const year = view.getFullYear();
-            const month = view.getMonth();
-            const first = new Date(year, month, 1);
-            const days = new Date(year, month + 1, 0).getDate();
-            const leading = (first.getDay() + 6) % 7;
-            const byDate = this.groupCalendarActivitiesByDate();
-            const cells = [];
-            for (let i = 0; i < leading; i++) cells.push('<div class="calendar-day empty"></div>');
-            for (let day = 1; day <= days; day++) {
-                const key = this.dateKey(new Date(year, month, day));
-                const entries = byDate[key] || [];
-                const visibleEntries = entries.slice(0, 2);
-                const overflowCount = Math.max(0, entries.length - visibleEntries.length);
-                const totalMin = Math.round(entries.reduce((sum, e) => sum + (e.minutes || 0), 0));
-                const isSelected = this.selectedCalendarDate === key;
-                cells.push(`
-                <div class="calendar-day ${entries.length ? 'has-record' : ''} ${isSelected ? 'selected' : ''}" onclick="data.selectCalendarDate('${key}')">
-                    <div class="calendar-day-head">
-                        <span>${day}</span>
-                        ${entries.length ? `<b>${totalMin}分</b>` : ''}
-                    </div>
-                    <div class="calendar-events">
-                        ${visibleEntries.map(entry => `
-                            <span class="calendar-event" style="--event-color:${entry.plan ? 'var(--md-sys-tertiary)' : this.actionColor(entry.name)}"><span class="material-symbols-rounded">${entry.plan ? 'event_note' : this.sportIcon(entry.name)}</span>${this.escapeHtml(this.shortName(entry.name))}</span>
-                        `).join('')}
-                        ${overflowCount > 0 ? `<div class="calendar-event-more">+${this.escapeHtml(String(overflowCount))}</div>` : ''}
-                    </div>
-                </div>`);
-            }
-            return `
-            <div class="md-card calendar-card">
-                <div class="calendar-toolbar">
-                    <button class="icon-btn" onclick="data.shiftHistoryMonth(-1)" aria-label="上个月"><span class="material-symbols-rounded">chevron_left</span></button>
-                    <strong>${year}年 ${month + 1}月</strong>
-                    <button class="icon-btn" onclick="data.shiftHistoryMonth(1)" aria-label="下个月"><span class="material-symbols-rounded">chevron_right</span></button>
-                </div>
-                <div class="calendar-weekdays">
-                    ${['一', '二', '三', '四', '五', '六', '日'].map(d => `<span>${d}</span>`).join('')}
-                </div>
-                <div class="calendar-grid">${cells.join('')}</div>
-                ${this.renderHistoryLegend()}
-            </div>`;
-        },
-
-        renderHistoryLegend() {
-            const names = [...new Set(Object.values(this.groupCalendarActivitiesByDate()).flat().map(e => e.name))].slice(0, 6);
-            if (names.length === 0) return '';
-            return `
-            <div class="calendar-legend">
-                ${names.map(name => `<span><i style="background:${this.actionColor(name)}"></i>${this.escapeHtml(name)}</span>`).join('')}
-            </div>`;
-        },
-
-        renderCalendarDayDetail() {
-            if (!this.selectedCalendarDate) return '';
-            const date = this.selectedCalendarDate;
-            const entries = this.activeRecords(this.db.history).filter(h => this.historyDayKey(h) === date);
-            const foods = this.activeRecords(this.db.health.foodLogs || []).filter(f => f.date === date);
-            const manualExercises = this.activeRecords(this.db.health.exerciseLogs || []).filter(e => e.date === date);
-            const weight = this.activeRecords(this.db.health.weights || []).find(w => w.date === date);
-            const dailyPlans = this.getDailyPlans?.(date) || [];
-            const planStats = this.aggregateCompletionRate?.(dailyPlans) || { done: 0, total: 0, rate: 0 };
-            const planItems = dailyPlans.flatMap(plan => (plan.items || []).filter(item => item && !item.deleted && item.category !== 'cooldown'));
-            const planMissed = planItems.filter(item => item.status !== 'done').length;
-            const planFeedbacks = planItems.map(item => Number(item.feedback?.rpe || 0)).filter(Boolean);
-            const planAvg = planFeedbacks.length ? (planFeedbacks.reduce((sum, value) => sum + value, 0) / planFeedbacks.length).toFixed(1) : '';
-            const totalMin = Math.round(entries.reduce((s, h) => s + (h.duration || 0), 0) / 60 + manualExercises.reduce((s, e) => s + (e.minutes || 0), 0));
-            const totalCal = Math.round(entries.reduce((s, h) => s + (h.cardio?.calories || 0), 0) + manualExercises.reduce((s, e) => s + (e.calories || 0), 0));
-            const foodCal = foods.reduce((s, f) => s + (f.cal || 0), 0);
-            const foodPro = foods.reduce((s, f) => s + Number(f.pro || 0), 0);
-            const foodCarb = foods.reduce((s, f) => s + Number(f.carb || 0), 0);
-            const foodFat = foods.reduce((s, f) => s + Number(f.fat || 0), 0);
-            const mealNames = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐' };
-            if (entries.length === 0 && foods.length === 0 && manualExercises.length === 0 && !weight && !dailyPlans.length) {
-                return `<div class="md-card day-detail-card">
-                <div class="day-detail-head"><span class="material-symbols-rounded">event</span><strong>${date}</strong><button class="icon-btn" onclick="data.selectCalendarDate('${date}')"><span class="material-symbols-rounded">close</span></button></div>
-                <div class="empty-state" style="padding:20px"><p>当天暂无记录</p></div>
-            </div>`;
-            }
-            return `<div class="md-card day-detail-card">
-            <div class="day-detail-head"><span class="material-symbols-rounded">event</span><strong>${date}</strong><button class="icon-btn" onclick="data.selectCalendarDate('${date}')"><span class="material-symbols-rounded">close</span></button></div>
-            <div class="day-detail-stats">
-                <span>${totalMin} 分钟训练</span>
-                ${totalCal ? `<span>${totalCal} kcal 运动消耗</span>` : ''}
-                ${foodCal ? `<span>${foodCal} kcal 摄入</span>` : ''}
-                ${weight ? `<span>${weight.weight.toFixed(2)} kg</span>` : ''}
-            </div>
-            ${dailyPlans.length ? `<div class="day-detail-section"><b>日程计划</b>
-                <div class="day-detail-item"><span class="record-icon material-symbols-rounded">event_note</span><span>计划完成率</span><small>${planStats.done}/${planStats.total || 0}</small></div>
-                <div class="day-detail-item"><span class="record-icon material-symbols-rounded">warning</span><span>漏做</span><small>${planMissed}</small></div>
-                <div class="day-detail-item"><span class="record-icon material-symbols-rounded">monitor_heart</span><span>平均反馈</span><small>${planAvg || '暂无'}</small></div>
-            </div>` : ''}
-            ${entries.length ? `<div class="day-detail-section"><b>训练</b>${entries.map(h => {
-                const icon = this.historyIcon(h);
-                const names = this.escapeHtml(this.historyNames(h).join('、'));
-                const mins = Math.floor(h.duration / 60);
-                const secs = h.duration % 60;
-                return `<div class="day-detail-item"><span class="record-icon material-symbols-rounded">${icon}</span><span>${names}</span><small>${mins}分${secs}秒${h.cardio ? ' · ' + Math.round(h.cardio.calories || 0) + ' kcal' : ''}</small></div>`;
-            }).join('')}</div>` : ''}
-            ${foods.length ? `<div class="day-detail-section"><b>饮食 · ${foodCal} kcal · P${foodPro.toFixed(0)} C${foodCarb.toFixed(0)} F${foodFat.toFixed(0)}</b>${foods.map(f => {
-                return `<div class="day-detail-item"><span class="food-tag">${this.escapeHtml(mealNames[f.meal] || f.meal)}</span><span>${this.escapeHtml(f.name || '')}${f.grams ? ' ' + this.escapeHtml(f.grams) + 'g' : ''}</span><small>${f.cal} kcal · P${Number(f.pro || 0).toFixed(0)} C${Number(f.carb || 0).toFixed(0)} F${Number(f.fat || 0).toFixed(0)}</small></div>`;
-            }).join('')}</div>` : ''}
-            ${manualExercises.length ? `<div class="day-detail-section"><b>手动运动</b>${manualExercises.map(e => `<div class="day-detail-item"><span class="record-icon material-symbols-rounded">${this.sportIcon(this.exerciseLabel(e.type, e))}</span><span>${this.exerciseLabel(e.type, e)} ${e.minutes} 分钟${e.note ? ' · ' + this.escapeHtml(e.note) : ''}</span><small>${e.calories || 0} kcal</small></div>`).join('')}</div>` : ''}
-            ${weight ? `<div class="day-detail-section"><b>体重</b><div class="day-detail-item"><span class="material-symbols-rounded" style="font-size:18px">monitor_weight</span><span>${weight.weight.toFixed(2)} kg</span>${weight.note ? `<small>${this.escapeHtml(weight.note)}</small>` : ''}</div></div>` : ''}
-        </div>`;
-        },
-
         groupHistoryByDate() {
             return this.activeRecords(this.db.history).reduce((map, h) => {
                 const key = this.historyDayKey(h);
@@ -541,24 +418,6 @@
                 map[key].push(h);
                 return map;
             }, {});
-        },
-
-        groupCalendarActivitiesByDate() {
-            const map = {};
-            this.activeRecords(this.db.history || []).forEach(h => {
-                const key = this.historyDayKey(h);
-                if (!map[key]) map[key] = [];
-                this.historyNames(h).forEach((name, idx) => {
-                    map[key].push({ name, minutes: idx === 0 ? (h.duration || 0) / 60 : 0, source: 'history', plan: !!(h.plan || h.rehab) });
-                });
-            });
-            this.activeRecords(this.db.health.exerciseLogs || []).forEach(e => {
-                if (!e.date) return;
-                if (!map[e.date]) map[e.date] = [];
-                const name = this.exerciseLabel(e.type, e);
-                map[e.date].push({ name, minutes: Number(e.minutes || 0), source: 'manual' });
-            });
-            return map;
         },
 
         renderContextAiCard(context) {

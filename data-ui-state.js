@@ -1,5 +1,12 @@
 // @ts-nocheck
 (function () {
+    const recordDialogFocus = new WeakMap();
+
+    function recordFocusTarget(node) {
+        return node instanceof HTMLElement && node !== document.body && node.isConnected &&
+            !node.disabled && !node.closest('[hidden], [inert], [aria-hidden="true"]');
+    }
+
     function actionBusySelector(key) {
         if (key === 'openDietModal') return '[onclick*="openDietModal"],[data-q="diet"],[data-plan-quick="diet"]';
         if (key === 'openWeightModal') return '[onclick*="openWeightModal"],[data-q="weight"],[data-plan-quick="weight"]';
@@ -251,33 +258,15 @@
             document.addEventListener('pointerdown', (event) => {
                 const target = event.target;
                 if (!(target instanceof Element)) return;
-                if (target.closest('[data-health-view="training"], [data-route-view="training"], [data-health-entry="training"]')) {
+                if (target.closest('[data-rc-view="training"], [data-health-view="training"], [data-route-view="training"], [data-health-entry="training"]')) {
                     request('pointerdown');
                 }
             }, true);
             document.addEventListener('focusin', (event) => {
                 const target = event.target;
                 if (!(target instanceof Element)) return;
-                if (target.closest('[data-health-view="training"]')) request('focus');
+                if (target.closest('[data-rc-view="training"], [data-health-view="training"]')) request('focus');
             }, true);
-            document.addEventListener('pointerdown', (event) => {
-                const deck = document.getElementById('healthSwipeDeck');
-                if (!deck || !(event.target instanceof Element) || !deck.contains(event.target)) return;
-                this._healthSwipeIntent = { x: event.clientX, y: event.clientY, active: true };
-            }, true);
-            document.addEventListener('pointermove', (event) => {
-                const intent = this._healthSwipeIntent;
-                if (!intent?.active) return;
-                const dx = Math.abs(event.clientX - intent.x);
-                const dy = Math.abs(event.clientY - intent.y);
-                if (dx >= 8 && dx > dy) {
-                    intent.active = false;
-                    request('swipe-start');
-                }
-            }, true);
-            const clearIntent = () => { this._healthSwipeIntent = null; };
-            document.addEventListener('pointerup', clearIntent, true);
-            document.addEventListener('pointercancel', clearIntent, true);
         },
 
         setRoutineView(view) {
@@ -597,55 +586,121 @@
             }
         },
 
-        openWeightModal() {
-            document.getElementById('modalWeightDate').value = this.logicalDateKey();
+        canOpenRecordDialog(modal, options = {}) {
+            if (!modal?.classList.contains('hidden')) return false;
+            if (options.originHash === undefined) return true;
+            const top = window.navStack?.top?.();
+            return window.location.hash === options.originHash && !['modal', 'sheet', 'drawer'].includes(top?.type);
+        },
+
+        showRecordDialog(modal, closeInternal, options = {}) {
+            const close = modal.querySelector('.md-modal-head button[aria-label="关闭"]');
+            const title = modal.querySelector('.md-modal-head strong');
+            modal.setAttribute('role', 'dialog');
+            modal.setAttribute('aria-modal', 'true');
+            if (title) {
+                title.id ||= modal.id + 'Title';
+                modal.setAttribute('aria-labelledby', title.id);
+            }
+            if (close) close.dataset.modalClose = '';
+            for (const field of modal.querySelectorAll('.md-field')) {
+                const input = field.querySelector('input[id], select[id], textarea[id]');
+                const label = field.querySelector('label');
+                if (input && label && !label.htmlFor) label.htmlFor = input.id;
+                if (input?.type === 'number' && !input.inputMode) input.inputMode = input.step === '1' ? 'numeric' : 'decimal';
+            }
+            modal.querySelector('#foodAiText')?.setAttribute('aria-label', '描述饮食');
+            const trigger = recordFocusTarget(options.trigger) ? options.trigger : document.activeElement;
+            const state = { trigger, resolveTrigger: options.resolveTrigger, hash: window.location.hash, trap: null };
+            recordDialogFocus.set(modal, state);
+            modal.classList.remove('hidden');
+            modal.setAttribute('aria-hidden', 'false');
+            const nav = window.navStack;
+            nav?.open?.('modal', modal.id, closeInternal);
+            close?.focus({ preventScroll: true });
+            const attach = () => {
+                if (recordDialogFocus.get(modal) !== state || state.trap || modal.classList.contains('hidden') ||
+                    state.hash !== window.location.hash || (nav?.top && nav.top().id !== modal.id) ||
+                    !modal.contains(document.activeElement)) return;
+                if (window.focusTrap?.trap) {
+                    state.trap = window.focusTrap;
+                    state.trap.trap(modal);
+                }
+            };
+            if (window.focusTrap?.trap) attach();
+            else Promise.resolve(this.ensureFocusTrapReady?.()).then(attach, () => {});
+            return true;
+        },
+
+        hideRecordDialog(modal) {
+            if (!modal) return true;
+            const state = recordDialogFocus.get(modal);
+            recordDialogFocus.delete(modal);
+            const top = window.navStack?.top?.();
+            const self = top ? top.type === 'modal' && top.id === modal.id : modal.contains(document.activeElement);
+            if (self && state?.trap && state.trap === window.focusTrap) state.trap.release({ restore: false });
+            modal.classList.add('hidden');
+            modal.setAttribute('aria-hidden', 'true');
+            if (self && state) {
+                const restore = () => {
+                    const active = document.activeElement;
+                    const current = window.navStack?.top?.();
+                    if (recordDialogFocus.has(modal) || state.hash !== window.location.hash ||
+                        (active && active !== document.body && !modal.contains(active)) ||
+                        (['modal', 'sheet', 'drawer'].includes(current?.type) && current.id !== modal.id)) return;
+                    const trigger = recordFocusTarget(state.trigger) ? state.trigger : state.resolveTrigger?.();
+                    if (recordFocusTarget(trigger)) trigger.focus({ preventScroll: true });
+                };
+                restore();
+                window.requestAnimationFrame?.(() => { restore(); window.requestAnimationFrame?.(restore); });
+            }
+            return true;
+        },
+
+        openWeightModal(options = {}) {
+            const modal = document.getElementById('weightModal');
+            if (!this.canOpenRecordDialog(modal, options)) return false;
+            const date = document.getElementById('modalWeightDate');
+            date.value = options.date || this.logicalDateKey();
+            if (!date.value) date.value = this.logicalDateKey();
             document.getElementById('modalHeight').value = this.db.health.height || '';
             var scanBtn = document.getElementById('miScaleScanBtn');
             if (scanBtn) {
                 scanBtn.style.display = this.isMiScaleExperimentEnabled?.() ? '' : 'none';
                 scanBtn.disabled = false;
             }
-            window.navStack?.open?.('modal', 'weightModal', () => this.closeWeightModalInternal());
-            const modal = document.getElementById('weightModal');
-            modal?.classList.remove('hidden');
-            modal?.setAttribute('aria-hidden', 'false');
+            return this.showRecordDialog(modal, () => this.closeWeightModalInternal(), options);
         },
 
         closeWeightModal() {
-            if (!window.navStack?.requestClose?.('modal')) this.closeWeightModalInternal();
+            if (!window.navStack?.requestClose?.('modal', 'weightModal')) this.closeWeightModalInternal();
         },
 
         closeWeightModalInternal() {
-            const modal = document.getElementById('weightModal');
-            modal?.classList.add('hidden');
-            modal?.setAttribute('aria-hidden', 'true');
-            return true;
+            return this.hideRecordDialog(document.getElementById('weightModal'));
         },
 
-        openDietModal() {
+        openDietModal(options = {}) {
+            const modal = document.getElementById('dietModal');
+            if (!this.canOpenRecordDialog(modal, options)) return false;
             const el = document.getElementById('dietModalContent');
             this.applyClockDietMealDefault?.();
             if (el) el.innerHTML = this.renderDietModalContent();
             this._foodCalUnit = 'kj';
             this.syncFoodCalLabel?.();
             this.setFoodSource('');
-            window.navStack?.open?.('modal', 'dietModal', () => this.closeDietModalInternal());
-            const modal = document.getElementById('dietModal');
-            modal?.classList.remove('hidden');
-            modal?.setAttribute('aria-hidden', 'false');
             const savedMode = this.db.health.dietInputMode || 'ai';
             this._dietInputMode = savedMode;
             this.setDietInputMode(savedMode);
+            return this.showRecordDialog(modal, () => this.closeDietModalInternal(), options);
         },
 
         closeDietModal() {
-            if (!window.navStack?.requestClose?.('modal')) this.closeDietModalInternal();
+            if (!window.navStack?.requestClose?.('modal', 'dietModal')) this.closeDietModalInternal();
         },
 
         closeDietModalInternal() {
-            const modal = document.getElementById('dietModal');
-            modal?.classList.add('hidden');
-            modal?.setAttribute('aria-hidden', 'true');
+            this.hideRecordDialog(document.getElementById('dietModal'));
             this.clearAiResults?.();
             return true;
         },
@@ -674,25 +729,21 @@
                 '</div></div></div>';
         },
 
-        openExerciseModal() {
+        openExerciseModal(options = {}) {
+            const modal = document.getElementById('exerciseModal');
+            if (!this.canOpenRecordDialog(modal, options)) return false;
             const el = document.getElementById('exerciseModalContent');
             if (el) el.innerHTML = this.renderExerciseModalContent();
-            window.navStack?.open?.('modal', 'exerciseModal', () => this.closeExerciseModalInternal());
-            const modal = document.getElementById('exerciseModal');
-            modal?.classList.remove('hidden');
-            modal?.setAttribute('aria-hidden', 'false');
             this.refreshExerciseLibrarySelects?.();
+            return this.showRecordDialog(modal, () => this.closeExerciseModalInternal(), options);
         },
 
         closeExerciseModal() {
-            if (!window.navStack?.requestClose?.('modal')) this.closeExerciseModalInternal();
+            if (!window.navStack?.requestClose?.('modal', 'exerciseModal')) this.closeExerciseModalInternal();
         },
 
         closeExerciseModalInternal() {
-            const modal = document.getElementById('exerciseModal');
-            modal?.classList.add('hidden');
-            modal?.setAttribute('aria-hidden', 'true');
-            return true;
+            return this.hideRecordDialog(document.getElementById('exerciseModal'));
         },
 
         renderExerciseModalContent() {
@@ -723,77 +774,18 @@
             if (typeof workout !== 'undefined' && workout.showToast) workout.showToast('运动记录已添加');
         },
 
-        renderHealthTabs() {
-            const tabs = [
-                ['diet', 'restaurant', '饮食'],
-                ['weight', 'monitor_weight', '体重'],
-                ['training', 'fitness_center', '训练'],
-                ['calendar', 'calendar_month', '日历']
-            ];
-            return `<div class="record-tabs record-tabs-scroll" role="tablist" aria-label="健康记录视图">${tabs.map(([key, icon, label]) => `<button class="record-tab ${this.healthView === key ? 'active' : ''}" data-health-view="${key}" onclick="data.scrollToHealthView('${key}')" type="button" role="tab" aria-selected="${this.healthView === key}" aria-pressed="${this.healthView === key}"><span class="material-symbols-rounded">${icon}</span>${label}</button>`).join('')}</div>`;
-        },
-
         healthViewOrder() {
             return ['diet', 'weight', 'training', 'calendar'];
         },
 
-        renderHealthSwipeDeck() {
-            const renderOne = (view) => {
-                try {
-                    return this.renderHealthViewByKey(view);
-                } catch (e) {
-                    console.error('[renderHealthViewByKey] ' + view + ' failed', e);
-                    return `<div class="md-card" style="padding:16px"><strong>${view} 面板加载失败</strong><p style="margin-top:8px;color:var(--md-sys-on-surface-variant);font-size:12px">请下拉刷新页面，或在控制台查看 [render] 错误日志</p></div>`;
-                }
-            };
-            const order = this.healthViewOrder();
-            const activeView = order.includes(this.healthView) ? this.healthView : order[0];
-            return `<div id="healthSwipeDeck" class="health-swipe-deck v7-records-view-host" data-v7-single-view="true">
-            <section class="health-swipe-page is-active" data-health-page="${activeView}" data-health-active="true">${renderOne(activeView)}</section>
-        </div>`;
-        },
-
-        renderHealthViewByKey(view) {
-            const previous = this.healthView;
-            this.healthView = view;
-            try {
-                return this.renderHealthView();
-            } finally {
-                this.healthView = previous;
-            }
-        },
-
         scrollToHealthView(view) {
-            if (!view || view === 'overview') {
-                this.backToRecordsOverview();
-                return;
-            }
-            const order = this.healthViewOrder();
-            const index = order.indexOf(view);
-            if (index < 0) return;
+            if (!view || view === 'overview') return this.backToRecordsOverview();
+            if (!this.healthViewOrder().includes(view)) return;
             this.captureAdviceDraft?.();
             this.healthView = view;
-            const recordsRoot = typeof document !== 'undefined' ? document.getElementById('records') : null;
-            if (recordsRoot?.dataset) {
-                recordsRoot.dataset.v7RecordsMode = 'subview';
-                recordsRoot.dataset.v7RecordsOverview = 'false';
-                recordsRoot.dataset.v7RecordsView = view;
-            }
-            this.ensureHealthViewCss(view);
             this.syncHealthSubtabNav(view);
-            this.updateHealthTabActive();
-            this.syncHealthSwipeActive(view);
-            const deck = typeof document !== 'undefined' ? document.getElementById('healthSwipeDeck') : null;
-            if (!deck || deck.dataset.v7SingleView === 'true') {
-                this.renderRecordsPage();
-                window.appRoute?.syncFromState?.();
-                if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('rehab:subroute'));
-                return;
-            }
-            deck.scrollLeft = index * deck.clientWidth;
-            if (view === 'diet') requestAnimationFrame(() => this.autoResizeDietInput?.());
             window.appRoute?.syncFromState?.();
-            if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('rehab:subroute'));
+            this.syncRecordsRouteDom();
         },
 
         syncHealthSubtabNav(view) {
@@ -845,76 +837,6 @@
             this.healthView = 'overview';
             this.syncRecordsRouteDom();
             window.appRoute?.syncFromState?.();
-        },
-
-        syncHealthDeckPosition(smooth = false) {
-            const deck = document.getElementById('healthSwipeDeck');
-            if (!deck) return;
-            const order = this.healthViewOrder();
-            const index = Math.max(0, order.indexOf(this.healthView));
-            const left = index * deck.clientWidth;
-            if (smooth) deck.scrollTo({ left, behavior: 'smooth' });
-            else deck.scrollLeft = left;
-        },
-
-        onHealthDeckScroll(deck) {
-            this.updateHealthSwipeEffects(deck);
-            deck.classList.add('is-swiping');
-            clearTimeout(this._healthDeckScrollTimer);
-            this._healthDeckScrollTimer = setTimeout(() => {
-                deck.classList.remove('is-swiping');
-                const order = this.healthViewOrder();
-                const index = Math.max(0, Math.min(order.length - 1, Math.round(deck.scrollLeft / deck.clientWidth)));
-                const nextView = order[index];
-                if (!nextView) return;
-                if (nextView !== this.healthView) {
-                    this.healthView = nextView;
-                    this.ensureHealthViewCss(nextView);
-                    this.syncHealthSubtabNav(nextView);
-                    this.updateHealthTabActive();
-                    if (nextView === 'diet') requestAnimationFrame(() => this.autoResizeDietInput?.());
-                    window.appRoute?.syncFromState?.();
-                }
-                this.syncHealthSwipeActive(nextView);
-            }, 80);
-        },
-
-        updateHealthSwipeEffects(deck = document.getElementById('healthSwipeDeck')) {
-            if (!deck) return;
-            if (!deck.clientWidth) {
-                deck.querySelectorAll('.health-swipe-page').forEach(page => {
-                    page.style.transform = '';
-                    page.style.opacity = '';
-                });
-                return;
-            }
-            const progress = deck.scrollLeft / deck.clientWidth;
-            deck.querySelectorAll('.health-swipe-page').forEach((page, index) => {
-                const distance = Math.min(1, Math.abs(progress - index));
-                const scale = 1 - distance * 0.025;
-                const opacity = 1 - distance * 0.16;
-                const translateY = distance * 4;
-                page.style.transform = `scale(${scale}) translateY(${translateY}px)`;
-                page.style.opacity = String(opacity);
-            });
-        },
-
-
-        syncHealthSwipeActive(view = this.healthView) {
-            const deck = document.getElementById('healthSwipeDeck');
-            if (!deck) return;
-            const active = view || this.healthViewOrder()[0];
-            deck.querySelectorAll('.health-swipe-page').forEach((page) => {
-                const isActive = page.dataset.healthPage === active;
-                page.classList.toggle('is-active', isActive);
-                page.dataset.healthActive = isActive ? 'true' : 'false';
-            });
-        },
-
-        updateHealthTabActive() {
-            document.querySelectorAll('[data-health-view]').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.healthView === this.healthView);
-            });
         },
 
         isAcpPluginEnabled() {

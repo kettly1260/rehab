@@ -1,4 +1,4 @@
-import { PROFILE_ENTRIES, profileTrainingSummary } from './tide-catalog.js';
+import { PROFILE_ENTRIES } from './tide-catalog.js';
 
 // Mount existing editors on demand without duplicating stores.
 export function profilePanels({ data, host, doc, content, elements, jump, isCurrent }) {
@@ -11,7 +11,15 @@ export function profilePanels({ data, host, doc, content, elements, jump, isCurr
         line.append(node('strong', '', title), node('small', '', text));
         return line;
     };
-    let previousMarkup = '';
+    let previousMarkup = '', editors, editorLoad;
+    const loadEditors = () => editorLoad ||= import('./tide-pane-editors.js').then(m => (editors = m), error => {
+        editorLoad = null;
+        throw error;
+    });
+    const editor = (id, week) => openLocal('编辑器', async () => {
+        const module = await loadEditors();
+        return trigger => module.editHealthPane(data(), host, trigger, id, week);
+    });
     const heading = (title, text = '') => {
         const card = node('section', 'card');
         card.append(node('h3', '', title));
@@ -57,14 +65,22 @@ export function profilePanels({ data, host, doc, content, elements, jump, isCurr
         // This sink accepts only reviewed legacy renderer output.
         const html = call(renderer) || '';
         if (content.firstElementChild?.getAttribute('data-native-panel') === name && previousMarkup === html) return;
+        if (name === 'goals' && !editors) {
+            const wait = detail('正在加载体型预算…');
+            content.replaceChildren(wait);
+            loadEditors().then(() => { if (wait.isConnected) repaintLegacy(name, renderer); },
+                () => { wait.textContent = '体型预算未加载，请返回重试。'; });
+            return;
+        }
         const input = /** @type {HTMLInputElement|null} */ (doc.activeElement);
         const activeId = content.contains(input) && input?.id;
         const selection = input?.tagName === 'INPUT' && [input.selectionStart, input.selectionEnd];
         const native = node('div', 'native-content');
         native.id = 'profileContent';
-        native.dataset.nativePanel = name;
+        native.dataset.nativePanel = native.dataset.tidePane = name;
         previousMarkup = html;
         native.innerHTML = html;
+        if (name === 'goals') editors.layoutGoals(native, data(), host);
         content.replaceChildren(native);
         if (['actions', 'prescription-actions', 'routines'].includes(name)) call('bindLibraryActions', native);
         const replacement = /** @type {HTMLInputElement|null} */ (activeId && doc.getElementById(activeId));
@@ -75,85 +91,18 @@ export function profilePanels({ data, host, doc, content, elements, jump, isCurr
         }
     }
 
-    function health(model) {
-        const profile = heading('基础资料', '资料与测量分开记录；修改档案不改历史体重。');
-        profile.append(chips([
-            ['姓名', model.name], ['最近体重', model.weightLabel || '未记录', model.weightDate],
-            ['身高', model.heightLabel || '未记录'],
-            ['BMI', model.bmi || '—'], ['年龄', model.age == null ? '—' : model.age + ' 岁'],
-            ['静息心率', model.pulse == null ? '—' : model.pulse + ' bpm']
-        ]));
-        const tools = node('div', 'actions');
-        tools.append(action('编辑档案', 'edit', () => call('openProfileModal')),
-            action('训练周总结', 'summarize', () => call('openWeeklySummarySheet')),
-            action('训练月总结', 'calendar_month', () => call('openMonthlySummarySheet')));
-        profile.append(tools);
-        const conditions = heading('身体状况与检查', '来源按档案显示；未注明不视为医生确诊。');
-        for (const condition of model.conditions) {
-            const sources = { doctor: '医生确诊', clinician: '医生确诊', clinical: '医生确诊', rehab: '康复评估', self: '本人自述', self_reported: '本人自述' };
-            const source = sources[condition.source] || '来源未标明';
-            const line = summary(condition.label || '未命名记录', [source, condition.bodyPart].filter(Boolean).join(' · '));
-            if (condition.note) line.append(detail(condition.note));
-            if (Array.isArray(condition.avoid) && condition.avoid.length) line.append(detail('档案注明避免：' + condition.avoid.join('、')));
-            conditions.append(line);
-        }
-        for (const exam of model.exams) {
-            const line = node('details', 'fact');
-            line.append(node('summary', '', [exam.date, exam.item || '检查记录'].filter(Boolean).join(' · ')));
-            if (exam.result) line.append(detail(exam.result));
-            if (exam.note) line.append(detail(exam.note));
-            conditions.append(line);
-        }
-        if (!model.conditions.length && !model.exams.length) conditions.append(detail('暂无身体状况或检查记录。'));
-        const preferences = heading('过敏、不耐受与偏好', '健康限制与偏好分别记录。');
-        preferences.append(detail('过敏或不耐受：' + (model.allergies.join('、') || '未记录')),
-            detail('偏好运动：' + (model.sports.join('、') || '未记录')),
-            detail('档案器材：' + (model.equipment.join('、') || '未记录')));
-        const log = profileTrainingSummary(data(), host);
-        const training = heading('训练与恢复概览', log.goalLabel || '来自训练历史与已保存反馈。');
-        training.append(chips([['本周训练', log.weekDone + ' 次'], ['周目标', log.weekDone + '/' + log.weekGoal + ' 次'],
-            ['累计训练', log.total + ' 次'], ['恢复评估', log.recovery],
-            ['最近疼痛反馈', log.pain == null ? '未记录' : log.pain + '/10']]));
-        return [profile, training, conditions, preferences];
-    }
-
-    function prescriptions(model) {
-        const latest = heading('康复周处方', model.rx
-            ? [model.rxVersion && '版本 ' + model.rxVersion, '周开始 ' + model.week,
-                model.rx.followUpDate && '复诊 ' + model.rx.followUpDate].filter(Boolean).join(' · ')
-            : '暂无已录入的康复周处方。');
-        const tools = node('div', 'actions');
-        tools.append(action('录入周处方', 'edit_note', () => call('openRehabWeeklySheet')));
-        if (model.rx) tools.append(action('核对本周处方', 'clinical_notes', () => call('openRehabWeeklySheet', model.week)));
-        tools.append(action('查看处方动作库', 'exercise', () => jump('prescription-actions')));
-        latest.append(tools);
-        const actions = heading('本周动作与剂量', '仅显示已保存处方，不解除停做。开练前仍需核对新处方。');
-        const items = Array.isArray(model.rx?.actions) ? model.rx.actions.filter(item => item && !item.deleted) : [];
-        for (const item of items) {
-            const status = item.status ? call('rehabStatusLabel', item.status) || item.status : '状态未记录';
-            const dose = item.spec ? call('rehabSpecLabel', item.spec, item.status) : '剂量待补充';
-            actions.append(summary(item.name || item.displayName || '未命名动作', [status, dose].filter(Boolean).join(' · ')));
-        }
-        if (!items.length) actions.append(detail('暂无可显示的动作。'));
-        const archive = heading('既往记录', '按周核对既往处方；未确认不视为当前处方。');
-        for (const week of model.prescriptions.slice(1)) archive.append(
-            menu(week.weekStart, 'history', () => call('openRehabWeeklySheet', week.weekStart))
-        );
-        if (model.prescriptions.length <= 1) archive.append(detail('暂无既往周处方。'));
-        return [latest, actions, archive];
-    }
-
     const links = {
-        'ai-providers': ['打开供应商管理', () => host.aiProviderManager?.open?.(), '连接测试需手动触发。'],
-        'ai-search': ['打开搜索服务设置', () => host.searchSettings?.open?.(), '打开设置不会检索。'],
+        'ai-providers': ['打开供应商管理', event => host.aiProviderManager?.open?.('', event.currentTarget), '连接测试需手动触发。'],
+        'ai-search': ['打开搜索服务设置', event => host.searchSettings?.open?.(event.currentTarget), '打开设置不会检索。'],
         'ai-usage': ['查看用量统计', event => openUsage(event)],
-        appearance: ['打开主题设置', () => host.theme?.openSheet?.()],
+        appearance: ['打开主题设置', event => host.theme?.openSheet?.(event.currentTarget)],
         voice: ['打开语音设置', () => host.workoutVoice?.openSettings?.(), '支持 Web Speech / Legado。']
     };
     function singleAction(section) {
         const { title, icon, caption } = PROFILE_ENTRIES.get(section) || {};
         const [label, perform, tip = ''] = links[section];
         const card = heading(title, caption + '。' + tip);
+        card.dataset.profileLauncher = section;
         card.append(action(label, icon, perform));
         return [card];
     }
@@ -169,12 +118,18 @@ export function profilePanels({ data, host, doc, content, elements, jump, isCurr
     function openLocal(label, load) {
         return async event => {
             const trigger = event.currentTarget;
+            const focused = doc.activeElement;
             trigger.disabled = true;
             try {
                 const open = await load();
-                if (trigger.isConnected && isCurrent()) await open();
+                const active = doc.activeElement;
+                if (trigger.isConnected && isCurrent() && [trigger, focused, doc.body].includes(active)) {
+                    trigger.disabled = false;
+                    trigger.focus({ preventScroll: true });
+                    await open(trigger);
+                }
             } catch {
-                if (trigger.isConnected) host.toast?.show?.(label + '未能打开，请重试。', 'error');
+                if (trigger.isConnected && isCurrent()) host.toast?.show?.(label + '未能打开，请重试。', 'error');
             } finally { trigger.disabled = false; }
         };
     }
@@ -256,12 +211,8 @@ export function profilePanels({ data, host, doc, content, elements, jump, isCurr
     function syncPanel(retainedForm) {
         const source = template('sync');
         if (!source) return [heading('同步设置暂不可用')];
-        const syncActions = source.querySelector('.sync-actions');
-        const controls = /** @type {HTMLElement} */ (syncActions?.cloneNode(false));
-        if (controls && syncActions) controls.append(...clones(Array.from(syncActions.children)
-            .filter(child => child.id !== 'backupImportInput' && !backupControls(child))));
-        const head = heading('同步空间', '打开设置不自动同步。旧空间只读；Sol 用独立空间。');
-        const panel = retainedForm || settings(source, [...clones(Array.from(source.children).filter(child => child !== syncActions)), controls]);
+        const head = heading('同步空间', '打开或保存设置不会同步。旧空间只读。');
+        const panel = retainedForm || settings(source, []);
         return [head, panel, menu('备份、导入与导出', 'inventory_2', () => jump('backup'))].filter(Boolean);
     }
 
@@ -270,6 +221,7 @@ export function profilePanels({ data, host, doc, content, elements, jump, isCurr
         const rows = Array.from(source?.querySelectorAll('.sync-backup-row') || [])
             .filter(backupControls);
         const controls = settings(source, clones([...rows, source?.querySelector('#backupImportInput')]));
+        if (controls) controls.dataset.tidePane = 'backup';
         const head = heading('本地备份与恢复检查', '检查不会覆盖当前资料，恢复仍受保护。');
         const ai = template('ai');
         const encrypted = heading('加密 AI 配置', '上传、解密需明确操作；搜索不显示配置与密钥。');
@@ -311,8 +263,13 @@ export function profilePanels({ data, host, doc, content, elements, jump, isCurr
 
     function afterMount(section, retainedForm) {
         if (section === 'sync') {
-            if (!retainedForm) host.sync?.initUI?.();
-            host.syncStatus?.render?.();
+            if (retainedForm) host.syncStatus?.render?.();
+            else {
+                const form = content.querySelector('#profileSettings');
+                loadEditors().then(m => {
+                    if (form?.isConnected) m.layoutSync(form, template('sync'), host);
+                }, () => { if (form?.isConnected) form.textContent = '同步表单未加载，请返回重试。'; });
+            }
         } else if (section === 'ai-tasks' || section === 'ai-prompts') {
             host.ai?.syncUI?.();
             if (section === 'ai-tasks') host.aiTaskSettings?.render?.();
@@ -335,11 +292,22 @@ export function profilePanels({ data, host, doc, content, elements, jump, isCurr
         clear() { previousMarkup = ''; },
         paint(section, model, changed, retainedForm = null) {
             if (native[section]) return repaintLegacy(section, native[section]);
+            if (!changed && links[section] && content.firstElementChild?.getAttribute('data-profile-launcher') === section) return;
             if (!changed && ['ai-tasks', 'ai-prompts', 'sync', 'backup', 'system'].includes(section)) return;
             previousMarkup = '';
-            const nodes = section === 'health-profile' ? health(model)
-                : section === 'prescriptions' ? prescriptions(model)
-                : links[section] ? singleAction(section)
+            if (section === 'health-profile' || section === 'prescriptions') {
+                const props = { node, heading, chips, action, call, editor, summary, detail, menu, jump, data, host };
+                const render = module => content.replaceChildren(...(section === 'health-profile'
+                    ? module.renderHealthPane(model, props) : module.renderRxPane(model, props)));
+                if (editors) render(editors);
+                else {
+                    const wait = detail('正在加载档案…');
+                    content.replaceChildren(wait);
+                    loadEditors().then(m => { if (wait.isConnected) render(m); }, () => { wait.textContent = '未能加载，请返回重试。'; });
+                }
+                return;
+            }
+            const nodes = links[section] ? singleAction(section)
                 : section.startsWith('ai-') ? useAi(section, model)
                 : section === 'sync' ? syncPanel(retainedForm)
                 : section === 'backup' ? backups()

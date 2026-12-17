@@ -187,6 +187,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await entry(page, 'health-profile').tap();
         await waitSection(page, 'health-profile');
         assert.equal(await title(page).textContent(), '健康档案与身体数据');
+        await section(page, 'health-profile').getByRole('heading', { name: '训练与恢复概览' }).waitFor();
         assert.match(await section(page, 'health-profile').textContent(), /恢复训练.*本周训练 3 次.*周目标 3\/5 次.*累计训练 3 次.*最近疼痛反馈 2\/10/);
         assert.match(await section(page, 'health-profile').textContent(), /合成状况 <文字>本人自述/);
         await section(page, 'health-profile').getByRole('button', { name: '编辑档案' }).tap();
@@ -242,6 +243,13 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         assert.equal(await page.locator('#aiRequestTimeoutSeconds').inputValue(), '300');
         await back(page).tap();
         await waitSection(page, 'home');
+        assert.equal(await input.inputValue(), 'ＧＮＭＸＬ 推理');
+        await results.locator('[data-profile-result="ai-tasks"]').waitFor({ state: 'visible' });
+        await page.waitForFunction(() => document.activeElement?.dataset.profileResult === 'ai-tasks',
+            null, { timeout: 3500 });
+        await page.locator(surface).getByRole('button', { name: '搜索设置' }).tap();
+        assert.equal(await input.inputValue(), '');
+        await entry(page, 'ai-providers').waitFor({ state: 'visible' });
         await entry(page, 'ai-providers').tap();
         await section(page, 'ai-providers').getByRole('button', { name: '打开供应商管理' }).tap();
         await page.locator('#aiProviderManager').waitFor();

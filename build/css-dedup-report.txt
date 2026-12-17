@@ -19,6 +19,9 @@
 .advice-bubble.assistant
   36-responsive.css, 46-advice-ai.css
 
+.advice-context-hint
+  46-advice-ai.css, 67-tide-coach.css
+
 .advice-date-group
   46-advice-ai.css, 67-v7-coach.css
 
@@ -34,6 +37,9 @@
 .advice-month-content
   46-advice-ai.css, 67-v7-coach.css
 
+.advice-source-trail
+  46-advice-ai.css, 67-tide-coach.css
+
 .ai-hero
   50-v6-ui.css, 41-m3e-effects.css
 
@@ -45,6 +51,9 @@
 
 .ai-msg.ai
   54-v6-ai.css, 41-m3e-effects.css
+
+.ai-provider-empty
+  20-settings-ai.css, 68-tide-provider-manager.css
 
 .ai-template-actions .material-symbols-rounded
   20-settings-ai.css, 36-responsive.css
@@ -334,6 +343,9 @@
 .ring::after
   51-v6-today.css, 41-m3e-effects.css
 
+.search-provider-row
+  20-settings-ai.css, 68-tide-provider-manager.css
+
 .setting-row
   50-v6-ui.css, 55-v6-profile.css
 
@@ -373,6 +385,9 @@
 .strength-presets::-webkit-scrollbar
   33-workout-input-card.css, 52-v6-workout.css
 
+.theme-monet
+  34-settings-theme.css, 68-tide-shared-settings.css
+
 .timer-panel
   09-workout-timer.css, 50-v6-ui.css, 52-v6-workout.css, 41-m3e-effects.css
 
@@ -411,6 +426,9 @@
 
 .tu-item-select
   65-v7-workout.css, 65-tide-workout.css
+
+.voice-editor
+  26-settings-sync.css, 68-tide-shared-settings.css
 
 .weight-card
   17-record-tabs-health.css, 19-health-weightloss-ai.css, 36-responsive.css
@@ -484,6 +502,15 @@
 from
   06-layout-page.css, 38-record-page.css, 43-identity-card.css, 46-advice-ai.css, 47-view-transitions.css, 50-v6-ui.css, 57-weight-report.css, 41-m3e-effects.css
 
+h3
+  67-tide-coach.css, 69-tide-plan-studio.css
+
+h4)
+  67-tide-coach.css, 69-tide-plan-studio.css
+
+input
+  02-base.css, 67-tide-coach.css
+
 media (hover: hover)
   63-tide-shell.css, 64-tide-today.css, 68-tide-profile.css
 
@@ -506,7 +533,7 @@ media (max-width: 640px)
   27-layout-nav.css, 49-plan.css, 63-tide-shell.css, 64-tide-today.css
 
 media (max-width: 860px)
-  63-tide-shell.css, 64-tide-today.css
+  63-tide-shell.css, 64-tide-today.css, 65-tide-workout.css
 
 media (min-width: 861px)
   63-tide-shell.css, 64-tide-today.css, 68-tide-profile.css
@@ -522,6 +549,12 @@ media (width >= 1024px)
 
 p)
   64-tide-today.css, 67-v7-coach.css, 67-tide-coach.css
+
+select
+  02-base.css, 68-tide-profile-panes.css
+
+select)
+  68-tide-provider-manager.css, 68-tide-shared-settings.css
 
 small
   18-health-diet.css, 65-tide-workout.css, 69-tide-plan-studio.css

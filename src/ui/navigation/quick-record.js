@@ -156,21 +156,22 @@ export function createQuickRecordController(options = {}) {
         if (isBusy) return;
         isBusy = true;
 
+        const options = { trigger: lastActiveElement || fabEl, originHash: host.location?.hash };
         closeInternal({ restoreFocus: false, popNav: true });
 
         const data = host.data;
         try {
             if (actionType === 'diet') {
                 if (typeof data?.openDietModal === 'function') {
-                    await data.openDietModal();
+                    await data.openDietModal(options);
                 }
             } else if (actionType === 'exercise') {
                 if (typeof data?.openExerciseModal === 'function') {
-                    await data.openExerciseModal();
+                    await data.openExerciseModal(options);
                 }
             } else if (actionType === 'weight') {
                 if (typeof data?.openWeightModal === 'function') {
-                    await data.openWeightModal();
+                    await data.openWeightModal(options);
                 }
             }
         } catch (e) {

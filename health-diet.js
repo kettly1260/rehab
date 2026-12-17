@@ -131,23 +131,22 @@
             `;
         },
 
-        async openDietModal() {
+        async openDietModal(options = {}) {
             const modal = document.getElementById('dietModal');
             const content = document.getElementById('dietModalContent');
-            if (!modal || !content) return;
+            if (!content || !this.canOpenRecordDialog?.(modal, options)) return false;
             this.applyClockDietMealDefault();
             content.innerHTML = this.renderDietModalContent();
             this.syncFoodCalLabel?.();
             this.setDietInputMode(this._dietInputMode || this.db.health.dietInputMode || 'ai');
             this.bindDietPhotoControls?.();
-            modal.classList.remove('hidden');
-            modal.setAttribute('aria-hidden', 'false');
-            window.navStack?.open?.('modal', 'dietModal', () => this.closeDietModalInternal());
+            this.showRecordDialog(modal, () => this.closeDietModalInternal(), options);
             void this.mountDietAiPickers?.(content);
             window.ai?.loadVisionWhitelist?.().then(() => {
                 const button = document.getElementById('dietPhotoButton');
                 if (button) button.title = this.dietPhotoTitle();
             }).catch(() => {});
+            return true;
         },
 
         /**
@@ -219,14 +218,11 @@
         },
 
         closeDietModal() {
-            if (!window.navStack?.requestClose?.('modal')) this.closeDietModalInternal();
+            if (!window.navStack?.requestClose?.('modal', 'dietModal')) this.closeDietModalInternal();
         },
 
         closeDietModalInternal() {
-            const modal = document.getElementById('dietModal');
-            modal?.classList.add('hidden');
-            modal?.setAttribute('aria-hidden', 'true');
-            return true;
+            return this.hideRecordDialog(document.getElementById('dietModal'));
         },
 
         isDietPhotoAiSupported() {

@@ -133,6 +133,18 @@
             await this.apply(parseHash(window.location.hash));
         },
 
+        async openProviderSettings() {
+            if (!(await this.apply({ page: 'profile', routineView: 'ai' }))) return false;
+            const profile = document.getElementById('profile');
+            const root = document.getElementById('profileTideRoot');
+            if (!profile?.classList.contains('active') || !root) return false;
+            const handled = !root.dispatchEvent(new CustomEvent('rehab:profile-open-detail', {
+                cancelable: true, detail: { id: 'ai-providers' }
+            }));
+            if (!handled) window.toast?.show?.('供应商设置暂时无法打开，请从「我的」重试。', 'info');
+            return handled;
+        },
+
         init() {
             if (!window.location.hash) replaceHash('/today');
             window.addEventListener('hashchange', () => {

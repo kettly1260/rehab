@@ -13,8 +13,11 @@ test('health full css is requested only on real health intent', () => {
     assert.match(state, /bindHealthCssIntent\(/);
     assert.match(state, /pointerdown/);
     assert.match(state, /focusin/);
-    assert.match(state, /swipe-start/);
-    assert.match(state, /data-health-view="training"/);
+    assert.doesNotMatch(state, /swipe-start|healthSwipeDeck/);
+    assert.match(state, /data-rc-view="training"/);
+    const core = read('data-ui-core.js');
+    assert.match(core, /data-rc-view="training"/);
+    assert.doesNotMatch(core, /swipe-start|healthSwipeDeck/);
     assert.match(state, /ensureHealthViewCss\(view\)/);
     // still only loads 42-health-profile for training view helper
     assert.match(state, /if \(view !== 'training'\) return;/);
