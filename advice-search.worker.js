@@ -63,21 +63,22 @@ function stageRecord(record) {
     stage1Meta.set(id, timestampForRecord(record));
 }
 
-async function openDB() {
+async function openDB(databaseName) {
     return new Promise((resolve, reject) => {
-        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        const name = /^rehab_pro_restore_[a-f0-9]{32}$/.test(databaseName || '') ? databaseName : DB_NAME;
+        const req = indexedDB.open(name, DB_VERSION);
         req.onerror = () => reject(req.error);
         req.onsuccess = () => resolve(req.result);
     });
 }
 
-function readAllMessages() {
-    return openDB().then(db => new Promise((resolve, reject) => {
+function readAllMessages(databaseName) {
+    return openDB(databaseName).then(db => new Promise((resolve, reject) => {
         const tx = db.transaction(AI_MESSAGES_STORE_NAME, 'readonly');
         const store = tx.objectStore(AI_MESSAGES_STORE_NAME);
         const req = store.getAll();
-        req.onerror = () => reject(req.error);
-        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => { db.close(); reject(req.error); };
+        req.onsuccess = () => { db.close(); resolve(req.result || []); };
     }));
 }
 
@@ -93,8 +94,8 @@ async function handleInit(payload = {}) {
 
     let records = snapshot;
     try {
-        const idbRecords = await readAllMessages();
-        if (idbRecords.length) {
+        const idbRecords = await readAllMessages(payload.databaseName);
+        if (idbRecords.length || /^rehab_pro_restore_[a-f0-9]{32}$/.test(payload.databaseName || '')) {
             records = idbRecords;
             stage1Cache = new Map();
             stage1Meta = new Map();

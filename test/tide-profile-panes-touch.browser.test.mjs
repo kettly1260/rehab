@@ -89,7 +89,7 @@ async function assertTide(page, leaf) {
 }
 
 for (const [width, height] of [[390, 844], [820, 1180]]) {
-    test('Tide data services ' + width + ': frozen layout, read-only backup and real settings', { timeout: 48_000 }, async () => {
+    test('Tide data services ' + width + ': frozen layout, guarded backup and real settings', { timeout: 48_000 }, async () => {
         const { page, context, outside, errors } = await boot(width, height);
         try {
             const network = outside.length;
@@ -132,12 +132,14 @@ for (const [width, height] of [[390, 844], [820, 1180]]) {
             const file = backup.locator('#backupImportInput');
             await file.setInputFiles({ name: 'synthetic-bad.json', mimeType: 'application/json', buffer: Buffer.from('{"db":[]}', 'utf8') });
             await backup.getByText('校验失败 · 已阻止导入', { exact: true }).waitFor();
+            assert.equal(await backup.locator('#pfRestoreMergeBtn, #pfRestoreReplaceBtn').count(), 0);
             await backup.locator('#pfImportCancelBtn').tap();
-            const synthetic = { schemaVersion: 1, history: [{ id: 'isolated-profile-proof' }] };
+            const synthetic = { schemaVersion: 1, history: [{ id: 'isolated-profile-proof' }], actions: [], routines: [], dailyPlans: [], health: {} };
             const payload = { db: synthetic, checksum: createHash('sha256').update(JSON.stringify(synthetic)).digest('hex') };
             await file.setInputFiles({ name: 'synthetic-pass.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) });
             await backup.getByText('校验和匹配。', { exact: true }).waitFor();
-            await backup.getByText('当前版本暂停覆盖导入和恢复。原数据未更改。').waitFor();
+            await backup.getByText('请选择恢复方式。确认前不会改动本机数据。').waitFor();
+            assert.equal(await backup.locator('#pfRestoreMergeBtn, #pfRestoreReplaceBtn').count(), 2);
             assert.equal(await page.evaluate(() => JSON.stringify(window.data.db)), original);
             await shot(page, 'backup-inspection-live-' + width);
             await backup.locator('#pfImportCancelBtn').tap();
@@ -165,27 +167,85 @@ for (const [width, height] of [[390, 844], [820, 1180]]) {
     });
 }
 
-test('Tide Backup snapshot opens only a real impact preview and browser Back returns to its row', { timeout: 35_000 }, async () => {
+test('Tide Backup snapshot previews recovery and browser Back cancels without writing', { timeout: 35_000 }, async () => {
     const { page, context, outside, errors } = await boot(390, 844);
     try {
         const baseline = await page.evaluate(async () => {
-            const envelope = JSON.stringify({ db: { schemaVersion: 1, history: [{ id: 'ring-synthetic' }] } });
-            await window.backup.snapshotToRing(new Blob([envelope], { type: 'application/json' }), 'synthetic-ring.json', 'manual');
+            const envelope = JSON.stringify({ db: { schemaVersion: 1, history: [{ id: 'ring-synthetic' }], actions: [], routines: [], dailyPlans: [], health: {} } });
+            await window.backup.snapshotToRing(new Blob([envelope], { type: 'application/json' }), 'synthetic-ring.json', 'pre-import');
             return JSON.stringify(window.data.db);
         });
         const network = outside.length;
         const room = (await go(page, 'backup')).locator('[data-profile-backup]');
         await room.locator('#pfBackupRefreshRingBtn').tap();
         const item = room.locator('[id^="pfSnapshotRow_"]');
+        await item.getByText(/恢复前回退快照/).waitFor();
         await item.tap();
         const dialog = room.locator('dialog#pfServiceSheet');
         await dialog.waitFor();
-        await dialog.getByText('当前版本暂停覆盖导入和恢复。原数据未更改。').waitFor();
+        await dialog.getByText('请选择恢复方式。确认前不会改动本机数据。').waitFor();
+        await dialog.locator('#pfRingRestoreReplaceBtn').tap();
+        await dialog.getByRole('button', { name: '确认覆盖本机记录' }).waitFor();
+        await dialog.getByText(/此旧备份没有校验和/).waitFor();
         assert.equal(await page.evaluate(() => JSON.stringify(window.data.db)), baseline);
         await page.goBack();
         await dialog.waitFor({ state: 'detached' });
         assert.equal(await item.evaluate(el => document.activeElement === el), true);
         assert.equal(outside.length, network);
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('Tide Backup reaches the local restore owner only after an explicit final tap', { timeout: 35_000 }, async () => {
+    const { page, context, errors } = await boot(390, 844);
+    try {
+        await page.evaluate(async () => {
+            window.__restoreCalls = [];
+            window.backup.applyLocalRestore = (file, mode) => {
+                window.__restoreCalls.push([file.name, mode]);
+                return Promise.reject(new Error('test-only failure'));
+            };
+            window.backup.applyRingRestore = (id, mode) => {
+                window.__restoreCalls.push([id, mode]);
+                return new Promise(resolve => { window.__restoreDone = resolve; });
+            };
+            const envelope = JSON.stringify({ db: { schemaVersion: 1, history: [{ id: 'ring-bridge-test' }], actions: [], routines: [], dailyPlans: [], health: {} } });
+            await window.backup.snapshotToRing(new Blob([envelope], { type: 'application/json' }), 'test-only.json', 'pre-import');
+        });
+        const room = (await go(page, 'backup')).locator('[data-profile-backup]');
+        const file = room.locator('#backupImportInput');
+        await file.setInputFiles({ name: 'test-future.json', mimeType: 'application/json',
+            buffer: Buffer.from('{"db":{"schemaVersion":999999,"history":[]}}') });
+        await room.getByText('请升级应用后再恢复。原数据未更改。').waitFor();
+        assert.equal(await room.locator('#pfRestoreMergeBtn, #pfRestoreReplaceBtn').count(), 0);
+        await room.locator('#pfImportCancelBtn').tap();
+        await file.setInputFiles({ name: 'test-only-local.json', mimeType: 'application/json',
+            buffer: Buffer.from('{"db":{"schemaVersion":1,"history":[]}}') });
+        await room.getByText('备份不完整，仅可合并。').waitFor();
+        assert.equal(await room.locator('#pfRestoreReplaceBtn').count(), 0);
+        await room.locator('#pfRestoreMergeBtn').tap();
+        const fileConfirm = room.getByRole('dialog', { name: '确认合并到本机' });
+        await fileConfirm.getByText(/本机独有记录不会被删除/).waitFor();
+        await fileConfirm.getByRole('button', { name: '返回预检' }).tap();
+        await fileConfirm.waitFor({ state: 'detached' });
+        assert.deepEqual(await page.evaluate(() => window.__restoreCalls), []);
+        await room.locator('#pfRestoreMergeBtn').tap();
+        const confirmation = room.locator('#pfConfirmLocalRestoreBtn');
+        await confirmation.waitFor();
+        assert.deepEqual(await page.evaluate(() => window.__restoreCalls), []);
+        await confirmation.tap();
+        await room.getByText('恢复未完成').waitFor();
+        assert.deepEqual(await page.evaluate(() => window.__restoreCalls), [['test-only-local.json', 'merge']]);
+        await room.locator('#pfBackupRefreshRingBtn').tap();
+        const row = room.locator('[id^="pfSnapshotRow_"]');
+        const id = Number((await row.getAttribute('id')).slice('pfSnapshotRow_'.length));
+        await row.tap();
+        await room.locator('#pfRingRestoreReplaceBtn').tap();
+        await confirmation.evaluate(button => { button.click(); button.click(); });
+        assert.deepEqual(await page.evaluate(() => window.__restoreCalls), [['test-only-local.json', 'merge'], [id, 'replace']]);
+        await room.getByText('正在恢复到本机，请勿关闭页面。').waitFor();
+        await page.evaluate(() => window.__restoreDone());
+        await room.locator('#pfRestoreReloadBtn').waitFor();
         assert.deepEqual(errors, []);
     } finally { await context.close(); }
 });

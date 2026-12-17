@@ -154,15 +154,15 @@ function backupPreviewText(label, dbObj, meta = {}) {
 }
 
 const backup = {
-    async buildArchive({ omitSyncMeta = false } = {}) {
+    async buildArchive({ omitSyncMeta = false, restoreSnapshot = null } = {}) {
         const started = Date.now();
         window.errorBus?.event?.('backup', 'build:start');
-        if (typeof data.flush === 'function') await data.flush();
-        if (!data.db || typeof data.db !== 'object') {
+        if (!restoreSnapshot && typeof data.flush === 'function') await data.flush();
+        if (!restoreSnapshot && (!data.db || typeof data.db !== 'object')) {
             throw new Error('数据为空，无法构建归档');
         }
-        let dbToExport = data.db;
-        if (window.adviceCollections) {
+        let dbToExport = restoreSnapshot || data.db;
+        if (!restoreSnapshot && window.adviceCollections) {
             try {
                 const allAdvice = await window.adviceCollections.getAll();
                 if (allAdvice && allAdvice.length > 0) {
@@ -332,7 +332,7 @@ const backup = {
         });
     },
 
-    async inspectRingSnapshot(id) {
+    async readRingSnapshotFile(id) {
         return new Promise((resolve, reject) => {
             const req = indexedDB.open('rehab_backup_ring', 1);
             req.onupgradeneeded = (e) => {
@@ -347,7 +347,7 @@ const backup = {
                 const tx = db.transaction('snapshots', 'readonly');
                 const store = tx.objectStore('snapshots');
                 const getReq = store.get(id);
-                getReq.onsuccess = async () => {
+                getReq.onsuccess = () => {
                     db.close();
                     const record = getReq.result;
                     if (!record || !record.blob) {
@@ -355,9 +355,7 @@ const backup = {
                         return;
                     }
                     try {
-                        const file = new File([record.blob], record.filename || 'snapshot.json', { type: record.blob.type });
-                        const text = await readBackupFileText(file);
-                        resolve(await this.inspectBackupText(text, record.filename));
+                        resolve(new File([record.blob], record.filename || 'snapshot.json', { type: record.blob.type }));
                     } catch (err) {
                         reject(err);
                     }
@@ -366,6 +364,26 @@ const backup = {
             };
             req.onerror = () => reject(req.error);
         });
+    },
+
+    async inspectRingSnapshot(id) {
+        const file = await this.readRingSnapshotFile(id);
+        return this.inspectBackupText(await readBackupFileText(file), file.name);
+    },
+
+    async applyRingRestore(id, mode) {
+        return this.applyLocalRestore(await this.readRingSnapshotFile(id), mode);
+    },
+
+    async applyLocalRestore(file, mode) {
+        if (this._restoreActive) throw new Error('已有备份正在恢复，请等待完成。');
+        this._restoreActive = true;
+        try {
+            const { applyLocalBackup } = await import('./storage/local-backup-restore.js');
+            return await applyLocalBackup(this, file, mode);
+        } finally {
+            this._restoreActive = false;
+        }
     },
 
     async restoreFromRing(id) {
@@ -434,7 +452,7 @@ const backup = {
         document.getElementById('backupImportInput')?.click();
     },
 
-    async inspectBackupText(text, fileName = '') {
+    async validateBackupText(text, fileName = '') {
         const api = window.backupImportPure;
         if (!api?.readBackupEnvelope || !api?.buildBackupImportPlan) throw new Error('备份校验组件不可用');
         const { db, meta } = api.readBackupEnvelope(JSON.parse(text));
@@ -446,7 +464,14 @@ const backup = {
             fileName, nextDb: db, meta, localDb: current?.db || {},
             localSchemaVersion: current?.SCHEMA_VERSION || 1, checksumStatus: meta.checksum ? 'verified' : 'missing'
         });
-        // Do not return raw data, URLs, or tokens to callers of the preview.
+        plan.canReplace = ['history', 'actions', 'routines', 'dailyPlans'].every(key => Array.isArray(db[key]))
+            && Object.hasOwn(db, 'health');
+        return { db, plan };
+    },
+
+    async inspectBackupText(text, fileName = '') {
+        // Keep raw archive data out of the preview.
+        const { plan } = await this.validateBackupText(text, fileName);
         return { plan };
     },
 

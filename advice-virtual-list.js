@@ -443,7 +443,7 @@
 
         return {
             init(snapshot = []) {
-                post('INIT', { snapshot });
+                post('INIT', { snapshot, databaseName: window.storageIdb?.activeDatabaseName });
             },
             search(query = '', limit = 20) {
                 const target = ensureWorker();

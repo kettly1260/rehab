@@ -23,7 +23,7 @@ module.exports = {
         {
             // V7 application code is native browser ESM. Keep the V6 classic-script
             // parser contract unchanged outside src/ during the staged migration.
-            files: ['src/**/*.js', 'storage/backup-recovery.js', 'storage/recovery-domains.js'],
+            files: ['src/**/*.js', 'storage/backup-recovery.js', 'storage/recovery-domains.js', 'storage/local-*.js'],
             parserOptions: { sourceType: 'module' }
         },
         {

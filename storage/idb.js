@@ -6,6 +6,23 @@
     const AI_MESSAGES_STORE_NAME = 'ai_messages';
     const DB_VERSION = 4;
 
+    const RESTORE_NEXT = '__rehabLocalRestoreNext';
+    const restore = () => import('./local-restore-generation.js');
+    let boundName = DB_NAME;
+
+    function openRoot(migrations) {
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(DB_NAME, DB_VERSION);
+            request.onupgradeneeded = (event) => {
+                for (let version = event.oldVersion + 1; version <= DB_VERSION; version++) {
+                    migrations[version](request.result, request.transaction);
+                }
+            };
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error || new Error('Open IndexedDB failed'));
+        });
+    }
+
     const migrations = {
         1: async function (db) {
             if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
@@ -51,24 +68,42 @@
         migrations: migrations,
         _openPromise: null,
 
+        get activeDatabaseName() { return boundName; },
+        get isLocalRestoreGeneration() { return boundName !== DB_NAME; },
+
+
         open() {
-            if (this._openPromise) return this._openPromise;
-            this._openPromise = new Promise((resolve, reject) => {
-                const request = indexedDB.open(DB_NAME, DB_VERSION);
-                request.onupgradeneeded = (event) => {
-                    const db = request.result;
-                    const tx = request.transaction;
-                    const fromVersion = event.oldVersion || 0;
-                    for (let version = fromVersion + 1; version <= DB_VERSION; version++) {
-                        const migrate = migrations[version];
-                        if (typeof migrate !== 'function') throw new Error('Missing migration step: ' + version);
-                        migrate(db, tx);
-                    }
-                };
-                request.onsuccess = () => resolve(request.result);
-                request.onerror = () => reject(request.error || new Error('Open IndexedDB failed'));
+            if (!this._openPromise) this._openPromise = openRoot(migrations).then(async db => {
+                try {
+                    const tx = db.transaction(STORE_NAME, 'readonly');
+                    const [next] = await Promise.all([requestToPromise(tx.objectStore(STORE_NAME).get(RESTORE_NEXT)), txDone(tx)]);
+                    if (next === undefined) return db;
+                } catch (error) {
+                    db.close();
+                    throw error;
+                }
+                db.close();
+                const active = await (await restore()).followRestores(this);
+                boundName = active.name;
+                return active;
             });
             return this._openPromise;
+        },
+
+        async isCurrentLocalRestoreGeneration() {
+            return (await this.get(RESTORE_NEXT)) === null;
+        },
+
+        async captureLocalRestoreFence(dbKey, cfgKey = '') {
+            return (await restore()).captureLocalRestoreFence(this, dbKey, cfgKey);
+        },
+
+        async publishLocalRestore(options) {
+            return (await restore()).publishLocalRestore(this, options);
+        },
+
+        async writeRestoredWorking(dbKey, working) {
+            return (await restore()).writeRestoredWorking(this, dbKey, working);
         },
 
         async get(key, ...otherKeys) {
@@ -109,6 +144,11 @@
         },
 
         async destroy() {
+            const db = await this.open();
+            if (this.isLocalRestoreGeneration || !(await this.isCurrentLocalRestoreGeneration())) {
+                throw new Error('不能清空已有恢复数据区');
+            }
+            db.close();
             this._openPromise = null;
             await new Promise(function (resolve, reject) {
                 const request = indexedDB.deleteDatabase(DB_NAME);

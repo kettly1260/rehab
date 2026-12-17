@@ -59,6 +59,15 @@ export async function bootstrapV7({ host = globalThis, documentRef = host.docume
     const offMount = events.on('feature:mounted', ({ id }) => {
         documentRef.documentElement.dataset.v7ActivePage = id;
     });
+    /** @param {StorageEvent} event */
+    const onRestore = event => {
+        if (event.key !== 'rehab:local-restore-generation' || !event.newValue || !host.data
+            || event.newValue === host.storageIdb?.activeDatabaseName) return;
+        host.data._dbWriteBlocked = true;
+        clearTimeout(host.sync?.__pushTimer);
+        host.toast?.show?.('另一标签页恢复了本机备份，请重新加载后继续编辑。', 'warning');
+    };
+    host.addEventListener?.('storage', onRestore);
 
     const runtime = Object.freeze({
         version: 7,
@@ -81,6 +90,7 @@ export async function bootstrapV7({ host = globalThis, documentRef = host.docume
         }),
         dispose() {
             offMount();
+            host.removeEventListener?.('storage', onRestore);
             quickRecord.dispose();
             bottomNavigation.dispose();
             secondarySurfaces.dispose();

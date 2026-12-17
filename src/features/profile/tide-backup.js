@@ -19,6 +19,7 @@ export function mountBackup({ host, content, jump }) {
     };
     let generation = 0;
     let mounted = true;
+    let restoring = false;
     const outcome = box('pfSectionGroup');
     outcome.setAttribute('aria-live', 'polite');
     const controls = box('tideActions');
@@ -36,6 +37,7 @@ export function mountBackup({ host, content, jump }) {
     const snapshots = box('pfList');
     const ringState = note('按需读取本机快照列表。');
     const load = act('pfBackupRefreshRingBtn', '读取本机快照', async () => {
+        if (restoring) return;
         load.disabled = true;
         ringState.textContent = '正在读取…';
         try {
@@ -45,18 +47,20 @@ export function mountBackup({ host, content, jump }) {
             snapshots.replaceChildren(...list.map(item => {
                 const date = new Date(item.createdAt);
                 const title = Number.isNaN(date.getTime()) ? '日期未知' : date.toLocaleString('zh-CN');
-                const sub = Math.round(Number(item.size || 0) / 1024) + ' KB · ' + (item.source === 'manual' ? '手动快照' : '自动快照');
+                const source = item.source === 'pre-import' ? '恢复前回退快照' : item.source === 'manual' ? '手动快照' : '自动快照';
+                const sub = Math.round(Number(item.size || 0) / 1024) + ' KB · ' + source;
                 const n = row(title, sub, 'history', 'rehab', tag('查看影响'), 'pfSnapshotRow_' + item.id);
-                n.onclick = () => { void preview(() => owner.inspectRingSnapshot(item.id), n); };
+                n.onclick = () => { void preview(() => owner.inspectRingSnapshot(item.id), n, item); };
                 return n;
             }));
         } catch {
             if (mounted) ringState.textContent = '无法读取本机快照。';
         } finally { load.disabled = false; }
     });
-    function output(plan) {
-        const pairs = [['训练记录', 'history'], ['每日计划', 'dailyPlans'], ['饮食', 'food'],
-            ['运动', 'exercise'], ['体重', 'weight'], ['AI 记录', 'advice']];
+    function output(plan, canRestore) {
+        const pairs = [['训练记录', 'history'], ['每日计划', 'dailyPlans'], ['训练草稿', 'workoutDrafts'],
+            ['动作库', 'actions'], ['方案库', 'routines'], ['饮食', 'food'], ['运动', 'exercise'], ['体重', 'weight'],
+            ['康复周处方', 'rehabWeekly'], ['处方动作', 'prescriptionActions'], ['AI 对话', 'advice']];
         const risks = [
             plan.checksumStatus !== 'verified' && '该备份没有可验证的校验和。',
             plan.schemaRisk && '备份格式版本比当前应用新。',
@@ -66,35 +70,119 @@ export function mountBackup({ host, content, jump }) {
         const stats = grid(pairs.map(([label, key]) => [label, '备份 ' + (plan.remoteCounts?.[key] ?? '—') + ' · 本机 ' + (plan.localCounts?.[key] ?? '—')]));
         const finish = card('第 2 步：摘要与差异对比', plan.checksumStatus === 'verified' ? '校验和匹配。' : '仅查看可读取的摘要。', stats,
             ...risks.map(text => note(text)),
-            note('当前版本暂停覆盖导入和恢复。原数据未更改。'));
+            note(canRestore ? '请选择恢复方式。确认前不会改动本机数据。'
+                : plan.schemaRisk ? '请升级应用后再恢复。原数据未更改。' : '当前版本暂停覆盖导入和恢复。原数据未更改。'));
+        if (canRestore && !plan.canReplace) finish.append(note('备份不完整，仅可合并。'));
         finish.classList.add(risks.length ? 'warn' : 'ok');
         return finish;
     }
-    async function preview(work, trigger) {
+    function ringHeading(frame, label) {
+        const dialog = frame.closest('dialog');
+        if (dialog) {
+            dialog.setAttribute('aria-label', label);
+            dialog.querySelector('.pfServiceHead h2').textContent = label;
+        }
+    }
+    function restoreFailure(error) {
+        const reason = String(error?.message || '');
+        if (reason.includes('进行中的训练或同步')) return '请先结束正在进行的训练或同步，再重试。';
+        if (reason.includes('已有备份正在恢复')) return '已有备份正在恢复，请等待完成。';
+        if (/另一页|发生了变化|未能安全启用|预检已失效|正在变更/.test(reason)) {
+            return '本机数据可能已变更，请关闭其他标签页，重新加载并校验后再试。';
+        }
+        if (reason.includes('本机数据库尚未就绪')) return '本机数据库尚未就绪，请重新打开应用后重试。';
+        if (reason.includes('较新版本')) return '请升级应用后再恢复。';
+        return '请重新选择备份并核对本机数据后再试。';
+    }
+    function confirmRestore(trigger, frame, ticket, label, mode, unchecked, apply, closeRing, renderPreview) {
+        if (restoring || ticket !== generation || !frame.isConnected) return;
+        const replace = mode === 'replace';
+        const back = act('', '返回预检', () => {
+            if (closeRing) {
+                renderPreview();
+                frame.querySelector('#pfRingRestore' + (replace ? 'Replace' : 'Merge') + 'Btn')?.focus();
+            } else close();
+        });
+        const message = card('确认' + label, '只写入本机，不会自动同步。',
+            note(replace ? '将用备份中的记录替换本机记录，备份中没有的本机记录将移出当前数据。覆盖前会保存本机回退快照。'
+                : '会补充备份中的记录并合并同一条记录的新版本；本机独有记录不会被删除。'));
+        if (unchecked) message.append(note('此旧备份没有校验和，请确认文件可信。'));
+        message.append(actions(back, act('pfConfirmLocalRestoreBtn', '确认' + label, async () => {
+            if (!mounted || restoring || ticket !== generation || !frame.isConnected || !message.isConnected) return;
+            restoring = true;
+            controls.replaceChildren();
+            close();
+            outcome.replaceChildren(note('正在恢复到本机，请勿关闭页面。'));
+            outcome.scrollIntoView({ block: 'nearest' });
+            try {
+                await apply(mode);
+                if (!mounted) return;
+                const reload = act('pfRestoreReloadBtn', '重新加载', () => host.location.reload(), 'solid');
+                outcome.replaceChildren(card('已完成本机' + (replace ? '覆盖' : '合并'), '重新加载后使用恢复的数据。', actions(reload)));
+                reload.focus({ preventScroll: true });
+            } catch (error) {
+                if (!mounted) return;
+                restoring = false;
+                outcome.replaceChildren(card('恢复未完成', restoreFailure(error)));
+                controls.replaceChildren(choose);
+                choose.focus({ preventScroll: true });
+            }
+        }, 'solid')));
+        const close = closeRing || kit.sheet(trigger, '确认' + label, message);
+        if (closeRing) {
+            ringHeading(frame, '确认' + label);
+            frame.replaceChildren(message);
+        }
+        back.focus({ preventScroll: true });
+    }
+    async function preview(work, trigger, source) {
+        if (restoring) return;
         const ticket = ++generation;
         const ring = trigger !== choose;
         const frame = box('pfSectionGroup', note('正在校验备份，不会修改当前数据。'));
         const close = ring ? kit.sheet(trigger, '快照恢复影响预检', frame) : null;
-        if (!ring) {
+        if (ring) {
+            outcome.replaceChildren();
+            controls.replaceChildren(choose);
+        } else {
             outcome.replaceChildren(frame);
             controls.replaceChildren(cancel);
         }
         try {
             const { plan } = await work();
             if (!mounted || ticket !== generation || !frame.isConnected) return;
-            frame.replaceChildren(output(plan));
+            const apply = ring
+                ? (typeof owner.applyRingRestore === 'function' && (mode => owner.applyRingRestore(source.id, mode)))
+                : (typeof owner.applyLocalRestore === 'function' && (mode => owner.applyLocalRestore(source, mode)));
+            const canRestore = !!apply && !plan.schemaRisk;
+            const renderPreview = () => {
+                if (close) ringHeading(frame, '快照恢复影响预检');
+                frame.replaceChildren(output(plan, canRestore));
+                if (canRestore) {
+                    const modeButton = (suffix, label, mode) => {
+                        const control = act('pf' + (ring ? 'Ring' : '') + 'Restore' + suffix + 'Btn', label,
+                            () => confirmRestore(control, frame, ticket, label, mode, plan.checksumStatus !== 'verified', apply, close, renderPreview),
+                            mode === 'merge' ? 'solid' : '');
+                        return control;
+                    };
+                    frame.append(actions(modeButton('Merge', '合并到本机', 'merge'),
+                        ...(plan.canReplace ? [modeButton('Replace', '覆盖本机记录', 'replace')] : [])));
+                }
+                if (close) frame.append(actions(act('', '返回快照列表', close)));
+            };
+            renderPreview();
         } catch {
             if (!mounted || ticket !== generation || !frame.isConnected) return;
             const bad = card('校验失败 · 已阻止导入', '未能验证备份文件。现有数据没有改动。');
             bad.classList.add('danger');
             frame.replaceChildren(bad);
+            if (close) frame.append(actions(act('', '返回快照列表', close)));
         }
-        if (close && frame.isConnected) frame.append(actions(act('', '返回快照列表', close)));
     }
     reader.onchange = () => {
         const file = reader.files?.[0];
         reader.value = '';
-        if (file) void preview(async () => owner.inspectBackupText(await owner.readBackupFileText(file), file.name), choose);
+        if (file) void preview(async () => owner.inspectBackupText(await owner.readBackupFileText(file), file.name), choose, file);
     };
     const encryptedStatus = note('');
     function updateCipherNote() {
@@ -118,8 +206,8 @@ export function mountBackup({ host, content, jump }) {
             actions(act('pfExportFullBtn', '导出完整备份 (.json / .json.gz)', () => owner.exportData(), 'solid'),
                 act('pfExportDietCsvBtn', '导出饮食 CSV', () => owner.exportCSV('food')),
                 act('pfExportTrainingCsvBtn', '导出运动 CSV', () => owner.exportCSV('exercise')))),
-        card('分步导入校验流程', '选择文件 → 校验完整性 → 对比本地差异 → 检查影响。', controls, reader, outcome),
-        card('本地循环备份快照', '选择快照只检查完整性、范围与影响，不会覆盖现有记录。', actions(load), ringState, snapshots),
+        card('分步导入校验流程', '选择文件 → 校验并核对差异 → 选择恢复方式 → 确认写入。', controls, reader, outcome),
+        card('本地循环备份快照', '打开快照先核对范围和影响，确认前不会改动现有记录。', actions(load), ringState, snapshots),
         card('加密同步 AI 配置', '独立于健康数据；不自动上传或下载。解密失败时保留现有配置。',
             encryptedStatus, kit.input('aiEncryptPass', '加密密码（默认遮蔽）', true),
             kit.input('aiDecryptPass', '解密密码（默认遮蔽）', true), actions(enc, dec)),

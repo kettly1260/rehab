@@ -186,6 +186,10 @@
         const dbKey = options?.dbKey;
         const keys = dbKey ? largeKeys(dbKey) : null;
         let openedRecovered = false;
+        const restored = () => window.storageIdb.isLocalRestoreGeneration === true;
+        let adapter;
+        const isolated = () => adapter ||= import('./local-restore-adapter.js')
+            .then(m => m.createRestoredAdapter(dbKey, splitLargeCollections, hydrateLargeCollections));
 
         async function refuseUnfencedWrite(key) {
             if (key !== dbKey) return;
@@ -296,6 +300,7 @@
             mode: 'idb',
             async read(key) {
                 const state = key === dbKey ? await readBackupState(key) : { value: await window.storageIdb.get(key) };
+                if (restored()) return (await isolated()).read(key);
                 if (key === dbKey && hasBackupAuthority(state)) {
                     openedRecovered = true;
                     const { readBackupRecovery } = await import('./backup-recovery.js');
@@ -374,6 +379,7 @@
                 return idbValue;
             },
             async write(key, value) {
+                if (restored()) return (await isolated()).write(key, value);
                 if (key === dbKey) {
                     await refuseUnfencedWrite(key);
                     const split = splitLargeCollections(value);
@@ -388,10 +394,11 @@
             },
             flushSync(key, value) {
                 if (key === dbKey) {
-                    if (openedRecovered) return;
+                    if (openedRecovered || restored()) return;
                     safeSet(key, JSON.stringify(splitLargeCollections(value).meta));
                     return;
                 }
+                if (restored()) return;
                 safeSet(key, JSON.stringify(value));
             },
             async remove(key) {
@@ -430,7 +437,7 @@
 
             const targetVersion = Number(options?.targetVersion || 2);
             const currentVersion = Number(localStorage.getItem(options?.storageVersionKey) || 0);
-            if (options?.deferMigration && currentVersion < targetVersion) {
+            if (options?.deferMigration && currentVersion < targetVersion && !localStorage.getItem('rehab:local-restore-generation')) {
                 window.errorBus?.event?.('storage.migration', 'deferred', { currentVersion, targetVersion });
                 return {
                     adapter: localAdapter,
@@ -477,7 +484,7 @@
                 return { ok: true, reason: '' };
             }
 
-            if (hasBackupAuthority(await readBackupState(dbKey))) return { ok: true, reason: '' };
+            if (hasBackupAuthority(await readBackupState(dbKey)) || window.storageIdb.isLocalRestoreGeneration) return { ok: true, reason: '' };
             if (!window.migrateLegacyLocalRecords) await window.loadAppScript('storage/legacy-local-migration');
             return window.migrateLegacyLocalRecords(options, localAdapter, {
                 safeSet, largeKeys, stripInternalStorageFields, splitLargeCollections, hydrateLargeCollections,
