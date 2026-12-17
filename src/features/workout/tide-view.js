@@ -338,7 +338,7 @@ export function renderLive(view, state, stepLabel) {
     if (!visible) return visible;
     const session = host.trainingRuntime?.getSession?.();
     const phase = session?.phases?.[session.cursor];
-    view.text('category', kindLabel[state.focus] || (state.mode === 'cardio' ? '有氧' : '训练'));
+    view.text('category', labels[state.focus] || '训练');
     view.text('step', session?.phases?.length ? `${session.cursor + 1} / ${session.phases.length} 阶段` : '训练进行中');
     root.querySelector('.tw-rail span').style.setProperty('--tw-progress', session?.phases?.length
         ? Math.min(100, session.cursor * 100 / session.phases.length) + '%' : '0%');
