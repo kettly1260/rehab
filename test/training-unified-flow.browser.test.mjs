@@ -76,6 +76,89 @@ function loadPlaywright() {
     return createRequire(path.join(root, 'package.json'))('playwright');
 }
 
+const todayPlanFixture = {
+    id: 'plan-p06',
+    type: 'rehab',
+    title: '今日康复',
+    deleted: false,
+    items: [
+        {
+            id: 't-a', name: '计划手动动作', category: 'main', status: 'todo',
+            spec: { sets: 1, reps: 1, work: 0, repRest: 0, actionRest: 0, groupRest: 90, mode: 'reps' }
+        },
+        {
+            id: 't-b', name: '计划计时动作', category: 'main', status: 'todo',
+            spec: { sets: 1, reps: 1, work: 1, repRest: 0, actionRest: 0, groupRest: 0, mode: 'hold' }
+        }
+    ]
+};
+
+async function openTouchContext(browser, base, viewport) {
+    const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    // Synthetic fixtures must never talk to external services.
+    await context.route('**/*', (route) => new URL(route.request().url()).origin === base
+        ? route.continue()
+        : route.fulfill({ status: 204 }));
+    return context;
+}
+
+function readFreeItems(page) {
+    return page.evaluate(() => JSON.stringify(window.data.db.workoutDrafts.find((draft) => draft.id === 'draft-free')?.items));
+}
+
+async function completeContinuousFromTodayDrawer(page) {
+    const drawer = page.locator('#planTaskDrawer');
+    const start = drawer.locator('[data-plan-start-continuous="plan-p06"]');
+    const progress = page.getByTestId('training-runtime-phase');
+    const confirm = page.getByTestId('training-runtime-confirm-step');
+    await start.waitFor({ state: 'visible' });
+    const preLaunch = await page.evaluate(() => ({ length: history.length, index: history.state.navIndex }));
+    await start.tap();
+    await drawer.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => window.workout?.isPlaying && window.data.activeRun?.planId === 'plan-p06');
+    await confirm.waitFor({ state: 'visible', timeout: 5_000 });
+    const { id, ...navigation } = await page.evaluate(() => ({
+        hash: location.hash,
+        active: document.querySelector('.page.active')?.id,
+        length: history.length,
+        index: history.state.navIndex,
+        layer: [history.state.type, history.state.id],
+        id: window.trainingRuntime.getSession()?.runId
+    }));
+    assert.deepEqual(navigation, {
+        hash: '#/workout', active: 'workout', length: preLaunch.length, index: preLaunch.index, layer: ['tab', 'workout']
+    }, 'The drawer history slot becomes the active Workout, not a second browser history entry');
+    assert.ok(id);
+
+    const play = page.locator('#workout #playBtn');
+    await play.tap();
+    await page.waitForFunction(() => window.workout?.isPaused);
+    assert.match(await progress.textContent(), /已暂停/);
+    await play.tap();
+    await page.waitForFunction(() => !window.workout?.isPaused);
+    assert.equal(await page.locator('#workout.active').isVisible(), true, 'Pause/resume redraw must retain the Workout page');
+    assert.equal(new URL(page.url()).hash, '#/workout');
+    assert.equal(await page.evaluate(() => window.trainingRuntime.getSession()?.runId), id);
+
+    await confirm.tap();
+    await page.getByTestId('training-runtime-rest-end').tap({ timeout: 5_000 });
+    await page.waitForFunction((runId) => !window.workout?.isPlaying
+        && window.data.db.history.some((row) => row.finalizeId === runId && row.planId === 'plan-p06'), id);
+    const settled = await page.evaluate((runId) => ({
+        tasks: window.data.db.dailyPlans.find((plan) => plan.id === 'plan-p06').items.map((task) => [task.status, task.doneSets]),
+        records: window.data.db.history.filter((row) => row.planId === 'plan-p06').map((row) => [row.finalizeId === runId, row.manualStop])
+    }), id);
+    assert.deepEqual(settled, { tasks: [['done', 1], ['done', 1]], records: [[true, false]] },
+        'One actual completion settles both tasks exactly once');
+    const fbSkip = page.locator('#planFeedbackSheet:not(.hidden) button:has-text("跳过")');
+    await fbSkip.first().tap({ timeout: 5_000 });
+    await page.waitForFunction(() => history.state?.id === 'workout' && window.navStack.top()?.id === 'workout' && !window.navStack._suppress);
+    await page.evaluate(() => history.back());
+    await page.waitForFunction(() => location.hash === '#/today' && document.querySelector('#today.active')
+        && history.state?.navIndex === 0 && window.navStack.top()?.id === 'today');
+    assert.equal(await drawer.count(), 0, 'Back should return directly to Today without reopening the drawer');
+}
+
 test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today continuous + note rest preservation, and AI safety gate', async () => {
     const http = await startServer();
     const pw = loadPlaywright();
@@ -84,7 +167,7 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
     const pageErrors = [];
 
     try {
-        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+        const context = await openTouchContext(browser, http.base, { width: 390, height: 844 });
         const page = await context.newPage();
         page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
         page.on('pageerror', (e) => pageErrors.push(String(e)));
@@ -93,7 +176,7 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
         await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab));
 
         // Seed weekly rehab prescription (1 complete, 1 partial dose, 1 cautious/watch), 1 routine, and 1 Today plan
-        const todayKey = await page.evaluate(() => {
+        const todayKey = await page.evaluate((fixture) => {
             const now = Date.now();
             const tk = window.data.logicalDateKey();
             window.data.db.health.rehabWeekly = [{
@@ -114,33 +197,10 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
                 deleted: false,
                 updatedAt: now
             }];
-            window.data.db.dailyPlans = [{
-                id: 'plan-p06',
-                date: tk,
-                type: 'rehab',
-                title: '今日康复',
-                deleted: false,
-                updatedAt: now,
-                items: [
-                    {
-                        id: 't-a',
-                        name: '计划手动动作',
-                        category: 'main',
-                        status: 'todo',
-                        spec: { sets: 1, reps: 1, work: 0, repRest: 0, actionRest: 0, groupRest: 90, mode: 'reps' }
-                    },
-                    {
-                        id: 't-b',
-                        name: '计划计时动作',
-                        category: 'main',
-                        status: 'todo',
-                        spec: { sets: 1, reps: 1, work: 1, repRest: 0, actionRest: 0, groupRest: 0, mode: 'hold' }
-                    }
-                ]
-            }];
+            window.data.db.dailyPlans = [{ ...fixture, date: tk, updatedAt: now }];
             window.data.save();
             return tk;
-        });
+        }, todayPlanFixture);
 
         // B1: Records -> Training subview -> Rehab weekly card -> click "导入" -> V04 Import Preview -> verify missing & risk flags -> commit
         await page.locator('.nav-item[onclick*="\'records\'"]').click();
@@ -195,10 +255,11 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
         await page.waitForSelector('.tu-item-card:has-text("晚间拉伸A")');
 
         // Today Plan: Note-only edit preserves 0/90 rest, and Continuous execution marks both tasks done without touching draft-free
-        const freeBefore = await page.evaluate(() => JSON.stringify(window.data.db.workoutDrafts.find((d) => d.id === 'draft-free')?.items?.map((i) => i.name)));
+        const freeBefore = await readFreeItems(page);
+        assert.match(freeBefore, /晚间拉伸A/);
         await page.locator('.nav-item[onclick*="\'today\'"]').click();
         await page.waitForSelector('#today.active');
-        await page.locator('button:has-text("查看全部")').first().click();
+        await page.locator('#today button:has-text("查看全部")').first().tap();
         await page.waitForSelector('#planTaskDrawer');
         await page.locator('[data-menu-action="edit-task"], .plan-task-row button:has-text("编辑"), [data-plan-task-action="edit"]').first().click();
         await page.waitForSelector('#planEditReason');
@@ -215,27 +276,9 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
         assert.equal(taskRestCheck.reason, '仅修改备注保留休息');
 
         // Start continuous execution of Today plan -> complete task A (manual) + task B (1s timer) -> verify writeback & draft-free intact
-        await page.locator('[data-plan-start-continuous="plan-p06"]').click();
-        await page.waitForSelector('[data-testid="training-runtime-confirm-step"]', { timeout: 10000 });
-        await page.locator('[data-testid="training-runtime-confirm-step"]').click();
-        await page.waitForSelector('[data-testid="training-runtime-rest-end"]', { timeout: 5000 });
-        await page.locator('[data-testid="training-runtime-rest-end"]').click();
-        await page.waitForFunction(() => !window.workout?.isPlaying, { timeout: 10000 });
-        const fbSkip = page.locator('#planFeedbackSheet:not(.hidden) button:has-text("跳过")');
-        if (await fbSkip.count()) await fbSkip.first().click();
-
-        const todayAfter = await page.evaluate(() => {
-            const p = window.data.db.dailyPlans.find((d) => d.id === 'plan-p06');
-            const freeNames = window.data.db.workoutDrafts.find((d) => d.id === 'draft-free')?.items?.map((i) => i.name);
-            return {
-                statuses: p.items.map((i) => i.status),
-                freeNames: JSON.stringify(freeNames),
-                dayKeyCheck: p.date
-            };
-        });
-        assert.equal(todayAfter.dayKeyCheck, todayKey);
-        assert.deepEqual(todayAfter.statuses, ['done', 'done'], 'Journey C continuous plan run must mark both tasks done');
-        assert.equal(todayAfter.freeNames, freeBefore, 'Journey C daily plan must leave draft-free completely untouched');
+        await completeContinuousFromTodayDrawer(page);
+        assert.equal(await page.evaluate(() => window.data.db.dailyPlans.find((d) => d.id === 'plan-p06').date), todayKey);
+        assert.equal(await readFreeItems(page), freeBefore, 'Journey C daily plan must leave draft-free completely untouched');
 
         // S01-S14 AI Preview safety check: partial dose + userConfirmed:true from AI is never auto-confirmed or auto-filled
         await page.evaluate(async () => {
@@ -267,3 +310,84 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
         http.server.close();
     }
 });
+
+for (const [width, height] of [[820, 1180], [1180, 820]]) {
+    test('Today drawer supports close, Android Back, and continuous touch execution at ' + width + '×' + height, async () => {
+        const http = await startServer();
+        const { browser } = await launchAuditBrowser(loadPlaywright().chromium);
+        try {
+            const context = await openTouchContext(browser, http.base, { width, height });
+            const page = await context.newPage();
+            const errors = [];
+            page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+            page.on('pageerror', (err) => errors.push(err.message));
+            await page.goto(http.base + '/index.html#/today');
+            await page.waitForFunction(() => window.data?._readyState === 'ready' && !!window.ui?.tab);
+            await page.evaluate(async (fixture) => {
+                await window.loadAppScript('training-dose-pure');
+                const item = { itemId: 'free-original-p06', name: '原自由训练', sourceRef: { kind: 'manual' } };
+                item.dose = window.trainingDosePure.normalizeDose({ mode: 'hold', sets: 1, reps: 1, work: 8 }).dose;
+                window.data.db.workoutDrafts = [window.trainingDosePure.createWorkoutDraft({ items: [item] })];
+                window.data.db.dailyPlans = [{ ...fixture, date: window.data.logicalDateKey(), updatedAt: Date.now() }];
+                window.data.save();
+            }, todayPlanFixture);
+            const freeBefore = await readFreeItems(page);
+            assert.match(freeBefore, /free-original-p06/);
+            const open = page.locator('#today button:has-text("查看全部")').first();
+            const drawer = page.locator('#planTaskDrawer');
+            const waitForDrawerClose = () => page.waitForFunction(() => !document.getElementById('planTaskDrawer')
+                && history.state?.navIndex === 0 && window.navStack.top()?.id === 'today' && !window.navStack._suppress);
+
+            await open.tap();
+            await drawer.getByRole('button', { name: '关闭', exact: true }).tap();
+            await waitForDrawerClose();
+            await open.tap();
+            await drawer.waitFor({ state: 'visible' });
+            await page.evaluate(() => history.back());
+            await waitForDrawerClose();
+            assert.equal(new URL(page.url()).hash, '#/today');
+
+            if (width < height) {
+                // A navigation that cannot open Workout must not start a session in the background.
+                await page.locator('.nav-item[data-v7-page="workout"]').tap();
+                await page.waitForFunction(() => document.querySelector('#workout.active') && window.trainingRuntime?.prepareAndAcquireSession);
+                await page.locator('.nav-item[data-v7-page="today"]').tap();
+                await open.waitFor({ state: 'visible' });
+                for (const navResult of [false, undefined]) {
+                    await page.evaluate((result) => {
+                        const original = window.ui.tab;
+                        window.ui.tab = function (id, ...params) {
+                            if (id === 'workout') {
+                                window.ui.tab = original;
+                                return result;
+                            }
+                            return original.call(this, id, ...params);
+                        };
+                    }, navResult);
+                    await open.tap();
+                    await drawer.locator('[data-plan-start-continuous]').tap();
+                    await page.getByText('训练模块尚未就绪，请重试。', { exact: true }).first().waitFor();
+                    await waitForDrawerClose();
+                    const rejected = await page.evaluate(() => ({
+                        active: document.querySelector('.page.active')?.id,
+                        running: !!window.workout?.isPlaying || !!window.data.activeRun,
+                        tasks: window.data.db.dailyPlans[0].items.map((task) => task.status),
+                        history: window.data.db.history.length
+                    }));
+                    assert.deepEqual(rejected, { active: 'today', running: false, tasks: ['todo', 'todo'], history: 0 });
+                    assert.equal(new URL(page.url()).hash, '#/today');
+                    assert.equal(await readFreeItems(page), freeBefore);
+                }
+            }
+
+            await open.tap();
+            await completeContinuousFromTodayDrawer(page);
+            assert.equal(await readFreeItems(page), freeBefore);
+            assert.deepEqual(errors, []);
+            await context.close();
+        } finally {
+            await browser.close();
+            http.server.close();
+        }
+    });
+}

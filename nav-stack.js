@@ -28,7 +28,8 @@
         try {
             const state = { navIndex, rehabNav: true, mode: navStack.mode, ...extra };
             history[method](state, '', ...(url ? [url] : []));
-        } catch {}
+            return true;
+        } catch { return false; }
     }
 
     const navStack = {
@@ -69,8 +70,11 @@
             else this.push(entry);
         },
 
-        replaceTopOrPushTab(id) {
+        replaceTopOrPushTab(id, drawerId = '') {
             if (!id || id === 'today') return this.resetToRoot();
+            const drawer = this.stack[1];
+            if (drawerId && (this.stack.length !== 2 || drawer?.type !== 'drawer' || drawer.id !== drawerId
+                || history.state?.id !== drawerId)) return false;
             clearSuppress();
             const entry = {
                 type: 'tab',
@@ -82,6 +86,16 @@
                 }
             };
             const tabUrl = window.appRoute && (id === 'ai-coach' ? '#/ai/advice' : '#/' + id);
+            if (drawerId) {
+                const previousUrl = location.href;
+                if (!writeNav('replaceState', meta(entry), tabUrl)) return false;
+                if (drawer.close() === false) {
+                    writeNav('replaceState', meta(drawer), previousUrl);
+                    return false;
+                }
+                this.stack[1] = entry;
+                return true;
+            }
             const i = this.find('tab');
             if (i > 0) {
                 if (this.stack[i].id === id) { this.stack[i] = entry; return; }

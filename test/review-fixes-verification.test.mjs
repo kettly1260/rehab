@@ -286,6 +286,7 @@ test('R3 & R4: sessionId is maintained across tasks and paired cooldown prompts 
         ]
     };
     let nextPrompt = /** @type {{ pId?: string, taskId?: string, sessionId?: string } | null} */ (null);
+    let pendingLaunch;
     const data = {
         ...planStorePure,
         ...ctx.window.dataPlanCooldown,
@@ -307,6 +308,10 @@ test('R3 & R4: sessionId is maintained across tasks and paired cooldown prompts 
             nextPrompt = { pId, taskId: task.id, sessionId };
         },
         ensurePlanPrefs: () => ({ cooldownMode: 'paired' }),
+        runPlanTask(...args) {
+            pendingLaunch = ctx.window.dataPlanUi.runPlanTask.apply(this, args);
+            return pendingLaunch;
+        },
         openPlanFeedback: (pId, tId, opts) => {
             data.afterPlanFeedback(pId, tId, { didSaveFeedback: true, sessionId: opts.sessionId });
         }
@@ -314,12 +319,14 @@ test('R3 & R4: sessionId is maintained across tasks and paired cooldown prompts 
     ctx.window.dataPlanCooldown = data;
 
     // Step 1: Run main task 'one'
-    data.runPlanTask('p1', 'one');
+    assert.equal(await data.runPlanTask('p1', 'one'), true);
     const session1 = data.activeRun.sessionId;
     assert.ok(session1, 'Should have active session id');
 
     // Finish task 'one' -> triggers openPlanFeedback -> triggers afterPlanFeedback -> triggers runPlanTask('cd')
+    pendingLaunch = null;
     data.handlePlanWorkoutFinished({ actualSets: [{}, {}, {}], manualStop: false });
+    assert.equal(await pendingLaunch, true, 'Paired cooldown waits for a successful Workout route');
     assert.ok(data.activeRun, 'Paired cooldown should be running');
     assert.equal(data.activeRun.taskId, 'cd');
     assert.equal(data.activeRun.sessionId, session1, 'Cooldown must inherit sessionId');
@@ -338,7 +345,7 @@ test('R3 & R4: sessionId is maintained across tasks and paired cooldown prompts 
         items: [{ id: 'other-task', name: '其它计划', category: 'main', status: 'todo', spec: { sets: 1, reps: 10 } }]
     };
     data.db.dailyPlans.push(otherPlan);
-    data.runPlanTask('p2', 'other-task');
+    assert.equal(await data.runPlanTask('p2', 'other-task'), true);
     const session2 = data.activeRun.sessionId;
     assert.notEqual(session1, session2, 'Different plan must not reuse same session id');
 });

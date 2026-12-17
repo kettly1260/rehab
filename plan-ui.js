@@ -127,15 +127,13 @@
     }
 
     function rxRevision(context) {
-        // Compare effective clinical facts, not incidental metadata inserted on reload.
         return JSON.stringify((context?.allPrescriptionActions || []).map((rx) => [
             rx.prescriptionActionId, rx.prescriptionStatus, rx.executionPolicy, rx.requiresUserConfirm,
             window.planPolicy.prescriptionDoseSnapshot(rx).revision
         ]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
     }
 
-    // Read the synchronous metadata snapshot, not the storage adapter's hydrating read()
-    // (which can write a recovered DB). Do not let a stale tab save over a newer prescription.
+    // Read Rx without hydrating or writing the DB.
     function planExecutionError(data, tasks, persisted = null, cache = {}) {
         if (data._dbWriteBlocked) return '其他页面已更新数据，请重新加载后再开始。';
         const policy = window.planPolicy;
@@ -212,7 +210,6 @@
         renderTodayPage(){this._ths=ths(this);try{return window.dataViews.renderTodayPage.call(this)}finally{this._ths=null}},
 
         enhanceTodayPage() {
-            // Only supplement the AI region; a trend or log never means AI is ready.
             const aiCard = document.getElementById('todayAiCard');
             if (aiCard && !aiCard.querySelector('.today-ai-reminder, [data-ai-card="today"]')) {
                 aiCard.querySelector('.today-shell-skeleton')?.remove();
@@ -354,10 +351,11 @@
                 if (contBtn) {
                     event.preventDefault();
                     const pId = contBtn.getAttribute('data-plan-start-continuous') || planId;
-                    this.closePlanTaskDrawerInternal?.();
-                    Promise.resolve(window.trainingUi ? null : window.loadAppScript?.('training-ui')).then(() => {
-                        window.trainingUi?.startTodayPlanContinuous?.(pId);
-                    });
+                    contBtn.disabled = true;
+                    Promise.resolve(window.trainingUi ? null : window.loadAppScript?.('training-ui'))
+                        .then(() => window.trainingUi?.startTodayPlanContinuous?.(pId))
+                        .catch(() => rejectLaunch('训练模块尚未就绪，请重试。'))
+                        .finally(() => { contBtn.disabled = false; });
                     return;
                 }
                 const addBtn = event.target.closest('[data-open-add-task-plan-id]');
@@ -986,7 +984,7 @@
                     okText: '确认并开始',
                     cancelText: '先不做',
                     onOk: async () => {
-                        // The first modal closes in its finally block; do not close a nested replacement dialog.
+                        // Close the old dialog before opening another.
                         await Promise.resolve();
                         await this.runPlanTask(planId, taskId, { confirmedSuggestion: true });
                     }
@@ -1144,17 +1142,36 @@
                 this.save({ render: !replacement });
                 committed = true;
             };
-            this.closePlanTaskDrawer?.();
-            // Standalone legacy hosts have no lazy runtime. The PWA always prepares a lease first.
             const staged = Boolean(window.loadAppScript || window.trainingRuntime || window.workoutTabLock);
-            if (!staged) commit();
-            await ui.tab('workout', navButton('workout'));
-            if (staged && (!window.trainingRuntime?.prepareAndAcquireSession || !window.workout?.toggle)) return rejectLaunch('训练模块尚未就绪，请重试。');
+            const nav = window.navStack;
+            const drawerId = 'planTaskDrawer';
+            const fromDrawer = nav?.top?.()?.id === drawerId;
+            if (fromDrawer) {
+                if (history.state?.id !== drawerId && nav._suppress) {
+                    await new Promise((resolve) => {
+                        const done = () => resolve(window.removeEventListener('popstate', done));
+                        window.addEventListener('popstate', done, { once: true });
+                        setTimeout(done, 1000);
+                    });
+                }
+                // Reuse the drawer entry; rewinding races tab activation.
+                if (!nav.replaceTopOrPushTab?.('workout', drawerId)) return rejectLaunch('页面还在切换，请重新开始训练。');
+            } else {
+                this.closePlanTaskDrawer?.();
+            }
+            const opened = await Promise.resolve().then(() => ui.tab('workout', navButton('workout')))
+                .catch((e) => { window.errorBus?.report?.('plan.workout', e); return false; });
+            if (opened === false || document.getElementById?.('workout')?.classList?.contains?.('active') === false
+                || (staged && (!window.trainingRuntime?.prepareAndAcquireSession || !window.workout?.toggle))) {
+                if (fromDrawer && history.state?.id === 'workout') nav.requestClose?.('tab', 'workout');
+                return rejectLaunch('训练模块尚未就绪，请重试。');
+            }
             if (!replacement && activeTraining()) return rejectLaunch(ACTIVE_TRAINING);
             if (staged) {
                 await window.workout.toggle({ planLaunch: { actions, context, validate, commit, replacement } });
                 if (!committed) return false;
             } else {
+                commit();
                 window.workout?.setMode?.('strength');
                 window.workout?.toggle?.();
             }
@@ -1215,8 +1232,7 @@
                     const completed = proven > 0 && proven >= Math.max(plannedSets, Number(proof?.expectedSets) || 0);
                     status = completed ? 'done' : doneSets > 0 ? 'in-progress' : 'todo';
                 } else {
-                    // The legacy single-task editor's actual-set buffer is already scoped
-                    // to that task. Never broadcast this fallback to a multi-task session.
+                    // The legacy buffer belongs to one task only.
                     const actual = Array.isArray(historyRecord.actualSets) ? historyRecord.actualSets.length : 0;
                     doneSets = historyRecord.manualStop ? Math.max(prior, Math.min(plannedSets, actual)) : Math.max(prior, plannedSets);
                     status = doneSets >= plannedSets ? 'done'
