@@ -1,5 +1,6 @@
 /* --- Tide Today --- */
 #today.page.tide-today-page {
+    position: relative;
     width: 100%;
     max-width: none;
     margin: 0;

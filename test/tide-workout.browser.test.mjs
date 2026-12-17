@@ -240,8 +240,8 @@ for (const [width, height] of dims) {
             await page.locator('.tw-minibar').waitFor({ state: 'visible' });
             assert.equal(await page.evaluate(() => window.__clockObservers), 0);
             await activate(page, 'today');
-            await page.locator('#appShell > .tide-chrome').waitFor({ state: 'attached' });
-            assert.equal(await page.locator('.tide-chrome').count(), 1, 'Restore the same header after leaving Workout');
+            await page.locator('#today.active > .tide-chrome').waitFor({ state: 'attached' });
+            assert.equal(await page.locator('.tide-chrome').count(), 1, 'Today receives the same header after leaving Workout');
             await page.waitForFunction(() => window.rehabV7.lifecycle.activeId === 'today');
             assert.equal(await page.evaluate(() => window.workout.isPaused && !window.workout._kbdBound), true);
             await page.locator('.tw-minibar').tap();

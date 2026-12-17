@@ -138,6 +138,23 @@ test('Tide Today production mount compares to the frozen prototype and uses real
             await page.bringToFront();
             await page.setViewportSize(viewport);
             const tag = viewport.width + 'x' + viewport.height;
+            const scrollProof = await page.locator('#today').evaluate(el => {
+                const header = el.querySelector(':scope > .tide-chrome');
+                const dock = document.querySelector('.md-nav-rail');
+                const y = element => element?.getBoundingClientRect().top;
+                const start = el.scrollTop;
+                const headerTop = y(header);
+                const dockTop = y(dock);
+                el.scrollTop = start + 130;
+                const result = {
+                    travel: el.scrollTop - start, headerTravel: headerTop - y(header), dockTravel: dockTop - y(dock)
+                };
+                el.scrollTop = start;
+                return result;
+            });
+            assert.ok(scrollProof.travel > 20, 'Today has real scrollable content at ' + tag);
+            assert.ok(Math.abs(scrollProof.headerTravel - scrollProof.travel) <= 1, 'Brand and theme controls scroll with Today at ' + tag);
+            assert.equal(scrollProof.dockTravel, 0, 'Today navigation stays docked at ' + tag);
             await page.waitForFunction(() => {
                 const wave = /** @type {HTMLCanvasElement} */ (document.querySelector('.tide-today-wave'));
                 return wave && wave.clientWidth && wave.width === Math.round(wave.clientWidth * devicePixelRatio) && wave.toDataURL().length > 8000;
