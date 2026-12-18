@@ -183,72 +183,6 @@ function ensureCoachControls(root, data, tools) {
     syncCoachReasoningChip(reasoningBtn, doc, data, host);
 }
 
-function ensureCoachPlusMenu(root, data) {
-    if (typeof root.querySelector !== 'function') return;
-    const composer = root.querySelector('.advice-composer-stack');
-    const attachBtn = composer?.querySelector('#adviceAttachButton');
-    if (!composer || !attachBtn) return;
-    const doc = root.ownerDocument;
-
-    let menu = composer.querySelector('.v7-coach-plus-menu');
-    if (!menu) {
-        menu = doc.createElement('div');
-        menu.className = 'v7-coach-plus-menu hidden';
-        menu.setAttribute('role', 'group');
-        menu.setAttribute('aria-label', '添加附件');
-        menu.id = 'tc-attachments';
-        menu.innerHTML = `
-            <button type="button" class="v7-coach-menu-item" data-action="image">
-                <span class="material-symbols-rounded">photo_camera</span>
-                <span>添加图片</span>
-            </button>
-            <button type="button" class="v7-coach-menu-item" data-action="file">
-                <span class="material-symbols-rounded">upload_file</span>
-                <span>添加文件</span>
-            </button>
-        `;
-        composer.prepend(menu);
-        attachBtn.setAttribute('aria-controls', menu.id);
-        attachBtn.setAttribute('aria-expanded', 'false');
-
-        menu.addEventListener('click', (e) => {
-            const item = e.target?.closest?.('.v7-coach-menu-item');
-            if (!item) return;
-            const action = item.dataset.action;
-            menu.classList.add('hidden');
-            attachBtn.classList.remove('is-open');
-            attachBtn.setAttribute('aria-expanded', 'false');
-            if (action === 'image') {
-                data?.openAdviceImagePicker?.();
-            } else if (action === 'file') {
-                data?.openAdviceFilePicker?.();
-            }
-        });
-    }
-
-    if (!attachBtn.__hasV7PlusMenuClick) {
-        attachBtn.__hasV7PlusMenuClick = true;
-        const toggle = (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            e.stopImmediatePropagation();
-            const isOpen = !menu.classList.contains('hidden');
-            menu.classList.toggle('hidden', isOpen);
-            attachBtn.classList.toggle('is-open', !isOpen);
-            attachBtn.setAttribute('aria-expanded', String(!isOpen));
-        };
-        attachBtn.addEventListener('click', toggle, true);
-        attachBtn.addEventListener('pointerdown', (e) => {
-            e.stopPropagation();
-            e.stopImmediatePropagation();
-        }, true);
-        attachBtn.addEventListener('pointerup', (e) => {
-            e.stopPropagation();
-            e.stopImmediatePropagation();
-        }, true);
-    }
-}
-
 function enhanceCoach(root, data) {
     root.classList.add('v7-feature-coach');
     root.dataset.v7Feature = 'ai-coach';
@@ -282,7 +216,11 @@ function enhanceCoach(root, data) {
             actions.prepend(evidence);
         }
     });
-    ensureCoachPlusMenu(root, data);
+    const attach = root.querySelector('#adviceAttachButton');
+    attach?.setAttribute('aria-haspopup', 'dialog');
+    attach?.setAttribute('aria-controls', 'tideCoachAttachments');
+    attach?.setAttribute('aria-expanded', String(Boolean(root.querySelector('#tideCoachAttachments[open]'))));
+    tideReasoning.get(root)?.attachments?.refresh();
 }
 
 function unbindCoachScrollRuntime(data, host) {
@@ -351,9 +289,9 @@ export const coachFeature = Object.freeze({
         if (!root) throw new Error('V7 Coach root missing');
         const host = context.document?.defaultView || globalThis;
         const data = context.legacy?.getData?.() || host.data;
-        const reasoning = { scope, close: () => {}, loading: false };
+        const reasoning = { scope, close: () => {}, loading: false, attachments: /** @type {{refresh(): void, close(): void}|null|undefined} */ (null), attachLoading: false };
         tideReasoning.set(root, reasoning);
-        scope.add(() => { reasoning.close?.(); tideReasoning.delete(root); });
+        scope.add(() => { reasoning.close?.(); reasoning.attachments?.close(); tideReasoning.delete(root); });
         const openModel = () => {
             const active = root.ownerDocument.activeElement;
             const target = root.contains(active) ? active : root.querySelector('.v7-coach-model-entry');
@@ -420,28 +358,24 @@ export const coachFeature = Object.freeze({
             bubble.classList.toggle('v7-actions-open', open);
             toggle.setAttribute('aria-expanded', String(open));
         });
-        scope.listen(context.document || root.ownerDocument, 'click', (event) => {
-            const menu = root.querySelector('.v7-coach-plus-menu:not(.hidden)');
-            if (menu) {
-                const attachBtn = root.querySelector('#adviceAttachButton');
-                if (!menu.contains(event.target) && !attachBtn?.contains(event.target)) {
-                    menu.classList.add('hidden');
-                    attachBtn?.classList.remove('is-open');
-                    attachBtn?.setAttribute('aria-expanded', 'false');
-                }
-            }
-        });
-        scope.listen(root, 'keydown', (event) => {
-            if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
-            const menu = root.querySelector('.v7-coach-plus-menu:not(.hidden)');
-            if (!menu) return;
-            event.preventDefault();
-            menu.classList.add('hidden');
-            const attach = root.querySelector('#adviceAttachButton');
-            attach?.classList.remove('is-open');
-            attach?.setAttribute('aria-expanded', 'false');
-            attach?.focus({ preventScroll: true });
-        });
+        const attachTrigger = event => event.target?.closest?.('#adviceAttachButton');
+        const stopLegacyAttachment = event => {
+            if (attachTrigger(event)) event.stopImmediatePropagation();
+        };
+        scope.listen(root, 'pointerdown', stopLegacyAttachment, true);
+        scope.listen(root, 'pointerup', stopLegacyAttachment, true);
+        scope.listen(root, 'click', event => {
+            const trigger = attachTrigger(event);
+            if (!trigger) return;
+            event.stopImmediatePropagation();
+            if (reasoning.attachLoading || host.navStack?._suppress) return;
+            reasoning.attachLoading = true;
+            import('./tide-attachments.js').then(({ openTideAttachments }) => {
+                if (!scope.disposed && trigger.isConnected) reasoning.attachments = openTideAttachments(root, data, trigger);
+            }).catch(() => {
+                if (!scope.disposed) host.toast?.show?.('附件界面未能加载，请重试。', 'error');
+            }).finally(() => { reasoning.attachLoading = false; });
+        }, true);
         scope.listen(root, 'click', scheduleEnhance);
         scope.listen(root, 'input', scheduleEnhance);
         scope.listen(host, 'advice:render-state', scheduleEnhance);

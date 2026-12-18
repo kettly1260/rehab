@@ -53,13 +53,19 @@ export function createTideEvidence(root, data) {
         return content;
     }
     let targetId = '';
+    const unavailableAnswer = {};
     function select(id) { targetId = id || ''; }
     function currentAnswer() {
         const timeline = data?._adviceVirtualFallbackRecords || [];
         const recent = data?.db?.health?.aiAdviceChat || [];
         const valid = item => item?.role === 'assistant' && !item.deleted && !item.pending && !item.error && item.versionActive !== false;
-        return (targetId && (timeline.find(item => item.id === targetId && valid(item)) || recent.find(item => item.id === targetId && valid(item))))
-            || timeline.findLast(valid) || recent.findLast(valid) || null;
+        if (targetId) {
+            // A live tombstone must win over a stale virtual-list snapshot.
+            // Never show another answer's evidence for a specific message.
+            const target = recent.find(item => item?.id === targetId) || timeline.find(item => item?.id === targetId);
+            return valid(target) ? target : unavailableAnswer;
+        }
+        return timeline.findLast(valid) || recent.findLast(valid) || null;
     }
     function rangeText(ev) {
         const dates = ev?.startDate && ev?.endDate ? `（${ev.startDate} 至 ${ev.endDate}）` : '';
@@ -71,9 +77,16 @@ export function createTideEvidence(root, data) {
         return box;
     }
     function answer(m) {
+        if (m === unavailableAnswer) return [hint('这条回答已不可用，无法查看它的数据依据。')];
         if (!m) return [hint('获得回答后，可检查这条回答实际使用的数据和外部来源。')];
-        const head = card((data?.modelShortName?.(m.model || '') || m.model || 'AI 教练') + ' · 依据快照',
-            hint('生成时间：' + (String(m.at || '').replace('T', ' ') || '未记录') + ' · 不随之后的设置变化。'));
+        const recorded = value => typeof value === 'string' && value.trim() ? value.trim() : '未记录';
+        const tokens = value => Number.isInteger(value) && value >= 0 ? String(value) : '未记录';
+        // Older writers used 0 for a missing price; it is not proof of a free call.
+        const cost = Number.isFinite(m.costUsd) && m.costUsd > 0 ? '$' + m.costUsd : '未记录';
+        const head = card(recorded(m.model) + ' · 回答详情与依据快照',
+            hint('生成时间：' + recorded(m.at).replace('T', ' ')),
+            hint(`供应商：${recorded(m.provider)} · 任务：${recorded(m.taskId)} · 推理：${recorded(m.reasoningDepth)}`),
+            hint(`Token 输入：${tokens(m.tokenUsage?.in)} · 输出：${tokens(m.tokenUsage?.out)} · 估算费用：${cost}`));
         const ev = m.contextEvidence;
         const internal = ev?.counts
             ? details('数据依据：' + rangeText(ev) + ' · ' + (modes.find(([value]) => value === ev.mode)?.[1] || '原记录'), evidenceBody(ev))

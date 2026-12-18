@@ -107,6 +107,10 @@
     }
 
     const adviceAttachments = {
+        getAdviceAttachmentLimits() {
+            return { maxAttachments: MAX_ATTACHMENTS, maxTextChars: MAX_TEXT_CHARS, maxTotalTextChars: MAX_TOTAL_TEXT_CHARS };
+        },
+
         renderAdviceAttachmentInputs() {
             return `<input id="adviceImageInput" class="hidden" type="file" accept="${IMAGE_ACCEPT}" multiple>
                 <input id="adviceFileInput" class="hidden" type="file" accept="${FILE_ACCEPT}" multiple>`;

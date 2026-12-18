@@ -524,55 +524,6 @@
     color: var(--tide-accent);
 }
 
-.rehab-v7-shell #ai-coach .v7-coach-plus-menu {
-    position: absolute;
-    bottom: calc(100% + 8px);
-    left: var(--v7-space-2);
-    min-width: 12.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: var(--v7-space-2);
-    border: 1px solid var(--tide-line);
-    border-radius: var(--v7-radius-xl);
-    background: var(--tide-sheet);
-    box-shadow: var(--tide-shadow);
-    z-index: 25;
-    transform-origin: bottom left;
-}
-
-.rehab-v7-shell #ai-coach .v7-coach-plus-menu.hidden {
-    display: none;
-}
-
-.rehab-v7-shell #ai-coach .v7-coach-menu-item {
-    display: flex;
-    align-items: center;
-    gap: var(--v7-space-3);
-    padding: 0.55rem var(--v7-space-3);
-    border: 0;
-    border-radius: var(--v7-radius-lg);
-    background: transparent;
-    color: var(--tide-ink);
-    font: inherit;
-    font-size: var(--v7-type-sm);
-    font-weight: var(--v7-weight-medium);
-    text-align: left;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition: background 120ms ease;
-}
-
-.rehab-v7-shell #ai-coach .v7-coach-menu-item:hover,
-.rehab-v7-shell #ai-coach .v7-coach-menu-item:active {
-    background: var(--tide-inlay);
-}
-
-.rehab-v7-shell #ai-coach .v7-coach-menu-item .material-symbols-rounded {
-    font-size: 1.25rem;
-    color: var(--tide-accent);
-}
-
 .rehab-v7-shell #ai-coach .ai-input .advice-attach-btn,
 .rehab-v7-shell #ai-coach .ai-input .advice-reasoning-chip {
     width: 2.35rem;

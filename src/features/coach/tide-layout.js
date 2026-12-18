@@ -1,5 +1,6 @@
 import { createTideHistory } from './tide-history.js';
 import { createTideEvidence } from './tide-evidence.js';
+import { createTideJumps, createTideRailToggles } from './tide-jumps.js';
 
 const icon = glyph => `<span class="material-symbols-rounded" aria-hidden="true">${glyph}</span>`;
 
@@ -55,6 +56,8 @@ export function createTideCoachLayout(root, data, scope, host) {
     const details = createTideEvidence(root, data);
     const tabs = evidence.querySelector('.tc-evidence-tabs');
     const divider = make('div', 'tc-divider', '<span></span>');
+    const jumps = createTideJumps(root, data, scope, host, () => focus(searchButton));
+    const rails = createTideRailToggles(root, bar, data, scope);
     let page = null;
     let tools = null;
     let composer = null;
@@ -149,7 +152,7 @@ export function createTideCoachLayout(root, data, scope, host) {
             const input = composer.querySelector('#advicePrompt');
             if (input) input.placeholder = '结合你的健康记录或康复处方提问…';
             composer.append(tools);
-            if (latest) composer.prepend(latest);
+            jumps.mount(composer, latest);
             observer?.disconnect();
             observer?.observe(composer);
         }
@@ -170,12 +173,13 @@ export function createTideCoachLayout(root, data, scope, host) {
         setText(contextButton.lastElementChild, mode === '自动' && enabled < 4 ? `${enabled}/4` : mode);
         const hasSearch = historyView.refresh();
         root.classList.toggle('tc-has-search', hasSearch);
-        searchButton.setAttribute('aria-expanded', String(hasSearch));
-        contextButton.setAttribute('aria-expanded', String(Boolean(wide?.matches || drawer.open)));
+        searchButton.setAttribute('aria-expanded', String(hasSearch && !(wide.matches && root.classList.contains('tc-left-folded'))));
+        contextButton.setAttribute('aria-expanded', String(drawer.open || wide.matches && !root.classList.contains('tc-right-folded')));
         contextButton.setAttribute('aria-controls', wide?.matches ? evidence.id : drawer.id);
         contextButton.setAttribute('aria-haspopup', wide?.matches ? 'false' : 'dialog');
         if (!preview.firstChild && previewVisible()) renderPreview();
         if ((wide.matches || drawer.open) && !answer.hidden) renderAnswer();
+        jumps.refresh();
         const empty = page.querySelector('.advice-empty');
         if (empty && !data?.adviceSearchQuery && !empty.classList.contains('tc-welcome')) {
             empty.classList.add('tc-welcome');
@@ -213,6 +217,7 @@ export function createTideCoachLayout(root, data, scope, host) {
     };
     function openContext(trigger, answering) {
         if (host.navStack?._suppress || drawer.open) return;
+        if (wide.matches) rails.right();
         if (!wide.matches) {
             drawerTrigger = trigger;
             setText(drawerTitle, answering ? '回答详情与快照依据' : '本次分析依据与上下文管理');
@@ -265,6 +270,7 @@ export function createTideCoachLayout(root, data, scope, host) {
             return;
         }
         if (action === 'search') {
+            if (wide.matches) rails.left();
             if (!wide?.matches || !data?.adviceSearchOpen) data?.toggleAdviceSearch?.();
             refresh();
             focus(wide.matches || data?.adviceSearchOpen ? historyView.input : searchButton);

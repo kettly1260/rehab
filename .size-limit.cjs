@@ -96,6 +96,8 @@ module.exports = [
   { name: 'tide-cardio-controls', path: 'src/features/workout/tide-cardio.js', limit: '2.8 KB' },
   { name: 'tide-workout-context', path: 'src/features/workout/tide-context.js', limit: '1.8 KB' },
   { name: 'tide-coach-layout', path: 'src/features/coach/tide-layout.js', limit: '4 KB' },
+  { name: 'tide-coach-jumps', path: 'src/features/coach/tide-jumps.js', limit: '1.6 KB' },
+  { name: 'tide-coach-attachments', path: 'src/features/coach/tide-attachments.js', limit: '2.5 KB' },
   { name: 'tide-plan-studio-view', path: ['src/features/plan-studio/index.js', 'src/features/plan-studio/model.js'], limit: '7.5 KB' },
   { name: 'tide-plan-studio-rooms', path: 'src/features/plan-studio/rooms.js', limit: '4 KB' },
   { name: 'tide-plan-studio-brief', path: 'src/features/plan-studio/brief.js', limit: '1.4 KB' },

@@ -93,16 +93,41 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                 const aligned = width >= 1024 ? layout.top.y >= layout.nav.bottom && layout.top.y <= layout.nav.bottom + 30 : layout.top.y <= 35;
                 assert.ok(aligned && layout.top.h <= 62 && layout.prompt.w >= 140, label);
                 assert.ok(layout.send.w >= 44 && layout.model.y >= layout.prompt.bottom - 1, label);
+                if (width < 1024) {
+                    assert.ok(layout.composer.h <= 108 && layout.composer.h >= 90, label);
+                    assert.ok(layout.nav.y - layout.composer.bottom >= 2 && layout.nav.y - layout.composer.bottom <= 8, label);
+                }
                 assert.equal(layout.welcomeButtons.length, 2, label);
                 assert.ok(layout.welcomeButtons.every(size => size >= 44 && size <= 58), label);
                 assert.match(layout.composer.backdrop, /blur\(8px\)/, label);
                 if (width >= 1024) {
                     assert.ok(layout.history.w >= 150 && layout.history.right < layout.timeline.x
                         && layout.timeline.right < layout.evidence.x, label);
+                    const left = page.getByRole('button', { name: '对话历史边栏' });
+                    const right = page.getByRole('button', { name: '依据检查边栏' });
+                    const stable = await page.locator('#advicePrompt').elementHandle();
+                    await page.locator('#advicePrompt').fill('侧栏切换不会丢失草稿');
+                    await left.tap();
+                    assert.equal(await left.getAttribute('aria-expanded'), 'false');
+                    assert.equal(await right.getAttribute('aria-expanded'), 'true');
+                    assert.equal(await page.locator('#tc-history').isHidden(), true);
+                    await right.tap();
+                    assert.equal(await right.getAttribute('aria-expanded'), 'false');
+                    assert.equal(await page.locator('#tc-evidence').isHidden(), true);
+                    assert.ok((await geometry(page)).timeline.w > layout.timeline.w);
+                    assert.equal(await stable.evaluate(node => node === document.querySelector('#advicePrompt')), true);
+                    assert.equal(await page.locator('#advicePrompt').inputValue(), '侧栏切换不会丢失草稿');
+                    await page.locator('#advicePrompt').fill('');
+                    await page.getByRole('button', { name: '搜历史', exact: true }).tap();
+                    assert.equal(await left.getAttribute('aria-expanded'), 'true');
+                    await page.getByRole('button', { name: '上下文与分析依据', exact: true }).tap();
+                    assert.equal(await right.getAttribute('aria-expanded'), 'true');
                     await page.getByRole('button', { name: '回答证据', exact: true }).tap();
                     await page.getByText(/获得回答后，可检查这条回答/).waitFor();
                     await page.getByRole('button', { name: '发送前依据', exact: true }).tap();
                 } else {
+                    assert.equal(await page.getByRole('button', { name: '对话历史边栏' }).count(), 0, label);
+                    assert.equal(await page.getByRole('button', { name: '依据检查边栏' }).count(), 0, label);
                     assert.equal(layout.history.display, 'none', label);
                     assert.equal(layout.evidence.display, 'none', label);
                     assert.ok(layout.timeline.y - layout.top.bottom <= 20, label);
@@ -222,5 +247,76 @@ test('Tide Coach fails readably without the layout stylesheet instead of mountin
         await page.getByText('AI 教练界面暂未加载，请刷新后重试。', { exact: true }).waitFor();
         assert.equal(await page.locator('#advicePrompt').count(), 0);
         await context.close();
+    } finally { await browser.close(); }
+});
+
+test('Tide Coach jumps stay above the composer and operate on real saved turns', { timeout: 60000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        for (const [width, height] of [[390, 844], [820, 1180]]) {
+            const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true,
+                reducedMotion: 'reduce', serviceWorkers: 'block' });
+            try {
+                const requests = [], errors = [];
+                await serve(context, requests);
+                await context.addInitScript(() => localStorage.setItem('storageVersion', '4'));
+                const page = await context.newPage();
+                page.setDefaultTimeout(7500);
+                page.on('pageerror', error => errors.push(error.message));
+                await page.goto(origin + '/index.html#/ai-coach');
+                await page.waitForFunction(() => window.data?._storageMode === 'idb');
+                const jump = page.getByRole('group', { name: '对话快速跳转' });
+                assert.equal(await jump.count(), 0, 'empty state has no jump controls');
+                await page.evaluate(async () => {
+                    await window.loadAppScript('storage/idb-advice-collections');
+                    const day = window.data.logicalDateKey();
+                    const records = Array.from({ length: 16 }, (_, index) => {
+                        const role = index % 2 ? 'assistant' : 'user';
+                        const at = `${day}T12:${String(index).padStart(2, '0')}:00`;
+                        return { id: 'tide-jump-' + index, role, at, updatedAt: +new Date(at),
+                            content: role === 'user' ? '离线定位锚点 ' + index : Array(8).fill('离线草稿段落，只用于验证阅读位置。').join('\n\n') };
+                    });
+                    await window.adviceCollections.putMany(records);
+                    window.data.db.health.aiAdviceChat = records;
+                    window.data.setAdviceRange('today');
+                });
+                await page.getByText('离线定位锚点 8', { exact: true }).waitFor({ state: 'attached' });
+                const scroll = () => page.evaluate(() => window.data._adviceScrollContainer().scrollTop);
+                await page.waitForFunction(() => {
+                    const s = window.data._adviceScrollContainer();
+                    if (!document.querySelector('.tc-jump-dock')?.hidden && s.scrollTop > 120) return true;
+                    s.scrollTop = s.scrollHeight / 2;
+                    return false;
+                });
+                await jump.waitFor().catch(async error => {
+                    const details = await page.evaluate(() => {
+                        const s = window.data._adviceScrollContainer();
+                        return { id: s.id, scroll: s.scrollTop, height: s.scrollHeight, view: s.clientHeight,
+                            rail: !!document.querySelector('.tc-composer-rail'), count: document.querySelectorAll('.advice-bubble').length,
+                            hidden: document.querySelector('.tc-jump-dock')?.hidden };
+                    });
+                    throw new Error(JSON.stringify(details), { cause: error });
+                });
+                assert.equal(await jump.getByRole('button').count(), 4);
+                const dock = await jump.boundingBox(), composer = await page.locator('.advice-composer-stack').boundingBox();
+                assert.ok(dock.y + dock.height <= composer.y && Math.abs(dock.x + dock.width - composer.x - composer.width) <= 2);
+                const mid = await scroll();
+                await jump.getByRole('button', { name: '上一段对话' }).tap();
+                await page.waitForFunction(from => window.data._adviceScrollContainer().scrollTop < from - 5, mid);
+                const previous = await scroll();
+                await jump.getByRole('button', { name: '下一段对话' }).tap();
+                await page.waitForFunction(from => window.data._adviceScrollContainer().scrollTop > from + 5, previous);
+                await jump.getByRole('button', { name: '回到最新', exact: true }).tap();
+                await page.waitForFunction(() => {
+                    const scroll = window.data._adviceScrollContainer();
+                    return scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 2;
+                });
+                await jump.getByRole('button', { name: '回到顶部', exact: true }).tap();
+                await page.waitForFunction(() => window.data._adviceScrollContainer().scrollTop <= 2);
+                await jump.waitFor({ state: 'hidden' });
+                assert.deepEqual(errors, []);
+                assert.deepEqual(requests, []);
+            } finally { await context.close(); }
+        }
     } finally { await browser.close(); }
 });

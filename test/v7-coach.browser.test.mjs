@@ -219,10 +219,11 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
 
         // Attachment tools contain images and files; context has one top-bar entry.
         await page.locator('#ai-coach #adviceAttachButton').click();
-        await page.waitForSelector('#ai-coach .v7-coach-plus-menu:not(.hidden)');
-        assert.equal(await page.locator('#ai-coach .v7-coach-menu-item').count(), 2);
-        await page.locator('#ai-coach #adviceAttachButton').click();
-        await page.waitForSelector('#ai-coach .v7-coach-plus-menu', { state: 'hidden' });
+        const attachments = page.getByRole('dialog', { name: '附件与读取状态' });
+        await attachments.waitFor();
+        assert.equal(await attachments.getByRole('button', { name: /^添加(?:图片|文件)$/ }).count(), 2);
+        await attachments.getByRole('button', { name: '关闭附件' }).click();
+        await attachments.waitFor({ state: 'hidden' });
 
         await page.evaluate(() => window.data.toggleAdviceSearch());
         await page.waitForSelector('#ai-coach #adviceSearchInput');
