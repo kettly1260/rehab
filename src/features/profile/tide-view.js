@@ -119,7 +119,8 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     let category = 'A';
     try {
         const last = host.sessionStorage.getItem(categoryKey);
-        if (PROFILE_GROUPS.some(group => group.key === last)) category = last;
+        // An empty stored value means all categories were explicitly collapsed.
+        if (last === '' || PROFILE_GROUPS.some(group => group.key === last)) category = last;
     } catch {}
     let homeStatuses = {};
     const categories = labelled(node('section', 'categories'), '我的设置分类');
@@ -315,7 +316,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     }
 
     function rememberCategory(key) {
-        if (!key || key === category) return;
+        if (key == null || key === category) return;
         category = key;
         try { host.sessionStorage.setItem(categoryKey, key); } catch {}
     }
@@ -324,7 +325,6 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         for (const { group, trigger, panel } of categoryPanes) {
             const active = category === group.key;
             trigger.setAttribute('aria-expanded', String(active));
-            trigger.setAttribute('aria-disabled', String(active));
             panel.hidden = !active;
             if (active && (refresh || !panel.firstChild)) panel.replaceChildren(groupCard(group, homeStatuses));
             else if (!active && panel.firstChild) panel.replaceChildren();
@@ -332,8 +332,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     }
 
     function selectCategory(key) {
-        if (key === category) return;
-        rememberCategory(key);
+        rememberCategory(key === category ? '' : key);
         paintCategory();
     }
 

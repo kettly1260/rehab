@@ -250,6 +250,50 @@ test('Tide Profile accordion keeps six named groups, the real health destination
     });
 });
 
+test('Tide Profile can close every category by touch or keyboard, including across reload', async () => {
+    await useProfile(async page => {
+        const active = () => page.locator('.tide-profile-category-content:visible');
+        const category = key => page.locator('#profileCategory' + key);
+        const noOpenCategory = async () => {
+            assert.equal(await active().count(), 0);
+            assert.equal(await page.locator('[data-profile-entry]').count(), 0);
+            assert.equal(await page.locator('[data-profile-category][aria-expanded="true"]').count(), 0);
+        };
+        assert.equal(await category('A').getAttribute('aria-expanded'), 'true', 'A fresh session still opens health');
+        assert.equal(await category('A').getAttribute('aria-disabled'), null);
+        await category('A').tap();
+        await noOpenCategory();
+        await page.reload();
+        await pane(page, 'home').waitFor();
+        await noOpenCategory();
+
+        await category('C').tap();
+        assert.equal(await active().locator('[data-profile-entry]').count(), 6);
+        await category('C').press('Space');
+        await noOpenCategory();
+        assert.equal(await category('C').evaluate(el => document.activeElement === el), true);
+        await category('C').press('Enter');
+        assert.equal(await active().locator('[data-profile-entry]').count(), 6);
+        await category('B').tap();
+        assert.equal(await active().count(), 1);
+        assert.equal(await category('C').getAttribute('aria-expanded'), 'false');
+        assert.equal(await active().locator('[data-profile-entry]').count(), 3);
+        await category('B').tap();
+        await noOpenCategory();
+
+        await page.getByRole('button', { name: '搜索设置', exact: true }).tap();
+        await page.locator(surface + ' input[type="search"]').fill('WebDAV');
+        const result = page.locator(surface + ' [data-profile-result="sync"]');
+        await result.tap();
+        await pane(page, 'sync').waitFor();
+        await back(page).tap();
+        await pane(page, 'home').waitFor();
+        assert.equal(await result.evaluate(el => document.activeElement === el), true);
+        await page.getByRole('button', { name: '搜索设置', exact: true }).tap();
+        assert.equal(await category('E').getAttribute('aria-expanded'), 'true', 'Returning from search retains the result’s category');
+    });
+});
+
 test('Each of the 17 frozen Profile entries reaches its real inner destination', async () => {
     await useProfile(async page => {
         await page.setViewportSize(sizes[1]);
