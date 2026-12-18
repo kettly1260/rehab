@@ -209,7 +209,7 @@
     font-style: normal;
     font-weight: 400;
     font-display: block;
-    src: url("../assets/material-symbols-rounded.woff2?v=528") format("woff2");
+    src: url("../assets/material-symbols-rounded.woff2?v=529") format("woff2");
 }
 
 .material-symbols-rounded {
@@ -19064,6 +19064,11 @@ html[data-v7-keyboard="visible"] #ai-coach[data-tide-coach="true"] {
     color: var(--tide-ink);
 }
 #ai-coach[data-tide-coach="true"] #advicePrompt::placeholder { color: var(--tide-dim); opacity: 1; }
+#ai-coach[data-tide-coach="true"] #advicePrompt:focus { outline: none; }
+#ai-coach[data-tide-coach="true"] .advice-composer-stack:has(#advicePrompt:focus) {
+    border-color: var(--tide-accent);
+    box-shadow: var(--tide-shadow), 0 0 0 1px var(--tide-accent);
+}
 
 #ai-coach[data-tide-coach="true"] #adviceSendBtn {
     min-height: 44px;
@@ -19080,19 +19085,34 @@ html[data-v7-keyboard="visible"] #ai-coach[data-tide-coach="true"] {
 #ai-coach[data-tide-coach="true"] .tc-composer-controls {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     min-width: 0;
 }
 
 #ai-coach[data-tide-coach="true"] .tc-composer-controls :is(#adviceAttachButton, .v7-coach-model-entry, .v7-coach-reasoning-entry) {
+    position: relative;
+    isolation: isolate;
     min-height: 44px;
     min-width: 44px;
-    border: 1px solid var(--tide-line);
+    border: 0;
     border-radius: 999px;
-    background: var(--tide-inlay);
+    background: transparent;
     color: var(--tide-ink);
 }
 
+#ai-coach[data-tide-coach="true"] .tc-composer-controls :is(#adviceAttachButton, .v7-coach-model-entry, .v7-coach-reasoning-entry)::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 6px 0;
+    border: 1px solid var(--tide-line);
+    border-radius: inherit;
+    background: var(--tide-inlay);
+    opacity: 1;
+    pointer-events: none;
+}
+
+#ai-coach[data-tide-coach="true"] .tc-composer-controls #adviceAttachButton::after { inset-inline: 6px; }
 #ai-coach[data-tide-coach="true"] .tc-attach-glyph {
     width: 1.1rem;
     height: 1.1rem;
@@ -19103,7 +19123,7 @@ html[data-v7-keyboard="visible"] #ai-coach[data-tide-coach="true"] {
 #ai-coach[data-tide-coach="true"] .tc-composer-controls .v7-coach-model-capsule { display: contents; }
 
 #ai-coach[data-tide-coach="true"] .v7-coach-reasoning-entry > .material-symbols-rounded { color: var(--tide-accent); }
-#ai-coach[data-tide-coach="true"] #adviceAttachButton[aria-expanded="true"] { background: var(--tide-nav-active); }
+#ai-coach[data-tide-coach="true"] .tc-composer-controls [aria-expanded="true"]::after { background: var(--tide-nav-active); }
 #ai-coach[data-tide-coach="true"] #adviceAttachButton::before { content: none; }
 #ai-coach[data-tide-coach="true"] :is(.advice-attachment-chip, .advice-message-attachment) {
     background: var(--tide-inlay);
@@ -19114,16 +19134,6 @@ html[data-v7-keyboard="visible"] #ai-coach[data-tide-coach="true"] {
 #ai-coach[data-tide-coach="true"] .advice-attachment-chip.failed {
     background: var(--tc-error-bg);
     color: var(--tide-error);
-}
-
-#ai-coach[data-tide-coach="true"] .tc-composer-controls .v7-coach-model-entry {
-    flex: 1;
-    max-width: none;
-    justify-content: flex-start;
-}
-
-#ai-coach[data-tide-coach="true"] .tc-composer-controls .v7-coach-model-name {
-    max-width: none;
 }
 
 #ai-coach[data-tide-coach="true"] .tc-composer-rail {

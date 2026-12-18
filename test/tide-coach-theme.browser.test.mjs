@@ -33,12 +33,12 @@ const inspectPaint = ({ pairs, settled = false }) => {
     const sample = document.createElement('i');
     document.querySelector('#ai-coach').append(sample);
     const differences = [];
-    for (const [selector, property, expected] of pairs) {
+    for (const [selector, property, expected, pseudo] of pairs) {
         const node = document.querySelector(selector);
         if (!node) { differences.push({ selector, missing: true }); continue; }
         sample.style.setProperty(property, expected);
         const want = getComputedStyle(sample).getPropertyValue(property);
-        const actual = getComputedStyle(node).getPropertyValue(property);
+        const actual = getComputedStyle(node, pseudo || null).getPropertyValue(property);
         if (actual !== want) differences.push({ selector, property, actual, want });
         sample.style.removeProperty(property);
     }
@@ -54,8 +54,8 @@ const actualChrome = [
     ['.tc-bar', 'background-color', 'var(--tide-veil)'],
     ['.advice-composer-stack', 'background-color', 'var(--tide-sheet)'],
     ['#advicePrompt', 'color', 'var(--tide-ink)'],
-    ['.v7-coach-model-entry', 'background-color', 'var(--tide-inlay)'],
-    ['.v7-coach-reasoning-entry', 'background-color', 'var(--tide-inlay)']
+    ['.v7-coach-model-entry', 'background-color', 'var(--tide-inlay)', '::after'],
+    ['.v7-coach-reasoning-entry', 'background-color', 'var(--tide-inlay)', '::after']
 ];
 const readingPaint = [
     ['.advice-bubble.user', 'background-color', 'var(--tc-user-bg)'],
@@ -108,6 +108,39 @@ for (const [width, height, mode, seed, colorMode] of [
             assert.match(page.url(), /#\/ai\/advice/);
             assert.equal(await page.title(), '训练助手');
             assert.deepEqual(await paint(page, [...actualChrome, ['.tc-welcome', 'background-color', 'var(--tide-surface)']]), []);
+            const prompt = page.locator('#advicePrompt'), attach = page.locator('#adviceAttachButton');
+            const verifyFocusedPrompt = () => page.evaluate(() => {
+                const field = document.querySelector('#advicePrompt'), composer = field.closest('.advice-composer-stack');
+                const style = getComputedStyle(composer), fieldStyle = getComputedStyle(field);
+                const tone = document.createElement('i');
+                composer.append(tone);
+                tone.style.color = 'var(--tide-accent)';
+                const accent = getComputedStyle(tone).color;
+                tone.remove();
+                return document.activeElement === field && fieldStyle.outlineStyle === 'none'
+                    && parseFloat(style.borderTopLeftRadius) >= 18 && style.borderTopColor === accent;
+            });
+            await prompt.tap();
+            assert.equal(await verifyFocusedPrompt(), true, 'touch focus is on the rounded composer, not a square textarea outline');
+            await attach.focus();
+            await page.keyboard.press('Shift+Tab');
+            assert.equal(await verifyFocusedPrompt(), true, 'keyboard focus is clearly indicated by the same Tide composer ring');
+            const focused = await box(page);
+            assert.ok(focused.composer.x >= 1 && focused.composer.right <= width - 1
+                && focused.composer.top >= 1 && focused.composer.bottom <= height - 1, JSON.stringify(focused));
+            if (width < 1024) assert.ok(focused.composer.bottom + 1 < focused.nav.top, JSON.stringify(focused));
+            const controls = await page.locator('.tc-composer-controls').evaluate(row => {
+                const buttons = ['#adviceAttachButton', '.v7-coach-model-entry', '.v7-coach-reasoning-entry'];
+                return buttons.map(selector => {
+                    const button = row.querySelector(selector), rect = button.getBoundingClientRect();
+                    const skin = getComputedStyle(button, '::after');
+                    return { w: rect.width, h: rect.height, skinH: rect.height - parseFloat(skin.top) - parseFloat(skin.bottom) };
+                });
+            });
+            assert.ok(controls.every(({ w, h, skinH }) => w >= 44 && h >= 44 && skinH >= 31 && skinH <= 34), JSON.stringify(controls));
+            assert.ok(controls[1].w < 154, 'short/default model labels do not fill the row');
+            await page.screenshot({ path: path.join(output, `composer-focused-${caption}.png`) });
+            await prompt.blur();
             const tones = await page.evaluate(() => {
                 const scheme = getComputedStyle(document.documentElement);
                 return Object.fromEntries(['base', 'surface', 'inlay', 'ink', 'sheet', 'nav-active'].map(key =>
