@@ -2,7 +2,7 @@ import { PROFILE_ENTRIES } from '../../src/features/profile/tide-catalog.js';
 
 export async function selectProfileCategory(page, key, interaction = 'tap') {
     const tab = page.locator('#profileTideRoot [data-profile-category="' + key + '"]');
-    if (await tab.getAttribute('aria-selected') !== 'true') await tab[interaction]();
+    if (await tab.getAttribute('aria-expanded') !== 'true') await tab[interaction]();
     return tab;
 }
 

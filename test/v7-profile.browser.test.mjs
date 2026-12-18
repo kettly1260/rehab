@@ -172,7 +172,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await reference.locator('#pfIdentityCard').waitFor();
         await expectNoLegacy(page);
         assert.equal(await page.locator('#profileSettings, #profileContent').count(), 0);
-        assert.equal(await page.getByRole('tablist', { name: '我的设置分类' }).getByRole('tab').count(), 6);
+        assert.equal(await page.getByRole('region', { name: '我的设置分类' }).locator('[data-profile-category]').count(), 6);
         assert.equal(await page.locator(surface + ' .tide-profile-group').count(), 1);
         assert.equal(await page.locator(surface + ' .tide-profile-identity h2').textContent(), '林夏 <本地>');
         assert.match(await page.locator(surface + ' .tide-profile-identity').textContent(), /69\.9 kg.*175 cm.*22\.8.*R9/);

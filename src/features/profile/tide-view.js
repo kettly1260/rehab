@@ -122,20 +122,20 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         if (PROFILE_GROUPS.some(group => group.key === last)) category = last;
     } catch {}
     let homeStatuses = {};
-    const categories = labelled(node('div', 'category-tabs'), '我的设置分类');
-    categories.setAttribute('role', 'tablist');
+    const categories = labelled(node('section', 'categories'), '我的设置分类');
     const categoryPanes = PROFILE_GROUPS.map(group => {
-        const tab = labelled(button('category-tab', () => selectCategory(group.key), group.key + ' ' + group.tab), group.key + '. ' + group.title);
-        tab.id = 'profileCategory' + group.key;
-        tab.dataset.profileCategory = group.key;
-        tab.setAttribute('role', 'tab');
-        const panel = node('div');
+        const heading = node('h2', 'category-heading');
+        const trigger = button('category-trigger', () => selectCategory(group.key), group.title, icon('expand_more', 'category-chevron'));
+        trigger.id = 'profileCategory' + group.key;
+        trigger.dataset.profileCategory = group.key;
+        const panel = node('div', 'category-content');
         panel.id = 'profileCategoryPanel' + group.key;
-        panel.setAttribute('role', 'tabpanel');
-        panel.setAttribute('aria-labelledby', tab.id);
-        tab.setAttribute('aria-controls', panel.id);
-        categories.append(tab);
-        return { group, tab, panel };
+        panel.setAttribute('role', 'region');
+        panel.setAttribute('aria-labelledby', trigger.id);
+        trigger.setAttribute('aria-controls', panel.id);
+        heading.append(trigger);
+        categories.append(heading, panel);
+        return { group, trigger, panel };
     });
     let section = '';
     let target = '';
@@ -294,10 +294,8 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     }
 
     function groupCard(group, statuses) {
-        const block = node('section', 'group');
+        const block = node('div', 'group');
         block.dataset.group = group.key;
-        const top = node('div', 'group-title');
-        top.append(node('h2', '', group.key + '. ' + group.title), node('small', '', group.hint));
         const list = node('div', 'group-list');
         for (const item of group.items) {
             const row = panels.menu(item.title, item.icon, () => jump(item.id), item.caption);
@@ -312,7 +310,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
             try { enabled = host.sessionStorage.getItem('rehab_sol_local_schedule_pilot') === 'enabled'; } catch {}
             if (enabled) list.append(panels.menu('训练目标与可用时间', 'event_note', panels.openSchedule, '仅此设备'));
         }
-        block.append(top, list);
+        block.append(list);
         return block;
     }
 
@@ -323,10 +321,10 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     }
 
     function paintCategory(refresh = false) {
-        for (const { group, tab, panel } of categoryPanes) {
+        for (const { group, trigger, panel } of categoryPanes) {
             const active = category === group.key;
-            tab.setAttribute('aria-selected', String(active));
-            tab.tabIndex = active ? 0 : -1;
+            trigger.setAttribute('aria-expanded', String(active));
+            trigger.setAttribute('aria-disabled', String(active));
             panel.hidden = !active;
             if (active && (refresh || !panel.firstChild)) panel.replaceChildren(groupCard(group, homeStatuses));
             else if (!active && panel.firstChild) panel.replaceChildren();
@@ -334,6 +332,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     }
 
     function selectCategory(key) {
+        if (key === category) return;
         rememberCategory(key);
         paintCategory();
     }
@@ -419,7 +418,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
                     panels.clear();
                     homeStatuses = statusLabels(model);
                     if (categories.parentElement === body) body.firstElementChild?.replaceWith(identity(model));
-                    else body.replaceChildren(identity(model), categories, ...categoryPanes.map(item => item.panel));
+                    else body.replaceChildren(identity(model), categories);
                     paintCategory(true);
                 }
             } else {
@@ -461,15 +460,14 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         }
     });
     scope.listen(categories, 'keydown', event => {
-        const at = categoryPanes.findIndex(item => item.tab === event.target);
+        const at = categoryPanes.findIndex(item => item.trigger === event.target);
         if (at < 0) return;
         const count = categoryPanes.length;
-        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : step ? (at + count + step) % count : -1;
         if (next < 0) return;
         event.preventDefault();
-        selectCategory(categoryPanes[next].group.key);
-        focus(categoryPanes[next].tab);
+        categoryPanes[next].trigger.focus();
     });
     scope.listen(form, 'submit', event => event.preventDefault());
     scope.listen(input, 'input', paintSearch);

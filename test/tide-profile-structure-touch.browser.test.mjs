@@ -102,7 +102,7 @@ async function seed(page) {
     });
 }
 
-test('Tide Profile tabs hold six purposeful groups, the real health destination and latched touch navigation', async () => {
+test('Tide Profile accordion keeps six named groups, the real health destination and latched touch navigation', async () => {
     await useProfile(async (page, editors) => {
         const proof = await mkdtemp(path.join(tmpdir(), 'rehab-profile-structure-'));
         await seed(page);
@@ -111,6 +111,7 @@ test('Tide Profile tabs hold six purposeful groups, the real health destination 
             await page.setViewportSize(viewport);
             await page.evaluate(() => { document.getElementById('profile').scrollTop = 0; });
             const start = await selectProfileCategory(page, 'A');
+            const homeUrl = page.url();
             const metrics = await page.evaluate(() => {
                 const panel = document.getElementById('profileTideRoot');
                 const groups = [...panel.querySelectorAll('.tide-profile-group')];
@@ -118,12 +119,14 @@ test('Tide Profile tabs hold six purposeful groups, the real health destination 
                 const head = panel.querySelector('.tide-profile-header');
                 return {
                     groups: groups.map(group => [group.dataset.group, group.querySelectorAll('[data-profile-entry]').length]),
-                    tabs: [...panel.querySelectorAll('[role=tab]')].map(tab => {
-                        const rect = tab.getBoundingClientRect();
-                        return [tab.dataset.profileCategory, rect.height, rect.bottom, tab.getAttribute('aria-selected'), tab.tabIndex];
+                    triggers: [...panel.querySelectorAll('[data-profile-category]')].map(trigger => {
+                        const rect = trigger.getBoundingClientRect();
+                        return { label: trigger.firstChild.textContent, top: rect.top, height: rect.height, x: rect.x,
+                            expanded: trigger.getAttribute('aria-expanded'), panelId: trigger.parentElement.nextElementSibling?.id,
+                            controls: trigger.getAttribute('aria-controls') };
                     }),
                     heroTone: style(panel.querySelector('.tide-profile-identity')).backgroundImage,
-                    colors: groups.slice(0, 2).map(group => style(group.querySelector('h2')).color),
+                    clinicalBorder: style(groups[0].querySelector('.tide-profile-group-list')).borderColor,
                     rails: [...panel.querySelectorAll('.tide-profile-rail, .tide-profile-context')].map(el => el.getBoundingClientRect().width),
                     contextButtons: panel.querySelectorAll('.tide-profile-context button').length,
                     backdrop: style(head).backdropFilter,
@@ -132,33 +135,45 @@ test('Tide Profile tabs hold six purposeful groups, the real health destination 
                 };
             });
             assert.deepEqual(metrics.groups, [['A', 3]]);
-            assert.equal(await page.getByRole('tabpanel').count(), 1);
-            assert.deepEqual(metrics.tabs.map(row => row[0]), ['A', 'B', 'C', 'D', 'E', 'F']);
-            assert.ok(metrics.tabs.every(row => row[1] >= 44 && row[2] < viewport.height / 2));
-            assert.deepEqual(metrics.tabs.map(row => row.slice(3)), [['true', 0], ...Array(5).fill(['false', -1])]);
+            const visible = () => page.locator('.tide-profile-category-content:visible');
+            assert.equal(await visible().count(), 1);
+            assert.deepEqual(metrics.triggers.map(row => row.label), ['我的健康', '训练资源', 'AI 与智能服务', '外观与体验', '数据与同步', '系统']);
+            assert.ok(metrics.triggers.every((row, i, all) => row.height >= 44 && row.x === all[0].x && row.controls === row.panelId && (!i || row.top > all[i - 1].top)));
+            assert.deepEqual(metrics.triggers.map(row => row.expanded), ['true', ...Array(5).fill('false')]);
             assert.match(metrics.heroTone, /linear-gradient/);
             await start.press('End');
             assert.equal(await page.locator('#profileCategoryF').evaluate(tab => document.activeElement === tab), true);
-            assert.equal(await page.getByRole('tabpanel').locator('[data-profile-entry]').count(), 1);
-            await page.locator('#profileCategoryF').press('ArrowRight');
-            assert.equal(await start.getAttribute('aria-selected'), 'true');
+            assert.equal(await visible().locator('[data-profile-entry]').count(), 3, 'Moving focus does not change expansion');
+            await page.locator('#profileCategoryF').press('Space');
+            assert.equal(await visible().locator('[data-profile-entry]').count(), 1);
+            await page.locator('#profileCategoryF').press('ArrowDown');
+            assert.equal(await start.evaluate(trigger => document.activeElement === trigger), true);
+            await start.press('Enter');
+            assert.equal(await start.getAttribute('aria-expanded'), 'true');
             for (const [group, count] of [['B', 3], ['C', 6], ['D', 2], ['E', 2], ['F', 1]]) {
                 const tab = await selectProfileCategory(page, group);
-                const visible = page.getByRole('tabpanel');
-                assert.equal(await visible.getAttribute('id'), await tab.getAttribute('aria-controls'));
-                assert.equal(await visible.locator('[data-profile-entry]').count(), count);
+                assert.equal(await visible().getAttribute('id'), await tab.getAttribute('aria-controls'));
+                assert.equal(await visible().locator('[data-profile-entry]').count(), count);
                 assert.equal(await page.locator('[data-profile-entry]').count(), count, 'Inactive menus are not mounted');
+                assert.equal(page.url(), homeUrl, 'Expanding a category does not write a detail URL');
             }
             await selectProfileCategory(page, 'B');
-            const color = await page.locator('.tide-profile-group h2').evaluate(el => getComputedStyle(el).color);
-            assert.notEqual(metrics.colors[0], color, 'Clinical group has its own visual weight');
+            const color = await page.locator('.tide-profile-group-list').evaluate(el => getComputedStyle(el).borderColor);
+            assert.notEqual(metrics.clinicalBorder, color, 'Clinical group has its own visual weight');
             await selectProfileCategory(page, 'A');
             assert.equal(metrics.contextButtons, 0, 'Context rail is not a duplicate menu');
             assert.deepEqual(metrics.rails, viewport.width >= 1121 ? [272, 292] : [0, 0]);
             assert.match(metrics.backdrop, /blur\(27px\) saturate\(1\.45\)/);
             assert.ok(metrics.tapSizes.every(height => height >= 44), 'All 17 entries keep touch targets');
             assert.ok(metrics.overflow <= 1, JSON.stringify({ viewport, metrics }));
+            await page.evaluate(() => { document.getElementById('profile').scrollTop = 0; });
             await page.screenshot({ path: path.join(proof, 'home-' + viewport.width + '.png'), animations: 'disabled' });
+            if ([390, 820].includes(viewport.width)) {
+                await selectProfileCategory(page, 'E');
+                await page.evaluate(() => { document.getElementById('profile').scrollTop = 0; });
+                await page.screenshot({ path: path.join(proof, 'data-' + viewport.width + '.png'), animations: 'disabled' });
+                await selectProfileCategory(page, 'A');
+            }
         }
 
         await page.setViewportSize(sizes[1]);
@@ -170,7 +185,7 @@ test('Tide Profile tabs hold six purposeful groups, the real health destination 
         assert.equal(await health.locator('#profName').inputValue(), '界面验证档案');
         assert.equal(editors.length, 1, 'The first editor path requests the editor module exactly once');
         assert.equal(await page.locator('#profileModal').count(), 0, 'The summary CTA enters Profile detail, not the old modal');
-        assert.match(await heading.locator('[aria-description]').getAttribute('aria-description'), /A.*我的健康/);
+        assert.match(await heading.locator('[aria-description]').getAttribute('aria-description'), /^我的健康$/);
         const scroll = await page.evaluate(() => {
             const page = document.getElementById('profile');
             page.scrollTop = Math.min(520, page.scrollHeight);
@@ -192,7 +207,7 @@ test('Tide Profile tabs hold six purposeful groups, the real health destination 
         await selectProfileCategory(page, 'F');
         await entry(page, 'system').scrollIntoViewIfNeeded();
         const homeScroll = await page.locator('#profile').evaluate(el => el.scrollTop);
-        assert.equal(await page.getByRole('tabpanel').locator('[data-profile-entry]').count(), 1);
+        assert.equal(await page.locator('.tide-profile-category-content:visible [data-profile-entry]').count(), 1);
         await entry(page, 'system').tap();
         await pane(page, 'system').waitFor();
         await back(page).tap();
@@ -205,6 +220,9 @@ test('Tide Profile tabs hold six purposeful groups, the real health destination 
         const input = page.locator(surface + ' input[type="search"]');
         await input.fill('WebDAV');
         const result = page.locator(surface + ' [data-profile-result="sync"]');
+        assert.match(await result.textContent(), /数据与同步 · /);
+        assert.doesNotMatch(await result.textContent(), /E\.\s*数据与同步/);
+        assert.equal(await page.locator('.tide-profile-categories').isVisible(), false);
         await result.tap();
         await pane(page, 'sync').waitFor();
         await back(page).tap();
@@ -224,10 +242,10 @@ test('Tide Profile tabs hold six purposeful groups, the real health destination 
         assert.equal(await page.locator('#profileLibraryDeck, #profileOverview, #profile .v7-profile-home').count(), 0);
         await back(page).tap();
         await pane(page, 'home').waitFor();
-        assert.equal(await page.locator('#profileCategoryB').getAttribute('aria-selected'), 'true');
+        assert.equal(await page.locator('#profileCategoryB').getAttribute('aria-expanded'), 'true');
         await page.reload();
         await pane(page, 'home').waitFor();
-        assert.equal(await page.locator('#profileCategoryB').getAttribute('aria-selected'), 'true');
+        assert.equal(await page.locator('#profileCategoryB').getAttribute('aria-expanded'), 'true');
         console.log('Tide Profile structure screenshots: ' + proof);
     });
 });
