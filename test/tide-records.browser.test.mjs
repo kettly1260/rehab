@@ -161,8 +161,48 @@ for (const [width, height] of viewports) {
             const filename = width + 'x' + height;
             await page.screenshot({ path: path.join(evidence, 'overview-' + filename + '.png') });
 
+            const metrics = page.locator('[data-rc-metric]');
+            const readMetricPills = () => metrics.evaluateAll(nodes => nodes.map(node => {
+                const css = getComputedStyle(node);
+                const rect = node.getBoundingClientRect();
+                return { key: node.dataset.rcMetric, selected: node.getAttribute('aria-pressed') === 'true',
+                    width: rect.width, height: rect.height, top: rect.top, clip: css.backgroundClip,
+                    shadow: css.boxShadow, outline: css.outlineStyle };
+            }));
+            const beforeMetric = await readMetricPills();
+            const assertSelectedPill = (pills, key) => {
+                assert.equal(pills.length, 6);
+                assert.deepEqual(pills.filter(p => p.selected).map(p => p.key), [key]);
+                const selected = pills.find(p => p.selected);
+                assert.equal(selected.clip, 'padding-box');
+                assert.match(selected.shadow, /0px 0px 0px 1px.*inset|inset.*0px 0px 0px 1px/);
+                assert.equal(selected.outline, 'none', 'touch selection should not draw an inset native outline');
+                assert.ok(pills.every(p => p.height >= 44 && p.width >= 44 && p.top === pills[0].top));
+            };
+            assertSelectedPill(beforeMetric, 'weight');
             await page.locator('[data-rc-metric="pain"]').tap();
             await hasText(page.locator('.tr-readout strong'), '0 /10');
+            const afterMetric = await readMetricPills();
+            assertSelectedPill(afterMetric, 'pain');
+            assert.deepEqual(afterMetric.map(p => [p.width, p.height]), beforeMetric.map(p => [p.width, p.height]));
+            const metricGroup = page.locator('.tr-choices').filter({ has: metrics.first() });
+            await metricGroup.screenshot({ path: path.join(evidence, 'trend-metrics-' + filename + '.png') });
+            await metrics.nth(2).focus();
+            await page.keyboard.press('Tab');
+            assert.deepEqual(await metrics.nth(3).evaluate(node => {
+                const css = getComputedStyle(node);
+                return [document.activeElement === node, node.matches(':focus-visible'), css.outlineStyle, css.outlineWidth];
+            }), [true, true, 'solid', '2px']);
+            if (width === 390) {
+                await page.emulateMedia({ forcedColors: 'active' });
+                const highContrast = await metrics.evaluateAll(nodes => [nodes[0], nodes[3]].map(node => {
+                    const css = getComputedStyle(node);
+                    return [css.backgroundColor, css.color];
+                }));
+                assert.notEqual(highContrast[0][0], highContrast[1][0]);
+                assert.notEqual(highContrast[1][0], highContrast[1][1]);
+                await page.emulateMedia({ forcedColors: 'none' });
+            }
             await page.locator('[data-rc-metric="rpe"]').tap();
             await hasText(page.locator('.tr-readout strong'), '3 /5');
             await page.locator('[data-rc-metric="weight"]').tap();

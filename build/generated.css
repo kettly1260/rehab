@@ -209,7 +209,7 @@
     font-style: normal;
     font-weight: 400;
     font-display: block;
-    src: url("../assets/material-symbols-rounded.woff2?v=529") format("woff2");
+    src: url("../assets/material-symbols-rounded.woff2?v=530") format("woff2");
 }
 
 .material-symbols-rounded {
@@ -17360,11 +17360,24 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
     background: var(--tide-inlay) padding-box;
 }
 .tr-choices button[aria-pressed=true] { background-color: var(--tide-nav-active); color: var(--tide-accent); }
-.tr-section > .tr-choices:first-of-type button[aria-pressed=true], .tr-card-head + .tr-choices button[aria-pressed=true] {
+.tr-section > .tr-choices:first-of-type button[aria-pressed=true]:not([data-rc-metric]),
+.tr-card-head + .tr-choices button[aria-pressed=true]:not([data-rc-metric]) {
     outline: 1px solid var(--tide-accent);
     outline-offset: -5px;
 }
 .tr-choices button:focus-visible { outline-offset: -3px; }
+.tr-choices button[data-rc-metric][aria-pressed=true] {
+    box-shadow: inset 0 0 0 1px var(--tide-accent);
+}
+@media (forced-colors: active) {
+    .tr-choices button[data-rc-metric][aria-pressed=true] {
+        forced-color-adjust: none;
+        background-color: Highlight;
+        color: HighlightText;
+        box-shadow: none;
+    }
+    .tr-choices button[data-rc-metric][aria-pressed=true]:focus-visible { outline-color: ButtonText; }
+}
 .tr-hero-head .tr-choices, .tr-chart + .tr-choices {
     flex: 0 0 auto;
     gap: 0;
