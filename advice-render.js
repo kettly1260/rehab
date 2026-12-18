@@ -338,7 +338,8 @@ Object.assign(advicePanel, {
     },
 
     renderAdviceMessage(msg, latest = false, currentKeyword = '') {
-        const label = highlightKeyword(msg.role === 'user' ? '我' : 'AI', currentKeyword);
+        const tideReply = msg.role === 'assistant' && !!window.document?.documentElement?.classList?.contains('rehab-v7-shell');
+        const label = highlightKeyword(msg.role === 'user' ? '我' : (tideReply ? 'AI 教练' : 'AI'), currentKeyword);
         const parsedAt = this.parseHistoryDate(msg.at);
         const timeText = parsedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
         const dateMeta = msg.showDateMeta ? `${this.logicalDateKey(parsedAt)} ` : '';
@@ -404,11 +405,12 @@ Object.assign(advicePanel, {
             const rootId = msg.replyToId || msg.id;
             const safeRootId = escapeHtml(rootId || '');
             const pinIcon = msg.versionPinned ? 'bookmark_add' : 'bookmark_border';
-            versionSwitcher = `<div class="advice-version-switcher" data-advice-version-root="${safeRootId}">
+            const pinLabel = msg.versionPinned ? '取消星标版本' : '星标版本';
+            versionSwitcher = `<div class="advice-version-switcher" data-advice-version-root="${safeRootId}" role="group" aria-label="回答版本">
                 <button class="advice-version-btn" onclick="data.cycleAdviceVersion(this.closest('.advice-version-switcher')?.dataset.adviceVersionRoot || '', -1)" type="button" aria-label="上一个版本"><span class="material-symbols-rounded">chevron_left</span></button>
                 <span class="advice-version-label">${safeActive + 1}/${sorted.length}</span>
                 <button class="advice-version-btn" onclick="data.cycleAdviceVersion(this.closest('.advice-version-switcher')?.dataset.adviceVersionRoot || '', 1)" type="button" aria-label="下一个版本"><span class="material-symbols-rounded">chevron_right</span></button>
-                <button class="advice-version-btn ${msg.versionPinned ? 'active' : ''}" onclick="data.pinAdviceVersion(this.closest('.advice-version-switcher')?.dataset.adviceVersionRoot || '', this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="星标版本" title="星标版本"><span class="material-symbols-rounded">${pinIcon}</span></button>
+                <button class="advice-version-btn ${msg.versionPinned ? 'active' : ''}" onclick="data.pinAdviceVersion(this.closest('.advice-version-switcher')?.dataset.adviceVersionRoot || '', this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="${pinLabel}" title="${pinLabel}" aria-pressed="${Boolean(msg.versionPinned)}"><span class="material-symbols-rounded">${pinIcon}</span></button>
             </div>`;
         }
         const safeId = escapeHtml(msg.id || '');
@@ -431,7 +433,7 @@ Object.assign(advicePanel, {
                 ${versionGroup && versionGroup.length > 1
                     ? `<button class="advice-action-btn advice-action-danger" onclick="data.deleteAdviceVersion(this.closest('.advice-bubble')?.querySelector('.advice-version-switcher')?.dataset.adviceVersionRoot || '', this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="删除当前版本" title="删除当前版本"><span class="material-symbols-rounded">delete</span></button>`
                     : `<button class="advice-action-btn advice-action-danger" onclick="data.deleteAiAdviceMessage(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="删除" title="删除"><span class="material-symbols-rounded">delete</span></button>`}
-                ${versionSwitcher}
+                ${tideReply ? '' : versionSwitcher}
             </div>`
             : `<div class="advice-bubble-actions" aria-label="提问操作">
                 <button class="advice-action-btn" onclick="data.openEditAdviceMessage(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="编辑重问" title="编辑重问"><span class="material-symbols-rounded">edit_square</span></button>
@@ -445,6 +447,7 @@ Object.assign(advicePanel, {
                     <small class="advice-bubble-time">${time}</small>
                     ${detailMeta ? `<small class="advice-bubble-details">${detailMeta}</small>` : ''}
                 </b>
+                ${tideReply ? versionSwitcher : ''}
                 ${msg.pending ? '<span class="advice-typing-dot"></span>' : ''}
             </div>
             ${attachments}

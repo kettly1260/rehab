@@ -374,6 +374,19 @@ Object.assign(advicePanel, {
     buildAdviceMessages(prompt, model, options = {}) {
         const rawMode = options.contextMode || this.adviceContextMode || 'auto';
         const requested = ['auto', 'light', 'none'].includes(rawMode) ? rawMode : 'auto';
+        // Keep this request isolated from report selection, prior chat and saved templates.
+        // sendAiAdvice adds this turn's explicitly selected attachments afterward.
+        if (requested === 'none') {
+            const messages = [
+                { role: 'system', content: '仅依据用户这次明确提供的问题与附件回答。没有收到健康档案或历史记录，不得假定个人情况。' },
+                { role: 'user', content: String(prompt || '') }
+            ];
+            messages.contextEvidence = { mode: 'none', rangeLabel: '仅提问',
+                contexts: { diet: false, training: false, weight: false, goal: false },
+                counts: { history: 0, foods: 0, exerciseLogs: 0, weights: 0, dailyPlans: 0,
+                    futureDailyPlans: 0, rehabWeekly: 0, reports: 0 }, truncations: [] };
+            return messages;
+        }
         let effectiveModel = (model && model !== '__current__') ? model : '';
         if (!effectiveModel) {
             effectiveModel = this.resolveAdviceTaskModel
@@ -709,10 +722,10 @@ Object.assign(advicePanel, {
             const safetyLine = contexts.training
                 ? '安全规则：当前有效处方优先于已完成记录、旧处方、动作库和计划。hard_block 不可建议执行；剂量缺失或处方待确认不能猜填、加量或当作已获批准。历史中的中止/不适不等于完成。\n'
                 : '';
-            const sys = `当前启用的分析维度：${enabledLabels}。上下文模式：${mode === 'light' ? '轻量' : mode === 'none' ? '仅提问' : '自动'}。${focusLine}未启用的维度不会提供数据，请不要编造，也不要要求用户开启。\n` +
+            const sys = `当前启用的分析维度：${enabledLabels}。上下文模式：${mode === 'light' ? '轻量' : '自动'}。${focusLine}未启用的维度不会提供数据，请不要编造，也不要要求用户开启。\n` +
                 (prefResult.messages?.[0]?.content || '') + '\n' + safetyLine;
             const dataBlocks = [];
-            if (targetDate && mode !== 'none') dataBlocks.push(`【优先分析日期】\n${targetDate}`);
+            if (targetDate) dataBlocks.push(`【优先分析日期】\n${targetDate}`);
             if (contexts.training && targetDate) dataBlocks.push(`【该日期训练记录】\n${formatTraining(targetHistory) || '该日期无训练记录'}`);
             if (contexts.diet && targetDate) { dataBlocks.push(`【该日期饮食记录】\n${formatFoods(targetFoods) || '该日期无饮食记录'}`); dataBlocks.push(`【该日期宏量营养】\n蛋白 ${targetMacros.pro.toFixed(1)}g / 碳水 ${targetMacros.carb.toFixed(1)}g / 脂肪 ${targetMacros.fat.toFixed(1)}g`); }
             if (contexts.weight && targetDate) dataBlocks.push(`【该日期体重记录】\n${formatWeights(targetWeights) || '该日期无体重记录'}`);
@@ -743,7 +756,7 @@ Object.assign(advicePanel, {
             const blocks = [`分析范围：${rangeLabel}`, `用户提问：${prompt}`];
             const profile = this.db?.health?.profile || {}, profileLines = [];
             const _typeMap = { injury: '运动损伤', chronic: '慢性病', allergy: '过敏', surgery: '手术史', medication: '用药', other: '其他' };
-            if (mode !== 'none') {
+            {
                 if (profile.gender || profile.age) profileLines.push(`基础：${profile.gender === 'female' ? '女' : '男'} · ${profile.age || '?'} 岁${this.db?.health?.height ? ' · 身高 ' + this.db.health.height + ' cm' : ''}`);
                 if (focus.profileMode === 'full' && profile.conditions?.length) { profileLines.push('诊断结果：'); profile.conditions.forEach(c => profileLines.push(`  - [${_typeMap[c.type] || c.type}] ${c.label}${c.severity ? '（' + c.severity + '）' : ''}${c.bodyPart ? '；部位：' + c.bodyPart : ''}${c.avoid?.length ? '；避免：' + c.avoid.join('、') : ''}${c.note ? '；备注：' + c.note : ''}`)); }
                 if (focus.profileMode === 'full' && profile.examResults?.length) { profileLines.push('检查结果：'); profile.examResults.forEach(exam => profileLines.push(`  - ${exam.item || '检查'}${exam.date ? '（' + exam.date + '）' : ''}${exam.bodyPart ? '；部位：' + exam.bodyPart : ''}${exam.conditionLabel ? '；关联诊断：' + exam.conditionLabel : ''}${exam.result ? '；结果：' + exam.result : ''}${exam.note ? '；备注：' + exam.note : ''}`)); }
@@ -753,12 +766,11 @@ Object.assign(advicePanel, {
                 if (contexts.training && profile.vitals?.restingHR) profileLines.push(`静息心率：${profile.vitals.restingHR} bpm`);
             }
             if (profileLines.length) blocks.unshift(`【健康档案（必须遵守）】\n${profileLines.join('\n')}`);
-            if (mode === 'none') blocks.push('【上下文说明】\n本次仅发送用户问题，不附带训练、饮食、体重或目标记录。');
             if (mode === 'light' && contextEvidence.truncations && contextEvidence.truncations.length) {
                 blocks.push(`【数据范围与裁剪说明】\n分析范围：${rangeLabel}（轻量模式：${contextEvidence.truncations.join('；')}）`);
             }
             blocks.push(...dataBlocks);
-            const conversationRaw = (typeof this.adviceConversationContext === 'function') ? this.adviceConversationContext(mode === 'none' ? 0 : mode === 'light' ? 2 : 8) : [];
+            const conversationRaw = (typeof this.adviceConversationContext === 'function') ? this.adviceConversationContext(mode === 'light' ? 2 : 8) : [];
             const conversation = Array.isArray(conversationRaw) ? conversationRaw : [];
             const activeTemplate = this.getActiveAdviceTemplate?.() || null;
             const structuredScenarios = new Set(['plan_generate', 'weekly_report', 'monthly_report', 'food_parse_text', 'food_parse_image', 'body_goal_plan', 'rehab_weekly_parse', 'food_alias_merge', 'insight_advice']);

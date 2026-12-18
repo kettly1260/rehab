@@ -33,7 +33,8 @@ function syncCoachModelEntry(modelEntry, doc, data, host) {
     if (!modelEntry || typeof doc?.createElement !== 'function') return;
     const aiInstance = host?.ai;
     const taskId = data?.advicePickerTaskId?.() || 'advice.chat';
-    const effective = aiInstance?.resolveTaskConfig?.(taskId)
+    const once = data?.adviceModelDraft?.get(taskId);
+    const effective = aiInstance?.resolveTaskConfig?.(taskId, once)
         || aiInstance?.getEffectiveConfig?.()
         || aiInstance?.cfg
         || {};
@@ -63,14 +64,16 @@ function syncCoachModelEntry(modelEntry, doc, data, host) {
     const visual = data?.adviceModelVisual?.(modelId || cached?.displayName || provider || 'AI', provider, cached?.iconKey || cached?.vendor || '')
         || host?.aiModelVisual?.resolve?.({ modelId: modelId || cached?.displayName || provider || 'AI', provider, iconKey: cached?.iconKey || cached?.vendor || '' })
         || { key: 'ai', label: 'AI', mark: 'AI', iconSrcs: ['assets/model-icons/generic.svg'] };
-    const fullName = String(cached?.displayName || modelId || '').trim();
+    const fullName = String((!once || cached?.profileId === profileId && (cached.id || cached.modelId) === modelId
+        ? cached?.displayName : '') || modelId || '').trim();
     const shortName = fullName
         ? (typeof data?.modelShortName === 'function' ? data.modelShortName(fullName) : (fullName.length > 18 ? `${fullName.slice(0, 16)}…` : fullName))
         : '默认模型';
-    const ariaLabel = `切换分析模型：${fullName || '默认模型'}`;
-    const isOverride = Boolean(aiInstance?.cfg?.taskRoutes?.[taskId]);
+    const ariaLabel = `切换分析模型：${fullName || '默认模型'}${once ? '（仅本次）' : ''}`;
+    const isOverride = Boolean(once || aiInstance?.cfg?.taskRoutes?.[taskId]);
     const srcs = Array.isArray(visual.iconSrcs) ? visual.iconSrcs.filter(Boolean) : [];
-    const signature = `${visual.key || 'ai'}|${srcs.join(',')}|${visual.mark || 'AI'}|${shortName}|${isOverride ? '1' : '0'}`;
+    const label = once ? '仅本次 · ' + shortName : shortName;
+    const signature = `${visual.key || 'ai'}|${srcs.join(',')}|${visual.mark || 'AI'}|${label}|${isOverride ? '1' : '0'}`;
 
     const className = `v7-coach-model-entry advice-model-${visual.key || 'ai'}${isOverride ? ' is-override' : ''}`;
     if (modelEntry.className !== className) modelEntry.className = className;
@@ -102,7 +105,7 @@ function syncCoachModelEntry(modelEntry, doc, data, host) {
 
     const nameSpan = doc.createElement('span');
     nameSpan.className = 'v7-coach-model-name';
-    nameSpan.textContent = shortName;
+    nameSpan.textContent = label;
 
     const caretSpan = doc.createElement('span');
     caretSpan.className = 'v7-coach-model-caret';

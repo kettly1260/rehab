@@ -1126,7 +1126,6 @@ const advicePanel = {
     renderAdviceModelChip() {
         const taskId = this.advicePickerTaskId?.() || 'advice.chat';
         const effective = ai.resolveTaskConfig?.(taskId) || ai.getEffectiveConfig?.() || ai.cfg;
-        const route = ai.getTaskRoute?.(taskId) || {};
         const isOverride = !!ai.cfg.taskRoutes?.[taskId];
         const model = effective.model || '模型';
         const label = `${effective.provider || 'AI'} ${model}`;
@@ -1155,41 +1154,19 @@ const advicePanel = {
     },
 
     resolveAdviceTaskModel(options = {}) {
-        if (typeof options === 'string') {
-            options = { prompt: options };
-        }
-        if (options && typeof options === 'object' && options.model && options.model !== '__current__') {
-            return options.model;
-        }
-        const aiInstance = typeof ai !== 'undefined' ? ai : (typeof window !== 'undefined' ? window.ai : null);
-        const hasImage = !!(
-            options?.hasImage ||
-            (Array.isArray(options?.attachments) && options.attachments.some(att => att && (att.kind === 'image' || att.type === 'image') && att.status !== 'failed')) ||
-            (typeof this.advicePickerTaskId === 'function' && this.advicePickerTaskId() === 'advice.vision') ||
-            (Array.isArray(this._adviceAttachments) && this._adviceAttachments.some(att => att && att.kind === 'image' && att.status !== 'failed'))
-        );
-        const taskId = options?.taskId || (hasImage ? 'advice.vision' : 'advice.chat');
-        const routeOverride = (typeof window !== 'undefined' && window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride)) || options?.routeOverride || null;
-
-        let routedModel = '';
-        if (aiInstance) {
-            if (typeof aiInstance.resolveTaskConfig === 'function') {
-                const effective = aiInstance.resolveTaskConfig(taskId, routeOverride);
-                routedModel = effective?.model || '';
-            } else if (typeof aiInstance.getEffectiveConfig === 'function') {
-                const effective = aiInstance.getEffectiveConfig();
-                routedModel = effective?.model || '';
-            } else if (aiInstance.cfg) {
-                routedModel = aiInstance.cfg.model || '';
-            }
-        }
-        if (routedModel && routedModel !== '__current__') {
-            return routedModel;
-        }
-        const fallback = (this.adviceModel && this.adviceModel !== '__current__' ? this.adviceModel : '')
-            || (typeof window !== 'undefined' && window.advicePanel?.adviceModel && window.advicePanel.adviceModel !== '__current__' ? window.advicePanel.adviceModel : '')
-            || (aiInstance?.cfg?.model && aiInstance.cfg.model !== '__current__' ? aiInstance.cfg.model : '');
-        return fallback;
+        const usable = value => value && value !== '__current__';
+        if (usable(options?.model)) return options.model;
+        const host = typeof window === 'undefined' ? {} : window;
+        const runtime = typeof ai === 'undefined' ? host.ai : ai;
+        const image = options?.hasImage || this.advicePickerTaskId?.() === 'advice.vision'
+            || (Array.isArray(options?.attachments) && options.attachments.some(att =>
+                (att?.kind === 'image' || att?.type === 'image') && att.status !== 'failed'))
+            || this._adviceAttachments?.some?.(att => att?.kind === 'image' && att.status !== 'failed');
+        const task = options?.taskId || (image ? 'advice.vision' : 'advice.chat');
+        const override = host.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || options?.routeOverride || null;
+        const cfg = runtime?.resolveTaskConfig ? runtime.resolveTaskConfig(task, override)
+            : runtime?.getEffectiveConfig ? runtime.getEffectiveConfig() : runtime?.cfg;
+        return [cfg?.model, this.adviceModel, host.advicePanel?.adviceModel, runtime?.cfg?.model].find(usable) || '';
     },
 
     refreshAdviceModelChip() {
@@ -2207,8 +2184,11 @@ const advicePanel = {
         }
         const hasImageAttachment = attachments.some(att => att.kind === 'image');
         const adviceTaskId = hasImageAttachment ? 'advice.vision' : 'advice.chat';
-        const routeOverride = window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
+        const draft = this.adviceModelDraft;
+        const once = !promptOverride && !options?.skipUserMessage && !options?.routeOverride && draft?.get(adviceTaskId);
+        const routeOverride = once || window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
         const effective = ai.resolveTaskConfig ? ai.resolveTaskConfig(adviceTaskId, routeOverride) : (ai.getEffectiveConfig ? ai.getEffectiveConfig() : { ...ai.cfg, profileId: ai.cfg.activeProfileId });
+        if (once && !draft.available(once, effective)) return;
         if (!effective.enabled) return alert('请先在设置中配置 AI');
         if (this._storageMode === 'idb' && !window.adviceCollections?.putCoachTurn) {
             try { await window.loadAppScript?.('storage/idb-advice-collections'); } catch {}
@@ -2227,6 +2207,7 @@ const advicePanel = {
             }
             rxRevision = this.aiPrescriptionRevision?.();
         }
+        if (this._adviceSending) return;
         const model = effective.model || ai.cfg.model;
         const provider = effective.provider || ai.cfg.provider || 'openai';
         if (hasImageAttachment) {
@@ -2242,7 +2223,7 @@ const advicePanel = {
         const scroller = this._adviceScrollContainer?.();
         this._adviceFollowStream = !scroller || (this._adviceMaxScrollY(scroller) - this._adviceCurrentScrollY(scroller)) < 180;
         this._adviceUserScrollPaused = false;
-        const isOverride = !!routeOverride || !!ai.cfg.taskRoutes?.[adviceTaskId];
+        const isOverride = !!routeOverride;
         const now = new Date().toISOString();
         const pendingId = this.generateRecordId('advice-pending');
         this._activeAdvicePendingId = pendingId;
@@ -2385,7 +2366,9 @@ const advicePanel = {
             const searchBudget = { limit: 2, remaining: 2, attempts: [] };
             let searchEvidence = [];
             let lastFinishReason = '';
+            let answered;
             const unpack = result => {
+                if (once && !answered && result?.meta?.modelId) answered = result.meta;
                 if (result?.meta?.finishReason) lastFinishReason = String(result.meta.finishReason);
                 const found = result?.meta?.searchEvidence;
                 if (Array.isArray(found)) {
@@ -2471,6 +2454,7 @@ const advicePanel = {
                     if (!this._adviceUserScrollPaused) this.scheduleAdviceStreamScroll();
             };
             const onToken = createOnToken();
+            if (once) draft.consume(adviceTaskId, once, controller.signal);
             full = unpack(hasImageAttachment
                 ? (typeof ai.run === 'function' ? await ai.run({
                     taskId: 'advice.vision',
@@ -2561,6 +2545,7 @@ const advicePanel = {
                 at: new Date().toISOString(),
                 model,
                 provider,
+                ...(answered ? draft.identity(answered, lastUsage, provider) : {}),
                 temporaryModel: isOverride,
                 pending: false,
                 deleted: false,

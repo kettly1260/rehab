@@ -432,9 +432,21 @@
 }
 
 #ai-coach[data-tide-coach="true"] .advice-bubble.assistant .advice-bubble-head {
+    flex-wrap: wrap;
     padding-bottom: 8px;
     border-bottom: 1px solid var(--tide-line);
 }
+
+#ai-coach .advice-bubble-head:has(.advice-version-switcher) .advice-bubble-meta { flex-basis: 13rem; }
+#ai-coach .advice-bubble-head .advice-version-switcher {
+    background: var(--tide-inlay);
+    border-color: var(--tide-line);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+#ai-coach .advice-bubble-head .advice-version-btn { width: 44px; height: 44px; }
+#ai-coach .advice-bubble-head .advice-version-btn.active { background: var(--tide-nav-active); color: var(--tide-accent); }
 
 #ai-coach[data-tide-coach="true"] .advice-bubble.user {
     margin-inline: auto 0;

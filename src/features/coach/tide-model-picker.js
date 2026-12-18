@@ -1,18 +1,57 @@
-// Frozen Coach model picker. Only the existing persisted task route is exposed.
+// Frozen Coach model picker; one-turn choices stay with the Advice draft.
 const id = 'tideCoachModels';
 const type = 'modal';
 const scopes = [['current', '当前连接'], ['others', '其他连接'], ['cached', '全部缓存']];
+
+function attachOneShotDraft(data, ai, host) {
+    if (data.adviceModelDraft) return;
+    const routes = new Map();
+    const unavailable = '仅本次模型已不可用，请重新选择或取消覆盖。';
+    const matches = (target, cfg) => cfg?.enabled && cfg.provider !== 'acp'
+        && cfg.profileId === target.profileId && cfg.model === target.modelId;
+    const get = task => routes.get(task) || null;
+    const set = (task, target) => {
+        if (task !== 'advice.chat' && task !== 'advice.vision') return false;
+        if (target != null) {
+            const next = host.aiRoutingPure?.manualFallbackTarget?.(target);
+            if (!next || !matches(next, ai.resolveTaskConfig?.(task, next))) return false;
+            routes.set(task, next);
+        } else if (!routes.delete(task)) return true;
+        data.refreshAdviceModelChip?.();
+        return true;
+    };
+    const available = (target, cfg) => {
+        if (matches(target, cfg)) return true;
+        host.toast?.show?.(unavailable, 'error');
+        return false;
+    };
+    const consume = (task, captured, signal) => {
+        if (signal.aborted) throw signal.reason || new DOMException('已停止生成', 'AbortError');
+        if (!matches(captured, ai.resolveTaskConfig?.(task, captured))) throw new Error(unavailable);
+        if (routes.get(task) === captured) set(task, null);
+    };
+    const identity = (meta, usage, requestedProvider) => {
+        const provider = meta.provider || requestedProvider;
+        const cost = usage && host.aiPricing?.estimate?.(usage, provider, meta.modelId);
+        return { model: meta.modelId, provider, ...(cost ? { costUsd: cost.costUsd } : {}) };
+    };
+    data.adviceModelDraft = Object.freeze({ get, set, available, consume, identity });
+}
+
 export function openTideModels(root, data, trigger) {
     const doc = root.ownerDocument;
     const host = doc.defaultView;
     const { ai, aiTaskSettings: settings, navStack: nav } = host;
     if (doc.getElementById(id) || !root.classList.contains('active')) return;
+    if (data && ai) attachOneShotDraft(data, ai, host);
     const events = new AbortController();
     const on = { signal: events.signal };
     const task = data?.advicePickerTaskId?.() || 'advice.chat';
     const vision = task === 'advice.vision';
     const current = () => ai?.resolveTaskConfig?.(task) || {};
     const sameTask = () => (data?.advicePickerTaskId?.() || 'advice.chat') === task;
+    const queued = () => data?.adviceModelDraft?.get(task);
+    let once = !!queued();
     let pane = scopes.some(([value]) => value === data?.adviceModelPickerScope) ? data.adviceModelPickerScope : 'current';
     let onlyStarred = false;
     let pending = false;
@@ -64,11 +103,20 @@ export function openTideModels(root, data, trigger) {
     notify.hidden = true;
     const acpSlot = make('div');
     acpSlot.hidden = true;
+    const mode = add(make('div', 'coTuneChips'),
+        btn('设为默认', () => { once = false; draw(); }),
+        btn('仅本次', () => { once = true; draw(); }));
+    mode.setAttribute('role', 'group');
+    mode.setAttribute('aria-label', '模型使用范围');
+    const pendingLabel = note('');
+    const cancelOnce = btn('取消仅本次', () => { data?.adviceModelDraft?.set(task, null); draw(); });
     const banner = add(make('section', 'coModelTask'),
         make('strong', '', '当前选择任务：' + (vision ? '图片问答（advice.vision）' : '日常对话（advice.chat）')),
-        note(vision ? '选择后只更新图片问答路由，不改写文本模型。' : '选择后设为该任务默认路由，不改写图片问答模型。'));
+        note('仅本次用于下一条匹配的提问，不改默认模型，仍按现有设置处理备用模型。'),
+        mode, pendingLabel, cancelOnce);
     const restore = btn('恢复该任务默认路由', () => perform(async () => {
         await ai.resetTaskRoute(task);
+        data?.adviceModelDraft?.set(task, null);
         data?.rerenderAdvicePanel?.();
         dismiss();
     }));
@@ -125,6 +173,11 @@ export function openTideModels(root, data, trigger) {
     }
     function draw(focusKey = '') {
         const top = list.scrollTop;
+        const temporary = queued();
+        mode.firstElementChild.setAttribute('aria-pressed', String(!once));
+        mode.lastElementChild.setAttribute('aria-pressed', String(once));
+        pendingLabel.textContent = temporary ? '仅本次待用：' + temporary.modelId : '';
+        cancelOnce.hidden = !temporary;
         filters.forEach((b, i) => b.setAttribute('aria-pressed', String(pane === scopes[i][0])));
         starFilter.setAttribute('aria-pressed', String(onlyStarred));
         const effective = current();
@@ -146,10 +199,20 @@ export function openTideModels(root, data, trigger) {
         const painted = hits.slice(0, maxRows).map(row => {
             const name = row.displayName || row.modelId;
             const starred = isFavorite(row);
-            const selected = effective.profileId === row.profileId && effective.model === row.modelId;
+            const selected = once ? temporary?.profileId === row.profileId && temporary?.modelId === row.modelId
+                : effective.profileId === row.profileId && effective.model === row.modelId;
             const impossible = row.capabilityState?.status === 'incompatible';
-            const choose = btn('', () => perform(() => data?.chooseAdviceModel?.(row.profileId, row.provider, row.modelId)), 'coModelPickBtn');
-            choose.disabled = !!row.unavailable || impossible;
+            const choose = btn('', () => perform(async () => {
+                if (!once) {
+                    await data?.chooseAdviceModel?.(row.profileId, row.provider, row.modelId);
+                    const primary = ai?.getTaskRoute?.(task)?.primary;
+                    if (primary?.profileId === row.profileId && primary.modelId === row.modelId) data?.adviceModelDraft?.set(task, null);
+                    return;
+                }
+                if (data?.adviceModelDraft?.set(task, row)) dismiss();
+                else status('该模型无法用于仅本次，请选择其他模型。');
+            }), 'coModelPickBtn');
+            choose.disabled = !!row.unavailable || impossible || (once && row.provider === 'acp');
             choose.setAttribute('aria-label', '选择 ' + name);
             const mark = make('span', 'coModelMark', String(row.provider || 'AI').slice(0, 2).toUpperCase());
             const labels = add(make('span', 'coModelTitleRow'), make('strong', '', name));
@@ -157,7 +220,7 @@ export function openTideModels(root, data, trigger) {
                 row.capabilities?.vision ? '视觉' : '',
                 row.capabilities?.reasoning ? '推理' : '',
                 row.sizeTier === 'small' ? '小通道' : '',
-                row.unavailable ? '未配置凭据' : impossible ? '能力不匹配' : (row.capabilityState?.status === 'unknown' ? '能力待确认' : '')
+                row.unavailable ? '未配置凭据' : impossible ? '能力不匹配' : (once && row.provider === 'acp' ? '仅支持默认设置' : row.capabilityState?.status === 'unknown' ? '能力待确认' : '')
             ];
             for (const label of badges.filter(Boolean)) labels.append(make('span', 'coModelBadge', label));
             const metadata = [row.profileName || row.provider, row.modelId].filter(Boolean).join(' · ');
