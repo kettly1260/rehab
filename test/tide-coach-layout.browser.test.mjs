@@ -80,6 +80,7 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                 await page.waitForFunction(() => window.data?._storageMode === 'idb' && window.rehabV7?.lifecycle.activeId === 'ai-coach');
                 await page.getByRole('region', { name: 'AI 教练', exact: true }).getByRole('heading', { name: 'AI 教练', exact: true }).waitFor();
                 await page.getByRole('heading', { name: 'Rehab 个人健康教练' }).waitFor();
+                assert.equal(await page.getByRole('group', { name: '对话快速跳转' }).count(), 0, 'empty state has no jump controls');
                 await page.waitForFunction(() => {
                     const rect = document.querySelector('.v7-bottom-nav')?.getBoundingClientRect();
                     return rect && Math.abs(rect.left + rect.right - innerWidth) <= 2;
@@ -259,35 +260,36 @@ test('Tide Coach jumps stay above the composer and operate on real saved turns',
             try {
                 const requests = [], errors = [];
                 await serve(context, requests);
-                await context.addInitScript(() => localStorage.setItem('storageVersion', '4'));
+                await context.addInitScript(() => {
+                    localStorage.setItem('storageVersion', '4');
+                    const start = Date.now() - 60000;
+                    const records = Array.from({ length: 16 }, (_, index) => {
+                        const role = index % 2 ? 'assistant' : 'user', at = start + index * 1000;
+                        return { id: 'tide-jump-' + index, role, at: new Date(at).toISOString(), updatedAt: at,
+                            content: role === 'user' ? '离线定位锚点 ' + index : Array(8).fill('离线草稿段落，只用于验证阅读位置。').join('\n\n') };
+                    });
+                    localStorage.setItem('rehab_pro_universal_db', JSON.stringify({
+                        schemaVersion: 1, lastModified: start, actions: [], routines: [], history: [],
+                        health: { aiAdviceChat: records }
+                    }));
+                });
                 const page = await context.newPage();
                 page.setDefaultTimeout(7500);
                 page.on('pageerror', error => errors.push(error.message));
-                await page.goto(origin + '/index.html#/ai-coach');
-                await page.waitForFunction(() => window.data?._storageMode === 'idb');
+                await page.goto(origin + '/index.html#/ai-coach?range=week');
                 const jump = page.getByRole('group', { name: '对话快速跳转' });
-                assert.equal(await jump.count(), 0, 'empty state has no jump controls');
-                await page.evaluate(async () => {
-                    await window.loadAppScript('storage/idb-advice-collections');
-                    const day = window.data.logicalDateKey();
-                    const records = Array.from({ length: 16 }, (_, index) => {
-                        const role = index % 2 ? 'assistant' : 'user';
-                        const at = `${day}T12:${String(index).padStart(2, '0')}:00`;
-                        return { id: 'tide-jump-' + index, role, at, updatedAt: +new Date(at),
-                            content: role === 'user' ? '离线定位锚点 ' + index : Array(8).fill('离线草稿段落，只用于验证阅读位置。').join('\n\n') };
-                    });
-                    await window.adviceCollections.putMany(records);
-                    window.data.db.health.aiAdviceChat = records;
-                    window.data.setAdviceRange('today');
-                });
                 await page.getByText('离线定位锚点 8', { exact: true }).waitFor({ state: 'attached' });
                 const scroll = () => page.evaluate(() => window.data._adviceScrollContainer().scrollTop);
                 await page.waitForFunction(() => {
-                    const s = window.data._adviceScrollContainer();
-                    if (!document.querySelector('.tc-jump-dock')?.hidden && s.scrollTop > 120) return true;
-                    s.scrollTop = s.scrollHeight / 2;
-                    return false;
+                    const data = window.data;
+                    return data?._readyState === 'ready' && data._storageMode === 'idb' && !data._adviceResetOnNextRender
+                        && data._adviceScrollEl === data._adviceScrollContainer()
+                        && document.querySelectorAll('.advice-bubble').length === 16;
                 });
+                // Scroll as a user after a cold load. Writing scrollTop concurrently
+                // with a synthetic range change can race the saved scroll restoration.
+                await page.mouse.move(width / 2, Math.min(height / 2, 440));
+                await page.mouse.wheel(0, 860);
                 await jump.waitFor().catch(async error => {
                     const details = await page.evaluate(() => {
                         const s = window.data._adviceScrollContainer();
@@ -297,6 +299,7 @@ test('Tide Coach jumps stay above the composer and operate on real saved turns',
                     });
                     throw new Error(JSON.stringify(details), { cause: error });
                 });
+                assert.ok(await scroll() > 90, 'the actual wheel scroll persists after controls are visible');
                 assert.equal(await jump.getByRole('button').count(), 4);
                 const dock = await jump.boundingBox(), composer = await page.locator('.advice-composer-stack').boundingBox();
                 assert.ok(dock.y + dock.height <= composer.y && Math.abs(dock.x + dock.width - composer.x - composer.width) <= 2);
