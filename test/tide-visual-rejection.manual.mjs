@@ -8,6 +8,7 @@
  * Local comparison origins are Playwright-intercepted: no app server/publish, no sync or AI.
  */
 import assert from 'node:assert/strict';
+import { tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -58,7 +59,10 @@ if (widthArg) assert.ok(viewportHeight.has(Number(widthArg)), 'Use viewport widt
 const sizes = widthArg ? [[Number(widthArg), viewportHeight.get(Number(widthArg))]] : [[390, 844], [820, 1180]];
 
 async function enter(page, kind, name, spec, original) {
-    if (spec.family === 'profile' && kind !== 'frozen') await page.locator('#profileTideRoot [data-profile-entry="' + name + '"]').first().tap();
+    if (spec.family === 'profile' && kind !== 'frozen') {
+        if (await page.locator('[data-profile-category]').count()) await tapProfileEntry(page, name);
+        else await page.locator('#profileTideRoot [data-profile-entry="' + name + '"]').first().tap();
+    }
     if (name === 'ai-tasks' && kind === 'frozen') {
         // Only the reference's in-memory demo state: match an unconfigured production browser.
         await page.evaluate(() => {

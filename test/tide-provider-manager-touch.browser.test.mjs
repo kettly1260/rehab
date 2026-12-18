@@ -1,5 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
+import { tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 import { createRequire } from 'node:module';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -160,7 +161,7 @@ test('real Profile opens the single Tide AI and search managers; cancel/back do 
 
         await page.locator(profile).getByRole('button', { name: '返回我的' }).tap();
         await pane(page, 'home').waitFor();
-        await page.locator(profile + ' [data-profile-entry="ai-search"]').tap();
+        await tapProfileEntry(page, 'ai-search');
         const searchTrigger = pane(page, 'ai-search').getByRole('button', { name: '打开搜索服务设置' });
         await searchTrigger.tap();
         const search = page.locator('#searchProviderManager');

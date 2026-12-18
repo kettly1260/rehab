@@ -7,17 +7,17 @@ const row = (id, title, caption, icon, route, keywords, tone = '') => ({
 });
 
 export const PROFILE_GROUPS = [
-    { key: 'A', title: '我的健康', hint: '档案、目标与当前康复处方', items: [
+    { key: 'A', tab: '档案', title: '我的健康', hint: '档案、目标与当前康复处方', items: [
         row('health-profile', '健康档案与身体数据', '基础资料、身体测量、检查与过敏偏好', 'clinical_notes', 'home', '身高 体重 BMI 诊断 复诊 jiankang jk', 'rehab'),
         row('goals', '健康目标与体型', '每周训练目标、体型方案与营养预算', 'monitor_weight', 'weightloss', '减脂 增肌 周数 目标日期 mby'),
         row('prescriptions', '康复处方', '自然语言录入、确认剂量、观察与停做', 'shield', 'home', '复诊 周处方 rx r8 r9 kfcf', 'rehab')
     ] },
-    { key: 'B', title: '训练资源', hint: '与训练共用动作与方案', items: [
+    { key: 'B', tab: '训练', title: '训练资源', hint: '与训练共用动作与方案', items: [
         row('actions', '动作库与历史关联', '普通动作、康复处方动作与 DoseV2', 'exercise', 'library', '剂量 dongzuo dz'),
         row('routines', '训练方案库', '方案维护、完整剂量保存与加载草稿', 'library_books', 'library', '模板 训练计划 fangan'),
         row('equipment', '器材与日程偏好', '可用器材、训练阶段与放松模式', 'tune', 'library', 'qicai qc')
     ] },
-    { key: 'C', title: 'AI 与智能服务', hint: '供应商、功能模型与安全凭据', items: [
+    { key: 'C', tab: 'AI', title: 'AI 与智能服务', hint: '供应商、功能模型与安全凭据', items: [
         row('ai-overview', 'AI 设置总览', '连接、默认模型、覆盖与用量入口', 'auto_awesome', 'ai', '教练'),
         row('ai-providers', '供应商与模型缓存', '配置连接并管理模型，凭据默认遮蔽', 'lock', 'ai', 'openai responses claude gemini acp api 地址 gongyingshang gys'),
         row('ai-tasks', '功能模型与任务路由', '全局默认、独立覆盖、回退与推理档位', 'account_tree', 'ai', '15 深度 timeout 超时 gnmxl'),
@@ -25,15 +25,15 @@ export const PROFILE_GROUPS = [
         row('ai-prompts', 'Prompt 模板与回复偏好', '管理模板、导入导出与重试策略', 'edit_note', 'ai', '提示词 moban mb'),
         row('ai-usage', 'AI 用量与费用', '查看近期调用、Token 与用量记录', 'monitoring', 'ai', '次数 yongliang yl')
     ] },
-    { key: 'D', title: '外观与体验', hint: '共用主题、语音和动效偏好', items: [
+    { key: 'D', tab: '外观', title: '外观与体验', hint: '共用主题、语音和动效偏好', items: [
         row('appearance', '主题与外观', '6 套主题、明暗独立 6 色源、材质与命名方案', 'palette', 'home', '颜色 配色 暗色 夜间 zhuti zt'),
         row('voice', '训练语音与偏好', '语速、语音来源、在线缓存与播报', 'record_voice_over', 'home', 'audio web speech legado yuyin yy')
     ] },
-    { key: 'E', title: '数据与同步', hint: '数据归属与可核查恢复', items: [
+    { key: 'E', tab: '数据', title: '数据与同步', hint: '数据归属与可核查恢复', items: [
         row('sync', '云端同步与诊断', '仅本地、WebDAV/S3、失败队列与旧空间隔离', 'cloud_sync', 'sync', '离线 tongbu tb'),
         row('backup', '备份、导入导出与加密 AI 同步', '检查备份、导出文件和导出/导入加密配置', 'backup', 'sync', 'json gzip csv 快照 恢复 beifen bf')
     ] },
-    { key: 'F', title: '系统', hint: '更新、实验开关与调试', items: [
+    { key: 'F', tab: '系统', title: '系统', hint: '更新、实验开关与调试', items: [
         row('system', '实验功能与系统', '更新、PWA 安装、蓝牙体重秤与诊断', 'settings', 'experiments', '小米 acp 调试 版本 xitong xt')
     ] }
 ];
@@ -42,7 +42,7 @@ const textKey = value => String(value ?? '').normalize('NFKC').trim().toLowerCas
 export const PROFILE_ENTRIES = new Map(PROFILE_GROUPS.flatMap(({ key, title, items }) => {
     const group = key + '. ' + title;
     return items.map(item => [item.id, {
-        ...item, group, searchText: textKey([item.title, item.caption, group, item.keywords].join(' '))
+        ...item, group, groupKey: key, searchText: textKey([item.title, item.caption, group, item.keywords].join(' '))
     }]);
 }));
 

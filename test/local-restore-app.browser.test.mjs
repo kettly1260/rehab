@@ -1,5 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
+import { tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -86,7 +87,7 @@ test('Profile restores synthetic JSON and GZIP into durable app data only after 
                     await d.flush();
                     await window.adviceCollections.putMany([{ id: 'cold-local-chat', role: 'user', content: '旧本机对话', updatedAt: 1400 }]);
                 });
-                await page.locator('[data-profile-entry="backup"]:visible').first().tap();
+                await tapProfileEntry(page, 'backup');
                 const pane = page.locator('[data-profile-backup]');
                 await pane.waitFor();
                 const before = async () => page.evaluate(async () => (await window.storageCollections.getAll()).map(row => row.id));
@@ -171,7 +172,7 @@ test('Profile restores synthetic JSON and GZIP into durable app data only after 
                 assert.deepEqual((await before()).sort(), [...allowed, 'new-edit'].sort(), 'the restored app remains writable across reboot');
                 if (mode === 'replace') {
                     await page.goto(origin + '/#/profile');
-                    await page.locator('[data-profile-entry="backup"]:visible').first().tap();
+                    await tapProfileEntry(page, 'backup');
                     await pane.locator('#pfBackupRefreshRingBtn').tap();
                     await pane.getByRole('button', { name: /恢复前回退快照/ }).first().tap();
                     await page.locator('#pfRingRestoreReplaceBtn').tap();

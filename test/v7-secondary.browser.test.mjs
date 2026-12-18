@@ -1,5 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
+import { tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 import { createReadStream } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -177,7 +178,7 @@ test('V7 secondary surfaces preserve nested back, focus, backdrop, scroll lock a
             ['v7AttachmentPreview', 'v7Loading', 'v7Empty', 'v7Error', 'v7Offline', 'v7Permission'].forEach((id) => document.getElementById(id)?.remove());
         });
         await page.waitForFunction(() => Number.parseFloat(getComputedStyle(document.getElementById('appToast')).opacity) === 0);
-        await page.locator('#profileTideRoot [data-profile-entry=appearance]').first().click();
+        await tapProfileEntry(page, 'appearance', 'click');
         await page.locator('#pfThemeOpenDialogBtn').click();
         await page.waitForSelector('#tideAppearanceDialog[open]');
         await page.screenshot({ path: path.join(evidenceRoot, 'theme-sheet-390x844.png'), fullPage: false });

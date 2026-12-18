@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { selectProfileCategory } from './helpers/tide-profile-nav.mjs';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +34,7 @@ async function setup(browser, width, height) {
     page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin + '/#/profile', { waitUntil: 'domcontentloaded' });
+    await selectProfileCategory(page, 'B');
     await page.locator('[data-profile-entry="actions"]').waitFor();
     await page.waitForFunction(() => window['data']?._readyState === 'ready');
     await page.evaluate(() => {

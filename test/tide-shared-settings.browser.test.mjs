@@ -1,5 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
+import { selectProfileCategory, tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,6 +87,7 @@ for (const [width, height, mode, seed, colorMode] of viewports) {
             await page.locator(pane('home')).waitFor();
             assert.equal(themeRequests.length, 0);
 
+            await selectProfileCategory(page, 'C');
             const usageTrigger = page.locator('[data-profile-entry="ai-usage"]');
             await usageTrigger.tap();
             const usage = page.locator('[data-tide-ai-insights="ai-usage"]');
@@ -100,6 +102,7 @@ for (const [width, height, mode, seed, colorMode] of viewports) {
                 window.__voiceSpoken = 0;
                 window.workoutVoice.speak = async () => { window.__voiceSpoken++; return { engineId: 'offline-test', elapsedMs: 8, status: 'ok' }; };
             });
+            await selectProfileCategory(page, 'D');
             const voiceTrigger = page.locator('[data-profile-entry="voice"]');
             await voiceTrigger.tap();
             const voice = page.locator('[data-tide-voice]');
@@ -145,7 +148,7 @@ for (const [width, height, mode, seed, colorMode] of viewports) {
 
             const baseline = await palette(page);
             const original = await localState(page);
-            const openAppearance = () => page.locator('#profileTideRoot [data-profile-entry="appearance"]').first().tap();
+            const openAppearance = () => tapProfileEntry(page, 'appearance');
             const editor = page.locator(pane('appearance') + ' [data-tide-appearance]');
             const quick = page.locator('#tideAppearanceDialog[open]');
             if (width === 531) {

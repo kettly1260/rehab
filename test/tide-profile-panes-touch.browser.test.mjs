@@ -1,5 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
+import { tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createReadStream, existsSync, statSync } from 'node:fs';
@@ -38,7 +39,7 @@ after(async () => {
 
 const pane = (page, id) => page.locator('#profileTideRoot [data-profile-section="' + id + '"]');
 async function go(page, id) {
-    await page.locator('#profileTideRoot [data-profile-entry="' + id + '"]:visible').first().tap();
+    await tapProfileEntry(page, id);
     await pane(page, id).waitFor();
     return pane(page, id);
 }

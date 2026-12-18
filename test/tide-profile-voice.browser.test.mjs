@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { selectProfileCategory } from './helpers/tide-profile-nav.mjs';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +41,7 @@ test('Profile voice shows native frozen Tide panels, real preferences and explic
                 const errors = /** @type {string[]} */ ([]);
                 page.on('pageerror', error => errors.push(error.message));
                 await page.goto(origin + '/#/profile');
+                await selectProfileCategory(page, 'D');
                 const trigger = page.locator('[data-profile-entry="voice"]');
                 await trigger.waitFor();
                 await page.evaluate(() => {

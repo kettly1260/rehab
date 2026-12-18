@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,7 +66,7 @@ test('Profile provider room matches the frozen direct list and uses the real key
                 });
                 await live.bringToFront();
                 await live.goto(origin + '/index.html#/profile', { waitUntil: 'domcontentloaded' });
-                await live.locator('[data-profile-entry=ai-providers]').tap();
+                await tapProfileEntry(live, 'ai-providers');
                 const room = live.locator('[data-tide-provider-room]');
                 await room.locator('#pfAddProviderBtn').waitFor();
                 await live.evaluate(({ providers, models }) => {
@@ -118,7 +119,7 @@ test('Profile provider room matches the frozen direct list and uses the real key
                 assert.equal(await room.locator('#pfModelProviderFilter').inputValue(), 'prof-openai-resp');
                 await live.waitForFunction(() => !window['navStack']._suppress);
                 await live.getByRole('button', { name: '返回我的' }).tap();
-                await live.locator('[data-profile-entry=ai-search]').tap();
+                await tapProfileEntry(live, 'ai-search');
                 const search = live.locator('[data-tide-search-room]');
                 const addSearch = search.locator('#pfSearchAddBtn');
                 await addSearch.waitFor();
@@ -159,7 +160,7 @@ test('Profile provider room matches the frozen direct list and uses the real key
                     }
                     return JSON.stringify(api.db.health.aiAdviceChat);
                 });
-                await live.locator('[data-profile-entry=ai-overview]').tap();
+                await tapProfileEntry(live, 'ai-overview');
                 const overview = live.locator('[data-tide-ai-insights=ai-overview]');
                 await overview.locator('.pfKvCell').first().waitFor();
                 assert.equal(await overview.locator('.pfKvCell').count(), 6);
@@ -180,7 +181,7 @@ test('Profile provider room matches the frozen direct list and uses the real key
                 await picture(frozen, 'usage-frozen-' + viewport.width);
                 await picture(live, 'usage-live-' + viewport.width);
                 await live.getByRole('button', { name: '返回我的' }).tap();
-                await live.locator('[data-profile-entry=ai-prompts]').tap();
+                await tapProfileEntry(live, 'ai-prompts');
                 const prompts = live.locator('[data-tide-prompt-room]');
                 const retryMode = prompts.locator('#aiRetryMode');
                 await retryMode.waitFor();
@@ -217,7 +218,7 @@ test('Profile provider room matches the frozen direct list and uses the real key
                 await live.waitForFunction(id => document.activeElement?.id === id, templateTrigger);
                 await live.goto(origin + '/index.html#/profile', { waitUntil: 'domcontentloaded' });
                 await live.reload({ waitUntil: 'domcontentloaded' });
-                await live.locator('[data-profile-entry=ai-prompts]').tap();
+                await tapProfileEntry(live, 'ai-prompts');
                 await retryMode.waitFor();
                 assert.equal(await retryMode.inputValue(), 'replace', 'cold Profile reopen reads the actual stored preference');
                 assert.deepEqual(outside, []);

@@ -1,5 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
+import { tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
@@ -36,7 +37,7 @@ async function openConfig(browser, origin, width, height) {
     await page.goto(origin + '/#/profile');
     await ready();
     const backup = async () => {
-        await page.locator('[data-profile-entry="backup"]:visible').first().tap();
+        await tapProfileEntry(page, 'backup');
         const room = page.locator('[data-profile-backup]');
         await room.waitFor();
         return room;

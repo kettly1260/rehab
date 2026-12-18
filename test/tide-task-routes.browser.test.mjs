@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { selectProfileCategory } from './helpers/tide-profile-nav.mjs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,6 +101,7 @@ test('Profile: frozen Tide task routes and nested sheets use the production rout
             for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
                 const { page, original, context, errors, outside } = await isolate(browser, viewport);
                 await seed(page);
+                await selectProfileCategory(page, 'C');
                 const open = page.locator('[data-profile-entry="ai-tasks"]');
                 await open.tap();
                 const area = page.locator('[data-profile-task-routes]');

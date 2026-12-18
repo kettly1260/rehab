@@ -1,5 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
+import { tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
@@ -11,7 +12,7 @@ const key = 'rehab_pro_theme_cfg', namedKey = 'rehab.tide.v3x.customThemes';
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.mjs': 'text/javascript',
     '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const inline = '#profileTideRoot [data-tide-appearance]';
-const open = p => p.locator('#profileTideRoot [data-profile-entry="appearance"]').first().tap();
+const open = p => tapProfileEntry(p, 'appearance');
 const press = (p, id) => p.locator('#' + id).tap();
 const settle = async p => {
     await p.waitForFunction(() => !window.navStack?._suppress);

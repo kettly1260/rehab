@@ -9,7 +9,7 @@ const LIBRARY = {
     equipment: ['', '器材']
 };
 const CONTENT = { 'prescription-actions': { title: '康复处方动作库', caption: '处方剂量、训练记录与真实动作关联',
-    route: 'library', group: PROFILE_ENTRIES.get('actions')?.group } };
+    route: 'library', groupKey: 'B', group: PROFILE_ENTRIES.get('actions')?.group } };
 const NATIVE_SETTINGS = 'routine';
 
 export function createTideProfile(page, surface, context, scope, drafts) {
@@ -115,6 +115,28 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     const panels = profilePanels({ data, host, doc, content: body, elements: { node, icon, button }, jump, isCurrent });
     const medium = host.matchMedia('(min-width: 861px)');
     const wide = host.matchMedia('(min-width: 1121px)');
+    const categoryKey = 'rehab.profile.category';
+    let category = 'A';
+    try {
+        const last = host.sessionStorage.getItem(categoryKey);
+        if (PROFILE_GROUPS.some(group => group.key === last)) category = last;
+    } catch {}
+    let homeStatuses = {};
+    const categories = labelled(node('div', 'category-tabs'), '我的设置分类');
+    categories.setAttribute('role', 'tablist');
+    const categoryPanes = PROFILE_GROUPS.map(group => {
+        const tab = labelled(button('category-tab', () => selectCategory(group.key), group.key + ' ' + group.tab), group.key + '. ' + group.title);
+        tab.id = 'profileCategory' + group.key;
+        tab.dataset.profileCategory = group.key;
+        tab.setAttribute('role', 'tab');
+        const panel = node('div');
+        panel.id = 'profileCategoryPanel' + group.key;
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', tab.id);
+        tab.setAttribute('aria-controls', panel.id);
+        categories.append(tab);
+        return { group, tab, panel };
+    });
     let section = '';
     let target = '';
     let previousRouteKey = '';
@@ -294,6 +316,28 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         return block;
     }
 
+    function rememberCategory(key) {
+        if (!key || key === category) return;
+        category = key;
+        try { host.sessionStorage.setItem(categoryKey, key); } catch {}
+    }
+
+    function paintCategory(refresh = false) {
+        for (const { group, tab, panel } of categoryPanes) {
+            const active = category === group.key;
+            tab.setAttribute('aria-selected', String(active));
+            tab.tabIndex = active ? 0 : -1;
+            panel.hidden = !active;
+            if (active && (refresh || !panel.firstChild)) panel.replaceChildren(groupCard(group, homeStatuses));
+            else if (!active && panel.firstChild) panel.replaceChildren();
+        }
+    }
+
+    function selectCategory(key) {
+        rememberCategory(key);
+        paintCategory();
+    }
+
     function paintContext(model, changed) {
         const signature = JSON.stringify([medium.matches, wide.matches, model.name, model.weight, model.goalCount,
             model.week, model.rxVersion, model.syncLabel, model.offline, model.themeMode, section]);
@@ -315,14 +359,6 @@ export function createTideProfile(page, surface, context, scope, drafts) {
             const home = button('rail-link', goHome, icon('today'), '我的总览');
             if (section === 'home') home.setAttribute('aria-current', 'location');
             railNav.append(home);
-            for (const group of PROFILE_GROUPS) {
-                railNav.append(node('h2', 'rail-group', group.key + '. ' + group.title));
-                for (const item of group.items) {
-                    const go = button('rail-link', () => jump(item.id), icon(item.icon), node('span', '', item.title));
-                    if (item.id === section) go.setAttribute('aria-current', 'location');
-                    railNav.append(go);
-                }
-            }
             // Retain the active search field during status updates.
             if (form.parentElement !== rail) rail.prepend(form);
             Array.from(rail.children).filter(child => child !== form).forEach(child => child.remove());
@@ -362,6 +398,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
                 hidePeek();
                 syncDirty = false;
                 const item = PROFILE_ENTRIES.get(next) || CONTENT[next];
+                rememberCategory(item?.groupKey);
                 headCopy.setAttribute('aria-description', item?.group || '');
                 title.textContent = next === 'ai-tasks' ? '功能模型与 15 项路由'
                     : next === 'ai-providers' ? 'AI 供应商与模型' : (item?.title || '我的');
@@ -380,8 +417,10 @@ export function createTideProfile(page, surface, context, scope, drafts) {
                 if (changed || signature !== savedSignature) {
                     savedSignature = signature;
                     panels.clear();
-                    const statuses = statusLabels(model);
-                    body.replaceChildren(identity(model), ...PROFILE_GROUPS.map(group => groupCard(group, statuses)));
+                    homeStatuses = statusLabels(model);
+                    if (categories.parentElement === body) body.firstElementChild?.replaceWith(identity(model));
+                    else body.replaceChildren(identity(model), categories, ...categoryPanes.map(item => item.panel));
+                    paintCategory(true);
                 }
             } else {
                 const draft = next === 'sync' && changed ? drafts.take() : null;
@@ -420,6 +459,17 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         if (event.cancelable && ['ai-providers', 'health-profile', 'prescriptions'].includes(id) && isCurrent() && jump(id)) {
             event.preventDefault();
         }
+    });
+    scope.listen(categories, 'keydown', event => {
+        const at = categoryPanes.findIndex(item => item.tab === event.target);
+        if (at < 0) return;
+        const count = categoryPanes.length;
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : step ? (at + count + step) % count : -1;
+        if (next < 0) return;
+        event.preventDefault();
+        selectCategory(categoryPanes[next].group.key);
+        focus(categoryPanes[next].tab);
     });
     scope.listen(form, 'submit', event => event.preventDefault());
     scope.listen(input, 'input', paintSearch);

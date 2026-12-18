@@ -135,6 +135,7 @@
 .tide-profile-action,
 .tide-profile-entry,
 .tide-profile-rail-link,
+.tide-profile-category-tab,
 .tide-profile-library-tab {
     color: inherit;
     font: inherit;
@@ -278,7 +279,27 @@
 }
 .tide-profile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.tide-profile-pane[data-profile-section="home"] .tide-profile-content { gap: 17px; }
+.tide-profile-pane[data-profile-section="home"] .tide-profile-content { gap: 13px; }
+.tide-profile-category-tabs {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 3px;
+    padding: 4px;
+    border: 1px solid var(--tp-line);
+    border-radius: 17px;
+    background: var(--tp-surface);
+}
+.tide-profile-category-tab {
+    min-height: 44px;
+    min-width: 0;
+    padding: 3px;
+    border-radius: 12px;
+    color: var(--tp-dim);
+    font-size: 13px;
+    font-weight: 630;
+}
+.tide-profile-category-tab[aria-selected="true"] { color: var(--tp-accent); background: var(--tp-active); }
+@media (max-width: 350px) { .tide-profile-category-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .tide-profile-group { display: grid; gap: 8px; min-width: 0; }
 .tide-profile-group-title {
     display: flex;
@@ -417,7 +438,6 @@
     .tide-profile-rail-summary small { grid-column: 1 / -1; color: var(--tp-dim); }
     .tide-profile-rail-summary .tide-profile-status { background: var(--tp-active); color: var(--tp-accent); }
     .tide-profile-rail-nav { display: grid; gap: 3px; }
-    .tide-profile-rail-group { margin: 5px 8px 0; font-size: 11.5px; color: var(--tp-dim); }
     .tide-profile-rail-link {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr);

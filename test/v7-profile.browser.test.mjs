@@ -1,5 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
+import { selectProfileCategory, tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 import { createRequire } from 'node:module';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -121,7 +122,7 @@ async function verifyLayout(page, reference, viewport, evidence) {
         const prior = profile.scrollTop;
         profile.scrollTop = profile.scrollHeight;
         const dock = document.querySelector('.md-nav-rail');
-        const item = profile.querySelector('[data-profile-entry="system"]');
+        const item = profile.querySelector('.tide-profile-group [data-profile-entry]:last-child');
         const last = item.getBoundingClientRect();
         const nav = dock.getBoundingClientRect();
         profile.scrollTop = prior;
@@ -171,7 +172,8 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await reference.locator('#pfIdentityCard').waitFor();
         await expectNoLegacy(page);
         assert.equal(await page.locator('#profileSettings, #profileContent').count(), 0);
-        assert.equal(await page.locator(surface + ' .tide-profile-group').count(), 6);
+        assert.equal(await page.getByRole('tablist', { name: '我的设置分类' }).getByRole('tab').count(), 6);
+        assert.equal(await page.locator(surface + ' .tide-profile-group').count(), 1);
         assert.equal(await page.locator(surface + ' .tide-profile-identity h2').textContent(), '林夏 <本地>');
         assert.match(await page.locator(surface + ' .tide-profile-identity').textContent(), /69\.9 kg.*175 cm.*22\.8.*R9/);
         assert.ok(await page.evaluate(() => {
@@ -184,7 +186,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await page.evaluate(() => document.activeElement?.blur());
         await verifyLayout(page, reference, viewports[0], evidence);
 
-        await entry(page, 'health-profile').tap();
+        await tapProfileEntry(page, 'health-profile');
         await waitSection(page, 'health-profile');
         assert.equal(await title(page).textContent(), '健康档案与身体数据');
         await section(page, 'health-profile').getByRole('heading', { name: '训练与恢复概览' }).waitFor();
@@ -195,7 +197,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await back(page).tap();
         await waitSection(page, 'home');
         await page.waitForFunction(() => document.activeElement?.dataset.profileEntry === 'health-profile', null, { timeout: 3500, polling: 100 });
-        await entry(page, 'prescriptions').tap();
+        await tapProfileEntry(page, 'prescriptions');
         await waitSection(page, 'prescriptions');
         const rxPane = section(page, 'prescriptions').locator('[data-tide-rx]');
         await rxPane.waitFor();
@@ -207,13 +209,13 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await waitSection(page, 'home');
 
         console.log('Profile passed: health edit, focus return and real Rx');
-        await entry(page, 'goals').tap();
+        await tapProfileEntry(page, 'goals');
         await section(page, 'goals').locator('[data-tide-goals]').waitFor();
         assert.match(page.url(), /#\/profile\/weightloss$/);
         await expectNoLegacy(page);
         await back(page).tap();
         await waitSection(page, 'home');
-        await entry(page, 'actions').tap();
+        await tapProfileEntry(page, 'actions');
         await activeNative(page, 'actions').waitFor();
         assert.match(page.url(), /#\/profile\/library$/);
         await page.locator(surface + ' .tide-profile-library-tabs').getByRole('button', { name: '康复处方动作' }).tap();
@@ -249,15 +251,16 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
             null, { timeout: 3500 });
         await page.locator(surface).getByRole('button', { name: '搜索设置' }).tap();
         assert.equal(await input.inputValue(), '');
+        await selectProfileCategory(page, 'C');
         await entry(page, 'ai-providers').waitFor({ state: 'visible' });
-        await entry(page, 'ai-providers').tap();
+        await tapProfileEntry(page, 'ai-providers');
         await section(page, 'ai-providers').locator('[data-tide-provider-room] #pfAddProviderBtn').tap();
         await page.locator('#aiProviderManager').waitFor();
         await page.evaluate(() => window.aiProviderManager.close());
         await page.locator('#aiProviderManager').waitFor({ state: 'hidden' });
         await back(page).tap();
         await waitSection(page, 'home');
-        await entry(page, 'ai-search').tap();
+        await tapProfileEntry(page, 'ai-search');
         await section(page, 'ai-search').locator('[data-tide-search-room] #pfSearchAddBtn').tap();
         await page.locator('#searchProviderManager').waitFor();
         await page.evaluate(() => window.searchSettings.close());
@@ -265,7 +268,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await back(page).tap();
         await waitSection(page, 'home');
 
-        await entry(page, 'ai-prompts').tap();
+        await tapProfileEntry(page, 'ai-prompts');
         const retryMode = page.locator('#aiRetryMode');
         await retryMode.waitFor();
         assert.equal(await retryMode.inputValue(), 'versioned');
@@ -278,7 +281,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         assert.equal(await page.evaluate(() => window.data.db.aiRetryMode), 'replace');
         await back(page).tap();
         await waitSection(page, 'home');
-        await entry(page, 'ai-usage').tap();
+        await tapProfileEntry(page, 'ai-usage');
         const usage = section(page, 'ai-usage').locator('[data-tide-ai-insights="ai-usage"]');
         await usage.waitFor();
         assert.match(await usage.textContent(), /AI 用量.*今日.*本周.*本月/s);
@@ -286,7 +289,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await waitSection(page, 'home');
 
         console.log('Profile passed: task model, supplier, search, Prompt and usage settings');
-        await entry(page, 'sync').tap();
+        await tapProfileEntry(page, 'sync');
         await waitSection(page, 'sync');
         const syncForm = page.locator('#profileSettings[data-profile-sync]');
         await syncForm.waitFor();
@@ -306,14 +309,14 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await Promise.all([page.goBack(), allowDiscard]);
         await waitSection(page, 'home');
         assert.equal(await page.evaluate(() => window.data.cfg.mode), 'none');
-        await entry(page, 'backup').tap();
+        await tapProfileEntry(page, 'backup');
         await waitSection(page, 'backup');
         await page.locator('[data-profile-backup]').waitFor();
         assert.equal(await page.locator('#backupImportInput, #aiEncryptPass').count(), 2);
         assert.equal(await page.locator('#syncMode, #davPass, #aiTaskSettingsMatrix').count(), 0);
         await back(page).tap();
         await waitSection(page, 'home');
-        await entry(page, 'system').tap();
+        await tapProfileEntry(page, 'system');
         await waitSection(page, 'system');
         assert.match(page.url(), /#\/profile\/experiments$/);
         await page.locator('#miScaleExperimentToggle').waitFor({ state: 'attached' });
@@ -323,14 +326,14 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await waitSection(page, 'home');
 
         console.log('Profile passed: sync draft guard, backup and system');
-        await entry(page, 'voice').tap();
+        await tapProfileEntry(page, 'voice');
         const voice = section(page, 'voice').locator('[data-tide-voice]');
         await voice.waitFor();
         await voice.locator('#pfVoiceTestBtn').waitFor();
         assert.equal(await page.locator('#voiceSettingsSheet:not(.hidden)').count(), 0);
         await back(page).tap();
         await waitSection(page, 'home');
-        await entry(page, 'appearance').tap();
+        await tapProfileEntry(page, 'appearance');
         const appearance = section(page, 'appearance').locator('[data-tide-appearance]');
         await appearance.waitFor();
         assert.equal(await appearance.locator('.ta-swatch').count(), 6);
@@ -366,7 +369,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         for (const viewport of viewports.slice(1)) {
             await page.evaluate(() => { document.getElementById('profile').scrollTop = 0; });
             await verifyLayout(page, reference, viewport, evidence);
-            await entry(page, 'sync').tap();
+            await tapProfileEntry(page, 'sync');
             const mode = page.locator('[data-profile-sync] #pfSyncMode_webdav');
             await mode.waitFor();
             assert.ok((await back(page).boundingBox()).height >= 38);
@@ -389,6 +392,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         const header = page.locator(surface + ' .tide-profile-header');
         assert.equal(await header.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(44, 44, 36, 0.973)');
         assert.match(await header.evaluate(el => getComputedStyle(el).backdropFilter), /blur\(27px\)/);
+        await selectProfileCategory(page, 'D');
         assert.match(await entry(page, 'appearance').textContent(), /深色/);
         await page.screenshot({ path: path.join(evidence, 'profile-live-sage-dark-1180x820.png'), animations: 'disabled' });
         await page.evaluate(() => { window.theme.setPreset('blue'); window.theme.setMode('light'); });
@@ -411,7 +415,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
 
         // An outer-tab transition disposes the feature. A dirty Sync draft
         // can return only as the exact same detached node, not a secret copy.
-        await entry(page, 'sync').tap();
+        await tapProfileEntry(page, 'sync');
         await page.locator('[data-profile-sync] #pfSyncMode_s3').tap();
         assert.equal(await page.locator('#syncMode').inputValue(), 's3');
         await page.locator('#s3Bucket').fill('draft-bucket');
@@ -420,7 +424,7 @@ test('Tide Profile touch flows use one real settings pane, preserve old hashes a
         await page.waitForFunction(() => !document.querySelector('#profileTideRoot [data-profile-section]'));
         await page.locator('[data-v7-page="profile"]').first().tap();
         await page.waitForFunction(() => document.querySelector('#profileTideRoot [data-profile-section]'));
-        if (await section(page, 'home').isVisible()) await entry(page, 'sync').tap();
+        if (await section(page, 'home').isVisible()) await tapProfileEntry(page, 'sync');
         await waitSection(page, 'sync');
         assert.equal(await page.locator('#s3Bucket').inputValue(), 'draft-bucket');
         assert.equal(await page.evaluate(() => window.__profileFormForTest === document.getElementById('profileSettings')), true);
