@@ -76,9 +76,9 @@ export function secondaryHero(view, snapshot, today, quick, state, subviews) {
     const count = days?.filter(day => day.kinds.size).length;
     return '<div class="tr-metric"><strong>' + Number(month.slice(0, 4)) + '年' + Number(month.slice(5)) + '月</strong><span>' +
         (count == null ? '' : count + ' 天有记录 · ') + '选中 ' + snapshot.date.slice(5) + '</span></div>' +
-        '<div class="tr-month-controls"><button type="button" data-rc-month-shift="-1" aria-label="上个月">上月</button>' +
-        '<button type="button" data-rc-action="today">今天</button>' +
-        '<button type="button" data-rc-month-shift="1" aria-label="下个月">下月</button></div>' +
+        '<div class="tr-month-controls tr-actions"><button class="tr-quick" type="button" data-rc-month-shift="-1" aria-label="上个月">上月</button>' +
+        '<button class="tr-quick" type="button" data-rc-action="today">今天</button>' +
+        '<button class="tr-quick" type="button" data-rc-month-shift="1" aria-label="下个月">下月</button></div>' +
         '<label class="tr-month"><input type="month" data-rc-month-input value="' + month + '" aria-label="选择记录月份"></label>' +
         choices('rc-kind', [['all', '全部标记'], ['training', '训练 ■'], ['diet', '饮食 ●'], ['weight', '体重 ◆'], ['rehab', '康复 □']], state.kind, '日历标记');
 }
@@ -92,8 +92,9 @@ function portion(data, host, item) {
     return '<div class="tr-portion"><div><strong>' + escape(item.name || '未命名食物') +
         (item.grams ? ' ' + escape(item.grams) + 'g' : '') + '</strong><small>' + nutrients + '</small></div>' +
         '<b>' + (item.cal == null ? '—' : pretty(item.cal) + ' kcal') + '</b>' +
-        '<button type="button" data-rc-food-edit="' + id + '" aria-label="编辑">' + icon('edit') + '</button>' +
-        '<button type="button" data-rc-food-delete="' + id + '" aria-label="删除">' + icon('delete') + '</button>' + evidence + '</div>';
+        '<span class="tr-portion-actions"><button type="button" class="tr-item-btn" data-rc-food-edit="' + id + '" aria-label="编辑">' +
+        icon('edit') + '</button><button type="button" class="tr-item-btn" data-rc-food-delete="' + id + '" aria-label="删除">' +
+        icon('delete') + '</button></span>' + evidence + '</div>';
 }
 
 export function dietRecords(data, host, items) {

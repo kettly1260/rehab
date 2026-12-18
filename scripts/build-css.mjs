@@ -32,7 +32,8 @@ function collectSelectors(file, content, acc) {
 const chunks = ['@layer fonts, base, components, v7, utilities, overrides;\n'];
 const selectorMap = new Map();
 for (const file of cssFiles) {
-  const content = await readFile(path.join(root, 'css-src', file), 'utf8');
+  // Keep the bundle byte-identical across Windows and LF checkouts.
+  const content = (await readFile(path.join(root, 'css-src', file), 'utf8')).replaceAll('\r\n', '\n');
   collectSelectors(file, content, selectorMap);
   chunks.push(`@layer ${layerFor(file)} {\n${content}\n}\n`);
 }

@@ -111,6 +111,39 @@ async function touchNav(page, key) {
     await page.waitForFunction(view => document.getElementById('tr-tab-' + view)?.getAttribute('aria-selected') === 'true', key);
 }
 
+async function assertSeparateActions(group, count) {
+    const actionRects = await group.locator('button').evaluateAll(buttons => buttons.map(button => {
+        const { left, right, top, bottom, width, height } = button.getBoundingClientRect();
+        return { left, right, top, bottom, width, height };
+    }));
+    assert.equal(actionRects.length, count);
+    assert.ok(actionRects.every(rect => rect.height >= 44 && rect.width >= 44));
+    for (let i = 1; i < actionRects.length; i++) {
+        const a = actionRects[i - 1], b = actionRects[i];
+        assert.ok(b.left - a.right >= 6 && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) ||
+            b.top - a.bottom >= 6, 'independent actions must not touch: ' + JSON.stringify(actionRects));
+    }
+}
+
+const dietActions = page => page.locator('.tr-actions').filter({ has: page.locator('[data-rc-action="manual-diet"]') });
+
+test('Tide diet actions wrap with a visible gap on a 320px phone', { timeout: 30000 }, async () => {
+    await mkdir(evidence, { recursive: true });
+    const { browser } = await launchAuditBrowser(require('playwright').chromium);
+    try {
+        const { page, errors } = await sandbox(browser, 320, 760);
+        await ready(page, '/records/diet');
+        await page.locator('[data-rc-action="manual-diet"]').waitFor();
+        const actions = dietActions(page);
+        await assertSeparateActions(actions, 2);
+        assert.ok(await actions.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+        assert.deepEqual(errors, []);
+        await actions.screenshot({ path: path.join(evidence, 'diet-actions-320x760.png') });
+    } finally {
+        await browser.close();
+    }
+});
+
 const viewports = [[390, 844], [531, 1213], [820, 1180], [1180, 820]];
 for (const [width, height] of viewports) {
     test('Tide Records touch ' + width + '×' + height + ', one current view and real data', { timeout: 60000 }, async () => {
@@ -215,6 +248,8 @@ for (const [width, height] of viewports) {
             await hasText(page.locator('.tr-main'), '昨天测试餐');
             assert.equal(await page.getByText('今日测试餐', { exact: true }).count(), 0);
             assert.match(page.url(), /#\/records\/diet$/);
+            await assertSeparateActions(dietActions(page), 2);
+            await assertSeparateActions(page.locator('.tr-portion-actions').first(), 2);
             await page.screenshot({ path: path.join(evidence, 'diet-' + filename + '.png') });
             if (width === 390) {
                 await page.evaluate(() => history.back());
@@ -224,9 +259,11 @@ for (const [width, height] of viewports) {
             }
             await touchNav(page, 'training');
             await hasText(page.locator('.tr-main'), '历史步行');
+            await assertSeparateActions(hero(page).locator('.tr-actions'), 2);
             await page.screenshot({ path: path.join(evidence, 'training-' + filename + '.png') });
             await touchNav(page, 'calendar');
             await page.locator('#recordsTideRoot .tr-calendar').waitFor();
+            await assertSeparateActions(hero(page).locator('.tr-month-controls'), 3);
             assert.equal(await page.locator('#recordsTideRoot .tr-calendar').count(), 1);
             await hasText(page.locator('#recordsTideRoot .tr-day-archive'), previous);
             await page.screenshot({ path: path.join(evidence, 'calendar-' + filename + '.png') });
@@ -235,6 +272,7 @@ for (const [width, height] of viewports) {
 
             await touchNav(page, 'weight');
             await hasText(hero(page), '70.70');
+            await assertSeparateActions(hero(page).locator('.tr-actions'), 2);
             const trendWrap = page.locator('#weightTrendChartWrap');
             await page.waitForFunction(() => document.getElementById('weightTrendChartWrap')?._b === true);
             assert.ok(await trendWrap.locator('path').count() > 0);

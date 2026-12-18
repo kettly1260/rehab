@@ -39,6 +39,7 @@
 .ti-row strong { font-weight: 550; min-width: 0; overflow-wrap: anywhere; }
 .ti-dose { color: var(--tide-dim); text-align: end; max-width: min(220px, 47vw); overflow-wrap: anywhere; font-size: 13px; }
 .ti-warning { color: var(--tide-stop, #ae3020); grid-column: 1 / -1; font-size: 12px; }
+.ti-actions { display: grid; gap: 8px; }
 .ti-commit {
     width: 100%;
     min-height: 50px;
@@ -50,4 +51,4 @@
     cursor: pointer;
 }
 .ti-commit:disabled { opacity: .44; cursor: default; }
-.ti-review { min-height: 44px; border: 1px solid var(--tide-line); border-radius: 99px; background: var(--tide-inlay); color: var(--tide-ink); }
+.ti-review { justify-self: start; min-height: 44px; border: 1px solid var(--tide-line); border-radius: 99px; background: var(--tide-inlay); color: var(--tide-ink); }

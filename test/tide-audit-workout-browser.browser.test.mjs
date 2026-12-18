@@ -1066,6 +1066,13 @@ test('Tide routine import: frozen pair rows preserve duplicate, missing-dose and
             await sheet.locator('[data-imp-commit]').tap();
             assert.match(await sheet.getByRole('alert').innerText(), /将替换当前 3 个动作/);
             assert.deepEqual(await draft(), appended);
+            const [replaceRect, reviewRect] = await sheet.locator('.ti-actions button').evaluateAll(buttons =>
+                buttons.map(button => {
+                    const { top, bottom, height } = button.getBoundingClientRect();
+                    return { top, bottom, height };
+                }));
+            assert.ok(reviewRect.top - replaceRect.bottom >= 6, 'replace and review must be separate controls');
+            assert.ok(replaceRect.height >= 44 && reviewRect.height >= 44);
             await sheet.getByRole('button', { name: '返回核对', exact: true }).tap();
             assert.equal(await sheet.getByRole('alert').count(), 0);
             assert.deepEqual(await draft(), appended);
@@ -1251,6 +1258,10 @@ test('Tide picker: history Back restores search, selection and focus before a re
         await row('审计目标甲').locator('[data-picker-toggle]').tap();
         assert.equal(await row('审计目标甲').locator('[data-picker-toggle]').getAttribute('aria-pressed'), 'true');
         const detail = row('审计目标乙').locator('[data-picker-detail]');
+        const toggle = row('审计目标乙').locator('[data-picker-toggle]');
+        const [detailBox, toggleBox] = await Promise.all([detail.boundingBox(), toggle.boundingBox()]);
+        assert.ok(detailBox && toggleBox && detailBox.width >= 44 && detailBox.height >= 44 && toggleBox.height >= 44);
+        assert.ok(toggleBox.x - detailBox.x - detailBox.width >= 6, 'detail and select must be separate controls');
         await detail.tap();
         await sheet.getByRole('heading', { name: '审计目标乙', exact: true }).waitFor();
         await page.goBack();
