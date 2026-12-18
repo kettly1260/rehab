@@ -40,7 +40,7 @@
             if (!Object.keys(this.keyMap).length) {
                 try { this.keyMap = cleanKeyMap(JSON.parse(localStorage.getItem(KEYS_KEY) || '')); } catch {}
             }
-            await this.persist();
+            await this.persist(false);
             return this.getConfig();
         },
 
@@ -48,7 +48,7 @@
         getProviders() { return this.config.searchProviders.map(clone); },
         apiKeyFor(id) { return this.keyMap[String(id || '')] || ''; },
 
-        async persist() {
+        async persist(saveData = true) {
             const ai = root.ai;
             this.config = normalizedConfig(this.config);
             const encoded = JSON.stringify(this.config);
@@ -60,7 +60,7 @@
                 ai.cfg.networkDefaults = clone(this.config.networkDefaults);
             }
             await ai?.persist?.();
-            ai?.persistDataDb?.(false);
+            if (saveData) ai?.persistDataDb?.(false);
         },
 
         async persistKeyMap() {
@@ -117,11 +117,11 @@
         },
 
         exportEncryptedPayload() { return { config: this.getConfig(), keyMap: cleanKeyMap(this.keyMap) }; },
-        async importEncryptedPayload(payload = {}) {
+        async importEncryptedPayload(payload = {}, saveData = true) {
             this.config = normalizedConfig(payload?.config);
             this.keyMap = cleanKeyMap(payload?.keyMap);
             await this.persistKeyMap();
-            await this.persist();
+            await this.persist(saveData);
         }
     };
     root.searchStore = store;

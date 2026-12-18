@@ -73,6 +73,7 @@ module.exports = [
     limit: '3.5 KB'
   },
   { name: 'local-backup-restore', path: ['storage/local-backup-restore.js', 'storage/local-restore-merge.js'], limit: '8 KB' },
+  { name: 'ai-encrypted-restore', path: 'storage/local-ai-config-restore.js', limit: '2 KB' },
   { name: 'local-restore-storage', path: ['storage/local-restore-generation.js', 'storage/local-restore-adapter.js'], limit: '5 KB' },
   { name: 'food-database', path: 'fooddb.js', limit: '2 KB' },
   // Separate caps for optional files removed from the first-paint bundle.

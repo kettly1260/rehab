@@ -192,21 +192,74 @@ export function mountBackup({ host, content, jump }) {
         if (file) void preview(async () => owner.inspectBackupText(await owner.readBackupFileText(file), file.name), choose, file);
     };
     const encryptedStatus = note('');
+    const decryptResult = note('');
+    decryptResult.id = 'pfEncAiResult';
+    decryptResult.setAttribute('role', 'status');
+    const viewAi = act('pfEncAiViewBtn', '查看供应商与模型缓存', () => jump('ai-providers'));
+    let cipherBusy = false;
+    const secure = Boolean(host.crypto?.subtle);
+    const available = () => {
+        const current = host.data.db;
+        return !current.aiCipher?.deleted && !!(current.aiCipher?.payload || current.encryptedAi);
+    };
     function updateCipherNote() {
         if (!mounted) return;
-        const available = !!(db.aiCipher?.payload || db.encryptedAi);
-        encryptedStatus.textContent = available ? '本机有加密配置副本。远端状态未知，不会自动拉取。' : '本机没有加密配置副本。';
-        dec.disabled = !available;
+        encryptedStatus.textContent = !secure ? '当前地址不支持安全解密。请使用可信 HTTPS 地址。'
+            : available() ? '本机有 AI 加密包，确认解密后才会应用。'
+                : '本机没有 AI 加密包。普通备份不恢复 AI 配置。请先同步加密包，或到供应商设置重新配置。';
+        dec.disabled = !secure || !available() || cipherBusy;
+        enc.disabled = !secure || cipherBusy;
+        decryptField.querySelector('input').disabled = !secure || !available() || cipherBusy;
+        encryptField.querySelector('input').disabled = !secure || cipherBusy;
     }
     const enc = act('pfEncAiUploadBtn', '加密并存入同步数据', async () => {
         if (!host.confirm('AI 加密包可包含供应商、API 凭据和模型路由。确认后仅使用现有加密和同步设置。继续？')) return;
         await host.ai?.exportToSync?.();
         updateCipherNote();
     });
-    const dec = act('pfEncAiDecryptBtn', '解密并核对应用影响', async () => {
-        if (!host.confirm('解密成功后将替换现有供应商、模型路由及包内检索配置。取消将保留原设置。继续？')) return;
-        await host.ai?.importFromSync?.();
+    const decryptField = kit.input('aiDecryptPass', '解密密码（默认遮蔽）', true);
+    const encryptField = kit.input('aiEncryptPass', '加密密码（默认遮蔽）', true);
+    const dec = act('pfEncAiDecryptBtn', '解密并恢复 AI 配置', async () => {
+        if (!secure || !available() || cipherBusy) return;
+        const input = decryptField.querySelector('input');
+        if (!input.value) {
+            decryptResult.textContent = '请输入解密密码。';
+            input.focus();
+            return;
+        }
+        if (!host.confirm('解密后将替换本机的供应商、模型路由及包内检索配置。继续？')) {
+            decryptResult.textContent = '已取消，未改动当前配置。';
+            input.value = '';
+            return;
+        }
+        const password = input.value;
+        input.value = '';
+        cipherBusy = true;
+        decryptResult.textContent = '正在解密并恢复到本机…';
         updateCipherNote();
+        try {
+            const ai = host.data._aiRuntimeReady ? host.ai : await host.data.ensureAiRuntime();
+            if (!mounted) return;
+            const result = await ai.importFromSync(password);
+            if (!mounted) return;
+            if (result.ok) {
+                decryptResult.textContent = 'AI 配置已恢复到本机：' + result.profiles + ' 个供应商。未自动测试连接。';
+            } else {
+                const reasons = {
+                    'bad-cipher': '解密失败：密码不匹配或加密包无效。当前配置未改动。',
+                    'missing-cipher': '未找到本机 AI 加密包。当前配置未改动。',
+                    insecure: '当前地址不支持安全解密。',
+                    stale: '请关闭其他标签页并重新加载后再试。当前配置未改动。',
+                    busy: '另一次 AI 配置恢复正在进行，请稍后重试。'
+                };
+                decryptResult.textContent = reasons[result.reason] || '未能确认配置已完整保存。请先查看当前配置，再决定是否重试。';
+            }
+        } catch {
+            if (mounted) decryptResult.textContent = '未能读取 AI 配置模块，请重新加载后重试。';
+        } finally {
+            cipherBusy = false;
+            updateCipherNote();
+        }
     }, 'solid');
     const page = box('pfSectionGroup',
         card('本地数据摘要与安全导出', '健康数据备份不包含 API 密钥明文、语音缓存或临时附件。', summary,
@@ -215,9 +268,8 @@ export function mountBackup({ host, content, jump }) {
                 act('pfExportTrainingCsvBtn', '导出运动 CSV', () => owner.exportCSV('exercise')))),
         card('分步导入校验流程', '选择文件 → 校验并核对差异 → 选择恢复方式 → 确认写入。', controls, reader, outcome),
         card('本地循环备份快照', '打开快照先核对范围和影响，确认前不会改动现有记录。', actions(load), ringState, snapshots),
-        card('加密同步 AI 配置', '独立于健康数据；不自动上传或下载。解密失败时保留现有配置。',
-            encryptedStatus, kit.input('aiEncryptPass', '加密密码（默认遮蔽）', true),
-            kit.input('aiDecryptPass', '解密密码（默认遮蔽）', true), actions(enc, dec)),
+        card('加密同步 AI 配置', '独立于健康数据，不自动上传或下载。',
+            encryptedStatus, encryptField, decryptField, actions(enc, dec), decryptResult, actions(viewAi)),
         actions(act('', '返回数据同步设置', () => jump('sync'))));
     Object.assign(page.dataset, { profileService: 'backup', profileBackup: '', tidePane: 'backup' });
     content.replaceChildren(page);

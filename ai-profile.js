@@ -281,39 +281,8 @@ Object.assign(ai, {
         } catch (e) { alert('加密失败: ' + (window.toast ? toast.sanitize(e) : e.message)); }
     },
 
-    async importFromSync() {
-        const password = document.getElementById('aiDecryptPass')?.value;
-        if (!password) return alert('请输入解密密码');
-        const encrypted = data.db?.aiCipher?.payload || data.db?.encryptedAi;
-        if (!encrypted) return alert('未找到加密的 AI 配置');
-        try {
-            const plaintext = await this.decryptData(encrypted, password);
-            const cfg = JSON.parse(plaintext);
-            this.cfg.profiles = (cfg.profiles || []).map((p, index) => ({
-                id: p.id, name: p.name, provider: p.provider, baseUrl: p.baseUrl, model: p.model,
-                extraVisionKeywords: p.extraVisionKeywords || '', enabled: p.enabled !== false,
-                archived: p.archived === true, sortOrder: p.sortOrder ?? p.order ?? index
-            }));
-            this.cfg.activeProfileId = cfg.activeProfileId || this.cfg.profiles[0]?.id || '';
-            this.keyMap = {};
-            (cfg.profiles || []).forEach(p => { if (p.apiKey) this.keyMap[p.id] = p.apiKey; });
-            await this.persistKeyMap();
-            this.models = cfg.models || this.models;
-            this.modelCandidates = cfg.modelCandidates || cfg.discoverySnapshots || this.modelCandidates || {};
-            this.cfg.taskRoutes = cfg.taskRoutes && typeof cfg.taskRoutes === 'object' ? cfg.taskRoutes : (this.cfg.taskRoutes || {});
-            this.cfg.requestTimeoutMs = this.normalizeRequestTimeoutMs(cfg.requestTimeoutMs || this.cfg.requestTimeoutMs);
-            if (cfg.search) await window.searchStore?.importEncryptedPayload?.(cfg.search);
-            await this.idbSet(this.MODELS_KEY, JSON.stringify(this.models));
-            try { localStorage.setItem(this.MODELS_KEY, JSON.stringify(this.models)); } catch {}
-            await this.persistModelCandidates?.();
-            this.loadActiveProfileToForm();
-            await this.persist();
-            this.persistDataDb(false);
-            document.getElementById('aiDecryptPass').value = '';
-            this.syncUI();
-            alert('AI 供应商已恢复');
-        } catch {
-            alert('解密失败：密码错误或数据损坏');
-        }
+    async importFromSync(password) {
+        const { restoreEncryptedAi } = await import('./storage/local-ai-config-restore.js');
+        return restoreEncryptedAi(this, password);
     }
 });
