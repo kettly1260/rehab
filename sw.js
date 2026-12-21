@@ -6,6 +6,7 @@ const ASSETS = [
     'index.html',
     'build/generated.css?v=544',
     'assets/app-icon.svg',
+    'assets/rehab-favicon.svg',
     'assets/material-symbols-rounded.woff2?v=544',
     'assets/screenshots/android-today.svg',
     'assets/screenshots/android-workout.svg',
