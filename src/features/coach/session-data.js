@@ -7,7 +7,7 @@
  *   searchSessionRows?: (term: string, limit: number) => Promise<CoachRow[]>}} CoachSessionStore
  * @typedef {{getStore?: () => CoachSessionStore|null|undefined,
  *   getWorkingSet?: () => CoachRow[]|null|undefined, cacheMs?: number}} CoachSessionRepositoryOptions
- * @typedef {{beforeId?: CoachId, afterId?: CoachId, aroundId?: CoachId, limit?: number}} CoachPageOptions
+ * @typedef {{beforeId?: CoachId, afterId?: CoachId, aroundId?: CoachId, edge?: 'oldest'|'latest', limit?: number}} CoachPageOptions
  */
 export const LEGACY_COACH_SESSION_ID = 'legacy';
 export const COACH_SESSION_PAGE_SIZE = 30;
@@ -58,7 +58,32 @@ function winner(stored, local) {
     return modified(local) >= modified(stored) ? local : stored;
 }
 
-function versionRoot(row) { return String(row.replyToId ?? row.id); }
+function replyReference(row) {
+    const value = row?.replyToId;
+    if (typeof value === 'string') return value.trim() || null;
+    return Number.isFinite(value) ? value : null;
+}
+// Empty replyToId means the row is its own turn, not a common version root.
+function versionRoot(row) { return String(replyReference(row) ?? row.id); }
+function lookup(byId, key) {
+    if (key == null) return null;
+    if (byId.has(key)) return byId.get(key);
+    if (typeof key === 'number') return byId.get(String(key)) || null;
+    const numberKey = Number(key);
+    return Number.isFinite(numberKey) && String(numberKey) === key ? byId.get(numberKey) || null : null;
+}
+function findTurnPrompt(row, byId, sessionId) {
+    if (row.role !== 'assistant') return row;
+    const visited = new Set([row.id]);
+    let parent = lookup(byId, replyReference(row));
+    for (let depth = 0; parent && depth < 8 && !visited.has(parent.id); depth++) {
+        if (getCoachSessionId(parent) !== sessionId || parent.deleted) break;
+        if (parent.role === 'user') return parent;
+        visited.add(parent.id);
+        parent = lookup(byId, replyReference(parent));
+    }
+    return row;
+}
 function versionOrder(a, b) { return Number(a.versionIdx || 0) - Number(b.versionIdx || 0) || created(a) - created(b) || idOrder(a,b); }
 function versionMetadata(row) {
     return {
@@ -88,14 +113,13 @@ function makeIndex(stored, working) {
     }
     const descriptors = [];
     for (const [sessionId, rows] of groups) {
-        const chronological = (a, b) => created(a) - created(b) || idOrder(a,b);
-        const turn = row => {
-            const prompt = row.role === 'assistant' && row.replyToId && byId.get(row.replyToId);
-            return prompt && visible(prompt) && prompt.role === 'user' && getCoachSessionId(prompt) === sessionId ? prompt : row;
-        };
+        const chronology = (a,b) => created(a) - created(b);
+        const roleOrder = row => row.role === 'user' ? 0 : row.role === 'assistant' ? 1 : 2;
+        const turns = new Map(rows.map(row => [row.id, findTurnPrompt(row, byId, sessionId)]));
         rows.sort((a, b) => {
-            const left = turn(a), right = turn(b);
-            return chronological(left, right) || Number(a !== left) - Number(b !== right) || chronological(a, b);
+            const left = turns.get(a.id) || a, right = turns.get(b.id) || b;
+            return chronology(left, right) || roleOrder(left) - roleOrder(right) || idOrder(left, right) ||
+                Number(a !== left) - Number(b !== right) || chronology(a, b) || idOrder(a, b);
         });
         const firstPrompt = rows.find(row => row.role === 'user' && shortTitle(row));
         descriptors.push({
@@ -132,7 +156,7 @@ export function createCoachSessionRepository({getStore = () => null, getWorkingS
     }
     async function listSessions() { return (await loadIndex()).index.descriptors; }
     /** @param {string} sessionId @param {CoachPageOptions} [options] */
-    async function getPage(sessionId, {beforeId, afterId, aroundId, limit = COACH_SESSION_PAGE_SIZE} = {}) {
+    async function getPage(sessionId, {beforeId, afterId, aroundId, edge = 'latest', limit = COACH_SESSION_PAGE_SIZE} = {}) {
         const pageSize = cap(limit,COACH_SESSION_PAGE_SIZE);
         const {store,index} = await loadIndex();
         const sid = sessionId || LEGACY_COACH_SESSION_ID;
@@ -148,6 +172,7 @@ export function createCoachSessionRepository({getStore = () => null, getWorkingS
             else if (afterId != null) { start = at+1; end = Math.min(rows.length,start+pageSize); }
             else { start = Math.max(0, Math.min(at - Math.floor(pageSize/2), rows.length-pageSize)); end = Math.min(rows.length,start+pageSize); }
         }
+        if (anchor == null && edge === 'oldest') { start = 0; end = Math.min(rows.length, pageSize); }
         const selected = rows.slice(start,end);
         const working = new Map(localRows().filter(validRow).map(row=>[row.id,row]));
         // Fetch only the selected records (including peers of local rows so an
@@ -160,7 +185,12 @@ export function createCoachSessionRepository({getStore = () => null, getWorkingS
             .map(row => {
                 if (row.role !== 'assistant') return row;
                 const group = index.versionGroups.get(sid)?.get(versionRoot(row));
-                if (!group || group.length < 2) return row;
+                if (!group || group.length < 2) {
+                    // Ignore stale derived groups restored from older snapshots.
+                    if (!Object.prototype.hasOwnProperty.call(row, 'versionGroup')) return row;
+                    const { versionGroup: _stale, ...record } = row;
+                    return record;
+                }
                 // Metadata is a view property, not part of serialized/synced rows.
                 return Object.defineProperty({...row},'versionGroup',{
                     value: group.slice().sort(versionOrder).map(versionMetadata), enumerable: false

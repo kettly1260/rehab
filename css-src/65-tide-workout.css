@@ -72,7 +72,8 @@
 .tide-workout .tw-section-head small { margin-top: 3px; font-size: 13px; color: var(--tw-dim); }
 .tide-workout button[data-tw], .tide-workout button[data-tw-mode],
 .tide-workout button[data-tw-library], .tide-workout button[data-tw-plan],
-.tide-workout button[data-tw-task], .tide-workout button[data-tw-choice] {
+.tide-workout button[data-tw-task], .tide-workout button[data-tw-choice],
+.tide-workout button[data-tw-routine] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -241,6 +242,7 @@
   font-size: 11px;
 }
 .tide-workout .tw-row button { flex: 0 0 44px; color: var(--tw-accent); }
+.tide-workout .tw-row > button[data-tw-routine] { min-inline-size: 44px; padding: 0; }
 .tide-workout .tw-row button .material-symbols-rounded {
   display: grid;
   place-items: center;

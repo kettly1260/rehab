@@ -868,6 +868,13 @@ html[data-v7-keyboard="visible"] #ai-coach[data-tide-coach="true"] .tc-composer-
 #ai-coach[data-tide-coach="true"] .tc-page-newer[hidden] { display: none; }
 #ai-coach[data-tide-coach="true"] .tc-session-timeline,
 #ai-coach[data-tide-coach="true"] .tc-message-row { min-width: 0; }
+#ai-coach[data-tide-coach="true"] .tc-session-timeline [data-coach-paged-list] {
+    display: grid;
+    gap: 12px;
+}
+#ai-coach[data-tide-coach="true"] [data-coach-paged-chunk] > .tc-message-row + .tc-message-row {
+    margin-block-start: 12px;
+}
 #ai-coach[data-tide-coach="true"] .tc-message-row.is-streaming { content-visibility: visible; }
 #ai-coach[data-tide-coach="true"] .tc-conversations-drawer {
     color: var(--tide-ink);

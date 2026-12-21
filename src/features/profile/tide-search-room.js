@@ -14,7 +14,7 @@ export function mountSearchRoom({ host, content }) {
     const refresh = () => {
         const previousFocus = host.document.activeElement?.id;
         const providers = loaded ? store.getConfiguredProviders() : [];
-        const builtins = loaded ? store.getProviders().filter(p => p.builtin) : [];
+        const builtins = loaded ? (store.getProviderChoices?.() || store.getProviders()).filter(p => p.builtin) : [];
         const active = providers.filter(p => p.enabled && !p.archived);
         const list = wrap('pfList');
         for (const provider of providers) {
@@ -61,7 +61,8 @@ export function mountSearchRoom({ host, content }) {
             [note((active.length ? '当前 ' + active.length + ' 个外部服务已启用。' : '当前未启用外部检索。') + ' 各任务按自身联网策略选用。'),
              note('教练使用外部服务时，可输入「联网搜索：公开关键词」，或提供要查阅的公开 HTTPS 链接。不会把个人记录或附件作为外部检索词。'),
              note('免模型密钥：可配置你自己的 HTTPS SearXNG 实例，需启用 JSON 返回并允许此网页访问。')]),
-        card('内置免 Key 搜索', '在教练或任务联网设置中选用，不会自动发送查询。', builtins.map(p => note(p.name))),
+        card('内置免 Key 搜索', '在教练或任务联网设置中选用，不会自动发送查询。', builtins.map(p =>
+            note(p.name + (p.available === false ? ' · ' + p.unavailableReason : '')))),
         card('自定义外部搜索服务', '支持 Tavily / Brave / SearXNG / Exa / Jina / Serper / DuckDuckGo',
             [list, op.length > 1 && fold('调整服务顺序', op)], add));
         if (previousFocus) host.document.getElementById(previousFocus)?.focus({ preventScroll: true });

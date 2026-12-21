@@ -424,7 +424,7 @@ export function mountTaskRoutes({ host, content, jump }) {
         const fallback = current.mode === 'required' ? hint('必须联网时，没有可核验来源就停止并提示失败。')
             : control('fallback', '不可用时', [['local-estimate', '保留本地估算'], ['ask-user', '要求补充信息'], ['fail', '停止并提示失败']]);
         const more = fold('高级选项', control('sourcePolicy', '来源策略', policy.sourcePolicyChoices(id)), fallback, strong('外部服务顺序'));
-        const providers = host.searchStore?.getProviders?.() || [];
+        const providers = host.searchStore?.getProviderChoices?.() || host.searchStore?.getProviders?.() || [];
         const ids = current.providerIds;
         const all = new Set([...ids, ...providers.map(p => p.id)]);
         const body = more.lastElementChild;
@@ -435,7 +435,8 @@ export function mountTaskRoutes({ host, content, jump }) {
             const check = node('input', '');
             check.type = 'checkbox';
             check.checked = i >= 0;
-            const unavailable = !item ? '已删除' : item.archived ? '已归档' : item.enabled === false ? '已禁用' : '';
+            const unavailable = !item ? '已删除' : item.archived ? '已归档' : item.enabled === false ? '已禁用'
+                : item.available === false ? item.unavailableReason || '不可用' : '';
             check.disabled = i < 0 && !!unavailable;
             check.onchange = () => saveNet({ providerIds: policy.updateProviderSelection(ids, key, check.checked) });
             const line = actions(node('label', 'tideCheck', check,
@@ -459,7 +460,7 @@ export function mountTaskRoutes({ host, content, jump }) {
         return box;
     }
 
-    for (const event of ['ai:catalog-changed', 'ai:task-routes-changed', 'ai:ready', 'acp:remote-state']) {
+    for (const event of ['ai:catalog-changed', 'ai:task-routes-changed', 'ai:ready', 'acp:remote-state', 'rehab:local-search-changed']) {
         host.addEventListener(event, () => {
             if (!saving) {
                 refresh();

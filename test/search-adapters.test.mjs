@@ -10,7 +10,7 @@ const source = readFileSync(new URL('../search-adapters.js', import.meta.url), '
 function load(results, options = {}) {
   const window = {
     searchPolicyPure,
-    searchStore: { apiKeyFor: () => options.apiKey === undefined ? 'key' : options.apiKey },
+    searchStore: options.searchStore || { apiKeyFor: () => options.apiKey === undefined ? 'key' : options.apiKey },
     searchRegistry: { effectiveDomains: () => [], mark() {} }
   };
   const fetch = options.fetch || (async () => ({ ok: true, status: 200, async json() { return { web: { results } }; } }));
@@ -22,6 +22,38 @@ const response = (payload, status = 200) => ({
   ok: status >= 200 && status < 300, status,
   headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : '' },
   async text() { return JSON.stringify(payload); }
+});
+
+test('each local engine posts only the public query to an available same-origin bridge', async () => {
+  let allowed = false, ready = false;
+  const calls = [];
+  const adapters = load([], {
+    searchStore: { apiKeyFor: () => 'not-for-search', isLocalBridgeOrigin: () => allowed,
+      get localBridgeReady() { return ready; } },
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      return response({ results: [{ title: 'NASA', url: 'https://nasa.gov/mission/', snippet: 'Evidence' }] });
+    }
+  });
+  const provider = type => ({ id: type, type, options: { maxResults: 2 } });
+  const query = 'NASA Apollo mission';
+  await assert.rejects(adapters.search(provider('localBing'), query), { code: 'SEARCH_DISABLED' });
+  allowed = true;
+  await assert.rejects(adapters.search(provider('localBing'), query), { code: 'SEARCH_DISABLED' });
+  assert.equal(calls.length, 0);
+  ready = true;
+  for (const [type, engine] of [['localDdg', 'ddg'], ['localDdgLite', 'ddg-lite'], ['localBing', 'bing']]) {
+    const rows = await adapters.search(provider(type), query, { policy: { sourcePolicy: 'any' } });
+    assert.equal(rows[0].title, 'NASA');
+    const { url, init } = calls.at(-1);
+    assert.equal(url, '/__rehab/search');
+    assert.equal(init.method, 'POST');
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.headers.Authorization, undefined);
+    assert.deepEqual(JSON.parse(init.body), { engine, query, maxResults: 2 });
+  }
+  assert.equal(calls.length, 3);
 });
 
 test('official-preferred groups official results first while preserving group order', async () => {

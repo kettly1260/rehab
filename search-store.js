@@ -10,7 +10,7 @@
         { id: 'rehab_builtin_wikipedia', type: 'wikipediaFree', name: 'Wikipedia 免费百科搜索',
             options: { maxResults: 5, timeoutMs: 6500 } }
     ].map(item => Object.freeze({ ...item, builtin: true, enabled: true, archived: false, options: Object.freeze(item.options) })));
-    const LOCAL_SEARCH_ORIGIN = 'http://127.0.0.1:18773';
+    const LOCAL_SEARCH_ORIGINS = new Set(['http://127.0.0.1:18773', 'http://127.0.0.1:18782']);
     const LOCAL_SEARCH = Object.freeze([
         { id: 'rehab_builtin_local_ddg', type: 'localDdg', name: 'DuckDuckGo HTML（本机）' },
         { id: 'rehab_builtin_local_ddg_lite', type: 'localDdgLite', name: 'DuckDuckGo Lite（本机）' },
@@ -40,17 +40,26 @@
         localBridgeReady: false,
         localBridgeCheckedAt: 0,
 
-        checkLocalBridge() {
-            if (root.location?.origin !== LOCAL_SEARCH_ORIGIN) return Promise.resolve(false);
+        isLocalBridgeOrigin() { return LOCAL_SEARCH_ORIGINS.has(root.location?.origin); },
+
+        localBridgeStatusLabel() {
+            if (!this.isLocalBridgeOrigin()) return '仅支持本机预览（127.0.0.1:18773 或 18782）';
+            if (this.localBridgeReady) return '';
+            if (!this.localBridgeCheckedAt) return '正在检查本机搜索桥';
+            return '本机搜索桥未就绪';
+        },
+
+        checkLocalBridge({ force = false } = {}) {
+            if (!this.isLocalBridgeOrigin()) return Promise.resolve(false);
             if (this.localBridgeCheck) return this.localBridgeCheck;
-            if (Date.now() - this.localBridgeCheckedAt < (this.localBridgeReady ? 60000 : 5000)) return Promise.resolve(this.localBridgeReady);
+            if (!force && Date.now() - this.localBridgeCheckedAt < (this.localBridgeReady ? 60000 : 5000)) return Promise.resolve(this.localBridgeReady);
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), 1800);
             this.localBridgeCheck = Promise.resolve().then(() => root.fetch('/__rehab/search/status', {
                 credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
                 headers: { Accept: 'application/json' }, signal: controller.signal
             })).then(async result => result.ok && (await result.json())?.ready === true).catch(() => false).then(ready => {
-                const changed = this.localBridgeReady !== ready;
+                const changed = this.localBridgeReady !== ready || !this.localBridgeCheckedAt;
                 this.localBridgeReady = ready;
                 this.localBridgeCheckedAt = Date.now();
                 if (changed) root.dispatchEvent?.(new CustomEvent('rehab:local-search-changed'));
@@ -87,7 +96,14 @@
         getConfig() { return clone(this.config); },
         getConfiguredProviders() { return this.config.searchProviders.map(clone); },
         getProviders() { return [...this.getConfiguredProviders(), ...BUILTIN_SEARCH.map(clone),
-            ...(this.localBridgeReady ? LOCAL_SEARCH.map(clone) : [])]; },
+            ...(this.isLocalBridgeOrigin() && this.localBridgeReady ? LOCAL_SEARCH.map(clone) : [])]; },
+        getProviderChoices() {
+            const providers = this.getProviders();
+            if (this.isLocalBridgeOrigin() && this.localBridgeReady) return providers;
+            return [...providers, ...LOCAL_SEARCH.map(item => ({
+                ...clone(item), available: false, unavailableReason: this.localBridgeStatusLabel()
+            }))];
+        },
         apiKeyFor(id) { return this.keyMap[String(id || '')] || ''; },
 
         async persist(saveData = true) {

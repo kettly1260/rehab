@@ -5,6 +5,38 @@ import vm from 'node:vm';
 import { buildLocalRestoreSnapshot } from '../storage/local-restore-merge.js';
 import { LEGACY_COACH_SESSION_ID, createCoachSessionRepository, getCoachSessionId, newCoachSessionId } from '../src/features/coach/session-data.js';
 
+test('blank legacy reply links do not create phantom versions, even with stale imported counters', async () => {
+    const rows = Array.from({length:256}, (_,i)=>msg('reply-'+i, i+1, {
+        role:'assistant', replyToId:i === 1 ? '  ' : '', versionIdx:i, versionActive:true,
+        ...(i === 254 ? {versionGroup:[{id:'stale'}]} : {})
+    }));
+    const {repo}=fixture(rows);
+    const page=await repo.getPage('legacy');
+    assert.equal(page.total,256);
+    assert.ok(page.records.every(row=>row.versionGroup == null));
+    const versions=await repo.getVersionRecords('legacy','reply-254');
+    assert.deepEqual(versions.map(row=>row.id),['reply-254']);
+});
+
+test('prompts precede tied or explicitly linked replies, and oldest/latest paging remains bounded', async () => {
+    const rows = [
+        msg('advice-pending-10',10,{role:'assistant',replyToId:''}),
+        msg('advice-user-10',10),
+        msg('reply-early-clock',19,{role:'assistant',replyToId:'user-explicit'}),
+        msg('user-explicit',20),
+        ...Array.from({length:75},(_,i)=>msg('later-'+i,30+i))
+    ];
+    const {repo,reads}=fixture(rows);
+    const first=await repo.getPage('legacy',{edge:'oldest'});
+    assert.deepEqual(first.records.slice(0,4).map(row=>row.id),['advice-user-10','advice-pending-10','user-explicit','reply-early-clock']);
+    assert.equal(first.records.length,30);
+    assert.equal(first.hasOlder,false);
+    assert.equal(first.hasNewer,true);
+    const last=await repo.getPage('legacy');
+    assert.equal(last.newestId,'later-74');
+    assert.deepEqual(reads.keys.map(ids=>ids.length),[30,30]);
+});
+
 function msg(id, t, fields = {}) { return { id, role: 'user', updatedAt: t, createdAt: t, content: id, ...fields }; }
 function numbered(n, sessionId) {
     return Array.from({length:n}, (_,i)=>msg('m'+i, i+1, sessionId ? {coachSessionId:sessionId} : {}));

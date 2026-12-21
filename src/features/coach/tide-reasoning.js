@@ -202,14 +202,14 @@ export function openTideReasoning(root, data, trigger) {
         const net = network();
         const execution = net.execution || 'native-first';
         const capability = host.searchRegistry?.nativeCapabilityState?.({ ...effective, network: net });
-        const providers = host.searchStore?.getProviders?.() || [];
+        const providers = host.searchStore?.getProviderChoices?.() || host.searchStore?.getProviders?.() || [];
         const byId = new Map(providers.map(provider => [provider.id, provider]));
         const selectedIds = Array.isArray(net.providerIds) ? net.providerIds : [];
         const providerIds = [...new Set([...selectedIds, ...providers
             .filter(item => item.enabled !== false && item.archived !== true).map(item => item.id)])];
         const selectedAvailable = selectedIds.filter(id => {
             const provider = byId.get(id);
-            return provider && provider.enabled !== false && provider.archived !== true;
+            return provider && provider.enabled !== false && provider.archived !== true && provider.available !== false;
         });
         const grouped = (label, group) => {
             group.setAttribute('role', 'group');
@@ -236,10 +236,10 @@ export function openTideReasoning(root, data, trigger) {
         for (const id of providerIds) {
             const provider = byId.get(id);
             const selectedProvider = selectedIds.includes(id);
-            const ready = provider && provider.enabled !== false && provider.archived !== true;
+            const ready = provider && provider.enabled !== false && provider.archived !== true && provider.available !== false;
             const name = provider?.name || '已移除服务（' + id + '）';
             const prefix = selectedProvider && ready ? (selectedAvailable.indexOf(id) + 1) + '. ' : '';
-            const badge = [provider?.builtin ? '免 Key' : '', ready ? '' : '不可用'].filter(Boolean).join(' · ');
+            const badge = [provider?.builtin ? '免 Key' : '', ready ? '' : provider?.unavailableReason || '不可用'].filter(Boolean).join(' · ');
             const choice = button(prefix + name + (badge ? '（' + badge + '）' : ''), () => {
                 const before = network();
                 const ids = Array.isArray(before.providerIds) ? before.providerIds : [];
@@ -267,6 +267,20 @@ export function openTideReasoning(root, data, trigger) {
                 + (execution === 'native-only' ? '（当前顺序不调用外部）' : '')),
             externalChoices,
             hint('免 Key 来源需手动选择，仍可能限流或无结果。外部搜索仅发送明确提供的公开关键词或链接，例如「联网搜索：公开关键词」。'));
+        if (host.searchStore?.isLocalBridgeOrigin?.()
+            && providers.some(provider => provider.localBridge && provider.available === false)) {
+            const retry = button('重试检测本机搜索桥', async () => {
+                retry.disabled = true;
+                showError('');
+                try {
+                    const ready = await host.searchStore?.checkLocalBridge?.({ force: true });
+                    if (!ready && dialog.open) showError('本机搜索桥未就绪。请确认当前预览是通过本机搜索启动器打开的。');
+                } finally {
+                    if (retry.isConnected) retry.disabled = false;
+                }
+            });
+            netCard.append(retry);
+        }
 
         const fallback = route.fallbacks?.[0];
         const fallbackLabel = models.find(item => item.profileId === fallback?.profileId && item.modelId === fallback?.modelId)?.label

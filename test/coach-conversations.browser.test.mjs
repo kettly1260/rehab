@@ -56,10 +56,49 @@ for (const width of [390, 1100]) {
             };
             await list.getByText('legacy note 111', { exact: true }).waitFor();
             assert.equal(await list.locator('[data-message-id]').count(), 30);
+            const dock = page.locator('.tc-jump-dock');
+            const scrollY = () => page.evaluate(() => data._adviceCurrentScrollY(data._adviceScrollContainer()));
+            await dock.waitFor();
+            // Start the step test inside the current window, independent of the
+            // first-paint scroll policy or the fixed composer/dock clearance.
+            await page.evaluate(() => {
+                const viewport = data._adviceScrollContainer();
+                data._adviceSetScrollY(viewport, data._adviceMaxScrollY(viewport) * 0.6, false);
+            });
+            await page.waitForFunction(() => data._adviceCurrentScrollY(data._adviceScrollContainer()) > 100);
+            const inside = await scrollY();
+            await dock.getByRole('button', { name: '上一段对话' }).click();
+            await page.waitForFunction(previous => data._adviceCurrentScrollY(data._adviceScrollContainer()) < previous - 8, inside);
+            await dock.getByRole('button', { name: '回到顶部' }).click();
+            await list.getByText('older needle sapphire', { exact: true }).waitFor();
+            const oldest = await scrollY();
+            await dock.getByRole('button', { name: '下一段对话' }).click();
+            await page.waitForFunction(previous => data._adviceCurrentScrollY(data._adviceScrollContainer()) > previous + 8, oldest);
+            await dock.getByRole('button', { name: '回到最新' }).click();
+            await list.getByText('legacy note 111', { exact: true }).waitFor();
+            await page.waitForFunction(() => {
+                const content = document.querySelector('[data-message-id="legacy-111"] .advice-bubble-content');
+                const viewport = data._adviceScrollContainer();
+                if (!content || !viewport) return false;
+                const rect = content.getBoundingClientRect();
+                const bar = document.querySelector('.tc-bar')?.getBoundingClientRect();
+                const composer = document.querySelector('.advice-composer-stack')?.getBoundingClientRect();
+                const top = Math.max(viewport === document.scrollingElement ? 0 : viewport.getBoundingClientRect().top, bar?.bottom ?? 0);
+                const bottom = Math.min(innerHeight, composer?.top ?? innerHeight);
+                return rect.bottom > top && rect.top < bottom;
+            });
             const older = page.getByRole('button', { name: '加载更早消息', exact: true });
             await older.click();
             await list.getByText('legacy note 52', { exact: true }).waitFor();
             assert.equal(await list.locator('[data-message-id]').count(), 60);
+            const gaps = await list.evaluate(root => {
+                const chunks = [...root.querySelectorAll('[data-coach-paged-chunk]')];
+                const bubble = row => row.querySelector('.advice-bubble');
+                const gap = (first, second) => bubble(second).getBoundingClientRect().top - bubble(first).getBoundingClientRect().bottom;
+                return { inChunk: gap(chunks[0].children[0], chunks[0].children[1]),
+                    across: gap(chunks[0].lastElementChild, chunks[1].firstElementChild) };
+            });
+            assert.ok(gaps.inChunk >= 11 && gaps.across >= 11, JSON.stringify(gaps));
 
             const prompt = page.locator('#advicePrompt');
             await prompt.fill('legacy unsent draft');
@@ -110,6 +149,10 @@ for (const width of [390, 1100]) {
             assert.ok(audit.calls.length);
             assert.ok(!JSON.stringify(audit.calls).includes('legacy note'));
             assert.deepEqual(audit.rows, [newSession, newSession]);
+            const turnOrder = await list.locator('.tc-message-row .advice-bubble').evaluateAll(bubbles =>
+                bubbles.map(bubble => bubble.classList.contains('user') ? 'user' : 'assistant'));
+            assert.deepEqual(turnOrder, ['user', 'assistant'], 'prompt is above its same-timestamp answer');
+            assert.equal(await list.locator('.advice-version-switcher').count(), 0, 'ordinary answer has one version');
             assert.equal(await list.getByText('legacy note 111', { exact: true }).count(), 0);
             await prompt.fill('failure fixture');
             await page.getByRole('button', { name: '发送问题', exact: true }).click();

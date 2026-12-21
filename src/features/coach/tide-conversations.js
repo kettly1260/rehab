@@ -67,9 +67,8 @@ export function createTideConversations(root, data, host) {
         row.dataset.messageId = String(msg.id);
         if (msg.pending || data._activeAdvicePendingId === msg.id) row.classList.add('is-streaming');
         const idx = data.findAdviceMessageIndexById?.(msg.id);
-        const related = msg.role === 'assistant' && data.getAdviceVersionGroup?.(msg.replyToId || msg.id);
         const view = { ...msg, idx: Number.isInteger(idx) ? idx : -1, showDateMeta: true,
-            versionGroup: related?.length > 1 ? related : msg.versionGroup };
+            versionGroup: msg.role === 'assistant' && msg.versionGroup?.length > 1 ? msg.versionGroup : null };
         row.innerHTML = data.renderAdviceMessage(view, false, '');
         const versions = [
             ['上一个版本', 'cycleAdviceVersion', -1], ['下一个版本', 'cycleAdviceVersion', 1],
@@ -204,19 +203,23 @@ export function createTideConversations(root, data, host) {
         target.setAttribute('tabindex', '-1');
         target.focus({ preventScroll: true });
     }
-    async function refresh(target = data._adviceMessageList?.(), { force = false, aroundId = '' } = {}) {
-        if (!mount(target)) return;
+    async function refresh(target = data._adviceMessageList?.(), { force = false, aroundId = '', edge = /** @type {'latest'|'oldest'} */ ('latest') } = {}) {
+        if (!mount(target)) return false;
         const requested = aroundId !== '' ? aroundId : (!lastPage && historySelection ? positionId : '');
         const epoch = seq, selected = active;
         const refreshId = ++refreshSerial;
         try {
-            const result = await repo.getPage(selected, { limit: PAGE, ...(requested !== '' ? { aroundId: requested } : {}) });
-            if (!valid(epoch) || refreshId !== refreshSerial || active !== selected || list !== target || !renderer) return;
+            const result = await repo.getPage(selected, { limit: PAGE, edge, ...(requested !== '' ? { aroundId: requested } : {}) });
+            if (!valid(epoch) || refreshId !== refreshSerial || active !== selected || list !== target || !renderer) return false;
             const rows = result.records || [];
             if (force || requested !== '' || !lastPage || !mounted.size) {
-                if (requested !== '' && result.targetFound === false) return;
+                if (requested !== '' && result.targetFound === false) return false;
                 resetTo(result, requested);
-                return;
+                if (edge === 'oldest') {
+                    historySelection = result.hasNewer;
+                    positionId = result.oldestId ?? '';
+                }
+                return true;
             }
             const added = [];
             for (const row of rows) {
@@ -257,35 +260,36 @@ export function createTideConversations(root, data, host) {
     }
     async function page(direction) {
         const older = direction === 'older';
-        if (paging || !lastPage) return;
+        if (paging || !lastPage) return false;
         const known = renderer?.getState();
         if (older ? known?.hasOlder : known?.hasNewer) {
-            if (older) renderer.loadOlder(); else renderer.loadNewer();
+            const shifted = older ? renderer.loadOlder() : renderer.loadNewer();
             setPagingState();
-            return;
+            return Boolean(shifted);
         }
-        if (older ? !lastPage.hasOlder : !lastPage.hasNewer) return;
+        if (older ? !lastPage.hasOlder : !lastPage.hasNewer) return false;
         const epoch = seq, selected = active, target = list;
         paging = true; setPagingState();
         try {
             const result = await repo.getPage(selected, { limit: PAGE, ...(older ? { beforeId: lastPage.oldestId } : { afterId: lastPage.newestId }) });
-            if (!valid(epoch) || selected !== active || target !== list) return;
+            if (!valid(epoch) || selected !== active || target !== list) return false;
             const rows = (result.records || []).filter(r => !mounted.has(String(r.id)));
             if (older) {
                 if (rows.length) renderer.prepend(rows);
-                lastPage.oldestId = result.oldestId || lastPage.oldestId;
+                lastPage.oldestId = result.oldestId ?? lastPage.oldestId;
                 lastPage.hasOlder = result.hasOlder && rows.length > 0;
             } else {
                 if (rows.length) renderer.append(rows, { follow: false });
-                lastPage.newestId = result.newestId || lastPage.newestId;
+                lastPage.newestId = result.newestId ?? lastPage.newestId;
                 lastPage.hasNewer = result.hasNewer && rows.length > 0;
                 historySelection = lastPage.hasNewer;
                 if (!historySelection) positionId = '';
             }
             for (const row of rows) mounted.set(String(row.id), stamp(row));
-
+            return rows.length > 0;
         } catch {
             if (valid(epoch)) host.toast?.show?.('本地历史暂时无法读取，请重试。', 'info');
+            return false;
         } finally { if (valid(epoch)) { paging = false; setPagingState(); } }
     }
     async function updateSessions() {
@@ -323,11 +327,44 @@ export function createTideConversations(root, data, host) {
         void updateSessions();
         return true;
     }
-    async function toLatest() { return switchTo(active); }
+    async function navigateEdge(edge) {
+        if (disposed || !list?.isConnected) return false;
+        const epoch = ++seq;
+        paging = false;
+        positionId = '';
+        historySelection = edge === 'oldest';
+        const ok = await refresh(list, { force: true, edge });
+        if (!ok || !valid(epoch) || !scroller) return false;
+        const align = () => {
+            if (!valid(epoch) || !scroller) return;
+            // The provisional scroll host can change once the page is mounted.
+            const viewport = data._adviceScrollContainer?.() || scroller;
+            if (edge === 'latest') {
+                const max = data._adviceMaxScrollY?.(viewport) ?? Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+                if (data._adviceSetScrollY) data._adviceSetScrollY(viewport, max, false);
+                else viewport.scrollTop = max;
+                return;
+            }
+            const first = renderer?.getState().firstId;
+            const node = first == null ? null : renderer?.getMountedNode?.(first);
+            if (!node) return;
+            const viewportTop = viewport === doc.scrollingElement ? 0 : viewport.getBoundingClientRect().top + viewport.clientTop;
+            const top = Math.max(viewportTop, root.querySelector('.tc-bar')?.getBoundingClientRect().bottom ?? viewportTop) + 8;
+            const current = data._adviceCurrentScrollY?.(viewport) ?? viewport.scrollTop;
+            const position = current + node.getBoundingClientRect().top - top;
+            if (data._adviceSetScrollY) data._adviceSetScrollY(viewport, position, false);
+            else viewport.scrollTop = Math.max(0, position);
+        };
+        align();
+        host.requestAnimationFrame(align);
+        return true;
+    }
+    function toLatest() { return navigateEdge('latest'); }
+    function toOldest() { return navigateEdge('oldest'); }
     function dispose() { disposed = true; seq += 1; reset(); }
     return {
         repo, currentSessionId, sessionLabel, focusTarget: () => focusTarget, onSessions(cb) { onSessions = cb; notify(); },
-        refresh, updateSessions, switchTo, newSession: () => switchTo(newCoachSessionId()), toLatest, dispose,
+        refresh, updateSessions, switchTo, newSession: () => switchTo(newCoachSessionId()), toLatest, toOldest, page, dispose,
         get sessionRows() { return sessions; },
         rowsForContext() { return working().filter(r => getCoachSessionId(r) === active); }
     };

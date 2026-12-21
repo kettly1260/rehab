@@ -294,6 +294,14 @@ export function normalizeReasoningOverride(raw) {
     return { paramStyle, levels, ...(Object.keys(wireMap).length ? { wireMap } : {}) };
 }
 
+export function formatConnectionReasoningInput(raw) {
+    const override = normalizeReasoningOverride(raw);
+    return override ? override.levels.map(level => {
+        const name = fromRouteDepthToken(level);
+        return Object.hasOwn(override.wireMap || {}, level) ? name + '=' + override.wireMap[level] : name;
+    }).join(', ') : '';
+}
+
 export function parseConnectionReasoningInput(value, style = 'auto') {
     const tokens = String(value || '').trim().split(/[\s,;，；]+/).filter(Boolean);
     if (tokens.length > 20) return { error: '最多录入 20 个档位。' };
@@ -303,7 +311,8 @@ export function parseConnectionReasoningInput(value, style = 'auto') {
     for (const item of tokens) {
         const [name, wire, extra] = item.split('=');
         const key = toRouteDepthToken(name, '');
-        if (!key || key === 'auto' || key === 'off' || levels.includes(key) || extra !== undefined
+        if (!key || key === 'auto' || (key === 'off' && !['thinking-type', 'enable-thinking'].includes(style))
+            || levels.includes(key) || extra !== undefined
             || (wire !== undefined && !/^(?:[A-Za-z][A-Za-z0-9._-]{0,35}|[0-9]{1,6})$/.test(wire))) {
             return { error: '档位无效或重复；请输入档位或「档位=请求值」。' };
         }
@@ -576,14 +585,12 @@ export function resolveModelReasoningProfile(context = {}) {
             ? context.acpThoughtLevels
             : caps.reasoningLevels?.length ? caps.reasoningLevels : caps.reasoningModes
     );
+    const referenceProfile = !metadataLevels.length && (!caps.reasoningParam || declared)
+        ? catalogEffortProfile(context.reasoningReference, protocol, declared) : null;
     const style = override?.paramStyle && override.paramStyle !== 'auto'
         ? styleForProtocol(override.paramStyle, protocol)
-        : (declared || official?.style);
-
-    const referenceProfile = !override && !metadataLevels.length
-        ? catalogEffortProfile(context.reasoningReference, protocol, declared) : null;
+        : (declared || official?.style || referenceProfile?.paramStyle);
     if (!style) {
-        if (!caps.reasoningParam && referenceProfile) return referenceProfile;
         return makeProfile(null, 'unknown', '没有可用的网关或模型目录档位；如有网关文档，可在供应商模型详情手动映射。', 'none');
     }
 
@@ -717,6 +724,7 @@ const api = {
     extractUpstreamReasoningMeta,
     parseCustomLevelsInput,
     formatCustomLevelsInput,
+    formatConnectionReasoningInput,
     normalizeReasoningOverride,
     overrideStorageKey,
     parseConnectionReasoningInput,

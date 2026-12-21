@@ -192,7 +192,7 @@
     const localEngine = Object.freeze({ localDdg: 'ddg', localDdgLite: 'ddg-lite', localBing: 'bing' });
     async function dshLocal(provider, _key, query, signal) {
         const engine = localEngine[provider.type];
-        if (!engine || root.location?.origin !== 'http://127.0.0.1:18773' || root.searchStore?.localBridgeReady !== true) {
+        if (!engine || root.searchStore?.isLocalBridgeOrigin?.() !== true || root.searchStore?.localBridgeReady !== true) {
             throw error('SEARCH_DISABLED');
         }
         const payload = await request('/__rehab/search', {

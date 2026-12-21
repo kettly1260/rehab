@@ -132,13 +132,16 @@ export function openCapabilityEditor({ root, profile, id, row, opener, sameEndpo
     const style = select({ auto: '跟随连接', ...styles[profile.provider], none: '不发送思考设置' });
     style.value = override?.paramStyle || 'auto';
     const levels = node('input'); levels.placeholder = '例如 low, high=max';
-    levels.value = override?.wireMap
-        ? override.levels.map(key => Object.hasOwn(override.wireMap, key) ? key + '=' + override.wireMap[key] : key).join(', ')
-        : reasoning?.formatCustomLevelsInput?.(override?.levels) || '';
+    levels.value = reasoning?.formatConnectionReasoningInput?.(override) || '';
     const info = node('div'); info.setAttribute('role', 'status');
     const actions = node('div', '', 'ai-capability-actions');
-    const busy = value => actions.querySelectorAll('button').forEach(b => { b.disabled = value; });
+    let pending = false;
+    const busy = value => {
+        pending = value;
+        actions.querySelectorAll('button').forEach(b => { b.disabled = value; });
+    };
     const guarded = fn => async () => {
+        if (pending) return;
         if (!current()) { info.textContent = '连接已变更，请重新打开。'; return; }
         busy(true);
         try { await fn(); }
@@ -178,16 +181,27 @@ export function openCapabilityEditor({ root, profile, id, row, opener, sameEndpo
         levels.value = control.levels.join(', ').toLowerCase();
         info.textContent = '已填入草稿；确认当前连接的档位和参数再保存。';
     })), button('测试读图', test('image')));
-    const effective = () => ai.resolveTaskConfig('advice.chat', { primary: { profileId: profile.id, modelId: id } });
-    const selectedConfig = effective();
-    const depths = reasoning?.resolveModelReasoningProfile?.({
-        ...selectedConfig, customOverride: selectedConfig.customReasoningOverride
-    })?.options?.filter(x => x.value !== 'auto') || [];
-    if (depths.length && profile.provider !== 'acp') {
-        const choice = select(Object.fromEntries(depths.map(x => [x.value, x.label])));
-        choice.setAttribute('aria-label', '要测试的已保存档位');
-        actions.append(choice, button('测试已保存档位', () => test('reasoning', choice.value)()));
-    }
+    const effective = () => {
+        const config = ai.resolveTaskConfig('advice.chat', { primary: { profileId: profile.id, modelId: id } });
+        return { ...config, reasoningReference: ai.getReasoningReference?.(profile.id, id, profile.provider, profile.baseUrl) || current()?.referenceModel };
+    };
+    const testSlot = node('span');
+    const paintReasoningTests = () => {
+        const configured = effective();
+        const depths = reasoning?.resolveModelReasoningProfile?.({
+            ...configured, customOverride: configured.customReasoningOverride
+        })?.options?.filter(x => x.value !== 'auto') || [];
+        testSlot.replaceChildren();
+        if (depths.length && profile.provider !== 'acp') {
+            const choice = select(Object.fromEntries(depths.map(x => [x.value, x.label])));
+            choice.setAttribute('aria-label', '要测试的已保存档位');
+            const run = button('测试已保存档位', () => test('reasoning', choice.value)());
+            run.disabled = pending;
+            testSlot.append(choice, run);
+        }
+    };
+    actions.append(testSlot);
+    paintReasoningTests();
     actions.append(button('保存能力设置', guarded(async () => {
         const requested = alias.value.trim();
         const [item] = await enrichModels([{ ...current(), referenceChoice: requested }], profile, Boolean(requested));
@@ -196,7 +210,7 @@ export function openCapabilityEditor({ root, profile, id, row, opener, sameEndpo
         const parsed = reasoning.parseConnectionReasoningInput(levels.value, style.value);
         if (parsed.error) throw new Error(parsed.error);
         if (parsed.override) {
-            const allowed = reasoning.resolveModelReasoningProfile({ ...effective(),
+            const allowed = reasoning.resolveModelReasoningProfile({ ...effective(), reasoningReference: item.referenceModel,
                 customOverride: parsed.override }).options.map(x => x.value);
             if (parsed.override.levels.some(x => !allowed.includes(x))) throw new Error('档位与当前协议不兼容，未保存。');
         }
@@ -241,4 +255,15 @@ export function openCapabilityEditor({ root, profile, id, row, opener, sameEndpo
         node('small', '目录参考不会自动发送思考参数。测试会发送一次合成请求，可能计费。'), actions, info);
     row.after(section);
     alias.focus();
+    if (!selectedReference && profile.provider !== 'acp') {
+        const originalAlias = alias.value;
+        void ai.loadReasoningReferences?.().then(ok => {
+            if (!ok || !current() || !section.isConnected || alias.value !== originalAlias || selectedReference) return;
+            const reference = effective().reasoningReference;
+            if (reference) {
+                renderSummary(current(), reference);
+                paintReasoningTests();
+            }
+        }).catch(() => {});
+    }
 }

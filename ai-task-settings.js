@@ -13,6 +13,7 @@
     const PARAM_STYLE_OPTIONS = [
         ['auto', '\u81ea\u52a8\u8bc6\u522b\u534f\u8bae'],
         ['effort', 'Effort \u679a\u4e3e (reasoning_effort / effort)'],
+        ['openai-responses', 'OpenAI Responses (reasoning.effort)'],
         ['openrouter-reasoning', 'OpenRouter reasoning \u5bf9\u8c61'],
         ['enable-thinking', '\u5f00\u5173\u578b (enable_thinking)'],
         ['thinking-type', '\u5f00\u5173\u578b (thinking.type)'],
@@ -490,7 +491,7 @@
         });
     }
 
-    function resolveTargetContext(route, models = []) {
+    function resolveTargetContext(route, models = [], draftOverride = undefined) {
         const allModels = (Array.isArray(models) && models.length)
             ? models
             : (Array.isArray(root.ai?.models) ? root.ai.models : []);
@@ -508,7 +509,8 @@
         const remoteAcp = provider === 'acp' && pid ? root.acpClient?.getCachedRemoteState?.(pid) : null;
         const acpState = remoteAcp?.currentModelId === mid ? remoteAcp : null;
         const pure = root.aiReasoningPure;
-        const customOverride = pure?.readModelReasoningOverride?.(safeStorage(), pid, mid) || null;
+        const customOverride = draftOverride === undefined
+            ? (pure?.readModelReasoningOverride?.(safeStorage(), pid, mid) || null) : draftOverride;
         const resolved = pure?.resolveModelReasoningProfile?.({
             provider,
             protocol: provider,
@@ -564,6 +566,7 @@
         const activeRoute = route && typeof route === 'object' ? route : {};
         const current = normalizeReasoningDepth(activeRoute.reasoningDepth);
         let slot = null;
+        let edited = false;
         const renderSlot = () => {
             if (!slot) return;
             const ctx = resolveTargetContext(activeRoute, models);
@@ -604,7 +607,7 @@
             const pure = root.aiReasoningPure;
             if (pure && ctx.modelId) {
                 const customBox = el('details', 'ai-reasoning-custom-box');
-                if (ctx.customOverride) customBox.open = true;
+                if (ctx.customOverride || profile.source === 'unknown') customBox.open = true;
                 const summary = el('summary', 'ai-reasoning-custom-summary');
                 summary.append(icon('tune'), el('span', '', '\u81ea\u5b9a\u4e49\u6b64\u6a21\u578b\u601d\u8003\u534f\u8bae\u4e0e\u6863\u4f4d'), icon('expand_more'));
                 const form = el('div', 'ai-reasoning-custom-form');
@@ -624,30 +627,48 @@
                 levelsField.append(el('span', '', '\u53ef\u7528\u6863\u4f4d\uff08\u9017\u53f7\u5206\u9694\uff0c\u5982 minimal, low, medium, high, xhigh \u6216 4096, 16384\uff09'));
                 const levelsInput = el('input', 'ai-reasoning-custom-input');
                 levelsInput.type = 'text';
-                levelsInput.placeholder = 'minimal, low, medium, high, xhigh';
-                levelsInput.value = pure.formatCustomLevelsInput?.(ctx.customOverride?.levels || []) || '';
+                levelsInput.placeholder = 'low, high=max';
+                levelsInput.value = pure.formatConnectionReasoningInput?.(ctx.customOverride) || '';
                 levelsField.append(levelsInput);
+                const status = el('small', 'ai-reasoning-custom-status');
+                status.setAttribute('role', 'status');
+                form.addEventListener('input', () => { edited = true; status.textContent = ''; });
 
                 const actions = el('div', 'ai-reasoning-custom-actions');
+                const writeOverride = value => {
+                    const storage = safeStorage();
+                    if (!storage) return false;
+                    pure.writeModelReasoningOverride(storage, ctx.profileId, ctx.modelId, value);
+                    return JSON.stringify(pure.readModelReasoningOverride(storage, ctx.profileId, ctx.modelId)) === JSON.stringify(value);
+                };
                 const resetBtn = el('button', 'md-btn md-btn-text', '\u6062\u590d\u9ed8\u8ba4');
                 resetBtn.type = 'button';
                 resetBtn.addEventListener('click', () => {
-                    pure.writeModelReasoningOverride?.(safeStorage(), ctx.profileId, ctx.modelId, null);
+                    if (!writeOverride(null)) { status.textContent = '未能恢复默认，请检查本地存储。'; return; }
+                    edited = false;
                     renderSlot();
                     render();
                 });
                 const saveBtn = el('button', 'md-btn md-btn-tonal', '\u4fdd\u5b58\u8986\u76d6');
                 saveBtn.type = 'button';
                 saveBtn.addEventListener('click', () => {
-                    pure.writeModelReasoningOverride?.(safeStorage(), ctx.profileId, ctx.modelId, {
-                        paramStyle: styleSelect.value,
-                        levels: levelsInput.value
-                    });
+                    const parsed = pure.parseConnectionReasoningInput(levelsInput.value, styleSelect.value);
+                    if (parsed.error) { status.textContent = parsed.error; return; }
+                    const allowed = resolveTargetContext(activeRoute, models, parsed.override).profile.options.map(level => level.value);
+                    if (parsed.override?.levels.some(level => !allowed.includes(level))) {
+                        status.textContent = '档位与当前连接协议不兼容，请检查参数后再保存。';
+                        return;
+                    }
+                    if (!writeOverride(parsed.override)) {
+                        status.textContent = '未能保存，请检查当前连接和本地存储。';
+                        return;
+                    }
+                    edited = false;
                     renderSlot();
                     render();
                 });
                 actions.append(resetBtn, saveBtn);
-                form.append(styleField, levelsField, actions);
+                form.append(styleField, levelsField, actions, status);
                 customBox.append(summary, form);
                 nodes.push(customBox);
             }
@@ -660,7 +681,12 @@
             renderSlot();
             const scope = new AbortController();
             const { signal } = scope;
-            root.addEventListener?.('acp:remote-state', renderSlot, { signal });
+            const refresh = () => { if (!signal.aborted && !edited) renderSlot(); };
+            root.addEventListener?.('acp:remote-state', refresh, { signal });
+            const initial = resolveTargetContext(activeRoute, models);
+            if (initial.profile.source === 'unknown' && initial.provider !== 'acp') {
+                void root.ai?.loadReasoningReferences?.().then(ok => { if (ok) refresh(); }).catch(() => {});
+            }
             modal.addEventListener('keydown', event => {
                 if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
                 event.preventDefault();

@@ -5,7 +5,51 @@ const actions = [
     ['jumpAdviceToLatest', 'vertical_align_bottom', '回到最新']
 ];
 
-/** A Tide jump rail; all scrolling and paused-stream handling stay with Advice. */
+/** Navigate the mounted conversation, asking its repository for the adjacent page at a boundary. */
+export async function runTideConversationJump(root, data, method) {
+    const sessions = data?._coachSessions;
+    if (!sessions || !root.querySelector('.tc-session-timeline')) return data?.[method]?.();
+    if (method === 'scrollAdviceToTop') return sessions.toOldest?.();
+    if (method === 'jumpAdviceToLatest') return sessions.toLatest?.();
+
+    const backwards = method === 'scrollAdviceToPrevBubble';
+    const direction = backwards ? 'older' : 'newer';
+    const sessionId = sessions.currentSessionId();
+    const current = () => root.classList.contains('active') &&
+        data._coachSessions === sessions && sessionId === sessions.currentSessionId();
+    const step = () => {
+        const scroll = data._adviceScrollContainer?.();
+        const list = root.querySelector('.tc-session-timeline');
+        if (!scroll || !list) return false;
+        const doc = root.ownerDocument;
+        const isDocument = scroll === doc.scrollingElement;
+        const viewportTop = isDocument ? 0 : scroll.getBoundingClientRect().top + scroll.clientTop;
+        const stickyBottom = root.querySelector('.tc-bar')?.getBoundingClientRect().bottom ?? viewportTop;
+        const top = Math.max(viewportTop, stickyBottom) + 8;
+        const y = data._adviceCurrentScrollY?.(scroll) ?? scroll.scrollTop;
+        const max = data._adviceMaxScrollY?.(scroll) ?? scroll.scrollHeight - scroll.clientHeight;
+        const user = list.querySelectorAll('.tc-message-row .advice-bubble.user');
+        const bubbles = Array.from(user.length ? user : list.querySelectorAll('.tc-message-row .advice-bubble'));
+        if (backwards) bubbles.reverse();
+        for (const bubble of bubbles) {
+            const rect = bubble.getBoundingClientRect();
+            if (!rect.height) continue;
+            const offset = rect.top - top;
+            if (backwards ? offset >= -8 : offset <= 8) continue;
+            const target = Math.max(0, Math.min(max, y + offset));
+            if (Math.abs(target - y) <= 2) continue;
+            data._adviceSetScrollY?.(scroll, target, false);
+            return true;
+        }
+        return false;
+    };
+    if (step()) return true;
+    const edge = backwards ? '.tc-page-older:not([hidden])' : '.tc-page-newer:not([hidden])';
+    if (root.querySelector(edge) && await sessions.page?.(direction) && current()) return step();
+    return false;
+}
+
+/** A Tide jump rail with native paged navigation and a legacy fallback. */
 export function createTideJumps(root, data, scope, host, focusFallback) {
     const doc = root.ownerDocument;
     const rail = doc.createElement('div');
@@ -15,6 +59,7 @@ export function createTideJumps(root, data, scope, host, focusFallback) {
     dock.setAttribute('role', 'group');
     dock.setAttribute('aria-label', '对话快速跳转');
     dock.hidden = true;
+    let navigating = false;
     for (const [method, glyph, label] of actions) {
         const button = doc.createElement('button'), symbol = doc.createElement('span');
         button.type = 'button';
@@ -25,7 +70,12 @@ export function createTideJumps(root, data, scope, host, focusFallback) {
         symbol.setAttribute('aria-hidden', 'true');
         button.append(symbol);
         dock.append(button);
-        scope.listen(button, 'click', () => data?.[method]?.());
+        scope.listen(button, 'click', () => {
+            if (navigating) return;
+            navigating = true;
+            void runTideConversationJump(root, data, method).catch(() => {})
+                .finally(() => { navigating = false; refresh(); });
+        });
     }
     let frame = 0;
     const refresh = () => {
@@ -33,10 +83,12 @@ export function createTideJumps(root, data, scope, host, focusFallback) {
         frame = host.requestAnimationFrame(() => {
             frame = 0;
             const scroll = data?._adviceScrollContainer?.();
+            const paged = root.querySelector('.tc-session-timeline');
+            const hasPage = root.querySelector('.tc-page-older:not([hidden]), .tc-page-newer:not([hidden])');
             const show = Boolean(rail.isConnected && scroll && root.classList.contains('active') && !data.adviceSearchQuery
-                && scroll.scrollHeight - scroll.clientHeight > 120
-                && (scroll.scrollTop > 90 || data._adviceUserScrollPaused)
-                && root.querySelectorAll('.advice-bubble').length > 1);
+                && (paged ? hasPage || (scroll.scrollHeight - scroll.clientHeight > 4 &&
+                    paged.querySelector('.advice-bubble')) : scroll.scrollHeight - scroll.clientHeight > 120 &&
+                    (scroll.scrollTop > 90 || data._adviceUserScrollPaused) && root.querySelectorAll('.advice-bubble').length > 1));
             if (dock.hidden === !show) return;
             if (!show && dock.contains(doc.activeElement)) focusFallback();
             dock.hidden = !show;
@@ -44,7 +96,9 @@ export function createTideJumps(root, data, scope, host, focusFallback) {
     };
     scope.listen(host, 'scroll', refresh, { capture: true, passive: true });
     scope.listen(host, 'resize', refresh);
-    scope.add(() => { if (frame) host.cancelAnimationFrame(frame); });
+    const observer = typeof host.MutationObserver === 'function' ? new host.MutationObserver(refresh) : null;
+    observer?.observe(root, { childList: true, subtree: true });
+    scope.add(() => { observer?.disconnect(); if (frame) host.cancelAnimationFrame(frame); });
     return { refresh, mount(composer, latest) {
         if (latest) latest.textContent = '↓ 有新内容 · 回到最新';
         rail.replaceChildren(...(latest ? [latest, dock] : [dock]));

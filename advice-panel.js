@@ -2281,7 +2281,7 @@ const advicePanel = {
             this.registerAdviceAttachmentPayload?.(activeAttachmentPayloadId, attachments);
         }
         let preserveAttachmentPayload = false;
-        const replyToId = options?.replyToId || '';
+        let replyToId = options?.replyToId || '';
         const baseVersionIdx = Number(options?.versionIdx || 0);
         this._adviceSending = true;
         this._adviceCancelledByUser = false;
@@ -2318,6 +2318,7 @@ const advicePanel = {
             userMessageId = userMessage.id;
             this.db.health.aiAdviceChat.push(userMessage);
         }
+        replyToId = replyToId || userMessageId || options?.insertAfterId || '';
         const pendingRecord = {
             id: pendingId,
             ...(coachSessionId ? { coachSessionId } : {}),
