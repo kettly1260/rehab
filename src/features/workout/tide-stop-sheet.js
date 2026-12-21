@@ -1,13 +1,15 @@
 import { createTrainingSheet, nodes, control } from './tide-training-sheet.js';
 
-export async function openWorkoutStop(view, trigger, runId) {
+export async function openWorkoutStop(view, trigger, runId, { tray = false, cardio = false } = {}) {
     const { host, root } = view;
     const workout = host.workout;
     const doc = root.ownerDocument;
     const nav = host.navStack;
     const id = 'tide-workout-info';
-    const current = () => root.classList.contains('active') && view.active && !view.minimized &&
-        workout?.isPlaying && runId === (host.trainingRuntime?.getSession?.()?.runId || workout._legacyRunId);
+    const current = () => (tray ? !view.bar.hidden : root.classList.contains('active') && view.active && !view.minimized) &&
+        (!host.workoutTabLock || host.workoutTabLock.hasOwnership?.()) &&
+        (cardio ? host.cardio?.isRunning && runId === host.cardio.runId
+            : workout?.isPlaying && runId === (host.trainingRuntime?.getSession?.()?.runId || workout._legacyRunId));
     const canOpen = () => current() && !doc.querySelector('dialog[open]') && nav?.top?.()?.type !== 'modal';
     if (!canOpen()) return;
     await host.loadAppCss('65-tide-training-sheet');
@@ -37,7 +39,8 @@ export async function openWorkoutStop(view, trigger, runId) {
         if (!open || !current()) { close(); return; }
         // Settlement can open plan feedback immediately, so do not race a pending history rewind.
         dismiss();
-        workout.stop(null, { confirmedRunId: runId });
+        if (cardio) host.cardio.stop();
+        else workout.stop(null, { confirmedRunId: runId });
     });
     sheet.show({
         title: '结束本次训练？',
@@ -47,7 +50,7 @@ export async function openWorkoutStop(view, trigger, runId) {
         }
     });
     nav?.open?.('modal', id, remove);
-    view.infoOnHub = false;
+    view.infoOnHub = tray;
     view.closeInfo = close;
     view.dismissInfo = dismiss;
 }

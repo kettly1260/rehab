@@ -456,7 +456,7 @@ function handleClick(event, view, workout, paint) {
     case 'min':
         view.minimized = true;
         paint();
-        view.bar.focus({ preventScroll: true });
+        view.bar.querySelector('[data-tray="return"]')?.focus({ preventScroll: true });
         break;
     case 'queue':
         showLiveInfo(view, button, 'queue', {
@@ -517,6 +517,14 @@ export const workoutFeature = Object.freeze({
                 paint();
                 root.querySelector('#playBtn')?.focus?.({ preventScroll: true });
             } else nav(host, 'workout');
+        };
+        view.onBarStop = trigger => {
+            const w = host.workout;
+            const cardio = Boolean(host.cardio?.isRunning);
+            const runId = cardio ? host.cardio?.runId : host.trainingRuntime?.getSession?.()?.runId || w?._legacyRunId;
+            if (!runId) return;
+            import('./tide-stop-sheet.js').then(m => m.openWorkoutStop(view, trigger, runId, { tray: true, cardio }))
+                .catch(error => host.errorBus?.report?.('workout.tide.tray-stop', error));
         };
         root.classList.add('v7-page-shell', 'v7-page-mounted');
         root.dataset.v7Feature = 'workout';
@@ -618,7 +626,7 @@ export const workoutFeature = Object.freeze({
             view.dismissInfo?.();
             view.dialWanted = false;
             view.dialStop?.();
-            view.bar.hidden = !view.active;
+            view.syncBar(true);
             host.workoutReadiness?.unmount?.();
             services?.workout?.unbindHotkeys?.();
             root.classList.remove('v7-page-mounted');

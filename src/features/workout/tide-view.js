@@ -164,11 +164,16 @@ export function mountTideWorkout(root, host) {
     root.classList.add('tide-workout');
     root.replaceChildren(ambient, hub, live);
 
-    const bar = root.ownerDocument.createElement('button');
-    bar.type = 'button';
+    const bar = root.ownerDocument.createElement('aside');
     bar.className = 'tw-minibar';
     bar.hidden = true;
-    bar.textContent = '训练进行中 · 回到执行';
+    bar.setAttribute('aria-label', '正在进行的训练');
+    bar.innerHTML = `<button type="button" data-tray="return" aria-label="回到训练"><strong>训练进行中</strong><small></small></button>
+        <div class="tw-minibar-actions">
+            <button type="button" data-tray="pause">暂停</button>
+            <button type="button" data-tray="pip" aria-pressed="false">小窗</button>
+            <button type="button" data-tray="stop">结束</button>
+        </div>`;
     root.ownerDocument.body.append(bar);
     const view = { root, host, old, ambient, hub, live, bar, heroActions, liveControls, mode: 'all', library: 'all',
         plans: [], choices: [], active: false, minimized: false, historyStamp: null, catalogStamp: null,
@@ -176,7 +181,46 @@ export function mountTideWorkout(root, host) {
         text: (key, value) => write(select(`[data-tw-text="${key}"]`), value),
         slot: (key) => select(`[data-tw-slot="${key}"]`),
         onReturn: () => {} };
-    bar.onclick = () => view.onReturn();
+    const returnButton = bar.querySelector('[data-tray="return"]');
+    const pauseButton = bar.querySelector('[data-tray="pause"]');
+    const pipButton = bar.querySelector('[data-tray="pip"]');
+    const stopButton = bar.querySelector('[data-tray="stop"]');
+    const time = old.timer.querySelector('#sessionTime');
+    view.syncBar = (away = false) => {
+        const workout = host.workout;
+        const cardio = host.cardio;
+        const running = Boolean(workout?.isPlaying || cardio?.isRunning);
+        const owned = !host.workoutTabLock || host.workoutTabLock.hasOwnership?.();
+        bar.hidden = !running || !owned || (!away && root.classList.contains('active') && !view.minimized);
+        if (bar.hidden) return;
+        const paused = cardio?.isRunning ? cardio.isPaused : workout.isPaused;
+        write(returnButton.querySelector('strong'), paused ? '训练已暂停' : '训练进行中');
+        write(returnButton.querySelector('small'), time?.textContent?.trim() || '00:00');
+        write(pauseButton, paused ? '继续' : '暂停');
+        pipButton.setAttribute('aria-pressed', String(Boolean(workout?.isPipActive?.())));
+    };
+    returnButton.onclick = () => view.onReturn();
+    pauseButton.onclick = () => {
+        if (bar.hidden || !host.workout?.isPlaying) return;
+        host.workout.setTrainingPaused?.(!(host.cardio?.isRunning ? host.cardio.isPaused : host.workout.isPaused));
+        view.syncBar();
+    };
+    pipButton.onclick = () => {
+        if (bar.hidden || !host.workout?.isPlaying) return;
+        Promise.resolve(host.workout.togglePip?.()).then(() => view.syncBar(),
+            e => host.errorBus?.report?.('workout.tide.tray-pip', e));
+    };
+    stopButton.onclick = () => { if (!bar.hidden) view.onBarStop?.(stopButton); };
+    // The tray outlives the Workout route, so workout state and elapsed time
+    // must not rely on that route's disposed listeners.
+    host.addEventListener('workout:state', () => view.syncBar());
+    if (host.MutationObserver) {
+        const observer = new host.MutationObserver(() => view.syncBar());
+        observer.observe(root.ownerDocument.body, { attributes: true, attributeFilter: ['class'] });
+        observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+        if (time) observer.observe(time, { childList: true, characterData: true, subtree: true });
+        observer.observe(old.pip, { attributes: true, attributeFilter: ['class','aria-pressed'] });
+    }
     views.set(root, view);
     return view;
 }
@@ -353,7 +397,7 @@ export function renderLive(view, state, stepLabel) {
     view.ambient.hidden = visible;
     view.hub.hidden = visible;
     view.live.hidden = !visible;
-    view.bar.hidden = !playing || (visible && root.classList.contains('active'));
+    view.syncBar();
     const focus = root.ownerDocument.activeElement;
     const moved = place(visible ? liveControls : heroActions, old.play,
         visible ? old.skip : heroActions.firstChild);

@@ -244,13 +244,35 @@ for (const [width, height] of dims) {
             assert.equal(await page.locator('.tide-chrome').count(), 1, 'Today receives the same header after leaving Workout');
             await page.waitForFunction(() => window.rehabV7.lifecycle.activeId === 'today');
             assert.equal(await page.evaluate(() => window.workout.isPaused && !window.workout._kbdBound), true);
-            await page.locator('.tw-minibar').tap();
+            const tray = page.getByRole('complementary', { name: '正在进行的训练' });
+            assert.ok(await tray.getByRole('button', { name: '继续', exact: true }).isVisible());
+            assert.ok(await tray.getByRole('button', { name: '小窗', exact: true }).isVisible());
+            await page.evaluate(() => {
+                window.__trayPipCalls = 0;
+                window.__originalTrayPip = window.workout.togglePip;
+                window.workout.togglePip = () => { window.__trayPipCalls++; };
+            });
+            await tray.getByRole('button', { name: '小窗', exact: true }).tap();
+            assert.equal(await page.evaluate(() => {
+                window.workout.togglePip = window.__originalTrayPip;
+                return window.__trayPipCalls;
+            }), 1);
+            await tray.getByRole('button', { name: '结束', exact: true }).tap();
+            const stop = page.getByRole('dialog', { name: '结束本次训练？', exact: true });
+            await stop.getByRole('button', { name: '继续训练', exact: true }).tap();
+            await stop.waitFor({ state: 'hidden' });
+            await tray.getByRole('button', { name: '继续', exact: true }).tap();
+            await page.waitForFunction(() => !window.workout.isPaused);
+            await tray.getByRole('button', { name: '暂停', exact: true }).tap();
+            await page.waitForFunction(() => window.workout.isPaused);
+            const trayClock = await page.locator('#workout #mainTime').textContent();
+            await tray.getByRole('button', { name: '回到训练', exact: true }).tap();
             await workout.locator('.tw-live:not([hidden])').waitFor({ state: 'visible' });
             assert.equal(await page.evaluate(() => window.trainingRuntime.getSession()?.runId), session.id);
             assert.equal(await page.evaluate(() => window.workout.isPaused), true);
             await page.waitForFunction(() => window.__clockObservers === 1);
-            assert.equal(await workout.locator('#mainTime').textContent(), pausedClock);
-            assert.equal(await workout.locator('.tw-arc circle').getAttribute('stroke-dashoffset'), pausedArc);
+            assert.equal(await workout.locator('#mainTime').textContent(), trayClock);
+            assert.equal(await workout.locator('.tw-arc circle').getAttribute('stroke-dashoffset'), String(100 - Math.round(Number(trayClock) / 7 * 100)));
             assert.equal(viewRequests(requests).length, 1);
             assert.equal(dialRequests(requests).length, 1);
             await workout.locator('#playBtn').tap();

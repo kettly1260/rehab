@@ -16755,19 +16755,41 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
   left: 50%;
   transform: translateX(-50%);
   bottom: calc(84px + env(safe-area-inset-bottom));
-  max-width: calc(100vw - 36px);
-  min-height: 45px;
-  padding: 0 14px;
+  display: flex;
+  gap: 4px 10px;
+  align-items: center;
+  justify-content: space-between;
+  width: min(410px, calc(100vw - 28px));
+  min-height: 56px;
+  padding: 5px 8px;
   border: 1px solid var(--tide-line, var(--md-sys-outline-variant));
-  border-radius: 99px;
+  border-radius: 22px;
   box-shadow: var(--md-sys-elevation-2);
   background: var(--tide-surface, var(--md-sys-surface));
-  color: var(--tide-accent, var(--md-sys-primary));
+  color: var(--tide-ink, var(--md-sys-on-surface));
   font: inherit;
   font-size: 14px;
   font-weight: 650;
 }
-.tw-minibar[hidden], body:not(.is-training) .tw-minibar { display: none; }
+.tw-minibar[hidden] { display: none; }
+.tw-minibar button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tide-inlay, var(--md-sys-surface-container));
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.tw-minibar button:focus-visible { outline: 2px solid var(--tide-accent, var(--md-sys-primary)); outline-offset: 2px; }
+.tw-minibar [data-tray="return"] { display: grid; justify-items: start; align-content: center; flex: 1; text-align: start; background: transparent; }
+.tw-minibar [data-tray="return"] strong { font-size: 13px; }
+.tw-minibar [data-tray="return"] small { color: var(--tide-dim, var(--md-sys-on-surface-variant)); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tw-minibar [data-tray="stop"] { color: var(--tide-stop, var(--md-sys-error)); }
+.tw-minibar [aria-pressed="true"] { color: var(--tide-cta-ink); background: var(--tide-accent); }
+.tw-minibar-actions { display: flex; gap: 5px; }
 
 .tide-workout .tw-days {
   display: flex;
