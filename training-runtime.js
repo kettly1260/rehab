@@ -412,7 +412,8 @@
     async function prepareSession(plannedActions = [], options = {}) {
         const compiler = getCompiler();
         const launch = options.planLaunch;
-        const intent = !launch && options.freeIntent;
+        const direct = !launch && options.workoutLaunch;
+        const intent = !launch && (options.freeIntent || direct);
         const strict = launch || intent;
         const replacement = launch?.replacement;
         if (replacement && !replacementStillCurrent(replacement)) return { error: '原训练已变化，请先返回核对。' };
@@ -423,7 +424,7 @@
         }
         if (!compiler) return null;
         const scoped = intent && await window.workoutEngine?.prepareFreeIntent?.(
-            () => resolveActiveDraft(plannedActions, options), options.stillCurrent);
+            direct ? direct.select : () => resolveActiveDraft(plannedActions, options), options.stillCurrent);
         if (intent && !scoped?.draft) return scoped;
         const draft = scoped?.draft || options.draft || resolveActiveDraft(plannedActions, options);
         if (!draft?.items?.length) return null;
@@ -439,6 +440,9 @@
             window.toast?.show?.(firstErr, 'error');
             return { error: firstErr, compiled };
         }
+        const firstId = launch?.startItemId || direct?.startItemId;
+        const firstIndex = firstId ? compiled.phases.findIndex(p => p.itemId === firstId && p.kind === 'work') : 0;
+        if (firstIndex < 0 || firstId && draft.blocks?.length) return { error: '该动作不能作为当前训练的起点。' };
         let lock = replacement ? { ok: true, lock: replacement.ticket } : await acquireTabLock(compiled.runId, { force: !intent && !!options.forceLock });
         if (!lock?.ok) {
             if (lock?.reason === 'atomic-lock-unsupported') {
@@ -467,8 +471,8 @@
             draftSnapshot: JSON.parse(JSON.stringify(draft)),
             compiledPlan: compiled,
             phases: compiled.phases,
-            cursor: 0,
-            phaseLeftSec: compiled.phases[0]?.durationSec ?? null,
+            cursor: firstIndex,
+            phaseLeftSec: compiled.phases[firstIndex]?.durationSec ?? null,
             paused: false,
             events: [],
             completedPhaseIds: new Set(),
@@ -486,14 +490,16 @@
             try {
                 const data = window.data;
                 const persisted = launch && data?._storageMode === 'idb' ? await window.storageIdb.get(data.DB_KEY) : null;
-                const scopedError = scoped && await scoped.verify();
+                const [scopedError, directError] = await Promise.all([
+                    scoped?.verify?.(), direct?.verify?.()
+                ]);
                 const ready = replacement ? replacementStillCurrent(replacement)
                     : ownsCandidate() && verifyOwnership({ allowSelfReclaim: false }) && !runtimeState.session
                         && !window.workout?.isPlaying && !window.cardio?.isRunning && !window.cardio?._isStarting;
                 if (!ready || !options.stillCurrent?.()) {
                     error = '训练状态已改变，请重新确认。';
                 } else {
-                    error = scoped ? scopedError : launch.validate(persisted);
+                    error = scoped ? scopedError || directError : launch.validate(persisted);
                     if (!error && replacement && !lockApi()?.transferOwnedRun?.(replacement.ticket, compiled.runId)) {
                         error = '原训练控制权已变化，请先返回核对。';
                     }
@@ -526,6 +532,12 @@
         if (!session) return;
         while (window.workoutEngine?.isRunActive?.(runToken) && runtimeState.session === session && hasOwnership() && session.cursor < session.phases.length) {
             const cur = session.phases[session.cursor];
+            // Returning to an earlier action must not replay or credit an already resolved phase.
+            if (session.completedPhaseIds?.has(cur.phaseId)) {
+                session.cursor += 1;
+                session.phaseLeftSec = session.phases[session.cursor]?.durationSec ?? null;
+                continue;
+            }
             session.cursorAdvancedByController = false;
             syncDomFromPhase(cur, session);
             if (!verifyOwnership({ allowSelfReclaim: true }) || runtimeState.session !== session) return;
@@ -669,6 +681,52 @@
         mountRuntimeControls();
         window.workoutState?.markActive?.();
         return true;
+    }
+
+    function queueJumpTarget(session, itemId) {
+        if (!session || !itemId) return -1;
+        if (session.draftSnapshot?.blocks?.some(b => b?.kind === 'circuit')) return -1;
+        if (session.phases[session.cursor]?.itemId === itemId) return -1;
+        return session.phases.findIndex(p => p.itemId === itemId && p.kind === 'work' && !session.completedPhaseIds?.has(p.phaseId));
+    }
+
+    async function jumpToQueueItem({ runId, itemId, stillCurrent } = {}) {
+        const session = runtimeState.session;
+        const workout = window.workout;
+        const engine = window.workoutEngine;
+        const draft = session?.draftSnapshot;
+        const cursor = session?.cursor;
+        const phase = session?.phases[cursor];
+        const nextIndex = queueJumpTarget(session, itemId);
+        const current = () => Boolean(session && session.runId === runId && runtimeState.session === session &&
+            session.draftSnapshot === draft && session.cursor === cursor && session.phases[cursor] === phase &&
+            queueJumpTarget(session, itemId) === nextIndex && workout?.isPlaying &&
+            lockApi()?.getState?.()?.lock?.runId === runId &&
+            hasOwnership() && verifyOwnership({ allowSelfReclaim: false }) && stillCurrent?.());
+        if (!current() || nextIndex < 0) return { ok: false, message: '当前动作不可跳转，或训练状态已变化。' };
+        try {
+            const data = window.data;
+            const revision = data.aiPrescriptionRevision();
+            if (!await engine.freeRxCurrent(data, draft, revision) || data.aiPrescriptionRevision() !== revision ||
+                !validateDraftForStart([], { draft }).ok) {
+                return { ok: false, message: '处方或剂量已变化，未跳转。' };
+            }
+        } catch {
+            return { ok: false, message: '无法核对当前处方，未跳转。' };
+        }
+        if (!current()) return { ok: false, message: '训练状态已变化，请重新打开队列。' };
+        const next = session.phases[nextIndex];
+        session.cursorAdvancedByController = true;
+        session.cursor = nextIndex;
+        session.phaseLeftSec = next.durationSec ?? null;
+        if (session._userConfirmResolve) {
+            const resume = session._userConfirmResolve;
+            session._userConfirmResolve = null;
+            resume();
+        } else {
+            workout.abortCurrentPhaseWait?.();
+        }
+        return { ok: true };
     }
 
     function findSafeBoundary(session, cur) {
@@ -879,6 +937,8 @@
         endRest,
         confirmUserPhase,
         skipCurrentPhase,
+        jumpToQueueItem,
+        canJumpToQueueItem: itemId => queueJumpTarget(runtimeState.session, itemId) >= 0,
         openEditRemaining,
         mountRuntimeControls,
         serializeSession,

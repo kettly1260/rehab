@@ -94,8 +94,38 @@ export function openWorkoutInfo({ view, button, type, content, allowed }) {
                 if (badge) row.setAttribute('aria-current', 'step');
                 const count = make('span', 'tw-info-num', String(index + 1));
                 count.setAttribute('aria-hidden', 'true');
-                row.append(count, make('strong', '', item.name));
-                if (badge) row.append(make('small', '', badge));
+                if (!badge && item.canJump && content.onJump) {
+                    const button = make('button', 'tw-info-option');
+                    button.type = 'button';
+                    button.dataset.twJump = item.itemId;
+                    button.append(count, make('strong', '', item.name));
+                    button.setAttribute('aria-label', '跳转至 ' + item.name);
+                    button.onclick = async () => {
+                        if (list.getAttribute('aria-busy') === 'true' || !open || !allowed()) return;
+                        list.setAttribute('aria-busy', 'true');
+                        try {
+                            const result = await content.onJump(item.itemId, () => open && allowed());
+                            if (!open) return;
+                            if (result?.ok) close();
+                            else {
+                                note.textContent = result?.message || '未跳转，请重新打开训练队列。';
+                                note.setAttribute('role', 'status');
+                            }
+                        } catch (error) {
+                            host.errorBus?.report?.('workout.tide.queue-jump', error);
+                            if (open) {
+                                note.textContent = '未跳转，请重新打开训练队列。';
+                                note.setAttribute('role', 'status');
+                            }
+                        } finally {
+                            list.removeAttribute('aria-busy');
+                        }
+                    };
+                    row.append(button);
+                } else {
+                    row.append(count, make('strong', '', item.name));
+                    if (badge) row.append(make('small', '', badge));
+                }
                 list.append(row);
             }
             if (items.length) body.append(list);

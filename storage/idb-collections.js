@@ -100,6 +100,40 @@
             });
         },
 
+        // Unlike update(), this never inserts a missing record or writes to an
+        // older database after a local restore has become active.
+        updateExistingHistory: function (recordId, prepare) {
+            if (!recordId || typeof prepare !== 'function') return Promise.resolve(null);
+            return window.storageIdb.open().then(function (db) {
+                return new Promise(function (resolve, reject) {
+                    var meta = window.storageIdb.STORE_NAME;
+                    var tx = db.transaction([meta, STORE_NAME], 'readwrite');
+                    var store = tx.objectStore(STORE_NAME);
+                    var nextGeneration = tx.objectStore(meta).get('__rehabLocalRestoreNext');
+                    var current = store.get(recordId);
+                    var updated = null;
+                    var failure;
+                    var check = function () {
+                        if (nextGeneration.readyState !== 'done' || current.readyState !== 'done') return;
+                        if (nextGeneration.result !== undefined || !current.result) return;
+                        try {
+                            var next = prepare(current.result);
+                            if (next && next.id === recordId) {
+                                store.put(next);
+                                updated = next;
+                            }
+                        } catch (error) {
+                            failure = error;
+                            tx.abort();
+                        }
+                    };
+                    nextGeneration.onsuccess = current.onsuccess = check;
+                    tx.oncomplete = function () { resolve(updated); };
+                    tx.onabort = function () { reject(failure || tx.error || new Error('训练记录更新未提交')); };
+                });
+            });
+        },
+
         deleteByIds: function (ids) {
             if (!Array.isArray(ids) || !ids.length) return Promise.resolve();
             return window.storageIdb.open().then(function (db) {

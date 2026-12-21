@@ -102,6 +102,86 @@ async function openTouchContext(browser, base, viewport) {
     return context;
 }
 
+test('Tide Workout: catalog solo and start-here plan keep exact canonical scope', { timeout: 35000 }, async () => {
+    const http = await startServer();
+    const { browser } = await launchAuditBrowser(loadPlaywright().chromium);
+    const errors = [];
+    try {
+        for (const scenario of ['solo', 'start-here']) {
+            const context = await openTouchContext(browser, http.base, { width: 390, height: 844 });
+            try {
+                const page = await context.newPage();
+                page.on('pageerror', e => errors.push(String(e)));
+                await page.goto(http.base + '/index.html#/workout');
+                await page.waitForFunction(() => window.data?._readyState === 'ready' &&
+                    document.querySelector('#workout.active.tide-workout') && window.trainingRuntime && window.trainingCatalogPure);
+                await page.evaluate(async () => {
+                    const d = window.data;
+                    const day = d.logicalDateKey();
+                    const spec = { mode: 'hold', sets: 1, reps: 1, work: 28, repRest: 0, actionRest: 0, groupRest: 0 };
+                    const tasks = ['a','b','c'].map(id => ({ id, name: '动作 ' + id, category: 'main', status: 'todo', spec: { ...spec } }));
+                    d.db.actions = tasks.map(item => ({ ...spec, id: item.id, name: item.name, libOnly: true, updatedAt: 100 }));
+                    d.db.dailyPlans = [{ id: 'plan-launch', title: '三项训练', type: 'rehab', date: day, items: tasks, updatedAt: Date.now() }];
+                    await d.saveAndBackup();
+                });
+                const freeBefore = await readFreeItems(page);
+                if (scenario === 'solo') {
+                    await page.locator('button.tw-library-row', { hasText: '动作 b' }).tap();
+                    await page.getByRole('button', { name: '单独开练此项' }).tap();
+                } else {
+                    await page.locator('#workout [data-tw="plans"]').tap();
+                    await page.getByRole('button', { name: '三项训练' }).tap();
+                    await page.locator('#workout [data-tw-task="b"]').tap();
+                    await page.getByRole('button', { name: '从这项开练' }).tap();
+                }
+                await page.waitForFunction(() => window.workout?.isPlaying && window.trainingRuntime?.getSession());
+                const active = await page.evaluate(() => {
+                    const s = window.trainingRuntime.getSession();
+                    return {
+                        names: s.draftSnapshot.items.map(item => item.name),
+                        current: s.phases[s.cursor].itemName,
+                        completed: s.completedPhaseIds.size,
+                        statuses: window.data.db.dailyPlans[0]?.items.map(item => item.status) || [],
+                        count: window.data.db.history.length
+                    };
+                });
+                if (scenario === 'solo') {
+                    assert.deepEqual(active.names, ['动作 b']);
+                    assert.equal(active.current, '动作 b');
+                    const guard = await page.evaluate(async () => {
+                        const s = window.trainingRuntime.getSession();
+                        const capture = window.trainingRuntime.capturePlanReplacement;
+                        let captures = 0;
+                        window.trainingRuntime.capturePlanReplacement = () => { captures++; return capture(); };
+                        try {
+                            const outcome = await window.data.runPlanTask('plan-launch','b', {
+                                continuous: true, startHere: true, expectedPlanDate: window.data.logicalDateKey()
+                            });
+                            return { refused: outcome === false, same: s === window.trainingRuntime.getSession(), captures };
+                        } finally {
+                            window.trainingRuntime.capturePlanReplacement = capture;
+                        }
+                    });
+                    assert.deepEqual(guard, { refused: true, same: true, captures: 0 });
+                } else {
+                    assert.deepEqual(active.names, ['计划·动作 a', '计划·动作 b', '计划·动作 c']);
+                    assert.equal(active.current, '计划·动作 b');
+                    assert.deepEqual(active.statuses, ['todo', 'in-progress', 'in-progress']);
+                }
+                assert.equal(active.completed, 0);
+                assert.equal(active.count, 0);
+                assert.equal(await readFreeItems(page), freeBefore);
+            } finally {
+                await context.close();
+            }
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await browser.close();
+        http.server.close();
+    }
+});
+
 function readFreeItems(page) {
     return page.evaluate(() => JSON.stringify(window.data.db.workoutDrafts.find((draft) => draft.id === 'draft-free')?.items));
 }

@@ -1197,12 +1197,21 @@
             if (wrongDate(this, plan, date)) return rejectLaunch(DATE_CHANGED);
             if (!plan || !task) return false;
             const continuous = !!options.continuous;
+            const startHere = continuous && options.startHere === true;
             const select = (found = this.findTask?.(planId, taskId) || {}) => {
                 if (!found.task || !found.plan) return [];
-                return continuous ? found.plan.items.filter((t) => t && !t.deleted && ['todo', 'in-progress'].includes(t.status)) : [found.task];
+                if (!continuous) return [found.task];
+                const pending = found.plan.items.filter((t) => t && !t.deleted && !t.deletedAt && ['todo', 'in-progress'].includes(t.status));
+                if (!startHere || options.scopeTaskIds === undefined) return pending;
+                if (!Array.isArray(options.scopeTaskIds)) return [];
+                const wanted = new Set(options.scopeTaskIds);
+                const scope = pending.filter(t => wanted.has(t.id));
+                return scope.length === wanted.size && wanted.size === options.scopeTaskIds.length ? scope : [];
             };
             const tasks = select();
-            if (!tasks.length || tasks[0].id !== taskId) return false;
+            const startIndex = tasks.findIndex(t => t.id === taskId);
+            if (startIndex < 0 || (!startHere && startIndex !== 0) || (startHere && options.current && !options.current())) return false;
+            if (startHere && activeTraining()) return rejectLaunch(ACTIVE_TRAINING);
             const replacement = activeTraining() ? window.trainingRuntime?.capturePlanReplacement?.() : null;
             if (!replacement && activeTraining()) return rejectLaunch(ACTIVE_TRAINING);
             const missing = tasks.find((t) => !hasTaskValidDose(t) || t.policy?.missingDose);
@@ -1269,14 +1278,14 @@
                 if (plan.date && plan.date === this.logicalDateKey?.()) this.selectedPlanId = planId;
                 this.activeRun = { ...context, previousPlan: JSON.parse(JSON.stringify(previous)) };
                 if (window.workout) window.workout.planContext = JSON.parse(JSON.stringify(this.activeRun));
-                for (const t of tasks) {
+                for (const t of startHere ? tasks.slice(startIndex) : tasks) {
                     this.updateItemStatus?.(planId, t.id, 'in-progress', confirmedNow ? { userConfirmed: true, policy: { ...t.policy, userConfirmedAt: Date.now() } } : {}, { save: false });
                 }
                 this._replacePlanActions?.(actions);
                 this.save({ render: !replacement });
                 committed = true;
             };
-            const staged = Boolean(scope || window.loadAppScript || window.trainingRuntime || window.workoutTabLock);
+            const staged = Boolean(startHere || scope || window.loadAppScript || window.trainingRuntime || window.workoutTabLock);
             const nav = window.navStack;
             const drawerId = 'planTaskDrawer';
             const fromDrawer = nav?.top?.()?.id === drawerId;
@@ -1302,7 +1311,8 @@
             }
             if (!replacement && activeTraining()) return rejectLaunch(ACTIVE_TRAINING);
             if (staged) {
-                await window.workout.toggle({ planLaunch: { actions, context, validate, commit, replacement } });
+                await window.workout.toggle({ planLaunch: { actions, context, validate, commit, replacement,
+                    ...(startHere ? { startItemId: actions[startIndex].id, current: options.current } : {}) } });
                 if (!committed) return false;
             } else {
                 commit();

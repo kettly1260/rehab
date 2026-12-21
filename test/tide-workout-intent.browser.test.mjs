@@ -71,6 +71,69 @@ async function open(c) {
     return p;
 }
 
+test('Tide live queue jumps within the same owned session without crediting bypassed phases', { timeout: 36000 }, async () => {
+    const c = await makeContext([
+        action('jump-a', '队列动作甲', 'strength', 1),
+        action('jump-b', '队列动作乙', 'strength', 30),
+        action('jump-c', '队列动作丙', 'strength', 30)
+    ]);
+    try {
+        const p = await open(c);
+        const live = p.locator('#workout .tw-live');
+        await p.locator('#workout #playBtn').tap();
+        await p.waitForFunction(() => {
+            const s = window.trainingRuntime.getSession();
+            return s?.phases[s.cursor]?.itemName === '队列动作乙' && s.completedPhaseIds.size > 0;
+        });
+        const snap = () => p.evaluate(() => {
+            const s = window.trainingRuntime.getSession();
+            const phase = s.phases[s.cursor];
+            return { id: s.runId, index: s.cursor, name: phase.itemName, itemId: phase.itemId,
+                done: [...s.completedPhaseIds], events: structuredClone(s.events),
+                time: document.getElementById('sessionTime').textContent };
+        });
+        const before = await snap();
+        assert.notEqual(before.time, '00:00');
+        const stale = await p.evaluate(({ id, itemId }) =>
+            window.trainingRuntime.jumpToQueueItem({ runId: id + '-stale', itemId, stillCurrent: () => true }), before);
+        assert.equal(stale.ok, false);
+        await live.locator('[data-tw="queue"]').tap();
+        const list = p.getByRole('dialog', { name: '训练队列 · 3 项' });
+        await list.waitFor();
+        assert.equal(await list.getByRole('button', { name: '跳转至 队列动作甲' }).count(), 0);
+        const toC = list.getByRole('button', { name: '跳转至 队列动作丙' });
+        await p.evaluate(() => {
+            window.__verifyQueueRx = window.workoutEngine.freeRxCurrent;
+            window.workoutEngine.freeRxCurrent = async () => false;
+        });
+        await toC.tap();
+        await list.getByText('处方或剂量已变化，未跳转。').waitFor();
+        assert.deepEqual((await snap()).events, before.events);
+        await p.evaluate(() => { window.workoutEngine.freeRxCurrent = window.__verifyQueueRx; });
+        await toC.tap();
+        await list.waitFor({ state: 'hidden' });
+        await p.waitForFunction(() => window.workoutEngine.state.activeAction?.name === '队列动作丙');
+        const after = await snap();
+        assert.equal(after.id, before.id);
+        assert.ok(after.time >= before.time);
+        assert.deepEqual(after.done, before.done);
+        assert.deepEqual(after.events, before.events);
+        await live.locator('#playBtn').tap();
+        await p.waitForFunction(() => window.workout.isPaused);
+        const paused = await snap();
+        await live.locator('[data-tw="queue"]').tap();
+        await list.getByRole('button', { name: '跳转至 队列动作乙' }).tap();
+        await p.waitForFunction(() => window.workoutEngine.state.activeAction?.name === '队列动作乙');
+        const back = await snap();
+        assert.equal(back.id, before.id);
+        assert.equal(back.index, before.index);
+        assert.equal(back.time, paused.time);
+        assert.equal(await p.evaluate(() => window.workout.isPaused), true);
+        assert.deepEqual(back.done, before.done);
+        assert.deepEqual(back.events, before.events);
+    } finally { await c.close(); }
+});
+
 test('Old free queue cold-starts, then category taps execute only the shown ordered canonical sets', { timeout: 55_000 }, async () => {
     const c = await makeContext();
     try {

@@ -1,3 +1,5 @@
+import { canStartWorkoutSolo, startWorkoutSolo } from './tide-launch.js';
+
 let tide;
 let tideImport;
 async function loadTide() {
@@ -254,7 +256,13 @@ function showLibraryChoice(view, trigger, choice, paint) {
     showLiveInfo(view, trigger, 'options', {
         title: choice.name || '动作详情',
         note: [choice.region || choice.area, choice.equipment, choice.dosage, choice.sourceLabel].filter(Boolean).join(' · '),
-        options: [{ title: '导入至自由训练', glyph: 'add', run: () => importWorkoutChoice(view, choice, paint) }]
+        options: [
+            { title: '导入至自由训练', glyph: 'add', run: () => importWorkoutChoice(view, choice, paint) },
+            { title: '单独开练此项', glyph: 'play_arrow', disabled: !canStartWorkoutSolo(choice), run: () => {
+                startWorkoutSolo(view, choice)
+                    .catch(error => view.host.errorBus?.report?.('workout.tide.solo', error));
+            } }
+        ]
     });
 }
 
@@ -324,7 +332,25 @@ function handleClick(event, view, workout, paint) {
         return paint();
     }
     if (twTask) {
-        if (!view.active && view.model?.selectedPlan) d?.handlePlanTaskTap?.(view.model.selectedPlan.id, twTask);
+        const plan = view.model?.selectedPlan;
+        const rows = tide.activeRows(view.model || {}, view.mode, actionKind).filter(item => !['done', 'skipped'].includes(item.status));
+        const row = rows.find(item => String(item.id) === twTask);
+        if (!view.active && plan && row) {
+            const mode = view.mode;
+            const current = () => root.classList.contains('active') && !view.active && view.model?.selectedPlan?.id === plan.id && view.mode === mode;
+            showLiveInfo(view, button, 'options', {
+                title: row.name || '计划动作',
+                options: [
+                    { title: '查看动作与剂量', glyph: 'checklist', run: () => d?.handlePlanTaskTap?.(plan.id, twTask) },
+                    { title: '从这项开练', glyph: 'play_arrow', run: () => {
+                        if (current()) d?.runPlanTask?.(plan.id, twTask, {
+                            continuous: true, startHere: true, expectedPlanDate: plan.date, current,
+                            ...(mode !== 'all' ? { scopeTaskIds: rows.map(item => item.id) } : {})
+                        });
+                    } }
+                ]
+            });
+        }
         return;
     }
     if (tw === 'more') {
@@ -434,8 +460,12 @@ function handleClick(event, view, workout, paint) {
         break;
     case 'queue':
         showLiveInfo(view, button, 'queue', {
-            items: session?.draftSnapshot?.items || (timerAction ? [timerAction] : []),
-            current: session ? (session.draftSnapshot?.items || []).findIndex(item => item.itemId === phase?.itemId) : 0
+            items: session?.draftSnapshot?.items?.map(item => ({ ...item, canJump: rt.canJumpToQueueItem?.(item.itemId) })) || (timerAction ? [timerAction] : []),
+            current: session ? (session.draftSnapshot?.items || []).findIndex(item => item.itemId === phase?.itemId) : 0,
+            note: session?.draftSnapshot?.blocks?.some(block => block?.kind === 'circuit')
+                ? '循环训练按规定顺序执行，队列仅供查看。'
+                : session ? '可跳到未完成的动作，不会重置训练用时或已完成组。' : '',
+            onJump: (itemId, stillCurrent) => rt?.jumpToQueueItem?.({ runId: session?.runId, itemId, stillCurrent })
         });
         break;
     case 'skip':

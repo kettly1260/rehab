@@ -288,9 +288,12 @@ Object.assign(workout, {
         return model.freeActions[0]?.name || '';
     },
 
-    async toggle({ planLaunch } = {}) {
+    async toggle({ planLaunch, workoutLaunch } = {}) {
+        if (planLaunch && workoutLaunch) return false;
+        const explicit = planLaunch || workoutLaunch;
         const replacing = Boolean(planLaunch?.replacement);
-        if (planLaunch && !replacing && (this.isPlaying || this._isStarting || window.cardio?.isRunning || window.cardio?._isStarting || window.trainingRuntime?.hasActiveSession?.())) return false;
+        if (explicit && !replacing && (this.isPlaying || this._isStarting || this._isFinishing || window.cardio?.isRunning || window.cardio?._isStarting || window.trainingRuntime?.hasActiveSession?.())) return false;
+        if (workoutLaunch && (this.planContext || window.data?.activeRun || !workoutLaunch.current?.())) return false;
         window.haptics?.light?.();
         const fab = document.getElementById('playBtn');
         if (fab) {
@@ -299,7 +302,7 @@ Object.assign(workout, {
             fab.appendChild(r);
             setTimeout(() => r.remove(), 600);
         }
-        if (!planLaunch && this.mode === 'cardio') {
+        if (!explicit && this.mode === 'cardio') {
             const starting = !cardio.isRunning && !cardio._isStarting;
             const result = await cardio.toggle();
             if (starting && cardio.isRunning) window.rehabV7?.events?.emit?.('workout:cardio-started');
@@ -308,7 +311,7 @@ Object.assign(workout, {
         if (!this.isPlaying || replacing) {
             if (this._isStarting) return;
             const root = document.getElementById('workout');
-            if (!planLaunch && !window.data?.activeRun && !this.planContext && root?.dataset?.v7WorkoutSource === 'plan') {
+            if (!explicit && !window.data?.activeRun && !this.planContext && root?.dataset?.v7WorkoutSource === 'plan') {
                 const planId = fab?.dataset?.v7PlanId || '';
                 const taskId = fab?.dataset?.v7PlanTaskId || '';
                 const drawerPlanId = fab?.dataset?.v7PlanDrawer || '';
@@ -320,17 +323,17 @@ Object.assign(workout, {
                 }
                 return;
             }
-            const free = !planLaunch && !window.data?.activeRun && !this.planContext;
+            const free = !explicit && !window.data?.activeRun && !this.planContext;
             const filter = root?.dataset?.v7WorkoutIntent;
             const intent = free && ['strength', 'recovery', 'stretch'].includes(filter) ? filter : null;
             if (intent && !window.workoutEngine?.supportsCanonicalIntent) {
                 window.toast?.show?.('训练模块尚未就绪，请重试。', 'error');
                 return false;
             }
-            if (!planLaunch && window.data) window.data._activeWorkoutIntentFilter = intent;
-            const rawPlanned = planLaunch?.actions || window.workoutEngine?.currentActions?.() || (data._planActions ? data._planActions() : data.activeRecords(data.db.actions || []).filter(a => !a.libOnly));
+            if (!explicit && window.data) window.data._activeWorkoutIntentFilter = intent;
+            const rawPlanned = workoutLaunch ? [] : planLaunch?.actions || window.workoutEngine?.currentActions?.() || (data._planActions ? data._planActions() : data.activeRecords(data.db.actions || []).filter(a => !a.libOnly));
             const plannedActions = free ? rawPlanned.filter(a => !a?.plan && !String(a?.id || '').startsWith('plan-run-')) : rawPlanned;
-            if (!intent && !plannedActions.length) return;
+            if (!workoutLaunch && !intent && !plannedActions.length) return;
             window.workoutVoice?.unlockAudio?.();
             let scopedSession;
             if (window.trainingRuntime?.prepareAndAcquireSession) {
@@ -340,8 +343,9 @@ Object.assign(workout, {
                 try {
                     prep = await window.trainingRuntime.prepareAndAcquireSession(plannedActions, {
                         planContext: planLaunch?.context || this.planContext || window.data?.activeRun || null,
-                        planLaunch, freeIntent: intent, promptTakeover: !(planLaunch || intent),
+                        planLaunch, workoutLaunch, freeIntent: intent, promptTakeover: !(explicit || intent),
                         stillCurrent: () => this._startGen === startGen && (!intent || root.dataset.v7WorkoutIntent === intent)
+                            && (!explicit?.current || explicit.current())
                     });
                 } finally {
                     this._isStarting = false;
@@ -357,22 +361,23 @@ Object.assign(workout, {
                 if (prep?.ok && !window.trainingRuntime.hasOwnership?.()) {
                     return;
                 }
-                if ((planLaunch || intent) && !prep?.ok) return false;
-                if (intent) {
+                if ((explicit || intent) && !prep?.ok) return false;
+                if (intent || workoutLaunch) {
                     scopedSession = prep.session;
                     const api = window.trainingDosePure;
                     scopedSession.draftSnapshot.items.forEach((item, i) => {
                         const dose = api.resolveEffectiveDose(item).dose;
                         plannedActions[i] = api.projectDoseV2ToLegacyFields(dose, {
-                            ...plannedActions[i], itemId: item.itemId, sourceRef: item.sourceRef, doseV2: dose
+                            ...(plannedActions[i] || item.sourceSnapshot), id: plannedActions[i]?.id || item.itemId,
+                            name: item.name, libOnly: false, itemId: item.itemId, sourceRef: item.sourceRef, doseV2: dose
                         });
                     });
                 }
-                if (planLaunch) {
+                if (explicit) {
                     window.data._activeWorkoutIntentFilter = null;
                     this.setMode('strength');
                 }
-            } else if (planLaunch || intent) {
+            } else if (explicit || intent) {
                 return false;
             } else if (window.trainingRuntime?.validateDraftForStart) {
                 const preCheck = window.trainingRuntime.validateDraftForStart(plannedActions, {
@@ -399,7 +404,8 @@ Object.assign(workout, {
                 workoutEngine.state._runToken = currentRunToken;
             }
             this.updateStateClasses();
-            const firstAction = this.nextStrengthActionLabel?.();
+            const initial = explicit && window.trainingRuntime?.getSession?.();
+            const firstAction = initial?.phases?.[initial.cursor]?.itemName || this.nextStrengthActionLabel?.();
             if (firstAction) {
                 document.getElementById('statusText').innerText = 'NEXT';
                 document.getElementById('subText').innerText = firstAction;
@@ -436,6 +442,7 @@ Object.assign(workout, {
             await this.speak("训练开始");
             if (!this.isPlaying || this._runToken !== currentRunToken || (window.trainingRuntime?.hasActiveSession?.() && !window.trainingRuntime.hasOwnership?.())) return;
             if (window.workoutEngine) workoutEngine.start(currentRunToken, scopedSession);
+            return true;
         } else {
             this.setTrainingPaused(!this.isPaused);
         }

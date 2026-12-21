@@ -55,6 +55,24 @@
 .td-content { overflow: auto; overscroll-behavior: contain; min-height: 0; padding: 11px 22px 13px; }
 .tide-training-sheet > footer { padding: 8px 22px calc(24px + env(safe-area-inset-bottom)); }
 .tide-training-sheet :focus-visible, .td-form :focus-visible { outline: 2px solid var(--tide-focus); outline-offset: 2px; }
+.tw-settlement-form { display: grid; gap: 12px; padding-block: 8px; min-width: 0; }
+.tw-settlement-form > fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.tw-settlement-form :is(legend,label) { color: var(--tide-ink); font-size: 13px; font-weight: 600; }
+.tw-settlement-form > label { display: grid; gap: 6px; }
+.tw-settlement-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tw-settlement-chips button {
+    min-height: 44px; padding: 0 10px; border: 1px solid var(--tide-line); border-radius: 99px;
+    background: var(--tide-inlay); color: var(--tide-ink); font: inherit; font-size: 13px;
+}
+.tw-settlement-chips button[aria-pressed=true] { border-color: var(--tide-accent); background: var(--tide-cta); color: var(--tide-cta-ink); }
+.tw-settlement-form textarea {
+    min-height: 68px; width: 100%; padding: 9px; resize: vertical;
+    border: 1px solid var(--tide-line); border-radius: 13px; font: inherit;
+    background: var(--tide-inlay); color: var(--tide-ink);
+}
+.tw-settlement-sheet .tw-settlement-status:empty { display: none; }
+.tw-settlement-sheet > footer { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tw-settlement-sheet > footer > :nth-child(-n+2) { grid-column: 1 / -1; }
 @media (max-width: 640px) {
     .tide-training-sheet { margin: auto auto 0; border-radius: 27px 27px 0 0; max-height: min(88dvh, var(--training-vvh, 100dvh)); }
 }
