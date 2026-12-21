@@ -45,8 +45,8 @@ async function appContent(root) {
 // Preserve that uncertainty in a separate review bucket, not a global safelist.
 function dynamicPrefixes(content) {
     const prefixes = new Set();
-    for (const [, prefix] of content.matchAll(/\b([A-Za-z][\w-]{2,}-)\$\{/g)) prefixes.add(prefix);
-    for (const [, , prefix] of content.matchAll(/(['"\x60])([A-Za-z][\w-]{2,}-)\1\s*\+/g)) prefixes.add(prefix);
+    for (const [, prefix] of content.matchAll(/\b([A-Za-z][\w-]{0,}-)\$\{/g)) prefixes.add(prefix);
+    for (const [, , prefix] of content.matchAll(/(['"\x60])([A-Za-z][\w-]{0,}-)\1\s*\+/g)) prefixes.add(prefix);
     return [...prefixes].sort(byPath);
 }
 

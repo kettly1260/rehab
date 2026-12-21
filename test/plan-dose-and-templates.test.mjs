@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as actionIdentity from '../action-identity.js';
 import actionTaxonomy from '../action-taxonomy-pure.js';
-import * as planAiPure from '../plan-ai-pure.mjs';
+import * as planAiPure from './helpers/plan-ai-pure.mjs';
 
 function loadModules(files = [], extra = {}) {
     const sandbox = {

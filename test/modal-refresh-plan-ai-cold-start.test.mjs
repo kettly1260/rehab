@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import * as actionIdentity from '../action-identity.js';
-import * as planAiPure from '../plan-ai-pure.mjs';
+import * as planAiPure from './helpers/plan-ai-pure.mjs';
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 

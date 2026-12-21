@@ -154,7 +154,7 @@ kcal = MET × 体重 kg × 时长 小时
 入口文件：
 
 - `index.html`
-- `styles.css`
+- `css-src/` and `build/generated.css`
 - `data.js`
 - `workout.js`
 - `sync.js`
@@ -181,3 +181,11 @@ const CACHE = 'training-assistant-v7';
 
 ### 发版
 执行 `node scripts/bump-version.js` 自动提升 SW 与静态资源版本号。
+
+
+### Web release and unused-code checks
+
+- Run `npm run audit:unused:code` (Knip) to review file, export and dependency candidates. A test or browser loader may still own a candidate.
+- Run `npm run build:web -- public` to build a fresh artifact. It runs PurgeCSS in review-gated mode, preserves dynamic selectors, and keeps Node test-only modules out of the web artifact.
+- This release retains the browser UMD virtual list and the FlexSearch Worker assets under `lib/`; their unused npm wrappers are no longer required by the build.
+- CSS sources live under `css-src/`. The legacy snapshot and split script are available in Git history.

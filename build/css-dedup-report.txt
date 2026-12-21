@@ -100,9 +100,6 @@
 .calendar-toolbar
   16-history-hero-calendar.css, 36-responsive.css
 
-.calorie-head
-  50-v6-ui.css, 51-v6-today.css
-
 .collapsible-card
   17-record-tabs-health.css, 19-health-weightloss-ai.css
 
@@ -127,26 +124,8 @@
 .diet-card
   18-health-diet.css, 19-health-weightloss-ai.css, 36-responsive.css
 
-.fab-play
-  28-workout-fab.css, 52-v6-workout.css
-
-.fab-play .material-symbols-rounded
-  28-workout-fab.css, 52-v6-workout.css
-
 .glass-card
   50-v6-ui.css, 41-m3e-effects.css
-
-.health-swipe-deck
-  38-record-page.css, 53-v6-records.css
-
-.health-swipe-deck.is-swiping .health-swipe-page
-  38-record-page.css, 53-v6-records.css
-
-.health-swipe-page
-  38-record-page.css, 53-v6-records.css
-
-.health-swipe-page:not(.is-active) .md-card
-  38-record-page.css, 53-v6-records.css
 
 .hero
   50-v6-ui.css, 51-v6-today.css, 41-m3e-effects.css
@@ -177,12 +156,6 @@
 
 .library-segment-wrap
   24-routines-cards.css, 45-library-segment.css
-
-.library-swipe-deck
-  45-library-segment.css, 53-v6-records.css
-
-.library-swipe-page
-  45-library-segment.css, 53-v6-records.css
 
 .list-item
   15-components-lists.css, 36-responsive.css, 41-m3e-effects.css
@@ -323,16 +296,10 @@
   16-history-hero-calendar.css, 36-responsive.css
 
 .record-tab
-  17-record-tabs-health.css, 50-v6-ui.css, 53-v6-records.css
-
-.record-tab .material-symbols-rounded
-  17-record-tabs-health.css, 53-v6-records.css
-
-.record-tab.active
-  17-record-tabs-health.css, 53-v6-records.css
+  17-record-tabs-health.css, 50-v6-ui.css
 
 .record-tabs
-  17-record-tabs-health.css, 53-v6-records.css, 41-m3e-effects.css
+  17-record-tabs-health.css, 41-m3e-effects.css
 
 .record-tabs-scroll
   38-record-page.css, 36-responsive.css
@@ -345,9 +312,6 @@
 
 .ring::after
   51-v6-today.css, 41-m3e-effects.css
-
-.search-provider-row
-  20-settings-ai.css, 68-tide-provider-manager.css
 
 .setting-row
   50-v6-ui.css, 55-v6-profile.css
@@ -368,13 +332,7 @@
   09-workout-timer.css, 52-v6-workout.css
 
 .stat-tile
-  50-v6-ui.css, 53-v6-records.css, 41-m3e-effects.css
-
-.stat-tile .delta
-  50-v6-ui.css, 53-v6-records.css
-
-.stat-tile .val
-  50-v6-ui.css, 53-v6-records.css
+  50-v6-ui.css, 41-m3e-effects.css
 
 .streak-chip
   50-v6-ui.css, 51-v6-today.css, 41-m3e-effects.css
@@ -382,29 +340,8 @@
 .strength-input-grid
   33-workout-input-card.css, 36-responsive.css
 
-.strength-presets
-  33-workout-input-card.css, 52-v6-workout.css
-
-.strength-presets::-webkit-scrollbar
-  33-workout-input-card.css, 52-v6-workout.css
-
 .timer-panel
-  09-workout-timer.css, 50-v6-ui.css, 52-v6-workout.css, 41-m3e-effects.css
-
-.timer-panel::after
-  09-workout-timer.css, 52-v6-workout.css
-
-.timer-panel::before
-  09-workout-timer.css, 52-v6-workout.css
-
-.timer-panel:active
-  09-workout-timer.css, 52-v6-workout.css
-
-.timer-panel:hover
-  09-workout-timer.css, 52-v6-workout.css
-
-.timer-stats
-  09-workout-timer.css, 52-v6-workout.css
+  09-workout-timer.css, 50-v6-ui.css, 41-m3e-effects.css
 
 .timer-stats b
   09-workout-timer.css, 36-responsive.css
@@ -432,9 +369,6 @@
 
 .weight-list-item
   57-weight-report.css, 66-v7-records.css
-
-.workout-controls
-  28-workout-fab.css, 52-v6-workout.css
 
 .workout-plan-card
   39-workout-plan.css, 36-responsive.css
@@ -536,7 +470,7 @@ media (min-width: 861px)
   63-tide-shell.css, 64-tide-today.css, 65-tide-workout.css, 66-tide-records.css, 68-tide-profile.css
 
 media (prefers-color-scheme: dark)
-  08-components-cards.css, 16-history-hero-calendar.css, 37-dark-mode.css, 51-v6-today.css, 54-v6-ai.css, 60-v7-tokens.css, 63-tide-shell.css
+  08-components-cards.css, 16-history-hero-calendar.css, 37-dark-mode.css, 51-v6-today.css, 54-v6-ai.css, 60-v7-tokens.css, 63-tide-shell.css, 98-v543-model-badges.css
 
 media (prefers-reduced-motion: reduce)
   18-health-diet.css, 36-responsive.css, 48-advice-model-picker.css, 50-v6-ui.css, 60-v7-tokens.css, 62-v7-effects.css, 63-v7-navigation.css, 63-tide-shell.css, 64-tide-today.css, 40-a11y.css
@@ -545,7 +479,7 @@ media (width >= 1024px)
   67-tide-coach.css, 69-tide-plan-studio.css
 
 p)
-  64-tide-today.css, 66-tide-records.css, 67-v7-coach.css, 67-tide-coach.css
+  64-tide-today.css, 67-v7-coach.css, 67-tide-coach.css, 69-tide-plan-studio.css
 
 select
   02-base.css, 66-tide-records.css

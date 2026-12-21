@@ -50,7 +50,6 @@ export const cssSections = [
   { file: '50-v6-ui.css', marker: { type: 'exact', value: '/* ============================================\n   V6 UI' } },
   { file: '51-v6-today.css', marker: { type: 'exact', value: '/* --- V6 Today' } },
   { file: '52-v6-workout.css', marker: { type: 'exact', value: '/* --- V6 Workout' } },
-  { file: '53-v6-records.css', marker: { type: 'exact', value: '/* --- V6 Records' } },
   { file: '54-v6-ai.css', marker: { type: 'exact', value: '/* --- V6 AI Coach' } },
   { file: '55-v6-profile.css', marker: { type: 'exact', value: '/* --- V6 Profile' } },
   { file: '56-v6-nav.css', marker: { type: 'exact', value: '/* --- V6 Bottom Navigation Rail' } },
@@ -103,5 +102,7 @@ export const lazyCssSections = [
   { file: '68-tide-provider-room.css', marker: { type: 'exact', value: '/* --- Tide Profile Provider Room --- */' } },
 ];
 
-export const cssFiles = [...cssSections.map(section => section.file), '99-custom-overrides.css'];
+// v543 model badges shipped last and unlayered. Keep their original cascade above layered rules.
+export const unlayeredCssFiles = ['98-v543-model-badges.css'];
+export const cssFiles = [...cssSections.map(section => section.file), '99-custom-overrides.css', ...unlayeredCssFiles];
 export const lazyCssFiles = lazyCssSections.map(section => section.file);

@@ -4,8 +4,9 @@
   "type": "module",
   "scripts": {
     "build:css": "node scripts/build-css.mjs",
+    "build:web": "node scripts/build-css.mjs --purge-reviewed && node scripts/bump-version.js --check && node scripts/prepare-web-release.mjs",
     "audit:unused": "node scripts/audit-unused.mjs",
-    "audit:unused:code": "knip --config scripts/knip.config.mjs --include files,exports,types --no-exit-code --no-progress",
+    "audit:unused:code": "knip --config scripts/knip.config.mjs --include files,exports,types,dependencies,devDependencies,unlisted,binaries --no-exit-code --no-progress",
     "audit:unused:css": "node scripts/audit-unused-css.mjs",
     "perf:edge": "node scripts/edge-perf-smoke.mjs",
     "perf:render": "node scripts/v7-render-perf.mjs --suite=render",
@@ -48,15 +49,12 @@
     "eslint": "^8.57.0",
     "knip": "6.56.2",
     "playwright": "1.66.1",
+    "postcss": "8.5.14",
     "prettier": "^3.0.0",
     "purgecss": "8.0.0",
     "size-limit": "^11.0.0",
     "stylelint": "^16.0.0",
     "stylelint-config-standard": "^36.0.0",
     "typescript": "^5.4.0"
-  },
-  "dependencies": {
-    "@tanstack/virtual-core": "^3.17.1",
-    "flexsearch": "^0.8.212"
   }
 }

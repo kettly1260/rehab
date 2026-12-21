@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import * as aiRoutingPure from '../ai-routing-pure.mjs';
-import * as planAiPure from '../plan-ai-pure.mjs';
+import * as planAiPure from './helpers/plan-ai-pure.mjs';
 
 const planAiSource = readFileSync(new URL('../plan-ai.js', import.meta.url), 'utf8');
 
