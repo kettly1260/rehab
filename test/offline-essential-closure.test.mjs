@@ -137,12 +137,30 @@ test('D-T2: core boot shell assets remain precached', () => {
     }
 });
 
-test('D-T3: offline contract does not require bloating every lazy page script', () => {
-    // Records/AI-only modules may stay runtime-fetched; essential today loop must not.
+test('D-T3: the local Coach loader closure is precached without unrelated tools or virtual-core', () => {
+    const html = read('index.html');
     const sw = read('sw.js');
-    const assets = extractAssets(sw);
-    const assetBases = new Set(assets.map(baseName));
-    // Intentionally NOT requiring every records/AI dep — document the boundary.
-    assert.equal(assetBases.has('history-view'), true);
-    assert.equal(assetBases.has('advice-panel'), false, 'advice-panel should stay out of essential precache');
+    const version = sw.match(/const CACHE = ['"]training-assistant-v(\d+)['"]/)?.[1];
+    assert.ok(version, 'worker version');
+    const roots = html.match(/'ai-coach':\s*\[([^\]]+)\]/)?.[1];
+    assert.ok(roots, 'PAGE_DEPS.ai-coach');
+    const mjs = html.match(/const MJS_SCRIPTS = new Set\(\[([^\]]+)\]/)?.[1];
+    assert.ok(mjs, 'MJS_SCRIPTS');
+    const names = list => list.split(',').map(item => item.replace(/['"\s]/g, '')).filter(Boolean);
+    const moduleScripts = new Set(names(mjs));
+    const assets = new Set(extractAssets(sw));
+    const closure = expandClosure(names(roots), extractScriptPrerequisites(html));
+    assert.ok(closure.includes('advice-panel'));
+    assert.ok(closure.includes('training-dose-pure'));
+    for (const name of closure) {
+        const ext = moduleScripts.has(name) ? 'mjs' : 'js';
+        const exact = name + '.' + ext + '?v=' + version;
+        assert.ok(assets.has(exact), 'missing exact Coach loader URL: ' + exact);
+    }
+    for (const name of ['tide-conversations','coach-paged-list','session-data']) {
+        assert.ok(assets.has('src/features/coach/' + name + '.js'), 'missing Coach ESM: ' + name);
+    }
+    assert.ok(assets.has('ai-model-catalog-pure.mjs'), 'bare ESM import is a separate cache key');
+    assert.ok(assets.has('storage/local-ai-config-restore.js'), 'bare storage import is a separate key');
+    assert.ok(![...assets].some(asset => /(?:virtual-core|acp-client|debug-ai)/.test(asset)));
 });

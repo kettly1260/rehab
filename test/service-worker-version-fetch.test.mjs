@@ -845,3 +845,30 @@ test('legacy activation does not leave v326 half-upgraded when release preparati
         message: '新版资源准备失败，请检查网络后重试'
     }]);
 });
+
+test('only the two exact historical ESM pins may read a canonical asset in the current release cache', async () => {
+    const harness = createFetchHarness({ workerVersion: '544', oldCacheNames: ['training-assistant-v536'] });
+    for (const file of ['training-dose-pure.js', 'ai-reasoning-pure.mjs']) {
+        await harness.dispatch('https://example.test/' + file + '?v=544');
+        const networkCount = harness.fetches.length;
+        const allCacheMatches = harness.matches.length;
+        const { response } = await harness.dispatch('https://example.test/' + file + '?v=536');
+        assert.equal(await response.text(), 'network:https://example.test/' + file + '?v=544');
+        assert.equal(harness.fetches.length, networkCount);
+        assert.equal(harness.matches.length, allCacheMatches, 'must not search older release caches');
+    }
+    const untouched = [
+        'https://example.test/training-dose-pure.js?v=535',
+        'https://example.test/training-dose-pure.js?v=545',
+        'https://example.test/training-dose-pure.js?v=536&mode=other',
+        'https://example.test/nested/training-dose-pure.js?v=536',
+        'https://example.test/history-view.js?v=536'
+    ];
+    const openCount = harness.opens.length;
+    for (const url of untouched) {
+        const { response } = await harness.dispatch(url);
+        assert.equal(await response.text(), 'network:' + url);
+    }
+    assert.equal(harness.opens.length, openCount, 'unrelated old versions never enter the cache path');
+    assert.ok(harness.opens.every(name => name === 'training-assistant-v544'));
+});

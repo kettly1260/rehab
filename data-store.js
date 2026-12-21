@@ -474,7 +474,11 @@
                 cooldownMs: 700,
                 fetchByIds: function (ids) { return adviceApi.getByIds(ids); }
             }) || null;
-            const searchClient = window.adviceVirtualList?.createSearchWorkerClient?.({ workerUrl: 'advice-search.worker.js' }) || null;
+            // Tide session search uses the local advice collection directly. Do not
+            // eagerly build the legacy all-history worker index for this shell.
+            const tideSessions = window.document?.documentElement?.classList.contains('rehab-v7-shell');
+            const searchClient = tideSessions ? null :
+                window.adviceVirtualList?.createSearchWorkerClient?.({ workerUrl: 'advice-search.worker.js' }) || null;
 
             adviceApi = {
                 get store() { return self._storageMode === 'idb' ? window.adviceCollections : null; },

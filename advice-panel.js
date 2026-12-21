@@ -392,6 +392,7 @@ const advicePanel = {
     },
 
     jumpAdviceToLatest() {
+        if (this._coachSessions) return this._coachSessions.toLatest();
         this.resumeStreamFromScroll();
         this._adviceUserScrollPaused = false;
         this.hideAdviceNewMessageButton();
@@ -621,17 +622,17 @@ const advicePanel = {
         const input = document.getElementById('advicePrompt');
         if (!input) return;
         this._adviceDraft = input.value;
-        try { sessionStorage.setItem(this.DRAFT_KEY, input.value); } catch {}
+        try { sessionStorage.setItem((this._coachSessions && this._coachSessions.currentSessionId() !== 'legacy' ? this.DRAFT_KEY + ':' + this._coachSessions.currentSessionId() : this.DRAFT_KEY), input.value); } catch {}
     },
 
     restoreAdviceDraft() {
         if (typeof this._adviceDraft === 'string') return this._adviceDraft;
-        try { return sessionStorage.getItem(this.DRAFT_KEY) || ''; } catch { return ''; }
+        try { return sessionStorage.getItem(this._coachSessions && this._coachSessions.currentSessionId() !== 'legacy' ? this.DRAFT_KEY + ':' + this._coachSessions.currentSessionId() : this.DRAFT_KEY) || ''; } catch { return ''; }
     },
 
     clearAdviceDraft() {
         this._adviceDraft = '';
-        try { sessionStorage.removeItem(this.DRAFT_KEY); } catch {}
+        try { sessionStorage.removeItem(this._coachSessions && this._coachSessions.currentSessionId() !== 'legacy' ? this.DRAFT_KEY + ':' + this._coachSessions.currentSessionId() : this.DRAFT_KEY); } catch {}
     },
 
     toggleAdviceMessageExpanded(messageId = '') {
@@ -873,6 +874,14 @@ const advicePanel = {
         this._adviceTopChromeHoldUntil = performance.now() + 900;
         const list = this._adviceMessageList?.();
         const chromeInner = document.querySelector('.advice-top-chrome-inner');
+        if (list && this._coachSessions) {
+            if (refreshMessages) void this._coachSessions.refresh(list);
+            this.refreshAdviceModelChip?.();
+            this.autoResizeAdvicePrompt?.();
+            this.bindAdviceAttachmentControls?.();
+            this.updateAdviceSendState?.();
+            return;
+        }
         if (!list || !chromeInner) {
             this.renderAiCoachPage?.() || this.renderRoutines?.();
             requestAnimationFrame(() => this.refreshAdviceSearchResults?.());
@@ -987,7 +996,7 @@ const advicePanel = {
 
     onAdvicePromptInput(el) {
         this._adviceDraft = el.value;
-        try { sessionStorage.setItem(this.DRAFT_KEY, el.value); } catch {}
+        try { sessionStorage.setItem((this._coachSessions && this._coachSessions.currentSessionId() !== 'legacy' ? this.DRAFT_KEY + ':' + this._coachSessions.currentSessionId() : this.DRAFT_KEY), el.value); } catch {}
         this.autoResizeAdvicePrompt(el);
         if (typeof this.updateAdviceSendState === 'function') this.updateAdviceSendState();
         else {
@@ -1634,6 +1643,8 @@ const advicePanel = {
         const summary = document.getElementById('adviceMessageSummary');
         if (!list) return;
 
+        if (this._coachSessions) return this._coachSessions.refresh(list);
+
         const query = String(this.adviceSearchQuery || '').trim();
         const requestId = Number(this._adviceSearchRequestId || 0) + 1;
         const searchLimit = 20;
@@ -1968,7 +1979,8 @@ const advicePanel = {
 
     adviceConversationContext(limit = 12) {
         if (limit <= 0) return [];
-        const messages = this.visibleAdviceMessages(this.activeRecords(this.db.health.aiAdviceChat || []));
+        const scoped = this._coachSendContextRecords || this._coachSessions?.rowsForContext?.() || this.db.health.aiAdviceChat || [];
+        const messages = this.visibleAdviceMessages(this.activeRecords(scoped), Boolean(this._coachSessions));
         const today = this.logicalDateKey();
         const todayMessages = messages.filter(msg => this.logicalDateKey(this.parseHistoryDate(msg.at)) === today);
         const recentMessages = messages.slice(-limit);
@@ -1982,7 +1994,7 @@ const advicePanel = {
         const trimmed = merged.length && merged[merged.length - 1].role === 'user'
             ? merged.slice(0, -1)
             : merged;
-        return trimmed.slice(-Math.max(limit, todayMessages.length)).map(msg => ({
+        return trimmed.slice(-(this._coachSessions ? limit : Math.max(limit, todayMessages.length))).map(msg => ({
             role: msg.role === 'assistant' ? 'assistant' : 'user',
             content: msg.content
         }));
@@ -2190,6 +2202,9 @@ const advicePanel = {
 
     async sendAiAdvice(promptOverride = '', options = {}) {
         if (this._adviceSending) return;
+        const coachSessionId = this._coachSessions?.currentSessionId?.();
+        const replyAnchor = options?.replyToId || options?.insertAfterId;
+        if (coachSessionId && replyAnchor && !this._coachSessions.rowsForContext().some(row => row.id === replyAnchor || row.replyToId === replyAnchor)) return;
         const input = document.getElementById('advicePrompt');
         const prompt = (promptOverride || input?.value || '').trim();
         const attachmentPayloadId = typeof options?.attachmentPayloadId === 'string' ? options.attachmentPayloadId.trim() : '';
@@ -2253,8 +2268,9 @@ const advicePanel = {
                 window.toast?.show?.('当前模型未验证支持图片，仍将尝试识别', 'info');
             }
         }
+        if (coachSessionId && this._coachSessions?.currentSessionId?.() !== coachSessionId) return;
         const scroller = this._adviceScrollContainer?.();
-        this._adviceFollowStream = !scroller || (this._adviceMaxScrollY(scroller) - this._adviceCurrentScrollY(scroller)) < 180;
+        this._adviceFollowStream = !scroller || (this._adviceMaxScrollY(scroller) - this._adviceCurrentScrollY(scroller)) < (this._coachSessions ? 48 : 180);
         this._adviceUserScrollPaused = false;
         const isOverride = !!routeOverride;
         const now = new Date().toISOString();
@@ -2298,12 +2314,13 @@ const advicePanel = {
         this.updateAdviceSendState?.();
         let userMessageId = '';
         if (!options?.skipUserMessage) {
-            const userMessage = { id: this.generateRecordId('advice-user'), role: 'user', content: effectivePrompt, attachments: this.adviceAttachmentMetadata?.(attachments) || [], at: now, updatedAt: Date.now(), deleted: false };
+            const userMessage = { id: this.generateRecordId('advice-user'), ...(coachSessionId ? { coachSessionId } : {}), role: 'user', content: effectivePrompt, attachments: this.adviceAttachmentMetadata?.(attachments) || [], at: now, updatedAt: Date.now(), deleted: false };
             userMessageId = userMessage.id;
             this.db.health.aiAdviceChat.push(userMessage);
         }
         const pendingRecord = {
             id: pendingId,
+            ...(coachSessionId ? { coachSessionId } : {}),
             role: 'assistant',
             content: '',
             at: now,
@@ -2348,6 +2365,7 @@ const advicePanel = {
                     window.toast?.show?.('这次对话暂未写入本机存储，内容仍在当前页。', 'error');
                 }
                 if (this._activeAdvicePendingId === pendingId) this.rerenderAdvicePanel?.();
+                if (final) void this._coachSessions?.updateSessions?.();
             } else if (!stale) {
                 this.save();
             } else {
@@ -2382,7 +2400,11 @@ const advicePanel = {
                 return;
             }
             const contextMode = ['auto', 'light', 'none'].includes(options?.contextMode || this.adviceContextMode) ? (options?.contextMode || this.adviceContextMode) : 'auto';
-            baseMessages = this.buildAdviceMessages(effectivePrompt, model, { contextMode });
+            if (coachSessionId && contextMode !== 'none') {
+                this._coachSendContextRecords = (await this._coachSessions?.repo.getPage(coachSessionId, { limit: 30 }))?.records || [];
+            }
+            try { baseMessages = this.buildAdviceMessages(effectivePrompt, model, { contextMode }); }
+            finally { this._coachSendContextRecords = null; }
             const messages = this.applyAdviceAttachmentsToMessages?.(baseMessages, attachments) || baseMessages;
             requestMessages = messages;
             const outputTokenBudget = Math.max(2400, Number(this.ADVICE_OUTPUT_TOKEN_BUDGET || advicePanel.ADVICE_OUTPUT_TOKEN_BUDGET) || 8192);
@@ -2641,6 +2663,7 @@ const advicePanel = {
                 const stopped = {
                     ...(previous || {}),
                     id: pendingId,
+                    ...(coachSessionId ? { coachSessionId } : {}),
                     role: 'assistant',
                     content: partial || '已停止生成。',
                     at: previous?.at || new Date().toISOString(),
@@ -2729,7 +2752,7 @@ const advicePanel = {
                 ? safeAdviceFallbackTarget(e?.aiFallback, adviceTaskId)
                 : null;
             preserveAttachmentPayload = !!(hasImageAttachment && fallbackTarget && !attachmentPayloadId);
-            const failed = { id: pendingId, role: 'assistant', content: failure.content, at: new Date().toISOString(), model, provider, temporaryModel: isOverride, error: true, errorInfo: { ...(failure.info || {}), ...(this._adviceRequestMeta || {}) }, retryPrompt: effectivePrompt, ...(fallbackTarget ? { aiFallback: { taskId: adviceTaskId, target: fallbackTarget } } : {}), deleted: false, updatedAt: Date.now(), replyToId, versionIdx: baseVersionIdx, versionActive: options?.versionActive !== false, versionPinned: !!options?.versionPinned };
+            const failed = { id: pendingId, ...(coachSessionId ? { coachSessionId } : {}), role: 'assistant', content: failure.content, at: new Date().toISOString(), model, provider, temporaryModel: isOverride, error: true, errorInfo: { ...(failure.info || {}), ...(this._adviceRequestMeta || {}) }, retryPrompt: effectivePrompt, ...(fallbackTarget ? { aiFallback: { taskId: adviceTaskId, target: fallbackTarget } } : {}), deleted: false, updatedAt: Date.now(), replyToId, versionIdx: baseVersionIdx, versionActive: options?.versionActive !== false, versionPinned: !!options?.versionPinned };
             if (fallbackTarget && urls.length) Object.defineProperty(failed, '_userProvidedUrls', { value: urls });
             if (idx >= 0) this.db.health.aiAdviceChat[idx] = failed;
             else this.db.health.aiAdviceChat.push(failed);
@@ -2763,12 +2786,14 @@ const advicePanel = {
             this.releaseAdviceWakeLock?.();
             this.setAdviceStreamUiState('idle');
             this.updateAdviceSendState?.();
+            void this._coachSessions?.refresh();
+            void this._coachSessions?.updateSessions();
         }
     },
 
     findAssistantReplyForUser(userId = '') {
         if (!userId) return null;
-        const messages = this.activeRecords(this.db.health?.aiAdviceChat || []);
+        const messages = this.activeRecords(this._coachSessions?.rowsForContext?.() || this.db.health?.aiAdviceChat || []);
         const userIndex = messages.findIndex(msg => msg?.id === userId && msg.role === 'user');
         if (userIndex < 0) return null;
         for (let i = userIndex + 1; i < messages.length; i++) {
@@ -2883,10 +2908,10 @@ const advicePanel = {
     },
 
     findAdviceMessage(idx, id = '') {
-        const messages = this.activeRecords(this.db.health.aiAdviceChat || []);
+        const messages = this.activeRecords(this._coachSessions?.rowsForContext?.() || this.db.health.aiAdviceChat || []);
         if (id) {
-            const byId = messages.find(msg => msg.id === id);
-            if (byId) return byId;
+            const byId = messages.find(msg => String(msg.id) === String(id));
+            if (byId || this._coachSessions) return byId || null;
         }
         return idx >= 0 && idx < messages.length ? messages[idx] : null;
     },
@@ -2948,13 +2973,17 @@ const advicePanel = {
     },
 
     retryAdviceCurrent(idx, id = '', contextMode = '') {
-        const messages = this.activeRecords(this.db.health.aiAdviceChat || []);
+        const messages = this.activeRecords(this._coachSessions?.rowsForContext?.() || this.db.health.aiAdviceChat || []);
         const msg = this.findAdviceMessage(idx, id);
         if (!msg) return;
         this._adviceRetryPromises = this._adviceRetryPromises || new Map();
         if (msg.id && this._adviceRetryPromises.has(msg.id)) return this._adviceRetryPromises.get(msg.id);
         const msgIndex = messages.findIndex(m => m.id === msg.id);
-        const prompt = msg?.retryPrompt || messages.slice(0, Math.max(0, msgIndex)).reverse().find(m => m.role === 'user')?.content;
+        const scopedPrompt = this._coachSessions
+            ? messages.filter(m => m.role === 'user' && Date.parse(m.at) <= Date.parse(msg.at))
+                .sort((a,b) => Date.parse(b.at) - Date.parse(a.at))[0]?.content
+            : messages.slice(0, Math.max(0, msgIndex)).reverse().find(m => m.role === 'user')?.content;
+        const prompt = msg?.retryPrompt || scopedPrompt;
         if (!prompt) return;
         let fallbackMeta = null;
         let fallbackTaskId = 'advice.chat';
@@ -3022,8 +3051,9 @@ const advicePanel = {
 
     regenerateAdvice() {
         const messages = this.activeRecords(this.db.health.aiAdviceChat || []);
+        const scoped = this._coachSessions ? new Set(this._coachSessions.rowsForContext().map(row => row.id)) : null;
         for (let i = messages.length - 1; i >= 0; i--) {
-            if (messages[i].role === 'assistant') {
+            if (messages[i].role === 'assistant' && (!scoped || scoped.has(messages[i].id))) {
                 this.retryAdviceFrom(i);
                 return;
             }
@@ -3032,7 +3062,7 @@ const advicePanel = {
 
     getAdviceVersionGroup(rootId) {
         if (!rootId) return [];
-        const all = this.db.health?.aiAdviceChat || [];
+        const all = this._coachSessions?.rowsForContext?.() || this.db.health?.aiAdviceChat || [];
         return all.filter(m => m && !m.deleted && m.role === 'assistant' && (m.id === rootId || m.replyToId === rootId));
     },
 
@@ -3239,7 +3269,7 @@ const advicePanel = {
 
     renderAdvicePanel() {
         const isV7 = window.document?.documentElement?.classList.contains('rehab-v7-shell');
-        const messages = this.activeRecords(this.db.health.aiAdviceChat || []);
+        const messages = isV7 ? [] : this.activeRecords(this.db.health.aiAdviceChat || []);
         const visibleMessages = this.visibleAdviceMessages(messages);
         const emptyHtml = this.renderAdviceMessages([], 0);
         this.prepareAdviceVirtualState(visibleMessages, this.adviceRange || 'today', { mount: false, emptyHtml });

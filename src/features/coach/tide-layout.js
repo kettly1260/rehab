@@ -1,3 +1,4 @@
+import { createTideConversations } from './tide-conversations.js';
 import { createTideHistory } from './tide-history.js';
 import { createTideEvidence } from './tide-evidence.js';
 import { createTideJumps, createTideRailToggles } from './tide-jumps.js';
@@ -24,11 +25,34 @@ export function createTideCoachLayout(root, data, scope, host) {
         <div class="tc-float-menu" id="tc-more" hidden>
             <button data-tc-action="latest" type="button">回到最新</button>
             <button data-tc-action="regenerate" type="button">重新生成最近回复</button>
-            <button data-tc-action="clear" type="button">清空对话</button>
             <button data-tc-action="providers" type="button">供应商设置</button>
         </div>`);
     const wide = host.matchMedia?.('(min-width: 1024px)') || { matches: false };
-    const historyView = createTideHistory(doc, data, wide);
+    const conversations = createTideConversations(root, data, host);
+    data._coachSessions = conversations;
+    data.adviceRange = 'all';
+    const historyView = createTideHistory(doc, data, wide, conversations);
+    const historyDrawer = make('dialog', 'tc-conversations-drawer',
+        '<header><strong id="tc-conversations-label">历史会话</strong><button class="tc-pill" type="button" data-tc-action="close-history">关闭</button></header>');
+    historyDrawer.id = 'tc-conversations-drawer';
+    historyDrawer.setAttribute('aria-labelledby', 'tc-conversations-label');
+    root.append(historyDrawer);
+    const closeHistory = (restore = true) => {
+        if (historyDrawer.open) historyDrawer.close();
+        data.adviceSearchOpen = false;
+        if (restore) focus(searchButton);
+    };
+    historyView.onMobileDone(focusedMessage => {
+        if (!wide.matches) {
+            const target = focusedMessage ? conversations.focusTarget?.() : null;
+            closeHistory(!focusedMessage);
+            target?.focus({ preventScroll: true });
+        }
+    });
+    historyDrawer.addEventListener('close', () => {
+        data.adviceSearchOpen = false;
+        if (!scope.disposed) refresh();
+    });
     const history = historyView.section;
     const evidence = make('aside', 'tc-evidence', `
         <div class="tc-evidence-tabs" role="group" aria-label="依据类型">
@@ -151,14 +175,24 @@ export function createTideCoachLayout(root, data, scope, host) {
                 tools.append(attach.closest('.advice-attach-actions') || attach);
             }
             const input = composer.querySelector('#advicePrompt');
-            if (input) input.placeholder = '结合你的健康记录或康复处方提问…';
+            if (input) {
+                input.placeholder = '结合你的健康记录或康复处方提问…';
+                const draft = data.restoreAdviceDraft?.() || '';
+                if (input.value !== draft) {
+                    input.value = draft;
+                    data.onAdvicePromptInput?.(input);
+                }
+            }
             composer.append(tools);
             jumps.mount(composer, latest);
             observer?.disconnect();
             observer?.observe(composer);
         }
         page.classList.add('tc-page');
-        page.replaceChildren(...[bar, history, wide?.matches && evidence, insight, divider, list, composer].filter(Boolean));
+        page.replaceChildren(...[bar, wide?.matches && history, wide?.matches && evidence, insight, divider, list, composer].filter(Boolean));
+        if (!wide.matches && history.parentElement !== historyDrawer) historyDrawer.append(history);
+        void conversations.refresh(list);
+        void conversations.updateSessions();
         if (!wide?.matches && evidence.parentElement !== drawer) drawer.append(evidence);
     }
 
@@ -167,11 +201,18 @@ export function createTideCoachLayout(root, data, scope, host) {
         if (!nextPage) return null;
         if (nextPage !== page) place(nextPage);
         const mode = { auto: '自动', light: '轻量', none: '仅提问' }[data?.adviceContextMode] || '自动';
-        const dateScope = { week: '最近7天', month: '最近30天', all: '全部历史' }[data?.adviceRange];
-        const day = data?.logicalDateKey?.();
-        setText(divider.firstElementChild, data?.adviceSearchQuery ? '本地聊天搜索' : dateScope || (day ? `今天 · ${day}` : '今天'));
+        setText(divider.firstElementChild, conversations.sessionLabel());
         const enabled = ['diet', 'training', 'weight', 'goal'].filter(key => data?.adviceContexts?.[key] !== false).length;
         setText(contextButton.lastElementChild, mode === '自动' && enabled < 4 ? `${enabled}/4` : mode);
+        if (!wide.matches && history.parentElement !== historyDrawer) historyDrawer.append(history);
+        if (wide.matches && page && history.parentElement !== page) {
+            if (historyDrawer.open) closeHistory(false);
+            bar.after(history);
+        }
+        searchButton.setAttribute('aria-label', '历史会话');
+        setText(searchButton.querySelector('span:last-child'), '会话');
+        searchButton.setAttribute('aria-controls', wide.matches ? history.id : historyDrawer.id);
+        searchButton.setAttribute('aria-haspopup', wide.matches ? 'false' : 'dialog');
         const hasSearch = historyView.refresh();
         root.classList.toggle('tc-has-search', hasSearch);
         searchButton.setAttribute('aria-expanded', String(hasSearch && !(wide.matches && root.classList.contains('tc-left-folded'))));
@@ -270,11 +311,17 @@ export function createTideCoachLayout(root, data, scope, host) {
             if (!more.hidden) focus(more.querySelector('button'));
             return;
         }
+        if (action === 'close-history') return closeHistory();
         if (action === 'search') {
-            if (wide.matches) rails.left();
-            if (!wide?.matches || !data?.adviceSearchOpen) data?.toggleAdviceSearch?.();
+            if (wide.matches) {
+                if (root.classList.contains('tc-left-folded')) rails.left();
+            } else {
+                if (historyDrawer.open) return closeHistory();
+                data.adviceSearchOpen = true;
+                historyDrawer.showModal();
+            }
             refresh();
-            focus(wide.matches || data?.adviceSearchOpen ? historyView.input : searchButton);
+            focus(historyView.input);
             return;
         }
         if (action === 'context') return openContext(button, false);
@@ -285,10 +332,9 @@ export function createTideCoachLayout(root, data, scope, host) {
         if (action === 'providers') return host.appRoute?.openProviderSettings?.();
         if (action === 'latest') {
             if (drawer.open) requestContextClose();
-            data?.scrollAdviceToLatest?.(true);
+            void conversations.toLatest();
         }
         if (action === 'regenerate') data?.regenerateAdvice?.();
-        if (action === 'clear') data?.clearAdviceChat?.();
         if (action === 'start') data?.useAdvicePrompt?.('我刚使用 Rehab，应该从哪些健康记录开始？');
         if (action === 'records') host.ui?.tab?.('records', doc.querySelector('.nav-item[data-v7-page="records"]'));
     });
@@ -297,11 +343,9 @@ export function createTideCoachLayout(root, data, scope, host) {
         if (event.key === 'Escape' && !event.isComposing && !more.hidden) {
             event.preventDefault();
             closeMore(true);
-        } else if (event.key === 'Escape' && !event.isComposing && !wide.matches && history.contains(event.target)) {
+        } else if (event.key === 'Escape' && !event.isComposing && historyDrawer.open) {
             event.preventDefault();
-            data?.toggleAdviceSearch?.();
-            refresh();
-            focus(searchButton);
+            closeHistory();
         }
     });
 
@@ -311,6 +355,11 @@ export function createTideCoachLayout(root, data, scope, host) {
             host.navStack?.popType?.('modal', drawer.id);
             host.clearTimeout(previewTimer);
             drawer.remove();
+            if (historyDrawer.open) historyDrawer.close();
+            historyDrawer.remove();
+            historyView.dispose();
+            conversations.dispose();
+            if (data._coachSessions === conversations) delete data._coachSessions;
             observer?.disconnect();
             root.style.removeProperty('--tc-compose-size');
             delete root.dataset.tideCoach;

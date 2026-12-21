@@ -1,0 +1,212 @@
+// A local, derived view over the existing aiAdviceChat entity. No row migration.
+/**
+ * @typedef {string|number} CoachId
+ * @typedef {{id: CoachId, [field: string]: any}} CoachRow
+ * @typedef {{sessionIndexRevision?: number, getSessionIndexRows?: () => Promise<CoachRow[]>,
+ *   getAll?: () => Promise<CoachRow[]>, getByIds?: (ids: CoachId[]) => Promise<(CoachRow|undefined|null)[]>,
+ *   searchSessionRows?: (term: string, limit: number) => Promise<CoachRow[]>}} CoachSessionStore
+ * @typedef {{getStore?: () => CoachSessionStore|null|undefined,
+ *   getWorkingSet?: () => CoachRow[]|null|undefined, cacheMs?: number}} CoachSessionRepositoryOptions
+ * @typedef {{beforeId?: CoachId, afterId?: CoachId, aroundId?: CoachId, limit?: number}} CoachPageOptions
+ */
+export const LEGACY_COACH_SESSION_ID = 'legacy';
+export const COACH_SESSION_PAGE_SIZE = 30;
+
+export function getCoachSessionId(record) {
+    const id = typeof record?.coachSessionId === 'string' ? record.coachSessionId.trim() : '';
+    return id || LEGACY_COACH_SESSION_ID;
+}
+
+export function newCoachSessionId() {
+    if (typeof globalThis.crypto?.randomUUID === 'function') return 'coach-' + globalThis.crypto.randomUUID();
+    // Only a local grouping ID, not a token or an access boundary.
+    return 'coach-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+}
+
+function text(value) { return typeof value === 'string' ? value : ''; }
+function fold(value) { return text(value).normalize('NFKC').toLowerCase(); }
+function timestamp(value) {
+    if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : 0;
+    if (!value || typeof value !== 'string') return 0;
+    const n = Number(value);
+    if (Number.isFinite(n) && n > 0) return n;
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+function created(row) { return timestamp(row.createdAt) || timestamp(row.at) || timestamp(row.date) || timestamp(row.updatedAt); }
+function modified(row) { return timestamp(row.updatedAt) || created(row); }
+function cap(value, fallback) { return Math.min(100, Math.max(1, Number.isFinite(Number(value)) ? Math.trunc(Number(value)) : fallback)); }
+/** @param {any} row @returns {row is CoachRow} */
+function validRow(row) { return (typeof row?.id === 'string' && !!row.id) || Number.isFinite(row?.id); }
+function visible(row) { return validRow(row) && !row.deleted && !(row.role === 'assistant' && row.versionActive === false); }
+function idOrder(a, b) {
+    if (typeof a.id !== typeof b.id) return typeof a.id === 'number' ? -1 : 1;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+function match(row, term) {
+    return [row.content, row.model, row.provider, row.role, String(row.id), row.at, row.date]
+        .some(value => fold(value).includes(term));
+}
+function shortTitle(row) {
+    return text(row.titleSnippet || row.content).replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+function winner(stored, local) {
+    if (!stored) return local;
+    if (!local) return stored;
+    // Do not resurrect a deleted message from a stale in-memory working set.
+    if (!!stored.deleted !== !!local.deleted) return stored.deleted ? stored : local;
+    return modified(local) >= modified(stored) ? local : stored;
+}
+
+function versionRoot(row) { return String(row.replyToId ?? row.id); }
+function versionOrder(a, b) { return Number(a.versionIdx || 0) - Number(b.versionIdx || 0) || created(a) - created(b) || idOrder(a,b); }
+function versionMetadata(row) {
+    return {
+        id: row.id, replyToId: row.replyToId, role: row.role, versionIdx: row.versionIdx,
+        versionActive: row.versionActive, versionPinned: row.versionPinned
+    };
+}
+
+function makeIndex(stored, working) {
+    const byId = new Map();
+    for (const row of stored) if (validRow(row)) byId.set(row.id, row);
+    for (const row of working) if (validRow(row)) byId.set(row.id, winner(byId.get(row.id), row));
+    const groups = new Map();
+    const versionGroups = new Map();
+    for (const row of byId.values()) {
+        if (!row.deleted && row.role === 'assistant') {
+            const sid = getCoachSessionId(row), root = versionRoot(row);
+            if (!versionGroups.has(sid)) versionGroups.set(sid,new Map());
+            const byRoot = versionGroups.get(sid);
+            if (!byRoot.has(root)) byRoot.set(root,[]);
+            byRoot.get(root).push(row);
+        }
+        if (!visible(row)) continue;
+        const sessionId = getCoachSessionId(row);
+        if (!groups.has(sessionId)) groups.set(sessionId, []);
+        groups.get(sessionId).push(row);
+    }
+    const descriptors = [];
+    for (const [sessionId, rows] of groups) {
+        const chronological = (a, b) => created(a) - created(b) || idOrder(a,b);
+        const turn = row => {
+            const prompt = row.role === 'assistant' && row.replyToId && byId.get(row.replyToId);
+            return prompt && visible(prompt) && prompt.role === 'user' && getCoachSessionId(prompt) === sessionId ? prompt : row;
+        };
+        rows.sort((a, b) => {
+            const left = turn(a), right = turn(b);
+            return chronological(left, right) || Number(a !== left) - Number(b !== right) || chronological(a, b);
+        });
+        const firstPrompt = rows.find(row => row.role === 'user' && shortTitle(row));
+        descriptors.push({
+            id: sessionId, sessionId, title: firstPrompt ? shortTitle(firstPrompt) : '',
+            messageCount: rows.length, lastRecordId: rows.at(-1).id,
+            updatedAt: rows.reduce((max,row) => Math.max(max,modified(row)),0)
+        });
+    }
+    descriptors.sort((a,b) => b.updatedAt - a.updatedAt || idOrder(a,b));
+    return {byId, groups, descriptors, versionGroups};
+}
+
+/** @param {CoachSessionRepositoryOptions} [options] getStore is the current local collection, or null for localStorage. */
+export function createCoachSessionRepository({getStore = () => null, getWorkingSet = () => [], cacheMs = 4000} = {}) {
+    let cached = null;
+    function invalidate() { cached = null; }
+    function localRows() {
+        const rows = getWorkingSet();
+        return Array.isArray(rows) ? rows : [];
+    }
+    async function loadIndex() {
+        const store = getStore();
+        if (!store) return {store, index: makeIndex([],localRows())};
+        // Cache only metadata, never all bodies. Repository readers still validate
+        // the returned page entity against the current session and deletion state.
+        const revision = store.sessionIndexRevision;
+        if (!cached || cached.store !== store || cached.revision !== revision || Date.now() >= cached.expires) {
+            const promise = store.getSessionIndexRows ? store.getSessionIndexRows() : store.getAll ? store.getAll() : Promise.resolve([]);
+            const entry = {store, revision, expires: Date.now() + cacheMs, promise};
+            cached = entry;
+            promise.catch(() => { if (cached === entry) invalidate(); });
+        }
+        return {store, index: makeIndex(await cached.promise,localRows())};
+    }
+    async function listSessions() { return (await loadIndex()).index.descriptors; }
+    /** @param {string} sessionId @param {CoachPageOptions} [options] */
+    async function getPage(sessionId, {beforeId, afterId, aroundId, limit = COACH_SESSION_PAGE_SIZE} = {}) {
+        const pageSize = cap(limit,COACH_SESSION_PAGE_SIZE);
+        const {store,index} = await loadIndex();
+        const sid = sessionId || LEGACY_COACH_SESSION_ID;
+        const rows = index.groups.get(sid) || [];
+        let end = rows.length, start = Math.max(0,end-pageSize), targetFound = true;
+        const anchor = beforeId ?? afterId ?? aroundId;
+        if (anchor != null) {
+            const exact = rows.findIndex(row => row.id === anchor);
+            const at = exact < 0 ? rows.findIndex(row => String(row.id) === String(anchor)) : exact;
+            targetFound = at >= 0;
+            if (at < 0) start = end = 0;
+            else if (beforeId != null) { end = at; start = Math.max(0, end-pageSize); }
+            else if (afterId != null) { start = at+1; end = Math.min(rows.length,start+pageSize); }
+            else { start = Math.max(0, Math.min(at - Math.floor(pageSize/2), rows.length-pageSize)); end = Math.min(rows.length,start+pageSize); }
+        }
+        const selected = rows.slice(start,end);
+        const working = new Map(localRows().filter(validRow).map(row=>[row.id,row]));
+        // Fetch only the selected records (including peers of local rows so an
+        // IDB tombstone can still beat a stale in-memory row).
+        const byId = store?.getByIds && selected.length
+            ? new Map((await store.getByIds(selected.map(row=>row.id))).filter(validRow).map(row=>[row.id,row]))
+            : new Map(selected.map(row=>[row.id,row]));
+        const records = selected.map(meta => winner(byId.get(meta.id), working.get(meta.id)))
+            .filter(row => visible(row) && getCoachSessionId(row) === sid)
+            .map(row => {
+                if (row.role !== 'assistant') return row;
+                const group = index.versionGroups.get(sid)?.get(versionRoot(row));
+                if (!group || group.length < 2) return row;
+                // Metadata is a view property, not part of serialized/synced rows.
+                return Object.defineProperty({...row},'versionGroup',{
+                    value: group.slice().sort(versionOrder).map(versionMetadata), enumerable: false
+                });
+            });
+        return {
+            records, hasOlder: targetFound && start > 0, hasNewer: targetFound && end < rows.length,
+            oldestId: records[0]?.id ?? null, newestId: records.at(-1)?.id ?? null,
+            total: rows.length, targetFound: targetFound && (aroundId == null || records.some(row=>String(row.id)===String(aroundId)))
+        };
+    }
+    async function getVersionRecords(sessionId, messageId) {
+        const {store,index} = await loadIndex();
+        const sid = sessionId || LEGACY_COACH_SESSION_ID;
+        const existing = index.byId.get(messageId)
+            || [...index.byId.values()].find(row => String(row.id) === String(messageId));
+        if (!existing || existing.deleted || existing.role !== 'assistant' || getCoachSessionId(existing) !== sid) return [];
+        const group = index.versionGroups.get(sid)?.get(versionRoot(existing)) || [];
+        const working = new Map(localRows().filter(validRow).map(row=>[row.id,row]));
+        const full = store?.getByIds
+            ? new Map((await store.getByIds(group.map(row=>row.id))).filter(validRow).map(row=>[row.id,row]))
+            : new Map(group.map(row=>[row.id,row]));
+        return group.map(meta => winner(full.get(meta.id),working.get(meta.id)))
+            .filter(row => validRow(row) && !row.deleted && row.role === 'assistant' &&
+                getCoachSessionId(row) === sid && versionRoot(row) === versionRoot(existing))
+            .sort(versionOrder);
+    }
+    async function search(query, {limit = COACH_SESSION_PAGE_SIZE} = {}) {
+        const term = fold(query).trim();
+        if (!term) return [];
+        const max = cap(limit,COACH_SESSION_PAGE_SIZE);
+        const store = getStore();
+        const local = localRows();
+        const remote = store?.searchSessionRows ? await store.searchSessionRows(term,max+local.length)
+            : store?.getAll ? await store.getAll() : [];
+        const byId = new Map(remote.filter(validRow).map(row=>[row.id,row]));
+        for (const row of local) if (validRow(row)) byId.set(row.id,winner(byId.get(row.id),row));
+        // A local-only match may have a newer tombstone/hidden version on disk
+        // that was not returned by the matching cursor.
+        const localMatches = local.filter(row=>visible(row)&&match(row,term)).map(row=>row.id);
+        if (store?.getByIds && localMatches.length) {
+            for (const row of await store.getByIds(localMatches)) if (validRow(row)) byId.set(row.id,winner(row,byId.get(row.id)));
+        }
+        return [...byId.values()].filter(row => visible(row) && match(row,term))
+            .sort((a,b)=>modified(b)-modified(a)||idOrder(a,b)).slice(0,max)
+            .map(record=>({sessionId:getCoachSessionId(record),messageId:record.id,record}));
+    }
+    return {listSessions,getPage,getVersionRecords,search,invalidate};
+}

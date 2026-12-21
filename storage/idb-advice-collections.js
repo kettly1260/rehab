@@ -17,7 +17,84 @@
 
     var STORE_NAME = 'ai_messages';
 
+    var sessionIndexRevision = 0;
+    function noteSessionWrite() { sessionIndexRevision++; }
+
+    function scanCoachRows(project, stopAfter) {
+        return window.storageIdb.open().then(function (db) {
+            var tx = db.transaction(STORE_NAME, 'readonly');
+            var done = txDone(tx);
+            // The primary cursor includes imported rows missing byUpdatedAt.
+            var request = tx.objectStore(STORE_NAME).openCursor();
+            var output = [];
+            request.onsuccess = function () {
+                var cursor = request.result;
+                if (!cursor) return;
+                var projected = project(cursor.value);
+                if (projected) {
+                    output.push(projected);
+                    if (stopAfter) stopAfter(output);
+                }
+                cursor.continue();
+            };
+            return done.then(function () { return output; });
+        });
+    }
+
+    function validCoachRow(row) {
+        return (typeof row?.id === 'string' && !!row.id) || Number.isFinite(row?.id);
+    }
+
+    function visibleCoachRow(row) {
+        return validCoachRow(row) && !row.deleted && !(row.role === 'assistant' && row.versionActive === false);
+    }
+
+    function coachSearchOrder(a, b) {
+        var delta = coachSearchTimestamp(b) - coachSearchTimestamp(a);
+        return delta || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    }
+
+    function coachSearchTimestamp(row) {
+        return Number(row.updatedAt || row.createdAt) || Date.parse(row.at || row.date || '') || 0;
+    }
+
     var adviceCollections = {
+        get sessionIndexRevision() { return sessionIndexRevision; },
+
+        getSessionIndexRows: function () {
+            return scanCoachRows(function (row) {
+                if (!validCoachRow(row)) return null;
+                // Tombstones and hidden versions are intentional: they need to
+                // suppress stale working-set counterparts in the repository.
+                return {
+                    id: row.id, role: row.role, coachSessionId: row.coachSessionId,
+                    replyToId: row.replyToId, deleted: row.deleted, versionActive: row.versionActive,
+                    versionIdx: row.versionIdx, versionPinned: row.versionPinned,
+                    createdAt: row.createdAt, updatedAt: row.updatedAt, at: row.at, date: row.date,
+                    titleSnippet: visibleCoachRow(row) && row.role === 'user' && typeof row.content === 'string'
+                        ? row.content.replace(/\s+/g, ' ').trim().slice(0, 80) : ''
+                };
+            });
+        },
+
+        searchSessionRows: function (term, limit) {
+            term = String(term || '').normalize('NFKC').toLowerCase().trim();
+            if (!term) return Promise.resolve([]);
+            limit = Math.max(1, Math.min(2048, Math.trunc(Number(limit) || 30)));
+            return scanCoachRows(function (row) {
+                if (!visibleCoachRow(row)) return null;
+                return [row.content, row.model, row.provider, row.role, String(row.id), row.at, row.date].some(function (value) {
+                    return typeof value === 'string' && value.normalize('NFKC').toLowerCase().includes(term);
+                }) ? row : null;
+            }, function (rows) {
+                // Keep only a bounded newest set while scanning once.
+                if (rows.length > limit * 2) {
+                    rows.sort(coachSearchOrder);
+                    rows.length = limit;
+                }
+            }).then(function (rows) { return rows.sort(coachSearchOrder).slice(0,limit); });
+        },
+
         // Stream finalization must not write a tab's older Rx or history.
         // Read the recovery fence in the same transaction as these row writes.
         putCoachTurn: async function (key, records) {
@@ -49,6 +126,7 @@
             }
             root.onsuccess = marker.onsuccess = writeWhenRead;
             await done;
+            noteSessionWrite();
         },
 
         putMany: function (records) {
@@ -59,7 +137,7 @@
                 for (var i = 0; i < records.length; i++) {
                     store.put(records[i]);
                 }
-                return txDone(tx);
+                return txDone(tx).then(noteSessionWrite);
             });
         },
 
@@ -167,7 +245,7 @@
             return window.storageIdb.open().then(function (db) {
                 var tx = db.transaction(STORE_NAME, 'readwrite');
                 tx.objectStore(STORE_NAME).put(record);
-                return txDone(tx);
+                return txDone(tx).then(noteSessionWrite);
             });
         },
 
@@ -176,7 +254,7 @@
             return window.storageIdb.open().then(function (db) {
                 var tx = db.transaction(STORE_NAME, 'readwrite');
                 tx.objectStore(STORE_NAME).put(record);
-                return txDone(tx);
+                return txDone(tx).then(noteSessionWrite);
             });
         },
 
@@ -188,7 +266,7 @@
                 for (var i = 0; i < ids.length; i++) {
                     store.delete(ids[i]);
                 }
-                return txDone(tx);
+                return txDone(tx).then(noteSessionWrite);
             });
         },
 
@@ -196,7 +274,7 @@
             return window.storageIdb.open().then(function (db) {
                 var tx = db.transaction(STORE_NAME, 'readwrite');
                 tx.objectStore(STORE_NAME).clear();
-                return txDone(tx);
+                return txDone(tx).then(noteSessionWrite);
             });
         },
 

@@ -18,10 +18,12 @@ export const testOnlyFiles = new Set([
     'workout-wakelock-pure.js'
 ]);
 
+export const retiredBrowserAssets = new Set(['lib/virtual-core.umd.js', 'lib/virtual-core.iife.js']);
+
 const roots = ['assets', 'css-src', 'i18n', 'lib', 'src', 'storage'];
 const required = [
     'index.html', 'manifest.json', 'sw.js', 'build/generated.css',
-    'lib/flexsearch.light.js', 'src/app/bootstrap.js', 'lib/virtual-core.umd.js'
+    'lib/flexsearch.light.js', 'src/app/bootstrap.js'
 ];
 
 export async function prepareWebRelease(root, output) {
@@ -30,7 +32,7 @@ export async function prepareWebRelease(root, output) {
     async function visit(relative) {
         for (const entry of await readdir(path.join(root, relative), {withFileTypes: true})) {
             const id = relative ? relative + '/' + entry.name : entry.name;
-            if (entry.name.startsWith('.') || testOnlyFiles.has(id)) continue;
+            if (entry.name.startsWith('.') || testOnlyFiles.has(id) || retiredBrowserAssets.has(id)) continue;
             if (!relative && !/\.(?:js|mjs|ico)$/.test(id)) continue;
             if (entry.isSymbolicLink()) throw new Error('Unexpected symlink in release inputs: ' + id);
             if (entry.isDirectory() && relative) await visit(id);
@@ -51,8 +53,8 @@ export async function prepareWebRelease(root, output) {
         }
     }
     const html = await readFile(path.join(root,'index.html'), 'utf8');
-    if (!html.includes('lib/virtual-core.umd') || manifest.has('lib/virtual-core.iife.js')) {
-        throw new Error('Expected one canonical virtual-core browser copy');
+    if (/\blib\/virtual-core\.(?:umd|iife)\b/.test(html)) {
+        throw new Error('Retired virtual-core dependency still appears in the browser entry');
     }
     await mkdir(output, {recursive: false});
     for (const id of [...manifest].sort()) {

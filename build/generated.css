@@ -19099,6 +19099,66 @@ html[data-v7-keyboard="visible"] #ai-coach[data-tide-coach="true"] .tc-composer-
     #ai-coach[data-tide-coach="true"] .tc-bar-actions .tc-pill { padding-inline: 8px; }
 }
 
+
+/* Coach conversations: the desktop rail and mobile native dialog share one sidebar. */
+#ai-coach[data-tide-coach="true"] .tc-session-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+#ai-coach[data-tide-coach="true"] .tc-session-entry {
+    text-align: start;
+    overflow-wrap: anywhere;
+    min-height: 44px;
+}
+#ai-coach[data-tide-coach="true"] .tc-session-entry[aria-current="true"] {
+    background: var(--tide-veil);
+    border-color: var(--tide-accent);
+    color: var(--tide-ink);
+    font-weight: 650;
+}
+#ai-coach[data-tide-coach="true"] .tc-page-older {
+    display: flex;
+    justify-content: center;
+    padding-block: 8px;
+}
+#ai-coach[data-tide-coach="true"] .tc-page-older[hidden],
+#ai-coach[data-tide-coach="true"] .tc-page-newer[hidden] { display: none; }
+#ai-coach[data-tide-coach="true"] .tc-session-timeline,
+#ai-coach[data-tide-coach="true"] .tc-message-row { min-width: 0; }
+#ai-coach[data-tide-coach="true"] .tc-message-row.is-streaming { content-visibility: visible; }
+#ai-coach[data-tide-coach="true"] .tc-conversations-drawer {
+    color: var(--tide-ink);
+    background: var(--tide-surface);
+    border: 1px solid var(--tide-line);
+    border-radius: 22px;
+    width: min(440px, calc(100% - 18px));
+    max-height: min(82dvh, 680px);
+    box-sizing: border-box;
+    overflow: auto;
+    overscroll-behavior: contain;
+    margin: auto auto max(8px, env(safe-area-inset-bottom));
+    padding: 12px;
+    box-shadow: var(--tide-shadow);
+}
+#ai-coach[data-tide-coach="true"] .tc-conversations-drawer::backdrop {
+    background: color-mix(in srgb, var(--tide-ink) 38%, transparent);
+}
+#ai-coach[data-tide-coach="true"] .tc-conversations-drawer > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 6px 10px;
+}
+#ai-coach[data-tide-coach="true"] .tc-conversations-drawer[open] .tc-history {
+    display: grid;
+}
+
+
 }
 @layer v7 {
 /* --- V7 Profile --- */

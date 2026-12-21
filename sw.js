@@ -135,6 +135,33 @@ const ASSETS = [
     'src/app/feature-registry.js?v=544',
     'src/app/lifecycle.js',
     'src/app/router.js',
+    // A first offline Coach entry must not depend on a prior online Coach visit.
+    'ai-store.js?v=544',
+    'ai-profile.js?v=544',
+    'ai-model-cache.js?v=544',
+    'ai-models.js?v=544',
+    'ai-api.js?v=544',
+    'ai-pricing.js?v=544',
+    'ai-templates.js?v=544',
+    'advice-template-manager.js?v=544',
+    'advice-rules.js?v=544',
+    'plan-analytics.js?v=544',
+    'advice-panel.js?v=544',
+    'coach-context.js?v=544',
+    'advice-attachments.js?v=544',
+    'advice-render.js?v=544',
+    'advice-prompt.js?v=544',
+    'advice-stream-renderer.js?v=544',
+    'routine-library.js?v=544',
+    'ai-vision-pure.mjs?v=544',
+    'routine-plan.js?v=544',
+    'storage/local-ai-config-restore.js',
+    'storage/local-backup-ai.js',
+    'ai-model-catalog-pure.mjs',
+    'ai-reasoning-pure.mjs',
+    'src/features/coach/session-data.js',
+    'src/features/coach/coach-paged-list.js',
+    'src/features/coach/tide-conversations.js',
     'src/features/coach/index.js?v=544',
     'src/features/coach/tide-layout.js',
     'src/features/coach/tide-reasoning.js?v=544',
@@ -778,6 +805,23 @@ self.addEventListener('message', (e) => {
     }
 });
 
+// A few native ESM imports intentionally pin URLs from the earlier split bundles.
+// The exact alias may ONLY use the current release's prefetched body, never an old cache.
+const PINNED_ESM_REVISION = '536';
+const PINNED_ESM_PATHS = ['training-dose-pure.js', 'ai-reasoning-pure.mjs'];
+function currentReleasePinnedModule(url) {
+    if (url.search !== '?v=' + PINNED_ESM_REVISION) return null;
+    const scope = self.registration?.scope || location.origin + '/';
+    for (const path of PINNED_ESM_PATHS) {
+        const canonical = new URL(path, scope);
+        if (url.pathname === canonical.pathname) {
+            canonical.searchParams.set('v', CACHE_VERSION);
+            return canonical.href;
+        }
+    }
+    return null;
+}
+
 function isVersionedAsset(url) {
     return url.searchParams.has('v');
 }
@@ -843,6 +887,15 @@ self.addEventListener('fetch', (event) => {
 
     if (isVersionedAsset(url)) {
         if (url.searchParams.get('v') !== CACHE_VERSION) {
+            const pinned = currentReleasePinnedModule(url);
+            if (pinned) {
+                event.respondWith((async () => {
+                    const current = await caches.open(CACHE);
+                    const cached = await current.match(pinned);
+                    return cached || fetch(event.request, { credentials: 'same-origin', cache: 'no-store' });
+                })());
+                return;
+            }
             event.respondWith(fetch(event.request, { credentials: 'same-origin', cache: 'no-store' }));
             return;
         }
