@@ -289,6 +289,47 @@ for (const [width, height] of dims) {
     });
 }
 
+test('Running and resting Workout can minimize without rebuilding the idle workbench', { timeout: 30_000 }, async () => {
+    const { context, page, errors } = await isolatedPage(390, 844);
+    try {
+        await page.addInitScript(() => {
+            localStorage.setItem('rehab_pro_universal_db', JSON.stringify({ schemaVersion: 1,
+                actions: [{ id: 'tray-freeze', name: '缩小切换回归', nature: 'strength', mode: 'hold', work: 8,
+                    sets: 2, reps: 1, repRest: 0, actionRest: 15, groupRest: 15 }],
+                dailyPlans: [], history: [], routines: [], health: { rehabWeekly: [] }
+            }));
+        });
+        await page.goto(origin + '/index.html#/workout', { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => window.data?._readyState === 'ready' &&
+            window.rehabV7?.lifecycle?.activeId === 'workout' && window.trainingUi && window.trainingRuntime);
+        await page.locator('#workout #playBtn').tap();
+        const live = page.locator('#workout .tw-live');
+        await page.getByTestId('training-runtime-phase').waitFor();
+        const runId = await page.evaluate(() => {
+            const render = window.trainingUi.renderWorkbench;
+            window.__minimizedIdleRender = 0;
+            window.trainingUi.renderWorkbench = (...a) => { window.__minimizedIdleRender++; return render(...a); };
+            return window.trainingRuntime.getSession().runId;
+        });
+        const tray = page.getByRole('complementary', { name: '正在进行的训练' });
+        const minimize = async () => {
+            await live.locator('[data-tw="min"]').tap();
+            await tray.waitFor();
+            await page.evaluate(() => window.dispatchEvent(new CustomEvent('training:draft-changed')));
+            assert.equal(await page.evaluate(() => window.__minimizedIdleRender), 0);
+            const elapsed = await page.evaluate(() => window.workout.totalSec);
+            await page.waitForFunction(n => window.workout.totalSec > n, elapsed);
+            await tray.getByRole('button', { name: '回到训练' }).tap();
+            await live.waitFor();
+            assert.equal(await page.evaluate(() => window.trainingRuntime.getSession().runId), runId);
+        };
+        await minimize();
+        await page.getByTestId('training-runtime-rest-plus').waitFor();
+        await minimize();
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
 test('Tide workout cold deep link loads exactly one view', { timeout: 30_000 }, async () => {
     const { context, page, errors, requests } = await isolatedPage(390, 844);
     try {

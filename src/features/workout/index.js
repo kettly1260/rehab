@@ -220,7 +220,10 @@ function refresh(root, services, host, detail = {}) {
     const stepLabel = phase?.kind === 'stepwise-wait' ? '开始下一项'
         : phase?.totalReps > 1 ? `完成本次 · ${(phase.repIndex || 0) + 1}/${phase.totalReps}` : '完成本次';
     const visible = tide.renderLive(view, state, stepLabel);
-    if (visible) {
+    if (visible || view.active) {
+        // Minimizing a run is not an idle transition. Keep the already rendered hub
+        // and don't re-project editable drafts, catalog, and history on timer events.
+        if (!visible) root.querySelector('.tw-queue > [data-tw="resume"]').hidden = false;
         configureStart(view, state, null);
         return;
     }

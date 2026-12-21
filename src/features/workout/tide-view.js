@@ -191,13 +191,15 @@ export function mountTideWorkout(root, host) {
         const cardio = host.cardio;
         const running = Boolean(workout?.isPlaying || cardio?.isRunning);
         const owned = !host.workoutTabLock || host.workoutTabLock.hasOwnership?.();
-        bar.hidden = !running || !owned || (!away && root.classList.contains('active') && !view.minimized);
+        const hidden = !running || !owned || (!away && root.classList.contains('active') && !view.minimized);
+        if (bar.hidden !== hidden) bar.hidden = hidden;
         if (bar.hidden) return;
         const paused = cardio?.isRunning ? cardio.isPaused : workout.isPaused;
         write(returnButton.querySelector('strong'), paused ? '训练已暂停' : '训练进行中');
         write(returnButton.querySelector('small'), time?.textContent?.trim() || '00:00');
         write(pauseButton, paused ? '继续' : '暂停');
-        pipButton.setAttribute('aria-pressed', String(Boolean(workout?.isPipActive?.())));
+        const pipActive = String(Boolean(workout?.isPipActive?.()));
+        if (pipButton.getAttribute('aria-pressed') !== pipActive) pipButton.setAttribute('aria-pressed', pipActive);
     };
     returnButton.onclick = () => view.onReturn();
     pauseButton.onclick = () => {
@@ -215,7 +217,11 @@ export function mountTideWorkout(root, host) {
     // must not rely on that route's disposed listeners.
     host.addEventListener('workout:state', () => view.syncBar());
     if (host.MutationObserver) {
-        const observer = new host.MutationObserver(() => view.syncBar());
+        let frame = null;
+        const observer = new host.MutationObserver(() => {
+            if (frame !== null) return;
+            frame = host.requestAnimationFrame(() => { frame = null; view.syncBar(); });
+        });
         observer.observe(root.ownerDocument.body, { attributes: true, attributeFilter: ['class'] });
         observer.observe(root, { attributes: true, attributeFilter: ['class'] });
         if (time) observer.observe(time, { childList: true, characterData: true, subtree: true });
