@@ -165,9 +165,9 @@ test('Tide Workout keeps a running session across route unmount with one product
         await page.screenshot({ path: path.join(evidenceRoot, 'workout-idle-390x844.png'), fullPage: false });
 
         await page.locator('#workout .tw-modes button[data-tw-mode="recovery"]').click();
-        await page.waitForFunction(() => document.querySelector('#workout .tw-modes button[data-tw-mode="recovery"]')?.getAttribute('aria-pressed') === 'true');
+        await page.waitForFunction(() => document.querySelector('#workout .tw-modes button[data-tw-mode="recovery"]')?.getAttribute('aria-selected') === 'true');
         await page.locator('#workout .tw-modes button[data-tw-mode="all"]').click();
-        await page.waitForFunction(() => document.querySelector('#workout .tw-modes button[data-tw-mode="all"]')?.getAttribute('aria-pressed') === 'true');
+        await page.waitForFunction(() => document.querySelector('#workout .tw-modes button[data-tw-mode="all"]')?.getAttribute('aria-selected') === 'true');
 
         await page.locator('#workout [data-v7-workout-editor-toggle]').click();
         await page.waitForSelector('[data-testid="training-task-shell"] [data-testid="training-action-picker"]');

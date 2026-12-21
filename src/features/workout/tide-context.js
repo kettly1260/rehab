@@ -3,6 +3,23 @@ const modeActions = {
     recovery: ['rx', 'health_and_safety', '查看处方']
 };
 
+export function paintPreparationSummary(view, model = view.model) {
+    const data = view.host.data;
+    const day = data?.logicalDateKey?.() || '';
+    if (view.preparationDraft?.day !== day) view.preparationDraft = { day };
+    const draft = view.preparationDraft;
+    let score;
+    try { score = data?.recoveryIndex?.(data.db); } catch {}
+    const pain = draft.pain ?? model?.pain;
+    const parts = [];
+    if (Number.isFinite(score)) parts.push('准备 ' + Math.round(score));
+    if (Number.isFinite(pain)) parts.push('疼痛 ' + pain + '/10');
+    if (draft.feel) parts.push(draft.feel);
+    const label = parts.length ? parts.join(' · ') : '训练准备 · 数据不足';
+    const button = view.root.querySelector('.tw-top [data-tw="prepare"] span');
+    if (button && button.textContent !== label) button.textContent = label;
+}
+
 export function renderModeAction(root, mode) {
     const button = root.querySelector('.tw-actions button[data-tw]');
     const [key, glyph, label] = modeActions[mode] || ['prepare', 'checklist', '训练准备'];
@@ -18,7 +35,7 @@ export function emptyPlanScope(category, hasCompleted) {
 }
 
 // Match the library's real equipment labels. Missing equipment is not proof of “徒手”.
-export function filterEquipment(view, choices) {
+export function syncEquipment(view) {
     const holder = view.root.querySelector('.tw-gear');
     if (view.gearStamp !== view.catalogStamp) {
         view.gearStamp = view.catalogStamp;
@@ -36,16 +53,22 @@ export function filterEquipment(view, choices) {
     }
     holder.hidden = holder.childElementCount < 2 || view.library === 'routine';
     for (const chip of holder.children) chip.setAttribute('aria-pressed', String(chip.dataset.twGear === view.gear));
-    const filtered = view.gear ? choices.filter(item => item.equipment?.trim() === view.gear) : choices;
-    const more = view.root.querySelector('[data-tw="more"]');
-    const total = filtered.length;
-    const limit = view.libraryLimit || 4;
-    more.hidden = total <= 4;
-    more.querySelector('span:last-child').textContent = limit >= total
-        ? '收起动作库' : limit === 4 ? '查看全部动作（' + total + ' 项）' : '继续查看（余 ' + (total - limit) + ' 项）';
-    more.setAttribute('aria-expanded', String(limit > 4));
-    view.hasMore = total > limit;
-    return filtered.slice(0, limit);
+}
+
+export function workoutHistoryRows(data, limit = 20) {
+    const rows = [];
+    for (const record of data?.db?.history || []) {
+        if (!record || record.deleted || record.deletedAt) continue;
+        const day = data.historyDayKey?.(record) || record.dayKey;
+        const seconds = Math.max(0, Math.round(Number(record.duration) || 0));
+        rows.push({
+            day: String(day || ''),
+            name: record.cardio?.name || record.actions?.[0]?.name || '训练记录',
+            duration: seconds < 60 ? seconds + ' 秒' : Math.round(seconds / 60) + ' 分钟'
+        });
+        if (rows.length >= limit) break;
+    }
+    return rows;
 }
 
 // Without a plan denominator these are recorded sessions, not a completion percentage.
@@ -68,21 +91,19 @@ export function renderHistory(view) {
         return { key: date.toISOString().slice(0, 10), label: i === 6 ? '今' : '日一二三四五六'[date.getUTCDay()] };
     }) : [];
     const counts = new Map(days.map(day => [day.key, 0]));
-    const recent = [];
     for (const record of history) {
         if (!record || record.deleted || record.deletedAt) continue;
         const key = d.historyDayKey?.(record) || record.dayKey;
         if (counts.has(key)) counts.set(key, (counts.get(key) || 0) + 1);
-        if (recent.length === 4) continue;
+    }
+    const recent = workoutHistoryRows(d, 4).map(record => {
         const line = node('button');
         line.type = 'button';
         line.dataset.tw = 'history';
-        const name = record.cardio?.name || record.actions?.[0]?.name || '训练记录';
-        const seconds = Math.round(Number(record.duration) || 0);
-        const duration = seconds < 60 ? seconds + ' 秒' : Math.round(seconds / 60) + ' 分钟';
-        line.append(node('time', String(key || '').slice(-5)), node('strong', name), node('span', duration));
-        recent.push(line);
-    }
+        line.setAttribute('aria-haspopup', 'dialog');
+        line.append(node('time', record.day.slice(-5)), node('strong', record.name), node('span', record.duration));
+        return line;
+    });
     const chart = node('div');
     chart.className = 'tw-days';
     chart.setAttribute('role', 'list');

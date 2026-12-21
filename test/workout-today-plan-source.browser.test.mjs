@@ -533,7 +533,7 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
         await workoutSource.locator('[data-tw="plans"]').tap();
         await page.locator('#tide-workout-info').getByRole('button', { name: '增肌日程', exact: true }).tap();
         await page.locator('#workout .tw-queue .tw-row').getByText('哑铃卧推', { exact: true }).waitFor();
-        assert.equal(await page.locator('#workout [data-tw-mode="all"]').getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.locator('#workout [data-tw-mode="all"]').getAttribute('aria-selected'), 'true');
 
         assert.deepEqual(errors, []);
         await context.close();

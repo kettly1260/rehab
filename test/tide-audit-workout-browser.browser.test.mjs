@@ -891,8 +891,10 @@ test('Tide audit: Workout library creates and joins a real dose; picker handles 
         await editor.waitFor({ state: 'detached' });
         const search = catalog.getByRole('searchbox');
         await search.fill('合成自定义训练测试');
-        const choice = catalog.locator('.tw-row').filter({ hasText: '合成自定义训练测试' });
-        await choice.locator('[data-tw-choice]').tap();
+        const choice = catalog.locator('button.tw-library-row[data-tw-choice]').filter({ hasText: '合成自定义训练测试' });
+        await choice.locator('b').tap();
+        const details = page.getByRole('dialog', { name: '合成自定义训练测试', exact: true });
+        await details.getByRole('button', { name: '导入至自由训练' }).tap();
         const preview = page.getByTestId('training-import-preview');
         await preview.waitFor({ state: 'visible' });
         assert.match(await preview.innerText(), /合成自定义训练测试/);

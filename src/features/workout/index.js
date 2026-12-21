@@ -74,7 +74,7 @@ function openPicker(host) {
 function showLiveInfo(view, button, type, content) {
     const { host, root } = view;
     const allowed = () => root.classList.contains('active') &&
-        (type === 'options' || type === 'source' ? !view.active : view.active && !view.minimized);
+        (type === 'options' || type === 'source' || type === 'history' ? !view.active : view.active && !view.minimized);
     Promise.all([host.loadAppCss('65-tide-training-sheet'), import('./tide-live-info.js')])
         .then(([, m]) => m.openWorkoutInfo({ view, button, type, content, allowed }))
         .catch(e => host.errorBus?.report?.('workout.tide.info', e));
@@ -234,9 +234,39 @@ function refresh(root, services, host, detail = {}) {
 
 function handleInput(event, view) {
     if (event.target?.matches?.('.tw-search input')) {
-        view.libraryLimit = 4;
         tide.renderLibrary(view, actionKind);
     }
+}
+
+function importWorkoutChoice(view, choice, paint) {
+    const { host, root } = view;
+    if (!choice || choice.policy?.blocked || view.active) return;
+    host.trainingUi?.openImportPreview?.({
+        title: '导入至自由训练', choices: [choice], context: freeContext, onCommitted: () => {
+            root.dataset.v7WorkoutSource = 'free';
+            paint();
+        }
+    });
+}
+
+function showLibraryChoice(view, trigger, choice, paint) {
+    if (!choice || choice.policy?.blocked || view.active) return;
+    showLiveInfo(view, trigger, 'options', {
+        title: choice.name || '动作详情',
+        note: [choice.region || choice.area, choice.equipment, choice.dosage, choice.sourceLabel].filter(Boolean).join(' · '),
+        options: [{ title: '导入至自由训练', glyph: 'add', run: () => importWorkoutChoice(view, choice, paint) }]
+    });
+}
+
+function showLibrary(view, trigger, paint, library = view.library) {
+    const { host, root } = view;
+    const token = host.ui?._navigationToken;
+    const allowed = () => root.classList.contains('active') && !view.active && token === host.ui?._navigationToken;
+    import('./tide-library-sheet.js').then(({ openWorkoutLibrarySheet }) => openWorkoutLibrarySheet({
+        view, button: trigger, allowed, library,
+        onChoice: choice => showLibraryChoice(view, trigger, choice, paint),
+        onRoutine: routine => host.trainingUi?.importRoutineById?.(routine.id)
+    })).catch(error => host.errorBus?.report?.('workout.tide.library', error));
 }
 
 function showWorkoutQueue(root, revealCompleted = false) {
@@ -298,20 +328,17 @@ function handleClick(event, view, workout, paint) {
         return;
     }
     if (tw === 'more') {
-        view.libraryLimit = view.hasMore ? (view.libraryLimit || 4) + 24 : 4;
-        tide.renderLibrary(view, actionKind);
-        if (view.libraryLimit === 4) root.querySelector('.tw-library').scrollIntoView({ block: 'start' });
+        showLibrary(view, button, paint);
         return;
     }
-    if (twLibrary || button.dataset.twGear != null) view.libraryLimit = 4;
     if (button.dataset.twGear != null) {
         view.gear = button.dataset.twGear;
         return tide.renderLibrary(view, actionKind);
     }
     if (twLibrary) {
         view.library = twLibrary;
-        root.querySelectorAll('[data-tw-library]').forEach((node) =>
-            node.setAttribute('aria-pressed', String(node === button)));
+        view.gear = '';
+        tide.setWorkoutTabs(root, '[data-tw-library]', 'twLibrary', twLibrary);
         return tide.renderLibrary(view, actionKind);
     }
     if (twRoutine != null) {
@@ -320,13 +347,7 @@ function handleClick(event, view, workout, paint) {
         return;
     }
     if (twChoice != null) {
-        const choice = view.choices[Number(twChoice)];
-        if (!view.active && choice) host.trainingUi?.openImportPreview?.({
-            title: '导入至自由训练', choices: [choice], context: freeContext, onCommitted: () => {
-                root.dataset.v7WorkoutSource = 'free';
-                paint();
-            }
-        });
+        showLibraryChoice(view, button, view.choices[Number(twChoice)], paint);
         return;
     }
     const session = rt?.getSession?.();
@@ -393,7 +414,14 @@ function handleClick(event, view, workout, paint) {
         break;
     }
     case 'history':
-        nav(host, 'records');
+        import('./tide-context.js').then(({ workoutHistoryRows }) => {
+            const records = workoutHistoryRows(d);
+            showLiveInfo(view, button, 'history', {
+                title: '训练历史', records,
+                note: records.length ? '最近的训练记录' : '暂无训练记录。完成一次训练后会显示在这里。',
+                options: [{ title: '查看全部记录与趋势', glyph: 'bar_chart', run: () => nav(host, 'records') }]
+            });
+        }).catch(error => host.errorBus?.report?.('workout.tide.history', error));
         break;
     case 'resume':
         if (view.active) view.onReturn();
@@ -474,6 +502,19 @@ export const workoutFeature = Object.freeze({
 
         scope.listen(root, 'input', (event) => handleInput(event, view));
         scope.listen(root, 'click', (event) => handleClick(event, view, services?.workout || host.workout, paint), true);
+        scope.listen(root, 'keydown', (event) => {
+            const tab = event.target?.closest?.('.tw-modes [role="tab"], .tw-lib-tabs [role="tab"]');
+            if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || view.active) return;
+            const siblings = Array.from(tab.parentElement.querySelectorAll('[role="tab"]:not(:disabled)'));
+            const i = siblings.indexOf(tab);
+            const next = event.key === 'Home' ? siblings[0] : event.key === 'End' ? siblings.at(-1)
+                : siblings[(i + siblings.length + (event.key === 'ArrowRight' ? 1 : -1)) % siblings.length];
+            if (!next) return;
+            event.preventDefault();
+            event.stopPropagation();
+            next.focus();
+            next.click();
+        });
         scope.listen(host.document, 'keydown', (event) => {
             if (!view.active || !root.classList.contains('active')) return;
             const top = host.navStack?.top?.();
@@ -512,9 +553,7 @@ export const workoutFeature = Object.freeze({
                     { title: '补录一次训练', caption: '记录已完成的力量训练', run: () => showManualLog(view, trigger, paint) },
                     { title: '新建个人动作', caption: '添加到动作库', run: () => go('new') },
                     { title: '从方案库导入', caption: '检查剂量和重复动作后确认', run: () => {
-                        const library = root.querySelector('[data-tw-library="routine"]');
-                        library?.click();
-                        library?.scrollIntoView({ block: 'center' });
+                        showLibrary(view, trigger, paint, 'routine');
                     } },
                     { title: '训练准备与体感', caption: '查看已记录的准备信息', run: () => go('prepare') },
                     { title: '语音与播报设置', caption: '管理当前设备上的语音', run: () => host.workoutVoice?.openSettings?.() }

@@ -5,7 +5,7 @@ export function openWorkoutInfo({ view, button, type, content, allowed }) {
     if (!allowed() || root.ownerDocument.querySelector('dialog[open]')) return;
     const make = nodes(root.ownerDocument);
     const id = 'tide-workout-info';
-    const onHub = type === 'options' || type === 'source';
+    const onHub = type === 'options' || type === 'source' || type === 'history';
     const nav = host.navStack;
     let open = true;
     const remove = () => {
@@ -38,7 +38,16 @@ export function openWorkoutInfo({ view, button, type, content, allowed }) {
         title: onHub ? content.title : type === 'queue' ? '训练队列 · ' + items.length + ' 项' : '动作要点',
         render(body) {
             body.append(note);
-            if (type === 'options') {
+            if (type === 'history') {
+                const list = make('ul', 'tw-info-list');
+                for (const record of content.records) {
+                    const row = make('li', 'tw-info-row');
+                    row.append(make('strong', '', record.name), make('small', '', [record.day, record.duration].filter(Boolean).join(' · ')));
+                    list.append(row);
+                }
+                if (list.childElementCount) body.append(list);
+            }
+            if (type === 'options' || type === 'history') {
                 const box = make('div', 'tw-info-options');
                 for (const option of content.options) {
                     const pick = make('button', 'tw-info-option');

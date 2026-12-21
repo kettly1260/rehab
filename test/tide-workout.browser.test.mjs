@@ -116,7 +116,7 @@ for (const [width, height] of dims) {
             for (const [mode, label] of [['strength', '力量'], ['recovery', '康复']]) {
                 const tab = workout.locator(`[data-tw-mode="${mode}"]`);
                 await tab.tap();
-                assert.equal(await tab.getAttribute('aria-pressed'), 'true');
+                assert.equal(await tab.getAttribute('aria-selected'), 'true');
                 assert.equal(await heading.innerText(), '自由训练 · ' + label);
                 assert.equal(await empty.isVisible(), true);
                 assert.match(await empty.innerText(), new RegExp('还没有' + label + '动作'));
@@ -278,6 +278,26 @@ test('Tide workout cold deep link loads exactly one view', { timeout: 30_000 }, 
         assert.equal(waveRequests(requests).length, 1);
         assert.equal(dialRequests(requests).length, 0);
         assert.equal(await root.locator('.tw-hub').count(), 1);
+        const modes = root.getByRole('tablist', { name: '训练模式' });
+        await modes.getByRole('tab', { name: '全部' }).focus();
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await modes.getByRole('tab', { name: '力量' }).getAttribute('aria-selected'), 'true');
+        await page.keyboard.press('Home');
+        assert.equal(await modes.getByRole('tab', { name: '全部' }).getAttribute('aria-selected'), 'true');
+        const library = root.getByRole('tablist', { name: '库分类' });
+        await library.getByRole('tab', { name: '方案库' }).tap();
+        assert.equal(await root.locator('.tw-search').isVisible(), false);
+        await library.getByRole('tab', { name: '动作库' }).tap();
+        assert.equal(await root.locator('.tw-search').isVisible(), true);
+        await root.locator('.tw-principle').tap();
+        await page.getByRole('dialog', { name: '已保存的康复处方' }).waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByRole('dialog', { name: '已保存的康复处方' }).waitFor({ state: 'hidden' });
+        await root.locator('.tw-history > [data-tw="history"]').tap();
+        await page.getByRole('dialog', { name: '训练历史', exact: true }).waitFor();
+        assert.equal(new URL(page.url()).hash, '#/workout');
+        await page.keyboard.press('Escape');
+        await page.getByRole('dialog', { name: '训练历史', exact: true }).waitFor({ state: 'hidden' });
         const fab = page.locator('#quickRecordFab');
         assert.equal(await fab.count(), 1);
         assert.equal(await fab.getAttribute('aria-label'), '训练快捷操作');

@@ -237,6 +237,7 @@ const ASSETS = [
     'src/features/workout/tide-dose-view.js',
     'src/features/workout/tide-training-sheet.js',
     'src/features/workout/tide-live-info.js',
+    'src/features/workout/tide-library-sheet.js',
     'src/features/workout/tide-manual-log.js',
     'src/features/workout/tide-setup-sheet.js',
     'src/features/workout/tide-stop-sheet.js',

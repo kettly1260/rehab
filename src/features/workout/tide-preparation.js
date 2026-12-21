@@ -1,4 +1,5 @@
 import { preparationFacts, preparationIcon } from './tide-preparation-facts.js';
+import { paintPreparationSummary } from './tide-context.js';
 
 const opening = new WeakSet();
 
@@ -27,7 +28,10 @@ export async function openWorkoutPreparation({ view, trigger, current, getRows }
             return el;
         };
         const svgIcon = (name) => preparationIcon(doc, name);
-        const { pain: initialPain, gear, statuses, voice } = preparationFacts(view, getRows);
+        const { pain: recordedPain, gear, statuses, voice } = preparationFacts(view, getRows);
+        paintPreparationSummary(view);
+        const draft = view.preparationDraft;
+        const initialPain = draft.pain ?? recordedPain;
 
         const sheet = node('dialog', 'tide-workout-preparation');
         const grip = node('div', 'twp-grip');
@@ -69,7 +73,11 @@ export async function openWorkoutPreparation({ view, trigger, current, getRows }
             range.setAttribute('aria-valuetext', next == null ? '未记录' : next + ' / 10');
         };
         pain(initialPain);
-        range.oninput = () => pain(Number(range.value));
+        range.oninput = () => {
+            draft.pain = Number(range.value);
+            pain(draft.pain);
+            paintPreparationSummary(view);
+        };
         label.append(value, range, hint);
 
         const chips = (names, multi) => {
@@ -79,8 +87,11 @@ export async function openWorkoutPreparation({ view, trigger, current, getRows }
                     const on = chip.getAttribute('aria-pressed') !== 'true';
                     if (!multi) for (const b of group.children) b.setAttribute('aria-pressed', 'false');
                     chip.setAttribute('aria-pressed', String(on));
+                    if (multi) draft.notes = Array.from(group.children).filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent);
+                    else draft.feel = on ? name : '';
+                    paintPreparationSummary(view);
                 });
-                chip.setAttribute('aria-pressed', 'false');
+                chip.setAttribute('aria-pressed', String(multi ? draft.notes?.includes(name) === true : draft.feel === name));
                 group.append(chip);
             }
             return group;
