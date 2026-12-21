@@ -2,13 +2,17 @@
 const ID = 'tideCoachReasoning';
 const type = 'modal';
 const modes = [['off', '关闭联网'], ['auto', '自动按需'], ['required', '必须联网']];
+const executions = [
+    ['native-first', '模型原生优先'], ['native-only', '仅模型原生'],
+    ['external-first', '外部搜索优先'], ['external-only', '仅外部搜索']
+];
 const contextModes = [['auto', '自动'], ['light', '轻量'], ['none', '仅提问']];
 const dimensions = [['diet', '饮食'], ['training', '训练与康复'], ['weight', '体重'], ['goal', '目标']];
 
 export function openTideReasoning(root, data, trigger) {
     const doc = root.ownerDocument;
     const host = doc.defaultView;
-    const { ai, aiTaskSettings: tools, aiReasoningPure: pure, searchSettings, navStack: nav } = host;
+    const { ai, aiTaskSettings: tools, searchSettings, navStack: nav } = host;
     if (doc.getElementById(ID) || !root.classList.contains('active')) return;
     const taskId = data?.advicePickerTaskId?.() || 'advice.chat';
     const policy = searchSettings?.taskPolicy;
@@ -16,12 +20,16 @@ export function openTideReasoning(root, data, trigger) {
     const on = { signal: scope.signal };
     let active = 'tune';
     let pending = false;
-    let editingProtocol = false;
     let remoteClient;
     let remoteState;
     let remoteBusy = false;
     const activeRoute = () => ai?.getTaskRoute?.(taskId) || {};
     const network = () => ai?.getTaskNetworkPolicy?.(taskId) || { mode: 'off' };
+    const effectiveTarget = () => {
+        const once = data?.adviceModelDraft?.get?.(taskId) || null;
+        const effective = ai?.resolveTaskConfig?.(taskId, once) || {};
+        return { effective, temporary: Boolean(once) };
+    };
     const node = (tag, cls = '', text = '') => {
         const el = doc.createElement(tag);
         if (cls) el.className = cls;
@@ -104,7 +112,9 @@ export function openTideReasoning(root, data, trigger) {
         panel.setAttribute('aria-busy', 'true');
         showError('');
         try {
-            await ai.setTaskRoute(taskId, { ...activeRoute(), ...patch });
+            // A reasoning/search change must not copy the resolved default model
+            // into the stored task route and accidentally stop model inheritance.
+            await ai.setTaskRoute(taskId, { ...(ai.cfg?.taskRoutes?.[taskId] || {}), ...patch });
             if (dialog.open) {
                 paint(focusKey);
                 data?.refreshAdviceModelChip?.();
@@ -117,6 +127,9 @@ export function openTideReasoning(root, data, trigger) {
             panel.removeAttribute('aria-busy');
         }
     }
+    const saveNetwork = (patch, focusKey) => save({
+        network: { ...(ai?.cfg?.taskRoutes?.[taskId]?.network || {}), ...patch }
+    }, focusKey);
     function details(text, ...children) {
         const group = withChildren('details', 'coRawFold', node('summary', '', text), ...children);
         return group;
@@ -127,7 +140,7 @@ export function openTideReasoning(root, data, trigger) {
         const snapshot = remoteState?.profileId === profileId ? remoteState : remoteClient.getCachedRemoteState?.(profileId);
         const stillCurrent = () => dialog.open && !scope.signal.aborted
             && (data?.advicePickerTaskId?.() || 'advice.chat') === taskId
-            && ai?.resolveTaskConfig?.(taskId)?.profileId === profileId;
+            && effectiveTarget().effective.profileId === profileId;
         const act = async apply => {
             if (remoteBusy || pending || !stillCurrent()) return;
             remoteBusy = true;
@@ -162,83 +175,105 @@ export function openTideReasoning(root, data, trigger) {
     }
     function renderTune() {
         const route = activeRoute();
-        const effective = ai?.resolveTaskConfig?.(taskId) || {};
+        const { effective, temporary } = effectiveTarget();
         const models = ai?.listSelectableModels?.(taskId) || ai?.models || [];
-        const target = tools?.resolveTargetContext?.(route, models);
+        const targetRoute = effective.profileId && (effective.modelId || effective.model)
+            ? { ...route, primary: { profileId: effective.profileId, modelId: effective.modelId || effective.model } }
+            : route;
+        const target = tools?.resolveTargetContext?.(targetRoute, models);
         const profile = target?.profile;
         const selected = route.reasoningDepth || 'auto';
-        const metadata = tools?.reasoningMeta?.(selected, route, models);
+        const metadata = tools?.reasoningMeta?.(selected, targetRoute, models);
         const name = target?.model?.displayName || target?.modelId || effective.model || '默认模型';
-        const options = (profile?.options || [])
-            .filter(item => profile.supported !== false || ['auto', 'off'].includes(item.value))
-            .map(item => [item.value, item.label]);
+        const options = (profile?.options || []).map(item => [item.value, item.label]);
+        const available = options.some(([key]) => key === selected);
         const reason = card('思考深度 · ' + name,
-            hint(profile?.supported === false ? '当前模型不声明可调思考深度。' : (profile?.sourceLabel || '尚未加载模型能力。')));
+            hint(profile?.sourceLabel || '尚未确认当前连接可用的思考设置。'));
+        if (temporary) reason.append(hint('档位按本次选择的模型显示；保存会更新此任务的思考策略，不会把本次模型设为默认。'));
         if (options.length) {
             reason.append(opts(options, selected, value => save({ reasoningDepth: value }, value)),
-                hint('当前策略：' + (metadata?.label || selected)));
+                hint(available
+                    ? '已选择：' + (metadata?.label || selected) + (selected === 'auto' ? '。发送时不附加思考档位。' : '。发送时才会附加档位。')
+                    : '以前保存的档位未获当前连接确认。发送前请改用「供应商默认」或选择有效档位。'));
         }
         const remote = remoteCard(effective);
         if (remote) reason.append(remote);
-        if (profile?.supported && ['claude-budget', 'gemini-budget'].includes(profile.paramStyle)) {
-            const budget = node('input', 'coTuneInput');
-            Object.assign(budget, { type: 'number', min: '128', max: '131072', step: '1', value: selected.startsWith('budget:') ? selected.slice(7) : '' });
-            const apply = button('应用', () => {
-                const n = Number(budget.value);
-                if (!budget.value || !Number.isInteger(n) || !budget.checkValidity()) return budget.reportValidity();
-                save({ reasoningDepth: 'budget:' + n });
-            });
-            reason.append(withChildren('div', 'coTuneInline', field('自定义思考预算', budget), apply));
-        }
 
         const net = network();
+        const execution = net.execution || 'native-first';
         const capability = host.searchRegistry?.nativeCapabilityState?.({ ...effective, network: net });
-        const native = net.execution !== 'external-only' && capability?.usable;
-        const external = net.execution !== 'native-only' && Boolean(host.searchRegistry?.list?.(net)?.length);
-        const unavailable = !native && !external;
-        const netCard = card('AI 联网查找资料（与搜聊天记录独立）',
-            hint(unavailable ? '当前任务未配置可用检索渠道。' : (external ? '可使用当前任务选定的搜索服务。' : capability?.reason || '')),
-            opts(modes, net.mode, async mode => {
-                if (mode === net.mode || pending) return;
+        const providers = host.searchStore?.getProviders?.() || [];
+        const byId = new Map(providers.map(provider => [provider.id, provider]));
+        const selectedIds = Array.isArray(net.providerIds) ? net.providerIds : [];
+        const providerIds = [...new Set([...selectedIds, ...providers
+            .filter(item => item.enabled !== false && item.archived !== true).map(item => item.id)])];
+        const selectedAvailable = selectedIds.filter(id => {
+            const provider = byId.get(id);
+            return provider && provider.enabled !== false && provider.archived !== true;
+        });
+        const grouped = (label, group) => {
+            group.setAttribute('role', 'group');
+            group.setAttribute('aria-label', label);
+            return group;
+        };
+        const modesRow = grouped('联网模式', opts(modes, net.mode, async mode => {
+            const before = network();
+            if (mode === before.mode || pending) return;
+            const saved = await saveNetwork({ mode }, 'network-mode:' + mode);
+            if (saved && policy?.shouldShowOnboarding?.(before.mode, mode, policy.onboardingSeen?.(taskId))) {
+                host.toast?.show?.(policy.privacyCopy(taskId), 'info', 8000);
+                policy.markOnboardingSeen?.(taskId);
+            }
+        }));
+        for (const item of modesRow.children) item.dataset.tuneValue = 'network-mode:' + item.dataset.tuneValue;
+        const executionsRow = grouped('检索执行顺序', opts(executions, execution, value => {
+            const before = network();
+            if (value !== (before.execution || 'native-first')) {
+                void saveNetwork({ execution: value }, value);
+            }
+        }));
+        const externalChoices = grouped('选择任务的外部搜索服务', node('div', 'coTuneChips'));
+        for (const id of providerIds) {
+            const provider = byId.get(id);
+            const selectedProvider = selectedIds.includes(id);
+            const ready = provider && provider.enabled !== false && provider.archived !== true;
+            const name = provider?.name || '已移除服务（' + id + '）';
+            const prefix = selectedProvider && ready ? (selectedAvailable.indexOf(id) + 1) + '. ' : '';
+            const badge = [provider?.builtin ? '免 Key' : '', ready ? '' : '不可用'].filter(Boolean).join(' · ');
+            const choice = button(prefix + name + (badge ? '（' + badge + '）' : ''), () => {
                 const before = network();
-                const saved = await save({ network: { ...before, mode } }, mode);
-                if (saved && policy?.shouldShowOnboarding?.(before.mode, mode, policy.onboardingSeen?.(taskId))) {
-                    host.toast?.show?.(policy.privacyCopy(taskId), 'info', 8000);
-                    policy.markOnboardingSeen?.(taskId);
-                }
-            }, candidate => unavailable && candidate !== 'off'),
-            hint(policy?.privacyCopy?.(taskId) || '发送前请核对本次问题和数据范围。'));
+                const ids = Array.isArray(before.providerIds) ? before.providerIds : [];
+                const next = ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id];
+                void saveNetwork({ providerIds: next }, 'search-provider:' + id);
+            });
+            choice.dataset.tuneValue = 'search-provider:' + id;
+            choice.setAttribute('aria-pressed', String(selectedProvider));
+            choice.disabled = !ready && !selectedProvider;
+            externalChoices.append(choice);
+        }
+        const nativeText = capability?.reason || '当前连接的原生联网能力尚未确认。';
+        const status = net.mode === 'off'
+            ? '当前关闭联网：Rehab 不请求模型原生联网，也不调用外部搜索。'
+            : execution === 'native-only' && !capability?.usable
+                ? '已选择仅模型原生，但当前连接没有确认可用的原生联网能力。'
+                : (!selectedAvailable.length && (execution === 'external-only' || !capability?.usable)
+                    ? '设置可以保存，但目前没有可用的检索渠道。请先选择外部搜索服务或更换模型连接。'
+                    : '按下方顺序使用已选检索渠道，具体是否可用以实际检索结果为准。');
+        const netCard = card('AI 联网查找资料（与搜聊天记录独立）',
+            hint(status), modesRow,
+            hint('模型原生：' + nativeText + (execution === 'external-only' ? '（当前顺序不调用原生）' : '')),
+            hint('执行顺序'), executionsRow,
+            hint('外部搜索：' + (selectedAvailable.length ? '本任务已选 ' + selectedAvailable.length + ' 个服务。' : '本任务尚未选择搜索服务。')
+                + (execution === 'native-only' ? '（当前顺序不调用外部）' : '')),
+            externalChoices,
+            hint('免 Key 来源需手动选择，仍可能限流或无结果。外部搜索仅发送明确提供的公开关键词或链接，例如「联网搜索：公开关键词」。'));
 
         const fallback = route.fallbacks?.[0];
         const fallbackLabel = models.find(item => item.profileId === fallback?.profileId && item.modelId === fallback?.modelId)?.label
             || fallback?.modelId || '未设置备用模型';
         const advanced = details('查看高级参数与协议详情',
             hint([taskId, target?.provider, profile?.paramStyle].filter(Boolean).join(' · ')));
-        if (editingProtocol) advanced.open = true;
-        advanced.addEventListener('toggle', () => {
-            if (advanced.isConnected) editingProtocol = advanced.open;
-        });
-        if (pure && target?.modelId && target?.profileId && Array.isArray(tools?.PARAM_STYLE_OPTIONS)) {
-            const protocol = node('select', 'coTuneInput');
-            for (const [key, label] of tools.PARAM_STYLE_OPTIONS) {
-                const option = node('option', '', label); option.value = key; protocol.append(option);
-            }
-            protocol.value = target.customOverride?.paramStyle || 'auto';
-            const levels = node('input', 'coTuneInput');
-            levels.value = pure.formatCustomLevelsInput?.(target.customOverride?.levels) || '';
-            levels.placeholder = 'minimal, low, medium, high';
-            const persist = value => {
-                if (pending || !dialog.open) return;
-                pure.writeModelReasoningOverride(null, target.profileId, target.modelId, value);
-                editingProtocol = true;
-                paint();
-                data?.refreshAdviceModelChip?.();
-                panel.querySelector('summary')?.focus({ preventScroll: true });
-            };
-            advanced.append(field('参数协议', protocol), field('可用档位（以逗号分隔）', levels),
-                withChildren('div', 'coTuneChips', button('恢复默认', () => persist(null)),
-                    button('保存覆盖', () => persist({ paramStyle: protocol.value, levels: levels.value }))));
-        }
+
         return [reason, netCard, card('失败备用路线', hint(fallbackLabel), advanced)];
     }
     function renderContext() {
@@ -262,7 +297,7 @@ export function openTideReasoning(root, data, trigger) {
         context.append(row);
         const evidence = current === 'none' ? null : data?.getAdviceContextEvidence?.({
             prompt: doc.getElementById('advicePrompt')?.value || '',
-            model: ai?.resolveTaskConfig?.(taskId)?.model
+            model: effectiveTarget().effective.model
         });
         const counts = evidence?.counts;
         context.append(hint(counts ? ['范围：' + (evidence.rangeLabel || '当前选择'), '计划 ' + (counts.dailyPlans ?? counts.pastAndTodayPlans ?? 0),
@@ -271,21 +306,17 @@ export function openTideReasoning(root, data, trigger) {
             : (current === 'none' ? '本次不附带个人记录。' : '暂无可预览依据。')));
         const templates = data?.getAdviceTemplates?.() || [];
         const currentTemplate = data?.getActiveAdviceTemplate?.();
-        const templateCard = card('提示词模板与长期偏好');
+        const templateCard = card('选择提示词模板');
         if (templates.length) {
             templateCard.append(opts(templates.map(item => [item.id, item.name]), currentTemplate?.id, value => {
                 data?.selectAdviceTemplate?.(value);
                 paint(value);
             }));
         } else templateCard.append(hint('未配置模板。'));
-        if (typeof data?.toggleTemplateManager === 'function') {
-            templateCard.append(button('管理模板与长期规则', () => {
-                dismiss();
-                host.setTimeout(() => {
-                    if (root.classList.contains('active') && !doc.getElementById(ID)) data.toggleTemplateManager();
-                }, 130);
-            }));
-        }
+        templateCard.append(button('在「我的」编辑模板与长期偏好', () => {
+            dialog.addEventListener('close', () => { void data?._tideOpenPromptProfile?.(); }, { once: true });
+            dismiss();
+        }));
         return [context, templateCard];
     }
     function paint(focusKey = '') {
@@ -300,18 +331,32 @@ export function openTideReasoning(root, data, trigger) {
         const r = dialog.getBoundingClientRect();
         if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dismiss();
     }, on);
+    host.addEventListener('rehab:local-search-changed', () => {
+        if (dialog.open && !pending && active === 'tune') paint(doc.activeElement?.dataset?.tuneValue || '');
+    }, on);
+    void host.searchStore?.checkLocalBridge?.();
     host.addEventListener('acp:remote-state', event => {
         const fresh = event.detail;
-        if (!fresh || fresh.profileId !== ai?.resolveTaskConfig?.(taskId)?.profileId) return;
+        if (!fresh || fresh.profileId !== effectiveTarget().effective.profileId) return;
         remoteState = fresh;
-        if (!pending && !remoteBusy && active === 'tune' && !editingProtocol) paint();
+        if (!pending && !remoteBusy && active === 'tune') paint();
     }, on);
     paint();
     doc.body.append(dialog);
     dialog.showModal();
     nav?.open?.(type, ID, teardown);
     close.focus({ preventScroll: true });
-    if (data?.isAcpPluginEnabled?.() && ai?.resolveTaskConfig?.(taskId)?.provider === 'acp') {
+    // Old model caches may predate the bundled catalog. Resolve lazily, offline-safe.
+    if (ai?.loadReasoningReferences && !ai._reasoningReferences) {
+        void ai.loadReasoningReferences().then(ready => {
+            if (ready && dialog.open && !pending && active === 'tune') {
+                const focused = doc.activeElement?.dataset?.tuneValue || '';
+                paint(focused);
+                data?.refreshAdviceModelChip?.();
+            }
+        });
+    }
+    if (data?.isAcpPluginEnabled?.() && effectiveTarget().effective.provider === 'acp') {
         Promise.resolve(ai._acp?.()).then(client => {
             if (!scope.signal.aborted) { remoteClient = client; if (active === 'tune') paint(); }
         }).catch(() => { if (!scope.signal.aborted) showError('ACP 状态控件未能加载。'); });

@@ -454,7 +454,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     surface.replaceChildren(shell);
     scope.listen(surface, 'rehab:profile-open-detail', event => {
         const id = event.detail?.id;
-        if (event.cancelable && ['ai-providers', 'health-profile', 'prescriptions'].includes(id) && isCurrent() && jump(id)) {
+        if (event.cancelable && ['ai-providers', 'ai-prompts', 'health-profile', 'prescriptions'].includes(id) && isCurrent() && jump(id)) {
             event.preventDefault();
         }
     });

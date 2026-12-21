@@ -12,13 +12,37 @@ const COACH_SURFACE_SELECTORS = [
 const tideLayouts = new WeakMap();
 const tideReasoning = new WeakMap();
 
+async function openTidePromptProfile(root) {
+    const doc = root.ownerDocument;
+    const host = doc.defaultView;
+    if (!root.classList.contains('active')) return false;
+    try {
+        for (let wait = 0; host.navStack?._suppress && wait < 12; wait++) {
+            await new Promise(resolve => host.setTimeout(resolve, 25));
+        }
+        if (!root.classList.contains('active') || host.navStack?._suppress) return false;
+        if (!(await host.appRoute?.apply?.({ page: 'profile', routineView: 'ai' }))) return false;
+        const profile = doc.getElementById('profile');
+        const surface = doc.getElementById('profileTideRoot');
+        if (!profile?.classList.contains('active') || !surface) return false;
+        const handled = !surface.dispatchEvent(new CustomEvent('rehab:profile-open-detail', {
+            cancelable: true, detail: { id: 'ai-prompts' }
+        }));
+        if (handled) return true;
+    } catch { /* Provide the normal Profile entry if page navigation fails. */ }
+    host.toast?.show?.('暂时无法打开。请从「我的」→「AI 与智能服务」进入 Prompt 设置。', 'info');
+    return false;
+}
+
 function requestCoachSheet(trigger, data, host, models = false) {
     const root = trigger.closest('#ai-coach');
     const lifecycle = tideReasoning.get(root);
     if (!lifecycle || lifecycle.loading || host.navStack?._suppress) return;
     lifecycle.loading = true;
-    const lazy = models ? import('./tide-model-picker.js').then(m => m.openTideModels)
-        : import('./tide-reasoning.js').then(m => m.openTideReasoning);
+    const sheetUrl = new URL(models ? './tide-model-picker.js' : './tide-reasoning.js', import.meta.url);
+    const version = new URL(import.meta.url).searchParams.get('v') || String(host.rehabReleaseVersion || '');
+    if (/^\d+$/.test(version)) sheetUrl.searchParams.set('v', version);
+    const lazy = import(sheetUrl.href).then(m => models ? m.openTideModels : m.openTideReasoning);
     Promise.all([host.loadAppCss?.('67-tide-coach-settings'), lazy])
         .then(([, open]) => {
             if (!lifecycle.scope.disposed) lifecycle.close = open(root, data, trigger);
@@ -39,10 +63,8 @@ function syncCoachModelEntry(modelEntry, doc, data, host) {
         || aiInstance?.cfg
         || {};
     const route = aiInstance?.getTaskRoute?.(taskId) || {};
-    const selectable = typeof aiInstance?.listSelectableModels === 'function'
-        ? aiInstance.listSelectableModels(taskId)?.[0] || null
-        : null;
-    const profileId = String(effective.profileId || route?.primary?.profileId || aiInstance?.cfg?.activeProfileId || selectable?.profileId || '');
+    const selectable = aiInstance?.listSelectableModels?.(taskId) || [];
+    const profileId = String(effective.profileId || route?.primary?.profileId || aiInstance?.cfg?.activeProfileId || '');
     const activeProfile = (aiInstance?.cfg?.profiles || []).find((item) => item && item.id === profileId) || null;
     const rawModel = String(
         effective.model
@@ -50,20 +72,16 @@ function syncCoachModelEntry(modelEntry, doc, data, host) {
         || data?.resolveAdviceTaskModel?.({ taskId })
         || activeProfile?.model
         || aiInstance?.cfg?.model
-        || selectable?.modelId
-        || selectable?.id
+        || selectable.find(row => row.profileId === profileId)?.modelId
         || ''
     ).trim();
     const modelId = rawModel && rawModel !== '__current__' ? rawModel : '';
-    const provider = String(effective.provider || activeProfile?.provider || aiInstance?.cfg?.provider || selectable?.provider || 'openai');
-    const models = Array.isArray(aiInstance?.models) ? aiInstance.models : [];
-    const cached = models.find((item) => item && item.id === modelId && (!profileId || item.profileId === profileId))
-        || models.find((item) => item && item.id === modelId)
-        || selectable
-        || null;
-    const visual = data?.adviceModelVisual?.(modelId || cached?.displayName || provider || 'AI', provider, cached?.iconKey || cached?.vendor || '')
-        || host?.aiModelVisual?.resolve?.({ modelId: modelId || cached?.displayName || provider || 'AI', provider, iconKey: cached?.iconKey || cached?.vendor || '' })
-        || { key: 'ai', label: 'AI', mark: 'AI', iconSrcs: ['assets/model-icons/generic.svg'] };
+    const row = selectable.find(item => item.profileId === profileId && item.modelId === modelId) || {
+        profileId, modelId, provider: String(effective.provider || activeProfile?.provider || ''),
+        endpointFingerprint: host.aiModelCatalogPure?.endpointFingerprint?.(activeProfile?.baseUrl) || ''
+    };
+    const cached = (aiInstance?.models || []).find(item => item?.profileId === profileId && item.id === modelId);
+    const visual = host.aiModelVisual?.modelBadge?.(row) || {mark:'AI'};
     const fullName = String((!once || cached?.profileId === profileId && (cached.id || cached.modelId) === modelId
         ? cached?.displayName : '') || modelId || '').trim();
     const shortName = fullName
@@ -71,15 +89,11 @@ function syncCoachModelEntry(modelEntry, doc, data, host) {
         : '默认模型';
     const ariaLabel = `切换分析模型：${fullName || '默认模型'}${once ? '（仅本次）' : ''}`;
     const isOverride = Boolean(once || aiInstance?.cfg?.taskRoutes?.[taskId]);
-    const srcs = Array.isArray(visual.iconSrcs) ? visual.iconSrcs.filter(Boolean) : [];
     const label = once ? '仅本次 · ' + shortName : shortName;
-    const signature = `${visual.key || 'ai'}|${srcs.join(',')}|${visual.mark || 'AI'}|${label}|${isOverride ? '1' : '0'}`;
-
-    const className = `v7-coach-model-entry advice-model-${visual.key || 'ai'}${isOverride ? ' is-override' : ''}`;
+    const signature = JSON.stringify([profileId, modelId, visual.icon, visual.mark, visual.pads, visual.mono, label, isOverride]);
+    const className = 'v7-coach-model-entry' + (isOverride ? ' is-override' : '');
     if (modelEntry.className !== className) modelEntry.className = className;
-    const style = data?.adviceModelThemeStyle?.(visual) || '';
-    if (style && modelEntry.getAttribute('style') !== style) modelEntry.setAttribute('style', style);
-    if (!style && modelEntry.hasAttribute('style')) modelEntry.removeAttribute('style');
+    if (modelEntry.hasAttribute('style')) modelEntry.removeAttribute('style');
     modelEntry.setAttribute('aria-label', ariaLabel);
     modelEntry.setAttribute('title', ariaLabel);
 
@@ -87,21 +101,10 @@ function syncCoachModelEntry(modelEntry, doc, data, host) {
     if (modelEntry.dataset) modelEntry.dataset.v7ModelSignature = signature;
 
     const markSpan = doc.createElement('span');
-    markSpan.className = 'advice-model-mark v7-coach-model-mark';
-    if (srcs.length) {
-        const img = doc.createElement('img');
-        img.className = 'advice-model-icon';
-        img.alt = '';
-        img.src = srcs[0];
-        let fallbackIdx = 1;
-        img.addEventListener('error', () => {
-            if (fallbackIdx < srcs.length) img.src = srcs[fallbackIdx++];
-            else markSpan.textContent = visual.mark || 'AI';
-        });
-        markSpan.append(img);
-    } else {
-        markSpan.textContent = visual.mark || 'AI';
-    }
+    markSpan.className = 'coModelMark v7-coach-model-mark';
+    markSpan.setAttribute('aria-hidden','true');
+    if (host.aiModelVisual?.mountModelBadge) host.aiModelVisual.mountModelBadge(markSpan, visual);
+    else markSpan.textContent = visual.mark;
 
     const nameSpan = doc.createElement('span');
     nameSpan.className = 'v7-coach-model-name';
@@ -120,10 +123,22 @@ function syncCoachReasoningChip(reasoningBtn, doc, data, host) {
     const aiInstance = host?.ai;
     const taskId = data?.advicePickerTaskId?.() || 'advice.chat';
     const route = aiInstance?.getTaskRoute?.(taskId) || {};
+    const temporary = data?.adviceModelDraft?.get?.(taskId) || null;
+    const effective = aiInstance?.resolveTaskConfig?.(taskId, temporary) || {};
+    const modelId = effective.modelId || effective.model;
+    const targetRoute = effective.profileId && modelId
+        ? { ...route, primary: { profileId: effective.profileId, modelId } }
+        : route;
+    const tools = host?.aiTaskSettings;
+    const models = aiInstance?.models || [];
     const depth = String(route.reasoningDepth || 'auto');
-    const visual = host?.aiTaskSettings?.reasoningMeta?.(depth, route)
-        || { value: depth, label: depth === 'off' ? '直接回答' : '自动', shortLabel: depth === 'off' ? '直答' : '自动', icon: depth === 'off' ? 'block' : 'auto_awesome', cssTier: depth === 'off' ? 'off' : 'auto' };
-    const shortLabel = depth === 'off' ? '直答' : (visual.shortLabel || visual.title || visual.label || '自动');
+    const profile = tools?.resolveTargetContext?.(targetRoute, models)?.profile;
+    const selected = depth === 'auto' || profile?.options?.some(item => item.value === depth);
+    const visual = selected
+        ? (host?.aiReasoningPure?.describeReasoningDepth?.(depth, profile) || tools?.reasoningMeta?.(depth, targetRoute, models)
+            || { label: '供应商默认', shortLabel: '默认', icon: 'auto_awesome', cssTier: 'auto' })
+        : { label: '所选档位未获当前连接确认', shortLabel: '待确认', icon: 'info', cssTier: 'auto' };
+    const shortLabel = visual.shortLabel || visual.title || visual.label || '默认';
     const tier = String(visual.cssTier || depth).replace(/[^a-z0-9_-]/gi, '-') || 'auto';
     const nextClass = `v7-coach-reasoning-entry advice-reasoning-chip is-${tier} v7-coach-selected-control`;
     if (reasoningBtn.className !== nextClass) reasoningBtn.className = nextClass;
@@ -303,9 +318,12 @@ export const coachFeature = Object.freeze({
             return true;
         };
         if (data) {
+            const openPromptProfile = () => openTidePromptProfile(root);
             data._tideShowModels = openModel;
+            data._tideOpenPromptProfile = openPromptProfile;
             scope.add(() => {
                 if (data._tideShowModels === openModel) delete data._tideShowModels;
+                if (data._tideOpenPromptProfile === openPromptProfile) delete data._tideOpenPromptProfile;
             });
         }
 
@@ -387,6 +405,7 @@ export const coachFeature = Object.freeze({
         scope.listen(host, 'ai:task-route-change', scheduleEnhance);
         scope.listen(host, 'ai:task-routes-changed', scheduleEnhance);
         scope.listen(host, 'ai:catalog-changed', scheduleEnhance);
+        scope.listen(host, 'rehab:model-icon-change', scheduleEnhance);
         const Observer = host.MutationObserver;
         if (Observer) {
             const observer = new Observer(scheduleEnhance);

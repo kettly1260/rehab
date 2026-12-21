@@ -20,7 +20,7 @@ Object.assign(ai, {
     analyzeVisionModel(id, provider = '') {
         const helper = window.aiVisionPure;
         if (!helper?.analyzeVisionModel) {
-            return { vision: this.isVisionModel(id), highRes: false, isImageGen: false, source: 'legacy' };
+            return { vision: false, highRes: false, isImageGen: false, source: 'unknown' };
         }
         return helper.analyzeVisionModel(id, provider || this.cfg?.provider || 'openai', this.visionWhitelist || {}, this.visionExtraKeywords());
     },
@@ -43,6 +43,17 @@ Object.assign(ai, {
             else if (provider === 'gemini') models = await this.fetchGeminiModels(baseUrl, apiKey);
             else if (provider === 'claude') models = await this.fetchClaudeModels(baseUrl, apiKey);
             else models = await this.fetchOpenAIModels(baseUrl, apiKey);
+            const scope = this.findProfile?.(profileId);
+            if (scope?.provider === provider && scope.baseUrl?.replace(/\/+$/, '') === baseUrl) {
+                const savedKey = this.apiKeyFor(profileId);
+                try {
+                    const ui = await import('./src/features/profile/provider-capability-editor.js');
+                    const saved = new Map(this.models.filter(m => m.profileId === profileId).map(m => [m.id, m]));
+                    models = await ui.enrichModels(models.map(m => ({ ...m, referenceChoice: saved.get(m.id)?.referenceChoice })), scope);
+                } catch { /* Directory hints aren't required to refresh a model list. */ }
+                const now = this.findProfile?.(profileId);
+                if (!now || now.baseUrl !== scope.baseUrl || now.provider !== scope.provider || this.apiKeyFor(profileId) !== savedKey) throw new Error('连接已变更，请重新刷新');
+            }
             this.replaceModelSnapshot(profileId, models, {
                 provider,
                 baseUrl,
@@ -64,93 +75,65 @@ Object.assign(ai, {
         const res = await fetch(`${baseUrl}/models`, { headers: { 'Authorization': `Bearer ${apiKey}` } });
         if (!res.ok) throw new Error(`${res.status}`);
         const json = await res.json();
-        return (json.data || json.models || []).map(m => {
-            const id = m.id || m.name || '';
-            const verdict = this.analyzeVisionModel(id, 'openai');
-            const reasoningMeta = window.aiReasoningPure?.extractUpstreamReasoningMeta?.(m, 'openai') || {};
-            const rawCaps = m.capabilities && typeof m.capabilities === 'object' && !Array.isArray(m.capabilities) ? m.capabilities : {};
-            return {
-                id,
-                displayName: m.display_name || m.displayName || id,
-                vendor: m.vendor || m.owned_by || m.ownedBy || m.publisher || '',
-                owned_by: m.owned_by || m.ownedBy || '',
-                capabilities: {
-                    ...rawCaps,
-                    ...reasoningMeta,
-                    vision: verdict.vision || this.inferVisionFromModelMeta(m) ? true : rawCaps.vision,
-                    streaming: rawCaps.streaming === true,
-                    json: rawCaps.json === true || rawCaps.json_mode === true,
-                    reasoning: reasoningMeta.reasoning ?? rawCaps.reasoning
-                },
-                input_modalities: m.input_modalities || m.inputModalities || m.modalities || [],
-                contextWindow: m.context_window || m.contextWindow || null,
-                maxOutputTokens: m.max_output_tokens || m.maxOutputTokens || null,
-                vision: verdict.vision || this.inferVisionFromModelMeta(m) ? true : undefined,
-                highRes: verdict.highRes,
-                isImageGen: verdict.isImageGen
-            };
-        })
-            .sort((a, b) => a.isImageGen === b.isImageGen ? (a.vision === b.vision ? a.id.localeCompare(b.id) : (a.vision ? -1 : 1)) : (a.isImageGen ? 1 : -1));
+        const helper = await this.loadModelCatalogPure();
+        return this.sortDiscoveredModels((json.data || json.models || [])
+            .map(model => this.shapeDiscoveredModel(model, 'openai', helper, baseUrl)));
     },
 
-    inferVisionFromModelMeta(model) {
-        try {
-            if (!model || typeof model !== 'object') return false;
-            if (model.vision === true) return true;
-            const modalities = [];
-            const pushArr = (v) => {
-                if (!v) return;
-                if (Array.isArray(v)) v.forEach(x => modalities.push(String(x || '')));
-                else modalities.push(String(v));
-            };
-            pushArr(model.modalities);
-            pushArr(model.input_modalities);
-            pushArr(model.inputModalities);
-            pushArr(model.output_modalities);
-            pushArr(model.outputModalities);
-            if (model.capabilities && typeof model.capabilities === 'object') {
-                if (model.capabilities.vision === true) return true;
-                pushArr(model.capabilities.modalities);
-                pushArr(model.capabilities.input_modalities);
-                pushArr(model.capabilities.inputModalities);
-            }
-            const hasImage = modalities.map(s => s.toLowerCase()).some(s => s.includes('image') || s.includes('vision') || s.includes('multimodal'));
-            if (hasImage) return true;
-        } catch {}
-        return false;
+    shapeDiscoveredModel(model, provider, catalog, baseUrl) {
+        const gemini = provider === 'gemini';
+        const rawId = String(model.id || model.name || '');
+        const id = gemini ? rawId.replace(/^models\//, '') : rawId;
+        const rawCaps = model.capabilities && typeof model.capabilities === 'object' && !Array.isArray(model.capabilities)
+            ? model.capabilities : {};
+        const reasoningMeta = window.aiReasoningPure?.extractUpstreamReasoningMeta?.(model, provider, baseUrl) || {};
+        const vision = catalog?.catalogVisionFromMeta?.(model);
+        const vendor = model.vendor || model.owned_by || model.ownedBy || model.publisher
+            || ({ gemini: 'Google', claude: 'Anthropic' })[provider] || '';
+        const declaredGeminiStream = gemini && Array.isArray(model.supportedGenerationMethods)
+            && model.supportedGenerationMethods.includes('streamGenerateContent') ? true : undefined;
+        const visualHint = this.analyzeVisionModel(id, provider);
+        return {
+            id,
+            displayName: model.display_name || model.displayName || id,
+            vendor,
+            owned_by: model.owned_by || model.ownedBy || vendor,
+            capabilities: {
+                ...rawCaps,
+                ...reasoningMeta,
+                vision,
+                streaming: rawCaps.streaming ?? declaredGeminiStream,
+                reasoning: rawCaps.reasoning === false || model.reasoning === false
+                    ? false : reasoningMeta.reasoning ?? rawCaps.reasoning ?? model.reasoning
+            },
+            text: model.text,
+            streaming: model.streaming,
+            webSearch: model.webSearch,
+            web_search: model.web_search,
+            nativeWebSearchChat: model.nativeWebSearchChat,
+            json: model.json,
+            json_mode: model.json_mode,
+            input_modalities: catalog?.catalogDirectionalModalities?.(model, 'input'),
+            output_modalities: catalog?.catalogDirectionalModalities?.(model, 'output'),
+            contextWindow: model.context_window || model.contextWindow || model.inputTokenLimit || null,
+            maxOutputTokens: model.max_output_tokens || model.maxOutputTokens || model.outputTokenLimit || null,
+            vision,
+            highRes: vision === true && visualHint.highRes === true,
+            isImageGen: visualHint.isImageGen === true
+        };
+    },
+
+    sortDiscoveredModels(models) {
+        return models.sort((a, b) => Number(a.isImageGen) - Number(b.isImageGen)
+            || Number(b.vision === true) - Number(a.vision === true) || a.id.localeCompare(b.id));
     },
 
     async fetchGeminiModels(baseUrl, apiKey) {
         const res = await fetch(`${baseUrl}/models?key=${apiKey}`);
         if (!res.ok) throw new Error(`${res.status}`);
         const json = await res.json();
-        return (json.models || []).map(m => {
-            const id = (m.name || '').replace('models/', '');
-            const verdict = this.analyzeVisionModel(id, 'gemini');
-            const reasoningMeta = window.aiReasoningPure?.extractUpstreamReasoningMeta?.(m, 'gemini') || {};
-            const rawCaps = m.capabilities && typeof m.capabilities === 'object' && !Array.isArray(m.capabilities) ? m.capabilities : {};
-            return {
-                id,
-                displayName: m.displayName || id,
-                vendor: 'Google',
-                owned_by: 'Google',
-                capabilities: {
-                    ...rawCaps,
-                    ...reasoningMeta,
-                    text: true,
-                    vision: verdict.vision || this.inferVisionFromModelMeta(m) ? true : rawCaps.vision,
-                    streaming: (m.supportedGenerationMethods || []).includes('streamGenerateContent'),
-                    json: false,
-                    reasoning: reasoningMeta.reasoning ?? rawCaps.reasoning
-                },
-                input_modalities: m.inputModalities || m.input_modalities || [],
-                contextWindow: m.inputTokenLimit || null,
-                maxOutputTokens: m.outputTokenLimit || null,
-                vision: verdict.vision || this.inferVisionFromModelMeta(m) ? true : undefined,
-                highRes: verdict.highRes,
-                isImageGen: verdict.isImageGen
-            };
-        }).sort((a, b) => a.isImageGen === b.isImageGen ? (a.vision === b.vision ? a.id.localeCompare(b.id) : (a.vision ? -1 : 1)) : (a.isImageGen ? 1 : -1));
+        const helper = await this.loadModelCatalogPure();
+        return this.sortDiscoveredModels((json.models || []).map(model => this.shapeDiscoveredModel(model, 'gemini', helper, baseUrl)));
     },
 
     async fetchClaudeModels(baseUrl, apiKey) {
@@ -163,27 +146,9 @@ Object.assign(ai, {
         });
         if (!res.ok) throw new Error(`${res.status}`);
         const json = await res.json();
-        return (json.data || json.models || []).map(m => {
-            const reasoningMeta = window.aiReasoningPure?.extractUpstreamReasoningMeta?.(m, 'claude') || {};
-            const rawCaps = m.capabilities && typeof m.capabilities === 'object' && !Array.isArray(m.capabilities) ? m.capabilities : {};
-            return {
-                id: m.id || m.name || '',
-                displayName: m.display_name || m.id || '',
-                vendor: m.vendor || m.owned_by || 'Anthropic',
-                owned_by: m.owned_by || 'Anthropic',
-                capabilities: {
-                    ...rawCaps,
-                    ...reasoningMeta,
-                    vision: this.analyzeVisionModel(m.id || m.name || '', 'claude').vision ? true : rawCaps.vision,
-                    streaming: rawCaps.streaming !== false,
-                    json: rawCaps.json === true,
-                    reasoning: reasoningMeta.reasoning ?? rawCaps.reasoning
-                },
-                contextWindow: m.context_window || m.contextWindow || null,
-                maxOutputTokens: m.max_output_tokens || m.maxOutputTokens || null,
-                ...this.analyzeVisionModel(m.id || m.name || '', 'claude')
-            };
-        }).sort((a, b) => a.isImageGen === b.isImageGen ? (a.vision === b.vision ? a.id.localeCompare(b.id) : (a.vision ? -1 : 1)) : (a.isImageGen ? 1 : -1));
+        const helper = await this.loadModelCatalogPure();
+        return this.sortDiscoveredModels((json.data || json.models || [])
+            .map(model => this.shapeDiscoveredModel(model, 'claude', helper, baseUrl)));
     },
 
     isVisionModel(id) {
@@ -226,10 +191,12 @@ Object.assign(ai, {
             return '<span class="ai-vision-badge ai-vision-badge-unverified" title="视觉未验证"><span class="material-symbols-rounded">visibility_off</span></span>';
         };
         const row = (m, provider, profileId) => {
-            const verdict = this.analyzeVisionModel(m.id, m.provider || provider);
-            m = { ...m, vision: !!(m.vision || verdict.vision), highRes: !!(m.highRes || verdict.highRes), isImageGen: !!(m.isImageGen || verdict.isImageGen) };
+            const profile = this.cfg.profiles?.find(item => String(item.id || '') === String(m.profileId || profileId || ''));
+            const scoped = window.aiModelCatalogPure?.capabilitiesForEndpoint?.(m, profile);
+            const vision = (scoped || m.capabilities)?.vision;
+            m = { ...m, vision, highRes: vision === true && m.highRes === true };
             const on = this.isModelEnabled(m);
-            return `<div class="ai-model-item ${m.vision ? 'has-vision' : ''} ${m.isImageGen ? 'is-imagegen' : ''} ${on ? '' : 'is-disabled'}"><button class="ai-model-select" type="button" data-model="${esc(m.id)}" data-provider="${esc(m.provider || provider)}" data-profile="${esc(m.profileId || profileId)}" onclick="ai.selectModel(this.dataset.model,this.dataset.provider,this.dataset.profile)"><span class="ai-model-name">${esc(m.displayName || m.id)}</span>${badge(m)}</button><button class="ai-model-enable-toggle ${on ? 'is-on' : ''}" type="button" aria-pressed="${on}" aria-label="${on ? '隐藏' : '启用'}" data-model="${esc(m.id)}" data-provider="${esc(m.provider || provider)}" data-profile="${esc(m.profileId || profileId)}" onclick="ai.toggleModelEnabled(this.dataset.model,this.dataset.provider,this.dataset.profile)"><span class="material-symbols-rounded">${on ? 'toggle_on' : 'toggle_off'}</span></button></div>`;
+            return `<div class="ai-model-item ${m.vision ? 'has-vision' : ''} ${m.isImageGen ? 'is-imagegen' : ''} ${on ? '' : 'is-disabled'}"><button class="ai-model-select" type="button" data-model="${esc(m.id)}" data-provider="${esc(m.provider || provider)}" data-profile="${esc(m.profileId || profileId)}" ${on ? '' : 'disabled'} onclick="ai.selectModel(this.dataset.model,this.dataset.provider,this.dataset.profile)"><span class="ai-model-name">${esc(m.displayName || m.id)}</span>${badge(m)}</button><button class="ai-model-enable-toggle ${on ? 'is-on' : ''}" type="button" aria-pressed="${on}" aria-label="${on ? '停用' : '启用'}" data-model="${esc(m.id)}" data-provider="${esc(m.provider || provider)}" data-profile="${esc(m.profileId || profileId)}" onclick="ai.toggleModelEnabled(this.dataset.model,this.dataset.provider,this.dataset.profile)"><span class="material-symbols-rounded">${on ? 'toggle_on' : 'toggle_off'}</span></button></div>`;
         };
         const sections = groupOrder.filter(groupKey => grouped.has(groupKey)).map(groupKey => {
             const entries = grouped.get(groupKey);
@@ -255,6 +222,10 @@ Object.assign(ai, {
         const targetProfile = profileId
             ? (this.cfg.profiles || []).find(profile => String(profile.id || '') === String(profileId))
             : (this.cfg.profiles || []).find(profile => this.normalizeProvider(profile.provider) === normalizedProvider && this.apiKeyFor(profile.id));
+        const targetModel = (this.models || []).find(item => item.id === id && (item.profileId
+            ? item.profileId === targetProfile?.id : this.normalizeProvider(item.provider) === normalizedProvider));
+        if (targetModel?.enabled === false || targetProfile?.enabled === false || targetProfile?.archived === true
+            || (profileId && !targetProfile)) return;
         if (targetProfile && targetProfile.id !== this.cfg.activeProfileId) {
             await this.selectProfile(targetProfile.id);
         }

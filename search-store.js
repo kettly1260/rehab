@@ -4,17 +4,32 @@
 (function attachSearchStore(root) {
     const META_KEY = 'rehab_pro_search_cfg';
     const KEYS_KEY = 'rehab_pro_search_keys';
+    const BUILTIN_SEARCH = Object.freeze([
+        { id: 'rehab_builtin_parallel', type: 'parallelFree', name: 'Parallel 免费网页搜索',
+            options: { maxResults: 5, timeoutMs: 11000 } },
+        { id: 'rehab_builtin_wikipedia', type: 'wikipediaFree', name: 'Wikipedia 免费百科搜索',
+            options: { maxResults: 5, timeoutMs: 6500 } }
+    ].map(item => Object.freeze({ ...item, builtin: true, enabled: true, archived: false, options: Object.freeze(item.options) })));
+    const LOCAL_SEARCH_ORIGIN = 'http://127.0.0.1:18773';
+    const LOCAL_SEARCH = Object.freeze([
+        { id: 'rehab_builtin_local_ddg', type: 'localDdg', name: 'DuckDuckGo HTML（本机）' },
+        { id: 'rehab_builtin_local_ddg_lite', type: 'localDdgLite', name: 'DuckDuckGo Lite（本机）' },
+        { id: 'rehab_builtin_local_bing', type: 'localBing', name: 'Bing（本机）' }
+    ].map(item => Object.freeze({ ...item, builtin: true, localBridge: true, enabled: true, archived: false,
+        options: Object.freeze({ maxResults: 5, timeoutMs: 12000 }) })));
+    const reserved = id => String(id || '').startsWith('rehab_builtin_');
 
     function pure() { return root.searchPolicyPure; }
     function clone(value) { return JSON.parse(JSON.stringify(value)); }
     function normalizedConfig(value) {
-        return pure()?.normalizeSearchConfig?.(value) || { searchSchemaVersion: 1, searchProviders: [], networkDefaults: { sourcePolicy: 'official-preferred', allowedDomains: [], maxToolCalls: 2, maxResultChars: 12000 } };
+        const cfg = pure()?.normalizeSearchConfig?.(value) || { searchSchemaVersion: 1, searchProviders: [], networkDefaults: { sourcePolicy: 'official-preferred', allowedDomains: [], maxToolCalls: 2, maxResultChars: 12000 } };
+        return { ...cfg, searchProviders: cfg.searchProviders.filter(provider => !reserved(provider.id)) };
     }
     function cleanKeyMap(value) {
         const out = {};
         if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
         for (const [id, key] of Object.entries(value)) {
-            if (/^[a-zA-Z0-9_-]{1,128}$/.test(id) && typeof key === 'string' && key.trim() && key.length <= 4096) out[id] = key.trim();
+            if (!reserved(id) && /^[a-zA-Z0-9_-]{1,128}$/.test(id) && typeof key === 'string' && key.trim() && key.length <= 4096) out[id] = key.trim();
         }
         return out;
     }
@@ -22,6 +37,30 @@
     const store = {
         config: normalizedConfig(),
         keyMap: {},
+        localBridgeReady: false,
+        localBridgeCheckedAt: 0,
+
+        checkLocalBridge() {
+            if (root.location?.origin !== LOCAL_SEARCH_ORIGIN) return Promise.resolve(false);
+            if (this.localBridgeCheck) return this.localBridgeCheck;
+            if (Date.now() - this.localBridgeCheckedAt < (this.localBridgeReady ? 60000 : 5000)) return Promise.resolve(this.localBridgeReady);
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 1800);
+            this.localBridgeCheck = Promise.resolve().then(() => root.fetch('/__rehab/search/status', {
+                credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
+                headers: { Accept: 'application/json' }, signal: controller.signal
+            })).then(async result => result.ok && (await result.json())?.ready === true).catch(() => false).then(ready => {
+                const changed = this.localBridgeReady !== ready;
+                this.localBridgeReady = ready;
+                this.localBridgeCheckedAt = Date.now();
+                if (changed) root.dispatchEvent?.(new CustomEvent('rehab:local-search-changed'));
+                return ready;
+            }).finally(() => {
+                clearTimeout(timer);
+                this.localBridgeCheck = null;
+            });
+            return this.localBridgeCheck;
+        },
 
         async init() {
             const ai = root.ai;
@@ -41,11 +80,14 @@
                 try { this.keyMap = cleanKeyMap(JSON.parse(localStorage.getItem(KEYS_KEY) || '')); } catch {}
             }
             await this.persist(false);
+            void this.checkLocalBridge();
             return this.getConfig();
         },
 
         getConfig() { return clone(this.config); },
-        getProviders() { return this.config.searchProviders.map(clone); },
+        getConfiguredProviders() { return this.config.searchProviders.map(clone); },
+        getProviders() { return [...this.getConfiguredProviders(), ...BUILTIN_SEARCH.map(clone),
+            ...(this.localBridgeReady ? LOCAL_SEARCH.map(clone) : [])]; },
         apiKeyFor(id) { return this.keyMap[String(id || '')] || ''; },
 
         async persist(saveData = true) {
@@ -70,7 +112,8 @@
         },
 
         async saveProvider(provider, apiKey) {
-            const list = this.getProviders();
+            if (reserved(provider?.id)) throw new Error('内置服务按任务启用，无需配置。');
+            const list = this.getConfiguredProviders();
             const index = list.findIndex(item => item.id === provider?.id);
             const next = pure()?.normalizeSearchProvider?.(provider, Math.max(0, index)) || null;
             if (!next) throw new Error('搜索服务配置无效');
@@ -85,13 +128,14 @@
         },
 
         async archiveProvider(id, archived = true) {
-            const list = this.getProviders().map(provider => provider.id === id ? { ...provider, archived: !!archived } : provider);
+            if (reserved(id)) return;
+            const list = this.getConfiguredProviders().map(provider => provider.id === id ? { ...provider, archived: !!archived } : provider);
             this.config = normalizedConfig({ ...this.config, searchProviders: list });
             await this.persist();
         },
 
         async moveProvider(id, delta = 0) {
-            const list = this.getProviders();
+            const list = this.getConfiguredProviders();
             const index = list.findIndex(item => item.id === id);
             const target = Math.max(0, Math.min(list.length - 1, index + Math.sign(Number(delta) || 0)));
             if (index < 0 || target === index) return;
@@ -103,6 +147,7 @@
 
         async removeProvider(id) {
             const safeId = String(id || '');
+            if (reserved(safeId)) return;
             this.config = normalizedConfig({ ...this.config, searchProviders: this.getProviders().filter(item => item.id !== safeId) });
             delete this.keyMap[safeId];
             await this.persistKeyMap();

@@ -1,8 +1,9 @@
 import { serviceKit } from './tide-services.js';
+import { currentRestoreAiCipher, currentSyncAiCipher, sameRestoreAiCipher } from '../../../storage/local-backup-ai.js';
 
 export function mountBackup({ host, content, jump }) {
     const kit = serviceKit(host);
-    const { box, el, button, actions, card, grid, note, row, tag, bindSecrets, dispose } = kit;
+    const { box, el, button, actions, card, grid, note, row, tag, bindSecrets, listen, dispose } = kit;
     const owner = host.backup;
     const db = host.data.db;
     const counts = owner.backupCounts(db);
@@ -57,6 +58,15 @@ export function mountBackup({ host, content, jump }) {
             if (mounted) ringState.textContent = '无法读取本机快照。';
         } finally { load.disabled = false; }
     });
+    const backupAiNotice = (status, applied = false) => ({
+        restored: applied ? 'AI 加密包已保存到本机。重新加载后可用原密码解密，未自动解密或同步。'
+            : '备份内含 AI 加密包，将随备份保存在本机，之后可用原密码解密。',
+        'already-local': '这份 AI 加密包已在本机，无需重复导入。',
+        'kept-local': '本机已有不同的 AI 加密包、同步删除记录或异常数据。保留本机状态，不导入备份中的包。',
+        deleted: '备份中的 AI 加密包已标记删除，不会恢复。',
+        invalid: '备份中的 AI 加密包格式无效，将跳过加密包。',
+        conflict: '备份内两份 AI 加密包不一致，将跳过加密包。'
+    })[status] || '';
     function output(plan, canRestore) {
         const pairs = [['训练记录', 'history'], ['每日计划', 'dailyPlans'], ['训练草稿', 'workoutDrafts'],
             ['动作库', 'actions'], ['方案库', 'routines'], ['饮食', 'food'], ['运动', 'exercise'], ['体重', 'weight'],
@@ -72,6 +82,8 @@ export function mountBackup({ host, content, jump }) {
             ...risks.map(text => note(text)),
             note(canRestore ? '请选择恢复方式。确认前不会改动本机数据。'
                 : plan.schemaRisk ? '请升级应用后再恢复。原数据未更改。' : '当前版本暂停覆盖导入和恢复。原数据未更改。'));
+        const aiNotice = canRestore && backupAiNotice(plan.aiBackupStatus);
+        if (aiNotice) finish.append(note(aiNotice));
         if (canRestore && !plan.canReplace) finish.append(note('备份不完整，仅可合并。'));
         finish.classList.add(risks.length ? 'warn' : 'ok');
         return finish;
@@ -118,10 +130,12 @@ export function mountBackup({ host, content, jump }) {
             outcome.replaceChildren(note('正在恢复到本机，请勿关闭页面。'));
             outcome.scrollIntoView({ block: 'nearest' });
             try {
-                await apply(mode);
+                const result = await apply(mode);
                 if (!mounted) return;
                 const reload = act('pfRestoreReloadBtn', '重新加载', () => host.location.reload(), 'solid');
-                outcome.replaceChildren(card('已完成本机' + (replace ? '覆盖' : '合并'), '重新加载后使用恢复的数据。', actions(reload)));
+                const aiNotice = backupAiNotice(result?.aiBackupStatus, true);
+                outcome.replaceChildren(card('已完成本机' + (replace ? '覆盖' : '合并'), '重新加载后使用恢复的数据。',
+                    ...(aiNotice ? [note(aiNotice)] : []), actions(reload)));
                 reload.focus({ preventScroll: true });
             } catch (error) {
                 if (!mounted) return;
@@ -192,75 +206,183 @@ export function mountBackup({ host, content, jump }) {
         if (file) void preview(async () => owner.inspectBackupText(await owner.readBackupFileText(file), file.name), choose, file);
     };
     const encryptedStatus = note('');
-    const decryptResult = note('');
-    decryptResult.id = 'pfEncAiResult';
-    decryptResult.setAttribute('role', 'status');
+    encryptedStatus.id = 'pfEncAiStatus';
+    encryptedStatus.setAttribute('role', 'status');
+    const cipherResult = note('');
+    cipherResult.id = 'pfEncAiResult';
+    cipherResult.setAttribute('role', 'status');
     const viewAi = act('pfEncAiViewBtn', '查看供应商与模型缓存', () => jump('ai-providers'));
     let cipherBusy = false;
+    let pendingCipherAction = '';
     const secure = Boolean(host.crypto?.subtle);
-    const available = () => {
-        const current = host.data.db;
-        return !current.aiCipher?.deleted && !!(current.aiCipher?.payload || current.encryptedAi);
-    };
-    function updateCipherNote() {
-        if (!mounted) return;
-        encryptedStatus.textContent = !secure ? '当前地址不支持安全解密。请使用可信 HTTPS 地址。'
-            : available() ? '本机有 AI 加密包，确认解密后才会应用。'
-                : '本机没有 AI 加密包。普通备份不恢复 AI 配置。请先同步加密包，或到供应商设置重新配置。';
-        dec.disabled = !secure || !available() || cipherBusy;
-        enc.disabled = !secure || cipherBusy;
-        decryptField.querySelector('input').disabled = !secure || !available() || cipherBusy;
-        encryptField.querySelector('input').disabled = !secure || cipherBusy;
-    }
-    const enc = act('pfEncAiUploadBtn', '加密并存入同步数据', async () => {
-        if (!host.confirm('AI 加密包可包含供应商、API 凭据和模型路由。确认后仅使用现有加密和同步设置。继续？')) return;
-        await host.ai?.exportToSync?.();
+    let selectedCipher = null;
+    let confirmedCipher = null;
+    let cipherPoll = 0;
+    let cipherLookupFailed = false;
+    async function refreshCipher() {
+        const ticket = ++cipherPoll;
+        try {
+            const found = await currentRestoreAiCipher(host);
+            if (!mounted || ticket !== cipherPoll) return;
+            selectedCipher = found;
+            cipherLookupFailed = false;
+        } catch {
+            if (!mounted || ticket !== cipherPoll) return;
+            selectedCipher = null;
+            cipherLookupFailed = true;
+        }
         updateCipherNote();
-    });
+    }
     const decryptField = kit.input('aiDecryptPass', '解密密码（默认遮蔽）', true);
     const encryptField = kit.input('aiEncryptPass', '加密密码（默认遮蔽）', true);
-    const dec = act('pfEncAiDecryptBtn', '解密并恢复 AI 配置', async () => {
-        if (!secure || !available() || cipherBusy) return;
-        const input = decryptField.querySelector('input');
-        if (!input.value) {
-            decryptResult.textContent = '请输入解密密码。';
+    const decryptInput = decryptField.querySelector('input');
+    const encryptInput = encryptField.querySelector('input');
+    const confirmText = note('');
+    confirmText.id = 'pfEncAiConfirmText';
+    const confirmCipher = box('pfSectionGroup', confirmText);
+    confirmCipher.setAttribute('role', 'group');
+    confirmCipher.setAttribute('aria-labelledby', confirmText.id);
+    confirmCipher.hidden = true;
+
+    function updateCipherNote() {
+        if (!mounted) return;
+        const hasCipher = Boolean(selectedCipher);
+        const status = !secure ? '当前地址不支持安全解密或加密。请使用可信 HTTPS 地址。'
+            : hasCipher ? (selectedCipher.source === 'backup'
+                ? '本机有随备份恢复的 AI 加密包，确认后用原密码解密。'
+                : '本机有 AI 加密包，确认解密后才会应用。')
+                : cipherLookupFailed ? '暂时无法检查本机 AI 加密包。请重新打开此页。'
+                : '本机没有 AI 加密包，暂不能解密。可导入含加密包的备份，或同步已有加密包。';
+        if (encryptedStatus.textContent !== status) encryptedStatus.textContent = status;
+        dec.disabled = !secure || !hasCipher || cipherBusy || !!pendingCipherAction;
+        enc.disabled = !secure || cipherBusy || !!pendingCipherAction;
+        // Missing ciphertext limits decryption, not focus or typing in its field.
+        for (const input of [encryptInput, decryptInput]) {
+            input.disabled = !secure || cipherBusy;
+            input.nextElementSibling.disabled = input.disabled;
+        }
+    }
+
+    function cipherInput(kind) { return kind === 'encrypt' ? encryptInput : decryptInput; }
+    function checkPassword(kind) {
+        const input = cipherInput(kind);
+        if (kind === 'encrypt' ? input.value.length < 4 : !input.value) {
+            cipherResult.textContent = kind === 'encrypt' ? '请输入至少 4 位的加密密码。' : '请输入解密密码。';
             input.focus();
+            return false;
+        }
+        return true;
+    }
+
+    function askCipher(kind) {
+        if (!secure || !mounted || cipherBusy || pendingCipherAction || (kind === 'decrypt' && !selectedCipher) || !checkPassword(kind)) return;
+        pendingCipherAction = kind;
+        // A synchronous cloud change may not have dispatched a focus/update event yet.
+        const synced = kind === 'decrypt' && currentSyncAiCipher(host.data.db);
+        if (synced) selectedCipher = { source: 'sync', cipher: synced };
+        confirmedCipher = kind === 'decrypt' ? selectedCipher : null;
+        cipherResult.textContent = '';
+        confirmText.textContent = kind === 'encrypt'
+            ? 'AI 加密包可包含供应商、API 凭据和模型路由。确认后使用现有加密和同步设置。'
+            : '解密后将替换本机供应商、模型路由及包内检索配置。';
+        confirmApply.textContent = kind === 'encrypt' ? '确认加密' : '确认解密并恢复';
+        confirmCipher.hidden = false;
+        updateCipherNote();
+        confirmCancel.focus();
+    }
+
+    const enc = button('pfEncAiUploadBtn', '加密并存入同步数据');
+    const dec = button('pfEncAiDecryptBtn', '解密并恢复 AI 配置', 'solid');
+    function closeCipherConfirmation() {
+        const kind = pendingCipherAction;
+        pendingCipherAction = '';
+        confirmCipher.hidden = true;
+        return kind;
+    }
+
+    const confirmCancel = act('pfEncAiCancelBtn', '取消', () => {
+        const kind = closeCipherConfirmation();
+        confirmedCipher = null;
+        if (!kind) return;
+        const input = cipherInput(kind);
+        input.value = '';
+        input.type = 'password';
+        input.nextElementSibling.setAttribute('aria-pressed', 'false');
+        cipherResult.textContent = '已取消，未改动当前配置。';
+        updateCipherNote();
+        input.focus();
+    });
+    const confirmApply = act('pfEncAiConfirmBtn', '确认', async () => {
+        const kind = closeCipherConfirmation();
+        const expected = confirmedCipher;
+        confirmedCipher = null;
+        if (!kind || !secure || !mounted || cipherBusy || !checkPassword(kind)) {
+            updateCipherNote();
             return;
         }
-        if (!host.confirm('解密后将替换本机的供应商、模型路由及包内检索配置。继续？')) {
-            decryptResult.textContent = '已取消，未改动当前配置。';
-            input.value = '';
-            return;
-        }
+        const input = cipherInput(kind);
         const password = input.value;
         input.value = '';
+        input.type = 'password';
+        input.nextElementSibling.setAttribute('aria-pressed', 'false');
+        if (kind === 'decrypt' && !sameRestoreAiCipher(expected, selectedCipher)) {
+            cipherResult.textContent = '本机 AI 加密包已变化。请重新输入密码并确认。';
+            updateCipherNote();
+            return;
+        }
         cipherBusy = true;
-        decryptResult.textContent = '正在解密并恢复到本机…';
+        cipherResult.textContent = kind === 'encrypt' ? '正在本机加密…' : '正在解密并恢复到本机…';
         updateCipherNote();
         try {
             const ai = host.data._aiRuntimeReady ? host.ai : await host.data.ensureAiRuntime();
             if (!mounted) return;
-            const result = await ai.importFromSync(password);
+            const result = await (kind === 'encrypt' ? ai.exportToSync(password) : ai.importFromSync(password, expected));
             if (!mounted) return;
             if (result.ok) {
-                decryptResult.textContent = 'AI 配置已恢复到本机：' + result.profiles + ' 个供应商。未自动测试连接。';
+                cipherResult.textContent = kind === 'encrypt'
+                    ? 'AI 配置已加密并保存到本机：' + result.profiles + ' 个供应商。此提示不代表已上传。'
+                    : 'AI 配置已恢复到本机：' + result.profiles + ' 个供应商。未自动测试连接。';
             } else {
                 const reasons = {
+                    'cipher-changed': '本机 AI 加密包已变化。当前配置未改动，请重新确认。',
                     'bad-cipher': '解密失败：密码不匹配或加密包无效。当前配置未改动。',
                     'missing-cipher': '未找到本机 AI 加密包。当前配置未改动。',
-                    insecure: '当前地址不支持安全解密。',
+                    'missing-password': '请检查密码后重试。',
+                    insecure: '当前地址不支持安全加密或解密。',
                     stale: '请关闭其他标签页并重新加载后再试。当前配置未改动。',
-                    busy: '另一次 AI 配置恢复正在进行，请稍后重试。'
+                    busy: '另一次 AI 配置操作正在进行，请稍后重试。'
                 };
-                decryptResult.textContent = reasons[result.reason] || '未能确认配置已完整保存。请先查看当前配置，再决定是否重试。';
+                cipherResult.textContent = reasons[result.reason] || '未能确认配置已完整保存。请先查看当前配置，再决定是否重试。';
             }
         } catch {
-            if (mounted) decryptResult.textContent = '未能读取 AI 配置模块，请重新加载后重试。';
+            if (mounted) cipherResult.textContent = '未能读取 AI 配置模块，请重新加载后重试。';
         } finally {
             cipherBusy = false;
             updateCipherNote();
+            void refreshCipher();
         }
     }, 'solid');
+    confirmCipher.append(actions(confirmCancel, confirmApply));
+    function cipherForm(input, field, submit, kind) {
+        const form = el('form', 'tideForm', field, actions(submit));
+        form.noValidate = true;
+        input.setAttribute('aria-describedby', encryptedStatus.id + ' ' + cipherResult.id);
+        submit.type = 'submit';
+        listen(form, 'submit', event => {
+            event.preventDefault();
+            askCipher(kind);
+        });
+        return form;
+    }
+    listen(confirmCipher, 'keydown', event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        confirmCancel.click();
+    });
+    listen(host, 'focus', refreshCipher);
+    listen(host, 'pageshow', refreshCipher);
+    listen(host, 'profile:updated', refreshCipher);
     const page = box('pfSectionGroup',
         card('本地数据摘要与安全导出', '健康数据备份不包含 API 密钥明文、语音缓存或临时附件。', summary,
             actions(act('pfExportFullBtn', '导出完整备份 (.json / .json.gz)', () => owner.exportData(), 'solid'),
@@ -268,13 +390,15 @@ export function mountBackup({ host, content, jump }) {
                 act('pfExportTrainingCsvBtn', '导出运动 CSV', () => owner.exportCSV('exercise')))),
         card('分步导入校验流程', '选择文件 → 校验并核对差异 → 选择恢复方式 → 确认写入。', controls, reader, outcome),
         card('本地循环备份快照', '打开快照先核对范围和影响，确认前不会改动现有记录。', actions(load), ringState, snapshots),
-        card('加密同步 AI 配置', '独立于健康数据，不自动上传或下载。',
-            encryptedStatus, encryptField, decryptField, actions(enc, dec), decryptResult, actions(viewAi)),
+        card('加密同步 AI 配置', '独立于健康数据；传输使用现有同步设置。',
+            encryptedStatus, cipherForm(encryptInput, encryptField, enc, 'encrypt'),
+            cipherForm(decryptInput, decryptField, dec, 'decrypt'), confirmCipher, cipherResult, actions(viewAi)),
         actions(act('', '返回数据同步设置', () => jump('sync'))));
     Object.assign(page.dataset, { profileService: 'backup', profileBackup: '', tidePane: 'backup' });
     content.replaceChildren(page);
     bindSecrets(page);
     updateCipherNote();
+    void refreshCipher();
     return () => {
         mounted = false;
         ++generation;

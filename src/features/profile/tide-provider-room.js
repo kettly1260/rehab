@@ -27,7 +27,10 @@ export function providerRoomGlyph(host, name) {
     return svg;
 }
 
-export function mountProviderRoom({ host, content }) {
+/** @param {{host: any, content: HTMLElement, managerList?: boolean,
+ * openProvider?: ((profile: any, trigger: HTMLElement, tab: string) => void) | null,
+ * listState?: {archived?: boolean, tools?: boolean, query?: string}}} options */
+export function mountProviderRoom({ host, content, managerList = false, openProvider = null, listState = {} }) {
     const { el, wrap, btn, badge, note, card, input, select } = paneKit({ host });
     const svgIcon = name => providerRoomGlyph(host, name);
     const page = wrap('pfSectionGroup tp-provider-room');
@@ -41,7 +44,11 @@ export function mountProviderRoom({ host, content }) {
     const method = { openai: 'OpenAI 兼容', 'openai-responses': 'OpenAI Responses', claude: 'Claude', gemini: 'Gemini', acp: 'Antigravity ACP' };
     const label = p => method[p.provider] || p.provider || '接口未指定';
     const keyed = p => ai().requiresApiKey?.(p.provider) === false || Boolean(ai().apiKeyFor?.(p.id));
-    const openEditor = (p, trigger, tab) => host.aiProviderManager?.open(p?.id, trigger, tab);
+    const openEditor = openProvider || ((p, trigger, tab) => host.aiProviderManager?.open(p?.id, trigger, tab));
+    const runManagement = async fn => {
+        try { await fn(); }
+        catch { host.toast?.show?.('操作未完成，请重试。', 'error'); }
+    };
     const row = (glyph, title, mark, subtitle, status, tone, click) => {
         const rowButton = btn('', click);
         rowButton.className = 'pfListRow';
@@ -50,7 +57,9 @@ export function mountProviderRoom({ host, content }) {
         wrap('pfRowEnd', status && el('span', 'pfStatusText', status), svgIcon('right')));
         return rowButton;
     };
-    let tab = 'providers', archived = false, query = '', provider = 'all', capability = 'all', count = 24;
+    let tab = 'providers', archived = listState.archived === true, query = '', provider = 'all', capability = 'all', count = 24;
+    let refreshing = false, providerTools = listState.tools ?? managerList, providerQuery = listState.query || '', providerStatus = '';
+    let refreshingProviders = false;
     const seg = wrap('pfSeg');
     const area = wrap('pfSectionGroup');
     const tabs = ['providers', 'models'].map(name => {
@@ -59,7 +68,8 @@ export function mountProviderRoom({ host, content }) {
         seg.append(control);
         return control;
     });
-    page.append(seg, area);
+    if (!managerList) page.append(seg);
+    page.append(area);
     const setTabs = () => {
         tabs[0].textContent = '供应商连接 (' + profiles().filter(p => !p.archived).length + ')';
         tabs[1].textContent = '模型目录 (' + models().length + ')';
@@ -70,8 +80,13 @@ export function mountProviderRoom({ host, content }) {
         const old = profiles().filter(p => p.archived);
         const tallies = new Map();
         for (const m of models()) tallies.set(m.profileId, (tallies.get(m.profileId) || 0) + 1);
+        const sort = all => all.slice().sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+        const active = sort(profiles().filter(p => !p.archived));
+        const matches = p => [p.name, p.provider, p.id].some(value =>
+            String(value || '').toLowerCase().includes(providerQuery));
         const paintRows = (all, target) => {
-            for (const p of all.sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0))) {
+            const entries = all.filter(matches);
+            for (const p of entries) {
                 const pending = p.provider === 'acp' && !ai().isProviderPluginEnabled?.('acp');
                 const ready = keyed(p);
                 const status = p.archived ? '' : pending ? '实验开关未启用' : !ready ? '未配置密钥'
@@ -81,25 +96,80 @@ export function mountProviderRoom({ host, content }) {
                     (keyed(p) ? '已配置或不需要' : '未配置'), status,
                     !ready || pending ? 'warn' : p.enabled !== false ? 'ok' : '', event => openEditor(p, event.currentTarget, 'config'));
                 link.id = 'pfProvRow_' + p.id;
-                target.append(link);
+                link.dataset.managerReturn = 'profile:' + p.id;
+                if (!providerTools) { target.append(link); continue; }
+                const actions = wrap('tpr-provider-actions');
+                const manager = host.aiProviderManager;
+                const act = (key, title, fn) => {
+                    const button = btn(title, () => runManagement(fn), '', 'pfProviderAction_' + p.id + '_' + key);
+                    button.setAttribute('aria-label', title + ' ' + (p.name || p.id));
+                    return button;
+                };
+                const pos = active.indexOf(p);
+                if (p.archived) actions.append(act('restore', '恢复', () => manager?.restore(p.id, true)));
+                else {
+                    actions.append(act('toggle', p.enabled === false ? '启用' : '停用', () => manager?.toggle(p.id)));
+                    if (pos > 0) actions.append(act('up', '上移', () => manager?.reorder(p.id, active[pos - 1].id)));
+                    if (pos < active.length - 1) actions.append(act('down', '下移', () => manager?.reorder(p.id, active[pos + 1].id)));
+                }
+                target.append(wrap('tpr-provider-managed-row', link, actions));
             }
+            if (!entries.length) target.append(note(providerQuery ? '没有匹配的供应商。' : '尚无供应商。'));
         };
-        const active = profiles().filter(p => !p.archived);
         paintRows(active, list);
-        if (!active.length) list.append(note('尚未添加供应商。'));
         const add = btn('新增供应商', e => openEditor(null, e.currentTarget, 'config'), 'solid', 'pfAddProviderBtn');
+        add.dataset.managerReturn = 'add';
         const toggle = btn((archived ? '收起' : '查看') + '已归档供应商 (' + old.length + ')', () => {
-            archived = !archived;
+            listState.archived = archived = !archived;
             render();
             area.querySelector('#pfToggleArchivedProvidersBtn')?.focus();
         }, '', 'pfToggleArchivedProvidersBtn');
         toggle.setAttribute('aria-expanded', String(archived));
         const older = wrap('pfList');
-        if (archived) paintRows(old, older);
+        if (archived) paintRows(sort(old), older);
         const pending = models().filter(m => !m.profileId).length;
         const migration = pending ? btn('待确认模型 (' + pending + ')', e => openEditor(null, e.currentTarget, 'migration')) : null;
+        if (migration) migration.dataset.managerReturn = 'pending';
+        const controls = wrap('tideActions');
+        const tools = btn(providerTools ? '收起连接管理' : '搜索、排序与启停', () => {
+            listState.tools = providerTools = !providerTools;
+            if (!providerTools) listState.query = providerQuery = '';
+            render();
+            area.querySelector(providerTools ? '#pfProviderSearchInp' : '#pfProviderToolsBtn')?.focus();
+        }, '', 'pfProviderToolsBtn');
+        tools.setAttribute('aria-expanded', String(providerTools));
+        controls.append(tools, toggle);
+        if (migration) controls.append(migration);
+        let management = null;
+        if (providerTools) {
+            const search = input('pfProviderSearchInp', providerQuery, 'search', { placeholder: '搜索供应商' });
+            search.setAttribute('aria-label', '搜索供应商');
+            search.addEventListener('input', () => {
+                listState.query = providerQuery = search.value.trim().toLowerCase();
+                list.replaceChildren(); paintRows(active, list);
+                if (archived) { older.replaceChildren(); paintRows(sort(old), older); }
+            });
+            const actionStatus = note(providerStatus);
+            actionStatus.setAttribute('role', 'status');
+            const refresh = btn('刷新全部可用连接', async () => {
+                if (refreshingProviders) return;
+                refreshingProviders = refresh.disabled = true;
+                try {
+                    const ids = active.filter(p => p.enabled !== false && keyed(p)).map(p => p.id);
+                    let ok = 0;
+                    for (const id of ids) {
+                        if (!page.isConnected) return;
+                        try { await host.aiProviderManager?.discover(id); ok++; } catch { /* scoped failures shown in totals */ }
+                    }
+                    providerStatus = ids.length ? '刷新成功 ' + ok + ' / ' + ids.length : '没有已配置的供应商。';
+                } finally { refreshingProviders = false; if (page.isConnected) render(); }
+            }, 'accent', 'pfRefreshProvidersBtn');
+            refresh.disabled = refreshingProviders;
+            management = wrap('pfSectionGroup', wrap('tideForm', wrap('tpr-search', svgIcon('search'), search)),
+                wrap('tideActions', refresh), actionStatus);
+        }
         area.replaceChildren(card('AI 供应商管理', '每个供应商有独立标识与模型缓存；凭据默认遮蔽，只有主动选择连接操作才会联网。',
-            [list, toggle, archived && older, migration], add));
+            [management, list, controls, archived && older], add));
     };
     const modelsView = () => {
         const search = input('pfModelSearchInp', query, 'search', { placeholder: '按模型名称、modelId、别名或供应商搜索…' });
@@ -110,19 +180,27 @@ export function mountProviderRoom({ host, content }) {
         cap.setAttribute('aria-label', '筛选模型能力');
         const refresh = btn('刷新模型缓存', async event => {
             const trigger = event.currentTarget;
-            trigger.disabled = true;
-            const ids = profiles().filter(p => !p.archived && p.enabled !== false && keyed(p)).map(p => p.id);
+            if (refreshing) return;
+            refreshing = trigger.disabled = true;
+            const ids = profiles().filter(p => !p.archived && p.enabled !== false && keyed(p)
+                && (provider === 'all' || p.id === provider)).map(p => p.id);
             let ok = 0;
-            for (const id of ids) {
-                if (!trigger.isConnected) return;
-                try { await host.aiProviderManager.discover(id); ok++; }
-                catch { /* keep other cached providers unchanged */ }
+            try {
+                for (const id of ids) {
+                    if (!page.isConnected || tab !== 'models') return;
+                    try { await host.aiProviderManager.discover(id); ok++; }
+                    catch { /* keep other cached providers unchanged */ }
+                }
+                if (page.isConnected && tab === 'models') host.toast?.show?.(ids.length ? '已刷新已添加模型的目录信息；新模型仍需确认添加。成功 ' +
+                    ok + ' / ' + ids.length : '没有已配置的供应商。');
+            } finally {
+                refreshing = false;
+                // A successful refresh can re-render the trigger after a catalog event.
+                const current = /** @type {HTMLButtonElement | null} */ (page.querySelector('#pfRefreshModelCacheBtn'));
+                if (current) current.disabled = false;
             }
-            if (!trigger.isConnected) return;
-            trigger.disabled = false;
-            host.toast?.show?.(ids.length ? '候选已检查，请确认添加。成功 ' +
-                ok + ' / ' + ids.length : '没有已配置的供应商。');
         }, 'accent', 'pfRefreshModelCacheBtn');
+        refresh.disabled = refreshing;
         const manual = btn('手动添加模型', event => {
             const p = profiles().find(p => !p.archived && p.id === source.value) || profiles().find(p => !p.archived);
             if (p) openEditor(p, event.currentTarget, 'models');
@@ -131,21 +209,27 @@ export function mountProviderRoom({ host, content }) {
         const results = wrap('pfSectionGroup');
         const update = () => {
             const owners = new Map(profiles().map(p => [p.id, p]));
+            const caps = (model, owner) => host.aiModelCatalogPure?.capabilitiesForEndpoint?.(model, owner) || {};
             const favorite = host.aiTaskSettings?.favoriteKeys?.() || new Set();
             const isStarred = m => favorite.has(m.profileId + '::' + m.id);
             const filtered = models().filter(m => {
                 const p = owners.get(m.profileId);
                 return (provider === 'all' || provider === m.profileId)
-                    && (capability === 'all' || (capability === 'starred' ? isStarred(m) : m.capabilities?.[capability]))
+                    && (capability === 'all' || (capability === 'starred' ? isStarred(m) : caps(m, p)[capability] === true))
                     && (!query || [m.id, m.alias, m.displayName, p?.name, m.profileId].map(s => s || '').join(' ').toLowerCase().includes(query));
             });
             const list = wrap('pfList');
             for (const m of filtered.slice(0, count)) {
                 const p = owners.get(m.profileId);
-                const marks = wrap('tpr-badges', badge(p?.name || '未确认供应商'), m.capabilities?.vision && badge('视觉', 'ok'),
-                    m.capabilities?.reasoning && badge('推理', 'rehab'), isStarred(m) && badge('已收藏', 'warn'));
+                const evidence = caps(m, p);
+                const marks = wrap('tpr-badges', badge(p?.name || '未确认供应商'), evidence.vision === true && badge('视觉', 'ok'),
+                    evidence.reasoning === true && badge('推理', 'rehab'), isStarred(m) && badge('已收藏', 'warn'));
+                const matches = host.aiModelCatalogPure?.modelMatchesEndpoint?.(m, p) !== false;
+                const availability = !p ? '待确认' : p.archived ? '供应商已归档'
+                    : p.enabled === false || m.enabled === false ? '已停用' : !keyed(p) ? '缺密钥'
+                        : matches ? '已添加' : '连接已变更，待刷新';
                 const b = row(isStarred(m) ? 'star' : 'memory', m.displayName || m.id, marks,
-                    'ID：' + m.id + (p ? ' · 所属：' + p.id : ''), p ? p.archived ? '供应商已归档' : keyed(p) ? '可用' : '缺密钥' : '待确认', '',
+                    'ID：' + m.id + (p ? ' · 所属：' + p.id : ''), availability, '',
                     e => openEditor(p, e.currentTarget, p ? 'models' : 'migration'));
                 b.id = 'pfModelRow_' + (m.profileId || '') + '__' + m.id;
                 list.append(b);
@@ -167,7 +251,7 @@ export function mountProviderRoom({ host, content }) {
         search.addEventListener('input', filter);
         source.addEventListener('change', filter);
         cap.addEventListener('change', filter);
-        area.replaceChildren(card('模型发现与缓存管理', '同名模型按供应商隔离，显示能力与收藏。', [
+        area.replaceChildren(card('模型发现与缓存管理', '同名模型按连接隔离。能力标记来自目录，不代表已实测。', [
             wrap('tideForm', wrap('tpr-search', svgIcon('search'), search), wrap('pfGrid2', source, cap), wrap('tideActions', refresh, manual))
         ]), results);
         update();
@@ -179,8 +263,12 @@ export function mountProviderRoom({ host, content }) {
     const changed = () => {
         if (!page.isConnected) return;
         const old = host.document.activeElement;
+        const rowId = old?.closest('.tpr-provider-managed-row')?.querySelector('.pfListRow')?.id;
         render();
-        if (old?.id && !old.isConnected) host.document.getElementById(old.id)?.focus({ preventScroll: true });
+        if (old?.id && !old.isConnected) {
+            const target = host.document.getElementById(old.id) || (rowId && host.document.getElementById(rowId));
+            target?.focus?.({ preventScroll: true });
+        }
     };
     content.replaceChildren(page);
     render();

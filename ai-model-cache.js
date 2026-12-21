@@ -40,6 +40,33 @@ Object.assign(ai, {
         return this._modelCatalogPurePromise;
     },
 
+    async loadReasoningReferences() {
+        if (this._reasoningReferences) return true;
+        if (!this._reasoningReferenceLoad) {
+            this._reasoningReferenceLoad = import('./ai-reference-catalog-pure.mjs')
+                .then(async mod => {
+                    const catalog = await mod.loadReferenceCatalog();
+                    this._reasoningReferences = (id, override) =>
+                        mod.findModelReference(catalog, id, { canonicalId: override });
+                    return true;
+                }).catch(() => false).finally(() => {
+                    this._reasoningReferenceLoad = null;
+                });
+        }
+        return this._reasoningReferenceLoad;
+    },
+
+    getReasoningReference(profileId, modelId, provider, baseUrl) {
+        const profile = this.findProfile?.(profileId);
+        if (!profile || !modelId || (provider && this.normalizeProvider(profile.provider) !== this.normalizeProvider(provider))) return null;
+        const helper = window.aiModelCatalogPure;
+        if (baseUrl && (helper?.endpointFingerprint ? helper.endpointFingerprint(profile.baseUrl) !== helper.endpointFingerprint(baseUrl) : profile.baseUrl !== baseUrl)) return null;
+        const item = this.models?.find(row => row.profileId === profileId && row.id === modelId);
+        if (!item || item.enabled === false || helper?.modelMatchesEndpoint?.(item, profile) === false) return null;
+        return this._reasoningReferences ? this._reasoningReferences(modelId, item.referenceChoice)
+            : item.referenceModel || null;
+    },
+
     async persistModelCache() {
         await this.idbSet(this.MODELS_KEY, JSON.stringify(this.models || []));
         try { localStorage.setItem(this.MODELS_KEY, JSON.stringify(this.models || [])); } catch {}

@@ -481,15 +481,24 @@
         async askContextAi(context, prompt) {
             const hasStoredAi = !!(this.db?.aiProfiles?.length && (this.db.aiActiveId || this.db.aiProfiles[0]?.id));
             if (!hasStoredAi && !(window.ai && ai.cfg?.enabled)) return alert('请先在设置中配置 AI');
-            if (context === 'weight') this.adviceRange = 'month';
-            if (context === 'weekly_review') this.adviceRange = 'week';
             this.routineView = 'advice';
             const nav = document.querySelectorAll('.nav-item')[3];
             await ui.tab('ai-coach', nav);
             if (!window.ai || !ai.cfg?.enabled) return alert('请先在设置中配置 AI');
             requestAnimationFrame(() => {
                 const input = document.getElementById('advicePrompt');
-                if (input) { input.value = prompt; this.onAdvicePromptInput?.(input); this.sendAiAdvice(prompt); }
+                if (!input) return;
+                if (input.value.trim() || this._adviceAttachments?.length) {
+                    window.toast?.show?.('教练中已有草稿或附件，未覆盖；请先处理当前草稿。', 'info');
+                    input.focus?.({ preventScroll: true });
+                    return;
+                }
+                if (context === 'weight') this.adviceRange = 'month';
+                if (context === 'weekly_review') this.adviceRange = 'week';
+                input.value = prompt;
+                this.onAdvicePromptInput?.(input);
+                input.focus?.({ preventScroll: true });
+                window.toast?.show?.('已准备问题草稿，确认后再发送。', 'info');
             });
         }
     };

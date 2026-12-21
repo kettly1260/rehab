@@ -1,5 +1,15 @@
 // @ts-nocheck
 const ADVICE_MODEL_SCOPES = ['current', 'others', 'cached'];
+const COACH_PLAN_QUICK_QUESTIONS = Object.freeze([
+    '+ 新建训练计划',
+    '优化我现有的计划',
+    '根据今日反馈调整明天'
+]);
+
+function safeAdviceReasoningDepth(value) {
+    return ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'none'].includes(value)
+        ? value : (value ? 'provider-custom' : null);
+}
 
 function resolveAdviceModelSwipeScope(scope = 'current', deltaX = 0, width = 0, velocityX = 0) {
     const currentIndex = Math.max(0, ADVICE_MODEL_SCOPES.indexOf(scope));
@@ -116,7 +126,11 @@ const advicePanel = {
                 close: (...args) => target.closeAdviceModelPicker?.(...args),
                 choose: (...args) => target.chooseAdviceModel?.(...args),
                 render: (...args) => target.renderAdviceModelPicker?.(...args),
-                refresh: (...args) => target.refreshAdviceModelPicker?.(...args)
+                refresh: (...args) => {
+                    const result = target.refreshAdviceModelPicker?.(...args);
+                    advicePanel.refreshOpenAdviceModelPicker.call(target);
+                    return result;
+                }
             },
             version: {
                 getGroup: (...args) => target.getAdviceVersionGroup?.(...args),
@@ -1109,11 +1123,7 @@ const advicePanel = {
         this.adviceStarredModels = Array.from(starred).slice(0, 100);
         try { localStorage.setItem('rehab.ai.modelFavorites.v2', JSON.stringify(this.adviceStarredModels)); } catch (_) {}
         this.saveAdviceSettings();
-        const content = document.getElementById('aiModelPickerContent');
-        if (content) {
-            content.innerHTML = this.renderAdviceModelPicker();
-            this.bindAdviceModelPickerActions(content);
-        }
+        advicePanel.refreshOpenAdviceModelPicker.call(this);
         window.haptics?.light?.();
         return next;
     },
@@ -1176,7 +1186,9 @@ const advicePanel = {
     },
 
     openAdviceModelPicker() {
-        if (this._tideShowModels?.()) return;
+        if (this._tideRefreshModels?.() || this._tideShowModels?.()) return;
+        // The shared task sheet may be opened independently by task settings.
+        // Coach only uses it as a fallback when the Tide feature is unavailable.
         const modal = document.getElementById('aiModelPickerSheet');
         const content = document.getElementById('aiModelPickerContent');
         if (!modal || !content) return;
@@ -1197,8 +1209,26 @@ const advicePanel = {
         window.navStack?.open?.('modal', 'aiModelPickerSheet', () => this.closeAdviceModelPicker(true));
     },
 
+    refreshOpenAdviceModelPicker() {
+        if (this._tideRefreshModels?.()) return true;
+        const modal = document.getElementById('aiModelPickerSheet');
+        if (!modal?.matches?.('.advice-model-picker-sheet:not(.ai-task-quick-sheet):not(.hidden)')) return false;
+        const content = document.getElementById('aiModelPickerContent');
+        const body = content?.querySelector('.model-picker-body');
+        if (!body) return false;
+        // Replace just Coach's list, not the shared sheet, task footer, or ACP
+        // status controls. The fallback route is never consulted by Tide.
+        const template = document.createElement('template');
+        template.innerHTML = this.renderAdviceModelPicker();
+        const next = template.content.querySelector('.model-picker-body');
+        if (!next) return false;
+        body.replaceWith(next);
+        this.bindAdviceModelPickerActions(content);
+        return true;
+    },
+
     closeAdviceModelPicker(direct) {
-        if (!direct && window.navStack?.requestClose?.('modal', 'tideCoachModels')) return;
+        if (this._tideDismissModels?.(!direct)) return true;
         if (!direct && window.navStack?.requestClose?.('modal', 'aiModelPickerSheet')) return;
         const modal = document.getElementById('aiModelPickerSheet');
         if (modal?.classList.contains('ai-task-quick-sheet') && window.aiTaskSettings?.closeQuickSheet) {
@@ -2184,12 +2214,15 @@ const advicePanel = {
         }
         const hasImageAttachment = attachments.some(att => att.kind === 'image');
         const adviceTaskId = hasImageAttachment ? 'advice.vision' : 'advice.chat';
+        const publicSearchQuery = !promptOverride && !options?.skipUserMessage && !attachments.length
+            ? (window.searchToolLoop?.explicitPublicSearchQuery?.(prompt) || '') : '';
         const draft = this.adviceModelDraft;
         const once = !promptOverride && !options?.skipUserMessage && !options?.routeOverride && draft?.get(adviceTaskId);
         const routeOverride = once || window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
         const effective = ai.resolveTaskConfig ? ai.resolveTaskConfig(adviceTaskId, routeOverride) : (ai.getEffectiveConfig ? ai.getEffectiveConfig() : { ...ai.cfg, profileId: ai.cfg.activeProfileId });
         if (once && !draft.available(once, effective)) return;
-        if (!effective.enabled) return alert('请先在设置中配置 AI');
+        if (!effective.enabled) return alert(effective.capabilityState?.status === 'incompatible'
+            ? '所选模型不支持此任务，请切换模型' : '请先在设置中为此任务选择可用的 AI 连接和模型');
         if (this._storageMode === 'idb' && !window.adviceCollections?.putCoachTurn) {
             try { await window.loadAppScript?.('storage/idb-advice-collections'); } catch {}
             if (!window.adviceCollections?.putCoachTurn) {
@@ -2212,11 +2245,11 @@ const advicePanel = {
         const provider = effective.provider || ai.cfg.provider || 'openai';
         if (hasImageAttachment) {
             const verdict = window.ai?.analyzeVisionModel?.(model, provider) || { vision: false, isImageGen: false };
-            if (verdict.isImageGen) {
+            if (effective.capabilities?.vision === false || (effective.capabilities?.vision !== true && verdict.isImageGen)) {
                 window.toast?.show?.('图像生成模型不能用于图片问答，请切换视觉模型', 'info');
                 return;
             }
-            if (!verdict.vision) {
+            if (effective.capabilities?.vision !== true) {
                 window.toast?.show?.('当前模型未验证支持图片，仍将尝试识别', 'info');
             }
         }
@@ -2368,7 +2401,7 @@ const advicePanel = {
             let lastFinishReason = '';
             let answered;
             const unpack = result => {
-                if (once && !answered && result?.meta?.modelId) answered = result.meta;
+                if (!answered && result?.meta?.modelId) answered = result.meta;
                 if (result?.meta?.finishReason) lastFinishReason = String(result.meta.finishReason);
                 const found = result?.meta?.searchEvidence;
                 if (Array.isArray(found)) {
@@ -2476,14 +2509,15 @@ const advicePanel = {
                     }
                 }) : await ai.callAdviceWithAttachments(messages, attachments, outputTokenBudget, { signal: controller.signal, routeOverride }))
                 : (typeof ai.runStream === 'function'
-                    ? await ai.runStream('advice.chat', messages, outputTokenBudget, onToken, { signal: controller.signal, routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls })
+                    ? await ai.runStream('advice.chat', messages, outputTokenBudget, onToken, { signal: controller.signal, routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls, publicSearchQuery })
                     : (typeof ai.run === 'function'
-                        ? await ai.run({ taskId: 'advice.chat', messages, maxTokens: outputTokenBudget, stream: true, onToken, signal: controller.signal, routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls })
+                        ? await ai.run({ taskId: 'advice.chat', messages, maxTokens: outputTokenBudget, stream: true, onToken, signal: controller.signal, routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls, publicSearchQuery })
                         : await ai.callStream(messages, outputTokenBudget, onToken, { signal: controller.signal, routeOverride }))));
             finishRequestUsage();
             const autoContinueLimit = Math.max(0, Number(this.ADVICE_AUTO_CONTINUE_LIMIT || advicePanel.ADVICE_AUTO_CONTINUE_LIMIT) || 0);
             let autoContinueCount = 0;
             while (!hasImageAttachment
+                && !ai._requiresVerifiedSearch?.(effective.network)
                 && autoContinueCount < autoContinueLimit
                 && String(full || '').trim()
                 && (this.isAdviceTokenLimitFinishReason || advicePanel.isAdviceTokenLimitFinishReason).call(this, lastFinishReason)) {
@@ -2499,8 +2533,12 @@ const advicePanel = {
                         { role: 'assistant', content: continuedFrom },
                         { role: 'user', content: '继续上一条回复：从断点处直接续写剩余内容，不要重复前文，不要重新开头，优先把结尾补完整。' }
                     ];
+                    const continuationRoute = answered?.profileId && answered?.modelId ? {
+                        primary: { profileId: answered.profileId, modelId: answered.modelId },
+                        reasoningDepth: answered.reasoningDepth || 'auto', fallbackMode: 'manual', fallbacks: []
+                    } : routeOverride;
                     const continued = unpack(typeof ai.run === 'function'
-                        ? await ai.run({ taskId: adviceTaskId, messages: continuationMessages, maxTokens: outputTokenBudget, stream: true, onToken: createOnToken(continuedFrom), signal: controller.signal, routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls })
+                        ? await ai.run({ taskId: adviceTaskId, messages: continuationMessages, maxTokens: outputTokenBudget, stream: true, onToken: createOnToken(continuedFrom), signal: controller.signal, routeOverride: continuationRoute, returnMeta: true, searchBudget, userProvidedUrls: urls })
                         : await ai.callStream(continuationMessages, outputTokenBudget, createOnToken(continuedFrom), { signal: controller.signal, routeOverride }));
                     finishRequestUsage();
                     const continuation = String(continued || '');
@@ -2545,7 +2583,16 @@ const advicePanel = {
                 at: new Date().toISOString(),
                 model,
                 provider,
-                ...(answered ? draft.identity(answered, lastUsage, provider) : {}),
+                ...(answered ? {
+                    model: answered.modelId, provider: answered.provider || provider, taskId: answered.taskId || adviceTaskId,
+                    ...(draft?.identity?.(answered, lastUsage, provider) || {})
+                } : {}),
+                ...(answered?.reasoning ? { reasoningExecution: {
+                    parameterSent: answered.reasoning.parameterSent === true,
+                    sentDepth: safeAdviceReasoningDepth(answered.reasoning.sentDepth),
+                    confirmedDepth: safeAdviceReasoningDepth(answered.reasoning.confirmedDepth),
+                    requestedDefault: answered.reasoning.requestedDepth === 'auto'
+                } } : {}),
                 temporaryModel: isOverride,
                 pending: false,
                 deleted: false,
@@ -3204,7 +3251,7 @@ const advicePanel = {
         const baseQuicks = isGain
             ? ['分析我最近增肌进展是否正常', '根据今天饮食给我加餐建议', '帮我安排本周力量训练重点', '我今天蛋白质和碳水够不够？']
             : ['分析我最近减重停滞的原因', '根据今天饮食给我晚餐建议', '帮我调整本周训练强度', '我今天蛋白质够不够？'];
-        const quicks = [...(this.planAiQuickPrompts?.() || []), ...baseQuicks].slice(0, 4);
+        const quicks = [...COACH_PLAN_QUICK_QUESTIONS, ...baseQuicks].slice(0, 4);
 
         const macros = this.todayMacros?.() || { pro: 0, carb: 0, fat: 0 };
         const sorted = this.sortedWeights?.() || [];

@@ -154,7 +154,7 @@ function backupPreviewText(label, dbObj, meta = {}) {
 }
 
 const backup = {
-    async buildArchive({ omitSyncMeta = false, restoreSnapshot = null } = {}) {
+    async buildArchive({ omitSyncMeta = false, restoreSnapshot = null, includeLocalBackupAi = false, localBackupAi = null } = {}) {
         const started = Date.now();
         window.errorBus?.event?.('backup', 'build:start');
         if (!restoreSnapshot && typeof data.flush === 'function') await data.flush();
@@ -177,6 +177,15 @@ const backup = {
             }
         }
 
+        // Only a user-requested local download or a local rollback snapshot
+        // may carry forward ciphertext staged by a prior file restore.
+        if (!omitSyncMeta && (includeLocalBackupAi || restoreSnapshot && localBackupAi)) {
+            const { inspectBackupAiCipher, normalizeBackupAiCipher, LOCAL_BACKUP_AI_KEY } = await import('./storage/local-backup-ai.js');
+            if (inspectBackupAiCipher(dbToExport).status === 'none') {
+                const pending = normalizeBackupAiCipher(restoreSnapshot ? localBackupAi : await window.storageIdb?.get?.(LOCAL_BACKUP_AI_KEY));
+                if (pending) dbToExport = { ...dbToExport, encryptedAi: pending };
+            }
+        }
         if (omitSyncMeta) {
             dbToExport = { ...dbToExport };
             delete dbToExport.syncMeta;
@@ -395,7 +404,7 @@ const backup = {
         const started = Date.now();
         window.errorBus?.event?.('backup', 'export:start');
         try {
-            const { blob, filename } = await this.buildArchive();
+            const { blob, filename } = await this.buildArchive({ includeLocalBackupAi: true });
             await this.snapshotToRing(blob, filename, 'manual');
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -466,6 +475,9 @@ const backup = {
         });
         plan.canReplace = ['history', 'actions', 'routines', 'dailyPlans'].every(key => Array.isArray(db[key]))
             && Object.hasOwn(db, 'health');
+        const { LOCAL_BACKUP_AI_KEY, planLocalBackupAi } = await import('./storage/local-backup-ai.js');
+        const pending = await window.storageIdb?.get?.(LOCAL_BACKUP_AI_KEY).catch(() => null);
+        plan.aiBackupStatus = planLocalBackupAi(current?.db || {}, pending, db).status;
         return { db, plan };
     },
 

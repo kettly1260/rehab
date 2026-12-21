@@ -1,5 +1,9 @@
-import { createWorkoutItem, inferModeFromLegacy, resolveEffectiveDose } from '../../../training-dose-pure.js';
+// @ts-expect-error TypeScript does not resolve browser query-pinned ESM; bump-version checks the exact URL.
+import * as browserDose from '../../../training-dose-pure.js?v=536';
 import { compileWorkout } from '../../../training-compiler-pure.js';
+
+/** @type {typeof import('../../../training-dose-pure.js')} */
+const { createWorkoutItem, inferModeFromLegacy, resolveEffectiveDose } = browserDose;
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 export const PLAN_PHASES = /** @type {const} */ ([

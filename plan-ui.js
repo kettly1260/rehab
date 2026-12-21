@@ -197,8 +197,18 @@
         return ['rehab', 'cut', 'bulk', 'maintenance', 'custom'].includes(type) ? `is-${type}` : 'is-rehab';
     }
 
+    const PLAN_CREATE_ID = 'tidePlanCreateDialog';
+    const PLAN_CREATE_TYPES = Object.freeze(['rehab', 'cut', 'bulk', 'maintenance', 'custom']);
+    const PLAN_CREATE_DETAILS = Object.freeze({
+        rehab: '康复动作与放松安排',
+        cut: '减脂目标下的运动安排',
+        bulk: '力量训练与增肌目标',
+        maintenance: '体能维持与综合活动',
+        custom: '按自己的目标安排'
+    });
+
     function normalizePlanTypes(input) {
-        const allowed = ['rehab', 'cut', 'bulk', 'maintenance', 'custom'];
+        const allowed = PLAN_CREATE_TYPES;
         const list = Array.isArray(input) ? input : [input];
         const normalized = list.map((item) => String(item || '').trim()).filter((item) => allowed.includes(item));
         return normalized.length ? [...new Set(normalized)] : ['rehab'];
@@ -236,36 +246,150 @@
 
         async openNewPlanSheet(options = {}) {
             const config = typeof options === 'string' ? { defaultMode: options } : (options || {});
-            const types = ['rehab', 'cut', 'bulk', 'maintenance', 'custom'];
-            this._newPlanTypes = normalizePlanTypes(config.defaultTypes || this._newPlanTypes || ['rehab']);
-            const weekFirst = config.defaultMode === 'week';
-            return this._openModal({
-                title: '计划',
-                icon: 'add_circle',
-                bodyHtml: `<div id="planCreateSheetBody">${this.renderNewPlanSheetBody(types)}</div>`,
-                actionsHtml: `
-                    <button class="md-btn" type="button" data-modal-close>关闭</button><button class="md-btn md-btn-tonal" type="button" onclick="data.createSelectedPlans(false)">手动创建</button><button class="md-btn md-btn-filled" type="button" onclick="data.createSelectedPlans('${weekFirst ? 'week' : 'today'}')">AI ${weekFirst ? '7天' : '今日'}</button>
-                `
+            const prior = document.getElementById(PLAN_CREATE_ID);
+            if (prior?.open) return prior;
+            if (this._activeModalEl?.isConnected) return false;
+
+            const nav = window.navStack;
+            const source = document.activeElement;
+            const dialog = document.createElement('dialog');
+            if (typeof dialog.showModal !== 'function') {
+                window.toast?.show?.('当前浏览器暂不支持打开计划选择器。', 'warning');
+                return false;
+            }
+            const previousTypes = this._newPlanTypes;
+            let mode = config.defaultMode === 'week' ? 'week' : 'today';
+            this._newPlanTypes = normalizePlanTypes(config.defaultTypes || previousTypes || ['rehab']);
+            dialog.id = PLAN_CREATE_ID;
+            dialog.className = 'tide-plan-create';
+            dialog.setAttribute('aria-labelledby', 'tidePlanCreateTitle');
+            dialog.setAttribute('aria-describedby', 'tidePlanCreateNote');
+            dialog.innerHTML = `
+                <header class="tide-plan-create-head">
+                    <div class="tide-plan-create-heading">
+                        <span class="tide-plan-create-kicker">计划工作台</span>
+                        <h2 id="tidePlanCreateTitle">新建训练计划</h2>
+                    </div>
+                    <button class="tide-plan-create-close" type="button" data-plan-create-close aria-label="关闭">
+                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    </button>
+                </header>
+                <div id="planCreateSheetBody" class="tide-plan-create-body">
+                    <p id="tidePlanCreateNote">选择训练目标，可同时创建多种计划。</p>
+                    ${this.renderNewPlanSheetBody(PLAN_CREATE_TYPES)}
+                    <div class="tide-plan-create-range" role="group" aria-label="AI 生成范围">
+                        <span>AI 生成范围</span>
+                        <div>
+                            <button type="button" data-plan-create-mode="today">今日</button>
+                            <button type="button" data-plan-create-mode="week">未来 7 天</button>
+                        </div>
+                    </div>
+                    <p class="tide-plan-create-note">手动创建始终用于今日；AI 先生成草稿，确认后保存。</p>
+                </div>
+                <footer class="tide-plan-create-actions">
+                    <button type="button" data-plan-create-close>关闭</button>
+                    <button type="button" data-plan-create-manual>手动创建</button>
+                    <button type="button" data-plan-create-ai><span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span><span></span></button>
+                </footer>`;
+
+            const paintRange = () => {
+                for (const btn of dialog.querySelectorAll('[data-plan-create-mode]')) {
+                    btn.setAttribute('aria-pressed', String(btn.dataset.planCreateMode === mode));
+                }
+                dialog.querySelector('[data-plan-create-ai] span:last-child').textContent = mode === 'week' ? 'AI 7天' : 'AI 今日';
+            };
+            const restoreFocus = () => {
+                if (source?.isConnected && !source.closest?.('[hidden], [inert], [aria-hidden="true"]') &&
+                    source.getClientRects?.().length) source.focus?.({ preventScroll: true });
+            };
+            dialog._rehabRestorePlanFocus = restoreFocus;
+            let disposed = false;
+            const remove = () => {
+                if (disposed) return true;
+                disposed = true;
+                if (this._activeModalEl === dialog) this._activeModalEl = null;
+                delete dialog._rehabOnClose;
+                if (dialog.open) dialog.close();
+                dialog.remove();
+                restoreFocus();
+                return true;
+            };
+            const requestClose = () => {
+                if (nav?.top?.()?.id === PLAN_CREATE_ID) return nav.requestClose('modal', PLAN_CREATE_ID);
+                // Never close a newer owner just because the picker is being disposed.
+                return remove();
+            };
+            const outside = event => {
+                if (event.target !== dialog) return false;
+                const box = dialog.getBoundingClientRect();
+                return event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top || event.clientY >= box.bottom;
+            };
+            let backdropPressed = false;
+            dialog._rehabOnClose = remove;
+            dialog.addEventListener('cancel', event => { event.preventDefault(); requestClose(); });
+            dialog.addEventListener('close', () => { if (!disposed) requestClose(); });
+            dialog.addEventListener('pointerdown', event => { backdropPressed = outside(event); });
+            dialog.addEventListener('click', event => {
+                if (backdropPressed && outside(event)) requestClose();
+                backdropPressed = false;
+                const button = event.target.closest?.('button');
+                if (!button || !dialog.contains(button)) return;
+                if (button.hasAttribute('data-plan-create-close')) requestClose();
+                else if (button.dataset.planCreateType) this.toggleNewPlanType(button.dataset.planCreateType);
+                else if (button.dataset.planCreateMode) {
+                    mode = button.dataset.planCreateMode === 'week' ? 'week' : 'today';
+                    paintRange();
+                } else if (button.hasAttribute('data-plan-create-manual')) void this.createSelectedPlans(false);
+                else if (button.hasAttribute('data-plan-create-ai')) void this.createSelectedPlans(mode);
             });
+            paintRange();
+            try {
+                document.body.append(dialog);
+                dialog.showModal();
+                this._activeModalEl = dialog;
+                nav?.open?.('modal', PLAN_CREATE_ID, remove);
+                if (nav && (nav.top()?.id !== PLAN_CREATE_ID || window.history?.state?.id !== PLAN_CREATE_ID)) {
+                    if (nav.top()?.id === PLAN_CREATE_ID) nav.popType?.('modal', PLAN_CREATE_ID);
+                    this._newPlanTypes = previousTypes;
+                    remove();
+                    return false;
+                }
+                dialog.querySelector('[data-plan-create-type][aria-pressed="true"]')?.focus();
+                return dialog;
+            } catch (error) {
+                window.errorBus?.report?.('plan-create.open', error);
+                if (nav?.top?.()?.id === PLAN_CREATE_ID) nav.popType?.('modal', PLAN_CREATE_ID);
+                this._newPlanTypes = previousTypes;
+                remove();
+                return false;
+            }
         },
 
-        renderNewPlanSheetBody(types = ['rehab']) {
+        renderNewPlanSheetBody(types = PLAN_CREATE_TYPES) {
             const selected = new Set(normalizePlanTypes(this._newPlanTypes || ['rehab']));
-            return `<div class="plan-create-sheet">
-                ${types.map((type) => {
+            const options = (Array.isArray(types) ? types : PLAN_CREATE_TYPES).filter(type => PLAN_CREATE_TYPES.includes(type));
+            return `<div class="tide-plan-create-types" role="group" aria-label="训练目标">
+                ${options.map(type => {
                     const meta = this.planTypeMeta?.(type) || { label: type, icon: 'event_note' };
-                    return `<button class="model-picker-row plan-create-row ${planStatusClass(type)} ${selected.has(type) ? 'active' : ''}" type="button" onclick="data.toggleNewPlanType('${type}')"><span class="material-symbols-rounded">${selected.has(type) ? 'check_circle' : meta.icon}</span><span class="model-picker-main"><strong>${this.escapeHtml(meta.label)}</strong><small>AI 会按该目标生成任务和放松安排</small></span></button>`;
+                    return `<button class="tide-plan-create-option" type="button" data-plan-create-type="${type}" aria-pressed="${selected.has(type)}">
+                        <span class="tide-plan-create-glyph material-symbols-rounded" aria-hidden="true">${this.escapeHtml(meta.icon)}</span>
+                        <span class="tide-plan-create-copy"><strong>${this.escapeHtml(meta.label)}</strong><small>${PLAN_CREATE_DETAILS[type]}</small></span>
+                        <span class="tide-plan-create-check material-symbols-rounded" aria-hidden="true">check</span>
+                    </button>`;
                 }).join('')}
             </div>`;
         },
 
         toggleNewPlanType(type = 'rehab') {
+            if (!PLAN_CREATE_TYPES.includes(type)) return;
             const set = new Set(normalizePlanTypes(this._newPlanTypes || ['rehab']));
             if (set.has(type) && set.size > 1) set.delete(type);
             else set.add(type);
             this._newPlanTypes = [...set];
+            // Update the pressed state without replacing the focused button.
             const body = document.getElementById('planCreateSheetBody');
-            if (body) body.innerHTML = this.renderNewPlanSheetBody(['rehab', 'cut', 'bulk', 'maintenance', 'custom']);
+            body?.querySelectorAll('[data-plan-create-type]').forEach(button =>
+                button.setAttribute('aria-pressed', String(set.has(button.dataset.planCreateType))));
         },
 
         async createSelectedPlans(openAi = true) {
@@ -273,15 +397,27 @@
             if (openAi) {
                 const picker = this._activeModalEl;
                 if (!picker?.querySelector('#planCreateSheetBody')) return;
-                const from = { picker, entry: window.navStack?.top?.() };
+                const action = picker.querySelector('[data-plan-create-ai]');
+                if (action?.getAttribute('aria-busy') === 'true') return;
+                const controls = [...(picker.querySelectorAll?.('[data-plan-create-type], [data-plan-create-mode], [data-plan-create-manual], [data-plan-create-ai]') || [])];
+                for (const control of controls) control.disabled = true;
+                action?.setAttribute('aria-busy', 'true');
+                const from = { picker, entry: window.navStack?.top?.(), restoreFocus: picker._rehabRestorePlanFocus };
                 const failed = () => {
                     if (picker.isConnected) window.toast?.show?.('AI 计划暂时无法打开，请重试。', 'error');
                 };
                 try {
                     if (!this.openPlanAiSheet || await this.openPlanAiSheet(openAi === 'week' ? 'week' : 'today', types, from) === false) failed();
+                    else if (!picker.isConnected) document.querySelector?.('#planAiSheet:not(.hidden) .md-modal-head button')?.focus();
                 } catch (error) {
                     window.errorBus?.report?.('plan-ai.handoff', error);
                     failed();
+                } finally {
+                    if (picker.isConnected) {
+                        for (const control of controls) control.disabled = false;
+                        action?.removeAttribute('aria-busy');
+                        if (!picker.contains?.(document.activeElement)) action?.focus();
+                    }
                 }
                 return;
             }

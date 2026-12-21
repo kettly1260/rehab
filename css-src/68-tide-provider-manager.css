@@ -121,8 +121,6 @@
 #aiProviderManager .ai-provider-bulk-status:empty { display: none; }
 #aiProviderManager .ai-provider-list { display: grid; gap: 8px; }
 #aiProviderManager .ai-provider-toolbar { flex-wrap: wrap; margin: 0; }
-#aiProviderManager .tide-provider-list-tools > input { flex: 1 1 100%; }
-#aiProviderManager .tide-provider-list-tools > .md-btn-filled { margin-inline-start: auto; }
 #aiProviderManager .ai-provider-tabs {
   margin: 0;
   border: 1px solid var(--tide-line);
@@ -135,8 +133,7 @@
   border-color: var(--tide-accent);
   color: var(--tide-accent);
 }
-#aiProviderManager .ai-provider-main { overflow-wrap: anywhere; }
-:is(#aiProviderManager,#searchProviderManager) :is(.ai-provider-row,.search-provider-row,.ai-provider-empty,.search-settings-empty) {
+:is(#aiProviderManager,#searchProviderManager) :is(.search-provider-row,.ai-provider-empty,.search-settings-empty) {
   margin: 0;
   padding: 8px 12px;
   border: 1px solid var(--tide-line);
@@ -152,6 +149,5 @@
   :is(#aiProviderManager,#searchProviderManager) .tide-provider-fields:not(.tide-provider-connection) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  #aiProviderManager .tide-provider-list-tools > input { flex-basis: 175px; }
   #searchProviderManager .search-provider-row { grid-template-columns: minmax(0, 1fr) auto; }
 }

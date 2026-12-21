@@ -234,25 +234,32 @@ Object.assign(ai, {
         return new TextDecoder().decode(decrypted);
     },
 
-    async exportToSync() {
-        const password = document.getElementById('aiEncryptPass')?.value;
-        if (!password || password.length < 4) return alert('请输入至少4位的加密密码');
-        const profiles = this.cfg.profiles.map(p => ({ ...p, apiKey: this.apiKeyFor(p.id) }));
-        await window.searchStore?.init?.();
-        const payload = JSON.stringify({
-            activeProfileId: this.cfg.activeProfileId,
-            profiles,
-            models: this.models || [],
-            modelCandidates: this.modelCandidates || {},
-            taskRoutes: this.cfg.taskRoutes || {},
-            requestTimeoutMs: this.normalizeRequestTimeoutMs(this.cfg.requestTimeoutMs),
-            search: window.searchStore?.exportEncryptedPayload?.() || {
-                config: { searchSchemaVersion: 1, searchProviders: this.cfg.searchProviders || [], networkDefaults: this.cfg.networkDefaults || {} }, keyMap: {}
-            },
-            supplierSchemaVersion: 2
-        });
+    async exportToSync(password) {
+        if (typeof password !== 'string' || password.length < 4) return { ok: false, reason: 'missing-password' };
+        if (!window.crypto?.subtle) return { ok: false, reason: 'insecure' };
+        if (data._dbWriteBlocked) return { ok: false, reason: 'stale' };
+        if (data._readyState !== 'ready') return { ok: false, reason: 'storage' };
+        if (this._encryptedExportBusy) return { ok: false, reason: 'busy' };
+        this._encryptedExportBusy = true;
         try {
+            const db = data.db;
+            const profiles = this.cfg.profiles.map(p => ({ ...p, apiKey: this.apiKeyFor(p.id) }));
+            await window.searchStore?.init?.();
+            const payload = JSON.stringify({
+                activeProfileId: this.cfg.activeProfileId,
+                profiles,
+                models: this.models || [],
+                modelCandidates: this.modelCandidates || {},
+                taskRoutes: this.cfg.taskRoutes || {},
+                requestTimeoutMs: this.normalizeRequestTimeoutMs(this.cfg.requestTimeoutMs),
+                search: window.searchStore?.exportEncryptedPayload?.() || {
+                    config: { searchSchemaVersion: 1, searchProviders: this.cfg.searchProviders || [], networkDefaults: this.cfg.networkDefaults || {} }, keyMap: {}
+                },
+                supplierSchemaVersion: 2
+            });
             const cipher = await this.encryptData(payload, password);
+            if (data._dbWriteBlocked || data.db !== db) return { ok: false, reason: 'stale' };
+            if (data._readyState !== 'ready') return { ok: false, reason: 'storage' };
             data.db.encryptedAi = cipher;
             data.db.aiCipher = {
                 id: 'ai-cipher',
@@ -276,13 +283,17 @@ Object.assign(ai, {
                     sync.saveSyncMeta?.();
                 }
             } catch {}
-            document.getElementById('aiEncryptPass').value = '';
-            alert('所有 AI 配置档案已加密并存入同步数据');
-        } catch (e) { alert('加密失败: ' + (window.toast ? toast.sanitize(e) : e.message)); }
+            await data.flush();
+            return { ok: true, profiles: profiles.length };
+        } catch {
+            return { ok: false, reason: 'storage' };
+        } finally {
+            this._encryptedExportBusy = false;
+        }
     },
 
-    async importFromSync(password) {
+    async importFromSync(password, expected = null) {
         const { restoreEncryptedAi } = await import('./storage/local-ai-config-restore.js');
-        return restoreEncryptedAi(this, password);
+        return restoreEncryptedAi(this, password, window, expected);
     }
 });

@@ -52,7 +52,7 @@
         if (!evidence.length) return fallback(candidate, unavailable);
         try {
             const result = await ai.runJson({
-                taskId: 'food.verify', maxTokens: 1600, routeOverride: override, disableNetworkSearch: true, searchBudget, userProvidedUrls,
+                taskId: 'food.verify', maxTokens: 1600, routeOverride: override, networkPolicy: { mode: 'off' }, disableNetworkSearch: true, searchBudget, userProvidedUrls,
                 messages: [
                     { role: 'system', content: '仅按 evidence 输出 JSON。replace 用 nutrients(新项)+replacedNutrients(旧项)，portion 用 portionFactor；缺信息设 needs-confirmation；仅 official=true 可用官方等级。' },
                     { role: 'user', content: JSON.stringify({ candidate, input: queryContext, evidence }) }

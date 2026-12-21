@@ -2,6 +2,19 @@
 const id = 'tideCoachModels';
 const type = 'modal';
 const scopes = [['current', '当前连接'], ['others', '其他连接'], ['cached', '全部缓存']];
+const capabilityLabels = { text: '文字对话', vision: '图片输入', streaming: '流式输出', json: '原生 JSON' };
+const unavailableLabels = {
+    connection: '连接已不可用',
+    'connection-disabled': '连接已停用或归档',
+    credentials: '未配置凭据或连接已不可用',
+    'model-unavailable': '模型已不在目录',
+    'model-disabled': '模型已停用'
+};
+const labelCapabilities = values => (values || []).map(value => capabilityLabels[value] || value).join('、');
+
+export function coachModelAvatar(row = {}, visual) {
+    return visual?.modelBadge?.(row) || { mark: 'AI' };
+}
 
 function attachOneShotDraft(data, ai, host) {
     if (data.adviceModelDraft) return;
@@ -114,8 +127,10 @@ export function openTideModels(root, data, trigger) {
         make('strong', '', '当前选择任务：' + (vision ? '图片问答（advice.vision）' : '日常对话（advice.chat）')),
         note('仅本次用于下一条匹配的提问，不改默认模型，仍按现有设置处理备用模型。'),
         mode, pendingLabel, cancelOnce);
-    const restore = btn('恢复该任务默认路由', () => perform(async () => {
-        await ai.resetTaskRoute(task);
+    const restore = btn('恢复继承默认模型', () => perform(async () => {
+        const stored = { ...(ai.cfg?.taskRoutes?.[task] || {}) };
+        for (const field of ['primary', 'profileId', 'connectionId', 'modelId', 'model']) delete stored[field];
+        await ai.setTaskRoute(task, stored);
         data?.adviceModelDraft?.set(task, null);
         data?.rerenderAdvicePanel?.();
         dismiss();
@@ -132,6 +147,8 @@ export function openTideModels(root, data, trigger) {
             banner, tabs, search, acpSlot, list, notify, add(make('div', 'coTuneChips'), restore, providers)));
 
     function teardown(restoreFocus = true) {
+        if (data?._tideRefreshModels === refresh) delete data._tideRefreshModels;
+        if (data?._tideDismissModels === closeOpenPicker) delete data._tideDismissModels;
         if (!dialog.isConnected) return true;
         events.abort();
         dialog.close();
@@ -148,6 +165,16 @@ export function openTideModels(root, data, trigger) {
             nav.popType?.(type, id);
         }
         teardown(restoreFocus);
+    }
+    function refresh() {
+        if (!dialog.open || !sameTask()) return false;
+        collect(); draw();
+        return true;
+    }
+    function closeOpenPicker(restoreFocus = true) {
+        if (!dialog.open) return false;
+        dismiss(restoreFocus);
+        return true;
     }
     function status(text) { notify.textContent = text; notify.hidden = !text; }
     async function perform(action) {
@@ -167,7 +194,11 @@ export function openTideModels(root, data, trigger) {
             const profile = ai.findProfile?.(effective.profileId);
             cached.set(effective.profileId + '::' + effective.model, { profileId: effective.profileId,
                 profileName: profile?.name, provider: effective.provider, modelId: effective.model,
-                displayName: effective.model, unavailable: !profile || !ai.hasProfileCredentials?.(profile) });
+                displayName: effective.model,
+                capabilities: effective.capabilities || {},
+                capabilityState: effective.capabilityState,
+                unavailable: !profile || effective.enabled === false || !ai.hasProfileCredentials?.(profile),
+                unavailableReason: effective.unavailableReason });
         }
         rows = [...cached.values()];
     }
@@ -202,6 +233,10 @@ export function openTideModels(root, data, trigger) {
             const selected = once ? temporary?.profileId === row.profileId && temporary?.modelId === row.modelId
                 : effective.profileId === row.profileId && effective.model === row.modelId;
             const impossible = row.capabilityState?.status === 'incompatible';
+            const statusLabel = impossible ? '不支持：' + labelCapabilities(row.capabilityState.incompatible)
+                : row.unavailable ? unavailableLabels[row.unavailableReason] || '模型暂不可用'
+                : once && row.provider === 'acp' ? '仅支持默认设置'
+                : row.capabilityState?.status === 'unknown' ? labelCapabilities(row.capabilityState.missing) + '待确认' : '';
             const choose = btn('', () => perform(async () => {
                 if (!once) {
                     await data?.chooseAdviceModel?.(row.profileId, row.provider, row.modelId);
@@ -214,13 +249,16 @@ export function openTideModels(root, data, trigger) {
             }), 'coModelPickBtn');
             choose.disabled = !!row.unavailable || impossible || (once && row.provider === 'acp');
             choose.setAttribute('aria-label', '选择 ' + name);
-            const mark = make('span', 'coModelMark', String(row.provider || 'AI').slice(0, 2).toUpperCase());
+            if (statusLabel) choose.title = statusLabel;
+            const avatar = coachModelAvatar(row, host.aiModelVisual);
+            const mark = make('span', 'coModelMark', avatar.mark);
+            mark.setAttribute('aria-hidden', 'true');
+            host.aiModelVisual?.mountModelBadge?.(mark, avatar);
             const labels = add(make('span', 'coModelTitleRow'), make('strong', '', name));
             const badges = [
                 row.capabilities?.vision ? '视觉' : '',
                 row.capabilities?.reasoning ? '推理' : '',
-                row.sizeTier === 'small' ? '小通道' : '',
-                row.unavailable ? '未配置凭据' : impossible ? '能力不匹配' : (once && row.provider === 'acp' ? '仅支持默认设置' : row.capabilityState?.status === 'unknown' ? '能力待确认' : '')
+                statusLabel
             ];
             for (const label of badges.filter(Boolean)) labels.append(make('span', 'coModelBadge', label));
             const metadata = [row.profileName || row.provider, row.modelId].filter(Boolean).join(' · ');
@@ -276,10 +314,20 @@ export function openTideModels(root, data, trigger) {
         const r = dialog.getBoundingClientRect();
         if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dismiss();
     }, on);
-    host.addEventListener('ai:catalog-changed', () => { collect(); draw(); }, on);
+    host.addEventListener('ai:catalog-changed', refresh, on);
+    host.addEventListener('acp:remote-state', event => {
+        if (!dialog.open || !remoteProfile || event.detail?.profileId !== remoteProfile.id) return;
+        remote = event.detail;
+        refresh();
+        renderAcp();
+    }, on);
     collect(); draw();
     doc.body.append(dialog);
     dialog.showModal();
+    if (data) {
+        data._tideRefreshModels = refresh;
+        data._tideDismissModels = closeOpenPicker;
+    }
     nav?.open?.(type, id, teardown);
     close.focus({ preventScroll: true });
     if (data?.isAcpPluginEnabled?.()) {

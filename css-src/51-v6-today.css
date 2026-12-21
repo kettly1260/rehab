@@ -162,19 +162,6 @@
 .plan-actions .md-btn { flex: 1 1 0; width: auto; height: 44px; margin-top: 0; padding-inline: 10px; }
 .plan-actions .md-btn .material-symbols-rounded { flex: none; }
 
-.calorie-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 10px; }
-.calorie-head .num { font-size: 32px; font-weight: 600; color: var(--md-sys-primary); letter-spacing: -1px; line-height: 1; }
-.calorie-head .unit { font-size: 11px; color: var(--md-sys-on-surface-variant); margin-left: 4px; }
-.calorie-head .right { text-align: right; }
-.calorie-head .lab { font-size: 10px; color: var(--md-sys-on-surface-variant); }
-.calorie-head .val { font-size: 13px; font-weight: 600; color: var(--md-sys-on-surface); }
-
-.stack-bar { display: flex; gap: 3px; height: 12px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--md-sys-surface-container-highest) 80%, transparent); margin-bottom: 10px; }
-.stack-bar i { border-radius: 999px; transition: width 0.6s var(--md-sys-motion-emphasized); }
-.stack-bar .b1 { background: var(--c-carb); animation: bar-grow 1.2s var(--md-sys-motion-emphasized) both; }
-.stack-bar .b2 { background: var(--c-pro); animation: bar-grow 1.2s var(--md-sys-motion-emphasized) 0.1s both; }
-.stack-bar .b3 { background: var(--c-fat); animation: bar-grow 1.2s var(--md-sys-motion-emphasized) 0.2s both; }
-
 .macros { display: flex; justify-content: space-between; }
 .macro { text-align: center; position: relative; }
 .macro small { font-size: 10px; color: var(--md-sys-on-surface-variant); display: block; }
@@ -183,34 +170,6 @@
 .macro.p::before { background: var(--c-pro); }
 .macro.c::before { background: var(--c-carb); }
 .macro.f::before { background: var(--c-fat); }
-
-.timeline-card { padding: 6px 0 8px; }
-.tl-item { display: grid; grid-template-columns: 36px 36px 1fr auto; align-items: center; gap: 8px; padding: 6px 10px; }
-.tl-time { font-size: 11px; color: var(--md-sys-on-surface-variant); font-weight: 500; text-align: right; }
-.tl-dot { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
-.tl-dot .material-symbols-rounded { font-size: 18px; }
-.tl-item.weight .tl-dot { background: var(--md-sys-secondary-container); color: var(--md-sys-on-secondary-container); }
-.tl-item.diet .tl-dot { background: var(--md-sys-tertiary-container); color: var(--md-sys-on-tertiary-container); }
-.tl-item.training .tl-dot, .tl-item.now .tl-dot { background: var(--md-sys-primary-container); color: var(--md-sys-on-primary-container); }
-.tl-item.now .tl-dot { background: var(--md-sys-primary); color: var(--md-sys-on-primary); position: relative; box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-sys-primary) 18%, transparent); }
-.tl-item.now .tl-dot::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    pointer-events: none;
-    box-shadow: 0 0 0 9px color-mix(in srgb, var(--md-sys-primary) 6%, transparent);
-    opacity: .7;
-    transform: scale(.96);
-}
-.tl-item.warn .tl-dot { background: var(--md-sys-amber-container, #fff3e0); color: var(--md-sys-on-amber-container, #e65100); }
-.tl-item.exercise .tl-dot { background: var(--md-sys-amber-container, #fff3e0); color: var(--md-sys-on-amber-container, #e65100); }
-.tl-item.plan .tl-dot { background: color-mix(in srgb, #22c55e 20%, var(--md-sys-surface-container-lowest)); color: #22c55e; }
-.tl-body { min-width: 0; }
-.tl-title { font-size: 13px; font-weight: 500; color: var(--md-sys-on-surface); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-item.now .tl-title { color: var(--md-sys-primary); font-weight: 600; }
-.tl-sub { font-size: 11px; color: var(--md-sys-on-surface-variant); }
-.tl-tag { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--md-sys-primary); color: var(--md-sys-on-primary); }
 
 .today-ai-reminder { background: linear-gradient(135deg, var(--md-sys-amber-container, #fff3e0), var(--md-sys-surface-container-lowest)); transition: background 0.6s var(--md-sys-motion-emphasized); border-radius: 28px; }
 .today-ai-reminder .cardio-kicker { background: var(--glass-bg); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--glass-border); border-radius: 999px; box-shadow: var(--glass-shadow-inset); }

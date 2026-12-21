@@ -15,7 +15,14 @@ function normalizeSource(source = '') {
 }
 
 function normalizeUrl(baseUrl = '') {
-    return String(baseUrl || '').trim().replace(/\/+$/, '').toLowerCase();
+    const value = String(baseUrl || '').trim().replace(/\/+$/, '');
+    if (!value) return '';
+    try {
+        const url = new URL(value);
+        // The host is canonicalized by URL; path/query casing can identify a
+        // different gateway or model namespace and must not be folded.
+        return url.origin + url.pathname.replace(/\/+$/, '') + url.search;
+    } catch { return value; }
 }
 
 export function endpointFingerprint(baseUrl = '') {
@@ -29,9 +36,144 @@ export function endpointFingerprint(baseUrl = '') {
     return `ep_${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-function listContains(value, expected) {
-    const list = Array.isArray(value) ? value : (value ? [value] : []);
-    return list.some(item => String(item || '').toLowerCase().includes(expected));
+const CAPABILITY_METADATA_VERSION = 1;
+const TRANSPORT_CAPABILITIES = ['text', 'streaming'];
+
+function capabilityObject(model) {
+    return model?.capabilities && typeof model.capabilities === 'object' && !Array.isArray(model.capabilities)
+        ? model.capabilities : {};
+}
+
+function declaredBoolean(...values) {
+    if (values.includes(false)) return false;
+    if (values.includes(true)) return true;
+}
+
+export function catalogDirectionalModalities(model, direction) {
+    const caps = capabilityObject(model);
+    const camel = direction === 'input' ? 'inputModalities' : 'outputModalities';
+    const snake = direction + '_modalities';
+    const sources = [model?.[snake], model?.[camel], model?.architecture?.[snake],
+        model?.architecture?.[camel], caps[snake], caps[camel]];
+    for (const value of sources) {
+        const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,+|]/) : [];
+        const tokens = list.filter(item => typeof item === 'string').map(item => item.trim().toLowerCase()).filter(Boolean);
+        if (tokens.length) return tokens;
+    }
+    return [];
+}
+
+function hasModality(list, kind) {
+    if (kind === 'image') return list.some(token => token === 'image' || token === 'image_url'
+        || token === 'input_image' || token.startsWith('image/'));
+    return list.some(token => token === 'text' || token === 'input_text' || token === 'output_text'
+        || token.startsWith('text/'));
+}
+
+export function catalogVisionFromMeta(model = {}, { trustPositive = true } = {}) {
+    const caps = capabilityObject(model);
+    const direct = declaredBoolean(model.vision, model.supports_image_input, caps.vision, caps.supports_image_input);
+    const inputs = catalogDirectionalModalities(model, 'input');
+    if (direct === false || (inputs.length && !hasModality(inputs, 'image'))) return false;
+    if ((inputs.length && hasModality(inputs, 'image')) || (trustPositive && direct === true)) return true;
+}
+
+function catalogTextFromMeta(model, caps, trustPositive = true) {
+    const explicit = declaredBoolean(model.text, caps.text);
+    const inputs = catalogDirectionalModalities(model, 'input');
+    const outputs = catalogDirectionalModalities(model, 'output');
+    if (explicit === false || (inputs.length && !hasModality(inputs, 'text'))
+        || (outputs.length && !hasModality(outputs, 'text'))) return false;
+    // Unknown is still eligible for a normal prompt; it is not proof that
+    // every model in a generic /models response accepts text.
+    if ((trustPositive && explicit === true) || hasModality(inputs, 'text')) return true;
+}
+
+function legacyNormalizedModel(model) {
+    return model?.capabilityMetadataVersion !== CAPABILITY_METADATA_VERSION
+        && !!(model?.source && model?.profileId && model?.lastSeenAt);
+}
+
+export function modelMatchesEndpoint(model, profile) {
+    return !!(model && profile
+        && (!model.profileId || String(model.profileId) === String(profile.id || ''))
+        && (!model.provider || normalizeProvider(model.provider) === normalizeProvider(profile.provider))
+        && (!model.endpointFingerprint || model.endpointFingerprint === endpointFingerprint(profile.baseUrl || '')));
+}
+
+function cleanTransportEvidence(raw, identity) {
+    if (!identity.endpointFingerprint || raw?.version !== 1 || raw.profileId !== identity.profileId
+        || raw.modelId !== identity.modelId || raw.provider !== identity.provider
+        || raw.endpointFingerprint !== identity.endpointFingerprint) return null;
+    const observed = {};
+    for (const name of TRANSPORT_CAPABILITIES) {
+        const date = raw.observed?.[name];
+        if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(date)
+            && Number.isFinite(Date.parse(date))) observed[name] = date;
+    }
+    return Object.keys(observed).length ? { version: 1, ...identity, observed } : null;
+}
+
+function identityFor(model, profile) {
+    return {
+        profileId: String(profile?.id || ''),
+        modelId: String(model?.id || ''),
+        provider: normalizeProvider(profile?.provider),
+        endpointFingerprint: endpointFingerprint(profile?.baseUrl || '')
+    };
+}
+
+export function withObservedModelTransport(model, profile, evidence = {}, observedAt = new Date().toISOString()) {
+    if (!modelMatchesEndpoint(model, profile) || !model.id || !profile.id) return model;
+    const identity = identityFor(model, profile);
+    if (!identity.endpointFingerprint) return model;
+    const prior = cleanTransportEvidence(model.transportEvidence, identity);
+    const observed = { ...prior?.observed };
+    let changed = false;
+    for (const name of TRANSPORT_CAPABILITIES) {
+        if (evidence[name] === true && !observed[name]) {
+            observed[name] = observedAt;
+            changed = true;
+        }
+    }
+    if (!changed) return model;
+    const transportEvidence = cleanTransportEvidence({ version: 1, ...identity, observed }, identity);
+    return transportEvidence ? { ...model, transportEvidence } : model;
+}
+
+export function capabilitiesForEndpoint(model, profile) {
+    if (!modelMatchesEndpoint(model, profile)) return {};
+    const current = { ...capabilityObject(model) };
+    if (model.capabilityMetadataVersion !== CAPABILITY_METADATA_VERSION) {
+        // v533 normalized both missing and explicit false to false. We cannot
+        // recover a negative claim from those cached booleans.
+        if (current.streaming === false) delete current.streaming;
+        if (current.json === false) delete current.json;
+        if (legacyNormalizedModel(model)) {
+            const vision = catalogVisionFromMeta(model, { trustPositive: false });
+            if (vision === undefined) delete current.vision; else current.vision = vision;
+            const text = catalogTextFromMeta(model, current, false);
+            if (text === undefined) delete current.text; else current.text = text;
+            if (current.reasoning === true && current.reasoningSource !== 'upstream'
+                && current.reasoningSource !== 'manual' && !current.reasoningParam && !current.reasoningLevels?.length) {
+                delete current.reasoning;
+            }
+        }
+    }
+    const observed = cleanTransportEvidence(model.transportEvidence, identityFor(model, profile))?.observed;
+    // Passive transport observations fill only missing text/stream fields.
+    for (const name of TRANSPORT_CAPABILITIES) {
+        if (observed?.[name] && current[name] === undefined) current[name] = true;
+    }
+    // Vision evidence comes from the explicit synthetic image test only.
+    // Neither a catalog hint nor a manual positive overrides a gateway negative.
+    if (model.endpointFingerprint) {
+        if (model.manualCapabilities?.vision === false) current.vision = false;
+        else if (current.vision === undefined && (model.manualCapabilities?.vision === true
+            || model.connectionChecks?.image?.status === 'verified'
+            || model.connectionChecks?.imageVerifiedAt)) current.vision = true;
+    }
+    return current;
 }
 
 function inferVendor(model = {}, provider = '') {
@@ -68,52 +210,51 @@ function inferSizeTier(modelId = '') {
     return 'unknown';
 }
 
-function inferReasoning(modelId = '', provider = '') {
-    const value = `${provider} ${modelId}`.toLowerCase();
-    return /(^|[\/_-])(o[134]|gpt-5|deepseek-r1|deepseek-v3\.2|qwq|qwen3|glm-(4\.[567]|5)|grok-3-mini|doubao-seed|hunyuan-t1|ernie-x1)([\/_-]|$)|claude-(3-7|3\.7|4|opus-4|sonnet-4|haiku-4\.5)|gemini-(2\.5|3)/.test(value);
-}
-
 export function normalizeCatalogModel(model = {}, context = {}) {
     const provider = normalizeProvider(context.provider || model.provider);
     const id = String(model.id || model.name || '').replace(/^models\//, '').trim();
     const fetchedAt = String(context.fetchedAt || model.fetchedAt || new Date().toISOString());
     const vendor = inferVendor(model, provider);
-    const upstreamCapabilities = model.capabilities && typeof model.capabilities === 'object' ? model.capabilities : {};
-    const vision = model.vision === true
-        || upstreamCapabilities.vision === true
-        || listContains(model.input_modalities || model.inputModalities || model.modalities, 'image')
-        || listContains(upstreamCapabilities.input_modalities || upstreamCapabilities.inputModalities || upstreamCapabilities.modalities, 'image');
-    const visionCapability = vision
-        ? true
-        : (upstreamCapabilities.vision === false || model.vision === false ? false : undefined);
-    const webSearchCapability = upstreamCapabilities.webSearch === true || upstreamCapabilities.web_search === true || model.webSearch === true || model.web_search === true
-        ? true
-        : (upstreamCapabilities.webSearch === false || upstreamCapabilities.web_search === false || model.webSearch === false || model.web_search === false ? false : undefined);
-    const nativeWebSearchChat = upstreamCapabilities.nativeWebSearchChat === true || model.nativeWebSearchChat === true
-        ? true
-        : (upstreamCapabilities.nativeWebSearchChat === false || model.nativeWebSearchChat === false ? false : undefined);
-    const upstreamReasoning = reasoningPure()?.extractUpstreamReasoningMeta?.(model, provider) || {};
+    const profileId = String(context.profileId || model.profileId || '').trim();
+    const fingerprint = String(context.endpointFingerprint || (context.baseUrl
+        ? endpointFingerprint(context.baseUrl) : model.endpointFingerprint) || '');
+    const transportEvidence = cleanTransportEvidence(model.transportEvidence, {
+        profileId, modelId: id, provider, endpointFingerprint: fingerprint
+    });
+    const upstreamCapabilities = capabilityObject(model);
+    const legacy = legacyNormalizedModel(model);
+    const visionCapability = catalogVisionFromMeta(model, { trustPositive: !legacy });
+    const declaredStreaming = declaredBoolean(upstreamCapabilities.streaming, model.streaming);
+    const declaredJson = declaredBoolean(upstreamCapabilities.json, upstreamCapabilities.json_mode,
+        upstreamCapabilities.response_format_json, model.json, model.json_mode);
+    const webSearchCapability = declaredBoolean(upstreamCapabilities.webSearch, upstreamCapabilities.web_search, model.webSearch, model.web_search);
+    const nativeWebSearchChat = declaredBoolean(upstreamCapabilities.nativeWebSearchChat, model.nativeWebSearchChat);
+    const upstreamReasoning = reasoningPure()?.extractUpstreamReasoningMeta?.(model, provider, context.baseUrl || '') || {};
     const explicitReasoningFalse = upstreamCapabilities.reasoning === false || model.reasoning === false || upstreamReasoning.reasoning === false;
     const explicitReasoningTrue = upstreamCapabilities.reasoning === true || model.reasoning === true || upstreamReasoning.reasoning === true;
     const reasoningCapability = explicitReasoningFalse
         ? false
-        : (explicitReasoningTrue || inferReasoning(id, provider) ? true : undefined);
+        : (explicitReasoningTrue && (!legacy || upstreamReasoning.reasoningSource || upstreamReasoning.reasoningParam
+            || upstreamReasoning.reasoningLevels?.length) ? true : undefined);
     return {
         ...model,
         id,
         displayName: String(model.displayName || model.display_name || id),
-        profileId: String(context.profileId || model.profileId || '').trim(),
+        profileId,
         provider,
-        endpointFingerprint: String(context.endpointFingerprint || model.endpointFingerprint || endpointFingerprint(context.baseUrl || '')),
+        endpointFingerprint: fingerprint,
+        transportEvidence: transportEvidence || undefined,
+        capabilityMetadataVersion: CAPABILITY_METADATA_VERSION,
+        vision: visionCapability,
         vendor,
         family: String(model.family || inferModelFamily(model)),
         owned_by: String(model.owned_by || model.ownedBy || vendor),
         iconKey: String(model.iconKey || inferIconKey(vendor, provider, id)),
         capabilities: {
-            text: upstreamCapabilities.text !== false,
+            text: catalogTextFromMeta(model, upstreamCapabilities, !legacy),
             vision: visionCapability,
-            streaming: upstreamCapabilities.streaming === true || model.streaming === true,
-            json: upstreamCapabilities.json === true || upstreamCapabilities.json_mode === true || model.json === true,
+            streaming: legacy && declaredStreaming === false ? undefined : declaredStreaming,
+            json: legacy && declaredJson === false ? undefined : declaredJson,
             webSearch: webSearchCapability,
             nativeWebSearchChat,
             reasoning: reasoningCapability,
@@ -152,7 +293,16 @@ export function replaceDiscoveredModelsForProfile(existing = [], incoming = [], 
         .filter(model => normalizeSource(previousById.get(String(model?.id || ''))?.source) !== 'manual')
         .map(model => {
             const previous = previousById.get(String(model?.id || ''));
-            return normalizeCatalogModel({ ...model, enabled: previous?.enabled ?? model?.enabled }, {
+            return normalizeCatalogModel({
+                ...model, enabled: previous?.enabled ?? model?.enabled,
+                displayName: previous?.displayName || model?.displayName,
+                alias: previous?.alias || model?.alias,
+                ...(previous && modelMatchesEndpoint(previous, { id: profileId, provider: context.provider, baseUrl: context.baseUrl })
+                    ? { referenceChoice: previous.referenceChoice, referenceModel: model.referenceModel || previous.referenceModel,
+                        manualCapabilities: previous.manualCapabilities, connectionChecks: previous.connectionChecks,
+                        transportEvidence: previous.transportEvidence || model.transportEvidence }
+                    : {})
+            }, {
                 ...context, profileId, source: 'discovered'
             });
         })
@@ -194,11 +344,16 @@ export function migrateLegacyModelCatalog(models = [], profiles = []) {
 
 if (typeof window !== 'undefined') {
     window.aiModelCatalogPure = {
+        capabilitiesForEndpoint,
+        catalogDirectionalModalities,
+        catalogVisionFromMeta,
         clearModelCatalog,
         endpointFingerprint,
         inferModelFamily,
         migrateLegacyModelCatalog,
+        modelMatchesEndpoint,
         normalizeCatalogModel,
-        replaceDiscoveredModelsForProfile
+        replaceDiscoveredModelsForProfile,
+        withObservedModelTransport
     };
 }

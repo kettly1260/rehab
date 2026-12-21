@@ -1,4 +1,5 @@
 // Loaded only after an explicit confirmation in Profile.
+import { planLocalBackupAi } from './local-backup-ai.js';
 import { buildLocalRestoreSnapshot } from './local-restore-merge.js';
 import { captureLocalRestoreFence, publishLocalRestore } from './local-restore-generation.js';
 
@@ -80,6 +81,7 @@ export async function applyLocalBackup(owner, file, mode, host = window) {
         if (fence.history.length) local.history = fence.history;
         if (fence.advice.length) local.health.aiAdviceChat = fence.advice;
         const snapshot = buildLocalRestoreSnapshot(local, db, mode);
+        const stagedAi = planLocalBackupAi(local, fence.backupAi, db);
         snapshot.lastModified = Math.max(Date.now(), stamp + 1);
         const syncMeta = local.syncMeta || {};
         snapshot.syncMeta = {
@@ -88,18 +90,18 @@ export async function applyLocalBackup(owner, file, mode, host = window) {
             ...(syncMeta.conflictLog ? { conflictLog: syncMeta.conflictLog } : {})
         };
         const cfg = { ...structuredClone(d.cfg || {}), mode: 'none' };
-        const prior = await owner.buildArchive({ restoreSnapshot: local });
+        const prior = await owner.buildArchive({ restoreSnapshot: local, localBackupAi: fence.backupAi });
         await owner.snapshotToRing(prior.blob, prior.filename, 'pre-import');
         if (d.db !== source || Number(source.lastModified || 0) !== stamp) {
             throw new Error('确认后本机数据发生了变化，未恢复。请重新检查。');
         }
         requireRestoreIdle(host, true);
-        const result = await publishLocalRestore(store, { dbKey: d.DB_KEY, cfgKey: d.CFG_KEY, snapshot, cfg, fence });
+        const result = await publishLocalRestore(store, { dbKey: d.DB_KEY, cfgKey: d.CFG_KEY, snapshot, cfg, fence, backupAi: stagedAi.pending });
         if (!result.ok) throw new Error('未能安全启用恢复数据。原数据未更改，请重新检验后再试。');
         committed = true;
         // Stay read-only until reload; the current page still owns the old data generation.
         try { host.localStorage.setItem(changeKey, result.databaseName); } catch {}
-        return { ok: true, mode };
+        return { ok: true, mode, aiBackupStatus: stagedAi.status };
     } finally {
         if (!committed) d._dbWriteBlocked = false;
     }

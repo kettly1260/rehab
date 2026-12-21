@@ -1,4 +1,6 @@
 // @ts-nocheck
+// Unforgeable by public run() options; only this module may pass evidence to a format-only retry.
+const rehabJsonRetrySearchEvidence = Symbol('rehabJsonRetrySearchEvidence');
 Object.assign(ai, {
     FOOD_WRAPPER_KEYS: Object.freeze([
         'items', 'foods', 'foodItems', 'food_items', 'foodList', 'food_list',
@@ -12,27 +14,64 @@ Object.assign(ai, {
         return this.getEffectiveConfig ? this.getEffectiveConfig() : { ...cfg, profileId: cfg.activeProfileId || '', apiKey: this.apiKeyFor?.(cfg.activeProfileId) || '' };
     },
 
-    _reasoningRequestOptions(effective = {}, maxTokens = 0) {
+    async _prepareReasoningRequestOptions(effective = {}, maxTokens = 0, requestOpts = {}) {
+        if (effective.reasoningDepth && effective.reasoningDepth !== 'auto') await this.loadReasoningReferences?.();
+        return this._reasoningRequestOptions(effective, maxTokens, requestOpts);
+    },
+
+    _reasoningRequestOptions(effective = {}, maxTokens = 0, requestOpts = {}) {
+        const requestedDepth = effective.reasoningDepth || 'auto';
         const helper = window.aiRoutingPure;
-        if (!helper?.buildReasoningOptions) {
-            return { params: {}, omitTemperature: false, maxOutputTokens: maxTokens, effectiveDepth: 'off' };
+        if (!helper?.buildReasoningOptions && requestedDepth !== 'auto') {
+            throw this._makeAiError('当前连接未确认支持所选思考档位，请选择供应商默认', { code: 'AI_REASONING_UNSUPPORTED' });
         }
-        return helper.buildReasoningOptions({
+        const planned = helper?.buildReasoningOptions?.({
             provider: effective.provider,
             model: effective.model,
             baseUrl: effective.baseUrl || '',
             capabilities: effective.capabilities || {},
             customOverride: effective.customReasoningOverride || null,
-            reasoningDepth: effective.reasoningDepth || 'auto',
+            reasoningReference: this.getReasoningReference?.(
+                effective.profileId, effective.modelId || effective.model, effective.provider, effective.baseUrl),
+            reasoningDepth: requestedDepth,
             maxOutputTokens: maxTokens
+        }) || { params: {}, omitTemperature: false, maxOutputTokens: maxTokens, effectiveDepth: 'auto' };
+        const parameterSent = Object.keys(planned.params || {}).length > 0;
+        requestOpts.onReasoningDispatch?.({
+            requestedDepth,
+            parameterSent,
+            sentDepth: parameterSent ? (planned.effectiveDepth || requestedDepth) : null
         });
+        return planned;
+    },
+
+    _emitReasoningProbeResponse(requestOpts, response, payload, sent, valid) {
+        if (typeof requestOpts?.onReasoningProbeResponse !== 'function') return;
+        try {
+            const usable = valid === true && !!payload && !payload.error;
+            requestOpts.onReasoningProbeResponse({
+                valid: usable,
+                httpStatus: response.status,
+                echo: usable ? requestOpts.compareReasoningProbeEcho?.(payload, sent) ?? null : null
+            });
+        } catch { /* Optional diagnostic observation must not change request semantics. */ }
+    },
+
+    _requiresVerifiedSearch(policy = {}) {
+        return window.searchToolLoop?.requiresVerifiedEvidence?.(policy)
+            ?? (policy.mode !== 'off' && (policy.mode === 'required' || ['fail', 'ask-user'].includes(policy.fallback)));
+    },
+
+    _verifiedSearchResult(value, policy, taskId) {
+        const normalize = window.searchToolLoop?.verifiedResultEvidence;
+        return typeof normalize === 'function' ? normalize(value, policy, taskId) : [];
     },
 
     _nativeSearchTool(effective = {}, requestOpts = {}) {
         const policy = effective.network || {};
         const capabilities = effective.capabilities || {};
         const supported = capabilities.webSearch === true || capabilities.web_search === true || capabilities.tools?.webSearch === true;
-        if (requestOpts.disableNativeSearch || !requestOpts.allowNativeSearch || requestOpts.disableNetworkSearch || policy.mode === 'off' || !supported) return null;
+        if (requestOpts.disableNativeSearch || !requestOpts.allowNativeSearch || requestOpts.disableNetworkSearch || policy.mode === 'off' || policy.execution === 'external-only' || !supported) return null;
         const domains = Array.isArray(policy.allowedDomains) ? policy.allowedDomains.slice(0, 20) : [];
         const provider = String(effective.provider || '').toLowerCase();
         if (provider === 'openai-responses') {
@@ -98,7 +137,7 @@ Object.assign(ai, {
             ? this.getTaskRequestSequence(taskId, options.routeOverride || null)
             : [this._effectiveConfigForRequest({ taskId, routeOverride: options.routeOverride })];
         let lastError = null;
-        const withMeta = (text, effective, index, evidence = []) => {
+        const withMeta = (text, effective, index, evidence = [], reasoning = null) => {
             if (index > 0) window.toast?.show?.(`\u4e3b\u6a21\u578b\u4e0d\u53ef\u7528\uff0c\u5df2\u4f7f\u7528\u5907\u7528\u6a21\u578b ${effective.modelId || effective.model || ''}`, 'warning');
             return options.returnMeta ? {
                 text,
@@ -108,6 +147,7 @@ Object.assign(ai, {
                     provider: effective.provider || '',
                     modelId: effective.modelId || effective.model || '',
                     reasoningDepth: effective.reasoningDepth || 'auto',
+                    reasoning: reasoning || { requestedDepth: effective.reasoningDepth || 'auto', parameterSent: false, sentDepth: null },
                     ...(evidence.length ? { searchEvidence: evidence } : {}),
                     fallback: { used: index > 0, index, mode: effective.route?.fallbackMode || 'manual' }
                 }
@@ -115,11 +155,21 @@ Object.assign(ai, {
         };
         for (let index = 0; index < sequence.length; index++) {
             const resolved = sequence[index];
+            const policy = window.searchPolicyPure;
             const networkOverride = options.networkPolicy && typeof options.networkPolicy === 'object'
-                ? window.searchPolicyPure?.normalizeNetworkPolicy?.(options.networkPolicy, this.cfg?.networkDefaults || {})
+                ? (policy?.resolveNetworkPolicy?.({ network: options.networkPolicy }, { networkDefaults: this.cfg?.networkDefaults || {} })
+                    || policy?.normalizeNetworkPolicy?.(options.networkPolicy, this.cfg?.networkDefaults || {}))
                 : null;
             const effective = networkOverride ? { ...resolved, network: networkOverride } : resolved;
+            const strictSearch = this._requiresVerifiedSearch(effective.network)
+                && (options.disableNetworkSearch !== true || effective.network?.mode === 'required');
+            const retry = options[rehabJsonRetrySearchEvidence];
+            const reuseEvidence = retry?.taskId === taskId && retry.profileId === effective.profileId
+                && retry.modelId === (effective.modelId || effective.model)
+                ? this._verifiedSearchResult(retry.evidence, effective.network, taskId) : [];
             let emitted = false;
+            let reasoningDispatch = null;
+            let observedStreaming = false;
             let searchEvidence = [];
             const originalOnToken = options.onToken || (() => {});
             const requestOpts = {
@@ -133,23 +183,35 @@ Object.assign(ai, {
                     && effective.network?.mode !== 'off',
                 disableNetworkSearch: options.disableNetworkSearch === true,
                 onToken: (delta, accumulated, meta) => {
+                    if (strictSearch) return;
                     if (delta || accumulated) emitted = true;
                     return originalOnToken(delta, accumulated, meta);
                 },
+                onReasoningDispatch: decision => { reasoningDispatch = decision; },
+                onStreamingEvidence: () => { observedStreaming = true; },
                 onSearchEvidence: evidence => { searchEvidence = Array.isArray(evidence) ? evidence : []; },
                 nativeUrlContextUrls: urls
             };
             try {
+                options.signal?.throwIfAborted?.();
+                if (strictSearch && options.disableNetworkSearch === true && !reuseEvidence.length) {
+                    throw this._makeAiError('此任务要求联网，但本次请求明确禁用了联网', { code: 'SEARCH_REQUIRED_CONFLICT' });
+                }
+                if (strictSearch && !reuseEvidence.length && (effective.provider === 'acp' || !window.searchToolLoop?.executeTask)) {
+                    throw this._makeAiError('此连接无法提供可核验的联网来源；请选择支持联网核实的连接', { code: 'SEARCH_REQUIRED_UNSUPPORTED' });
+                }
                 const messages = options.messages || [];
                 const maxTokens = options.maxTokens || 2000;
                 const hasImage = !!options.imageFile || (Array.isArray(options.attachments) && options.attachments.some(item => item?.kind === 'image' && item.file));
+                const transportStreams = options.stream && effective.capabilities?.streaming !== false;
+                if (!transportStreams) requestOpts.stream = false;
                 const direct = async () => {
                     if (options.imageFile) return this.callVisionTextImage(options.promptText || '', options.imageFile, maxTokens, options.systemText || '', requestOpts);
                     if (hasImage) return this.callAdviceWithAttachments(messages, options.attachments, options.maxTokens || 2400, requestOpts);
-                    if (options.stream) return this.callStream(messages, maxTokens, requestOpts.onToken, requestOpts);
+                    if (transportStreams) return this.callStream(messages, maxTokens, requestOpts.onToken, requestOpts);
                     return this.call(messages, maxTokens, requestOpts);
                 };
-                const useSearchLoop = effective.provider !== 'acp' && !!window.searchToolLoop?.executeTask;
+                const useSearchLoop = !reuseEvidence.length && effective.provider !== 'acp' && !!window.searchToolLoop?.executeTask;
                 const result = useSearchLoop
                     ? await window.searchToolLoop.executeTask({
                         effective, messages, maxTokens, requestOpts, hasImage,
@@ -170,9 +232,21 @@ Object.assign(ai, {
                             ...requestOpts, ...toolOptions, allowNativeSearch: false, disableNativeSearch: true, returnToolEnvelope: true, stream: false
                         })
                     })
-                    : { text: await direct(), evidence: searchEvidence, external: false };
-                if (options.stream && result.external && result.text) requestOpts.onToken(result.text, result.text, { done: true });
-                return withMeta(result.text, effective, index, result.evidence || []);
+                    : { text: await direct(), evidence: reuseEvidence.length ? reuseEvidence : searchEvidence, external: false };
+                options.signal?.throwIfAborted?.();
+                const evidence = strictSearch ? this._verifiedSearchResult(result.evidence, effective.network, taskId) : result.evidence || [];
+                if (strictSearch && !evidence.length) {
+                    throw this._makeAiError('本次任务要求联网检索，但没有取得符合设置的来源', { code: 'SEARCH_REQUIRED_UNSATISFIED' });
+                }
+                if (options.stream && (strictSearch || result.external || result.buffered || !transportStreams) && result.text) {
+                    emitted = true;
+                    originalOnToken(result.text, result.text, { done: true });
+                }
+                if (!hasImage && typeof result.text === 'string' && result.text.trim()) {
+                    // Passive evidence must never cause a second request or block/retry a valid answer.
+                    try { void Promise.resolve(this.rememberModelTransport?.(effective, { text: true, ...(!result.external && observedStreaming ? { streaming: true } : {}) })).catch(() => {}); } catch {}
+                }
+                return withMeta(result.text, effective, index, evidence, reasoningDispatch);
             } catch (error) {
                 let exposedError = error;
                 try {
@@ -195,10 +269,6 @@ Object.assign(ai, {
                     reasoningDepth: effective.reasoningDepth || ''
                 });
                 lastError = exposedError;
-                const reasoningDepth = String(effective.reasoningDepth || 'auto');
-                if (!['auto', 'off'].includes(reasoningDepth) && [400, 415, 422].includes(Number(exposedError?.status || 0))) {
-                    exposedError.message = `${exposedError.message || '请求失败'}；当前模型可能不支持所选推理强度，请切换模型或改为自动/关闭`;
-                }
                 const retryable = window.aiRoutingPure?.isRetryableAiError?.(exposedError) === true;
                 if (!retryable || emitted || index >= sequence.length - 1) {
                     const route = this.getTaskRoute?.(taskId) || {};
@@ -442,9 +512,7 @@ Object.assign(ai, {
         );
         const exhaustedSearchBudget = Number(searchBudget.remaining) <= 0;
         const existingEvidence = Array.isArray(firstResult?.meta?.searchEvidence) ? firstResult.meta.searchEvidence : [];
-        const strictNetwork = networkPolicy?.mode === 'required'
-            || networkPolicy?.fallback === 'fail'
-            || networkPolicy?.fallback === 'ask-user';
+        const strictNetwork = this._requiresVerifiedSearch(networkPolicy);
         if (exhaustedSearchBudget && strictNetwork && !existingEvidence.length && options.disableNetworkSearch !== true) {
             throw withAttempt(this._makeAiError('联网检索预算已耗尽，无法完成 JSON 重试所需的核实', {
                 code: 'SEARCH_TOOL_LIMIT',
@@ -465,7 +533,7 @@ Object.assign(ai, {
                 content: `JSON 重试不得再次联网。仅可复用以下已有来源摘要：${JSON.stringify(safeEvidence)}`
             }];
         }
-        const retryDisableNetworkSearch = options.disableNetworkSearch === true || exhaustedSearchBudget;
+        const retryDisableNetworkSearch = options.disableNetworkSearch === true || exhaustedSearchBudget || existingEvidence.length > 0;
         try {
             const retryResult = await this.run({
                 taskId,
@@ -480,7 +548,7 @@ Object.assign(ai, {
                         profileId: attemptMeta.profileId,
                         modelId: attemptMeta.modelId || attemptMeta.model
                     },
-                    reasoningDepth: 'off',
+                    reasoningDepth: 'auto',
                     fallbackMode: 'manual',
                     fallbacks: []
                 },
@@ -491,6 +559,9 @@ Object.assign(ai, {
                 requireCompleteOutput: true,
                 disableNativeSearch: options.disableNativeSearch === true || retryDisableNetworkSearch,
                 disableNetworkSearch: retryDisableNetworkSearch,
+                [rehabJsonRetrySearchEvidence]: existingEvidence.length ? {
+                    taskId, profileId: attemptMeta.profileId, modelId: attemptMeta.modelId || attemptMeta.model, evidence: existingEvidence
+                } : null,
                 networkPolicy,
                 searchBudget,
                 userProvidedUrls: options.userProvidedUrls,
@@ -558,6 +629,12 @@ Object.assign(ai, {
     },
 
     _requireKey(effective) {
+        const profile = effective.profileId ? this.findProfile?.(effective.profileId) : null;
+        const model = (this.models || []).find(item => item.profileId === effective.profileId && item.id === (effective.modelId || effective.model));
+        if (profile?.archived === true || profile?.enabled === false || model?.enabled === false) {
+            throw this._makeAiError('此供应商或模型已停用，请在设置中选择其他连接', { code: 'AI_MODEL_DISABLED' });
+        }
+        if (effective.capabilityState?.status === 'incompatible') throw this._makeAiError('所选模型不支持此功能所需的能力', { code: 'AI_MODEL_CAPABILITY_MISMATCH' });
         if (!effective.enabled) throw new Error('请先在设置中配置 AI 接口');
         const key = effective.apiKey;
         const provider = effective.provider || 'openai';
@@ -949,7 +1026,7 @@ Object.assign(ai, {
                 ]
             }
         ];
-        const reasoning = this._reasoningRequestOptions(effective, maxTokens);
+        const reasoning = await this._prepareReasoningRequestOptions(effective, maxTokens, requestOpts);
         const body = { model: effective.model, messages, max_tokens: reasoning.maxOutputTokens, ...reasoning.params };
         if (!reasoning.omitTemperature) body.temperature = 0.3;
         const nativeSearch = this._nativeSearchTool(effective, requestOpts);
@@ -957,6 +1034,7 @@ Object.assign(ai, {
         window.searchToolLoop?.applyOpenRouterPlugin?.(body, effective, requestOpts);
         const res = await fetch(url, {
             method: 'POST',
+            ...(requestOpts?.capabilityProbe === true ? { redirect: 'error' } : {}),
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
             body: JSON.stringify(body),
             signal
@@ -977,7 +1055,7 @@ Object.assign(ai, {
 
     async _callOpenAIResponsesVision(promptText, img, maxTokens, key, effective, systemText = '', signal = null, requestOpts = {}) {
         const url = `${effective.baseUrl}/responses`;
-        const reasoning = this._reasoningRequestOptions(effective, maxTokens);
+        const reasoning = await this._prepareReasoningRequestOptions(effective, maxTokens, requestOpts);
         const body = {
             model: effective.model,
             input: [{
@@ -996,6 +1074,7 @@ Object.assign(ai, {
         if (nativeSearch) body.tools = [nativeSearch];
         const res = await fetch(url, {
             method: 'POST',
+            ...(requestOpts?.capabilityProbe === true ? { redirect: 'error' } : {}),
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
             body: JSON.stringify(body),
             signal
@@ -1024,7 +1103,7 @@ Object.assign(ai, {
 
     async _callClaudeVision(promptText, img, maxTokens, key, effective, systemText = '', signal = null, requestOpts = {}) {
         const url = `${effective.baseUrl}/messages`;
-        const reasoning = this._reasoningRequestOptions(effective, maxTokens);
+        const reasoning = await this._prepareReasoningRequestOptions(effective, maxTokens, requestOpts);
         const body = {
             model: effective.model,
             messages: [{
@@ -1043,6 +1122,7 @@ Object.assign(ai, {
         if (nativeSearch) body.tools = [nativeSearch];
         const res = await fetch(url, {
             method: 'POST',
+            ...(requestOpts?.capabilityProbe === true ? { redirect: 'error' } : {}),
             headers: {
                 'Content-Type': 'application/json',
                 'x-api-key': key,
@@ -1076,7 +1156,7 @@ Object.assign(ai, {
                 { inline_data: { mime_type: img.mimeType, data: img.base64 } }
             ]
         }];
-        const reasoning = this._reasoningRequestOptions(effective, maxTokens);
+        const reasoning = await this._prepareReasoningRequestOptions(effective, maxTokens, requestOpts);
         const body = {
             contents,
             generationConfig: {
@@ -1090,6 +1170,7 @@ Object.assign(ai, {
             || { body, json: JSON.stringify(body) };
         const res = await fetch(url, {
             method: 'POST',
+            ...(requestOpts?.capabilityProbe === true ? { redirect: 'error' } : {}),
             headers: { 'Content-Type': 'application/json' },
             body: prepared.json,
             signal
@@ -1102,7 +1183,7 @@ Object.assign(ai, {
         const raw = await res.text();
         let d;
         try { d = JSON.parse(raw); } catch (e) { throw this._makeAiError('AI 返回格式异常', { code: 'AI_JSON_PARSE_FAILED', outputLength: String(raw || '').length }); }
-        const text = d.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+        const text = d.candidates?.[0]?.content?.parts?.filter(p => p?.thought !== true).map(p => p.text).join('') || '';
         this._assertCompleteAiResponse('gemini', d, { requireCompleteOutput: requestOpts?.requireCompleteOutput, text });
         this._emitNativeSearchEvidence(d, effective, requestOpts, (d.candidates || []).flatMap(item => item?.groundingMetadata?.groundingChunks || []).map(chunk => chunk?.web || {}).filter(Boolean));
         return text;
@@ -1110,7 +1191,7 @@ Object.assign(ai, {
 
     async _callOpenAIChat(messages, maxTokens, key, stream, onChunk, effective = this.getEffectiveConfig?.() || this.cfg, signal = null, requestOpts = {}) {
         const url = `${effective.baseUrl}/chat/completions`;
-        const reasoning = this._reasoningRequestOptions(effective, maxTokens);
+        const reasoning = await this._prepareReasoningRequestOptions(effective, maxTokens, requestOpts);
         const mappedMessages = window.searchToolLoop?.mapMessages?.('openai-chat', messages) || messages;
         const body = { model: effective.model, messages: mappedMessages, max_tokens: reasoning.maxOutputTokens, ...reasoning.params };
         if (!reasoning.omitTemperature) body.temperature = 0.3;
@@ -1121,6 +1202,7 @@ Object.assign(ai, {
         if (stream) body.stream = true;
         const res = await fetch(url, {
             method: 'POST',
+            ...(requestOpts?.capabilityProbe === true ? { redirect: 'error' } : {}),
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
             body: JSON.stringify(body),
             signal
@@ -1135,6 +1217,7 @@ Object.assign(ai, {
                 const d = JSON.parse(raw);
                 const text = d.choices?.[0]?.message?.content || '';
                 this._assertCompleteAiResponse('openai', d, { requireCompleteOutput: requestOpts?.requireCompleteOutput, text });
+                this._emitReasoningProbeResponse(requestOpts, res, d, body, Array.isArray(d.choices) && d.choices.length > 0);
                 this._emitNativeSearchEvidence(d, effective, requestOpts, d.choices?.[0]?.message?.annotations || []);
                 if (requestOpts.returnToolEnvelope) return window.searchToolLoop?.responseEnvelope?.('openai-chat', d, text) || { text, toolCalls: [] };
                 return text;
@@ -1167,7 +1250,7 @@ Object.assign(ai, {
                   const finishReason = json.choices?.[0]?.finish_reason || '';
                   return usage || finishReason ? { usage, finishReason } : null;
               },
-              signal
+              signal, requestOpts.onStreamingEvidence
           );
     },
 
@@ -1178,7 +1261,7 @@ Object.assign(ai, {
         const input = window.searchToolLoop?.mapMessages?.('openai-responses', sourceInput) || sourceInput.map(m => ({
             role: m.role, content: [{ type: m.role === 'assistant' ? 'output_text' : 'input_text', text: m.content }]
         }));
-        const reasoning = this._reasoningRequestOptions(effective, maxTokens);
+        const reasoning = await this._prepareReasoningRequestOptions(effective, maxTokens, requestOpts);
         const body = {
             model: effective.model,
             input,
@@ -1194,6 +1277,7 @@ Object.assign(ai, {
 
         const res = await fetch(url, {
             method: 'POST',
+            ...(requestOpts?.capabilityProbe === true ? { redirect: 'error' } : {}),
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
             body: JSON.stringify(body),
             signal
@@ -1214,12 +1298,18 @@ Object.assign(ai, {
                 }
             }
             this._assertCompleteAiResponse('openai-responses', d, { requireCompleteOutput: requestOpts?.requireCompleteOutput, text: txt });
+            this._emitReasoningProbeResponse(requestOpts, res, d, body, (d.status == null || d.status === 'completed') && (typeof d.output_text === 'string' || Array.isArray(d.output)));
             this._emitNativeSearchEvidence(d, effective, requestOpts);
             if (requestOpts.returnToolEnvelope) return window.searchToolLoop?.responseEnvelope?.('openai-responses', d, txt) || { text: txt, toolCalls: [] };
             return txt;
         }
           return this._readSSE(res, onChunk, (json) => {
               if (json.type === 'response.output_text.delta') return json.delta || '';
+              if (!json.type && (typeof json.output_text === 'string' || Array.isArray(json.output))) {
+                  this._emitNativeSearchEvidence(json, effective, requestOpts);
+                  return json.output_text || (json.output || []).flatMap(item => item.content || [])
+                      .filter(item => item.type === 'output_text' || item.type === 'text').map(item => item.text || '').join('');
+              }
               return '';
           }, (json) => {
              const response = json.response || null;
@@ -1233,7 +1323,7 @@ Object.assign(ai, {
              }
              if (finishReason) return { finishReason };
               return null;
-          }, signal);
+          }, signal, requestOpts.onStreamingEvidence);
     },
 
     async _callClaude(messages, maxTokens, key, stream, onChunk, effective = this.getEffectiveConfig?.() || this.cfg, signal = null, requestOpts = {}) {
@@ -1241,7 +1331,7 @@ Object.assign(ai, {
         const sys = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
         const sourceMessages = messages.filter(m => m.role !== 'system');
         const msgs = window.searchToolLoop?.mapMessages?.('claude', sourceMessages) || sourceMessages.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
-        const reasoning = this._reasoningRequestOptions(effective, maxTokens);
+        const reasoning = await this._prepareReasoningRequestOptions(effective, maxTokens, requestOpts);
         const body = {
             model: effective.model,
             messages: msgs,
@@ -1257,6 +1347,7 @@ Object.assign(ai, {
 
         const res = await fetch(url, {
             method: 'POST',
+            ...(requestOpts?.capabilityProbe === true ? { redirect: 'error' } : {}),
             headers: {
                 'Content-Type': 'application/json',
                 'x-api-key': key,
@@ -1274,11 +1365,16 @@ Object.assign(ai, {
             const d = await res.json();
             const text = (d.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
             this._assertCompleteAiResponse('claude', d, { requireCompleteOutput: requestOpts?.requireCompleteOutput, text });
+            this._emitReasoningProbeResponse(requestOpts, res, d, body, Array.isArray(d.content) && d.content.length > 0);
             this._emitNativeSearchEvidence(d, effective, requestOpts, (d.content || []).flatMap(item => item?.citations || []));
             if (requestOpts.returnToolEnvelope) return window.searchToolLoop?.responseEnvelope?.('claude', d, text) || { text, toolCalls: [] };
             return text;
         }
           return this._readSSE(res, onChunk, (json) => {
+              if (Array.isArray(json.content) && (!json.type || json.type === 'message')) {
+                  this._emitNativeSearchEvidence(json, effective, requestOpts, json.content.flatMap(item => item?.citations || []));
+                  return json.content.filter(item => item.type === 'text').map(item => item.text || '').join('');
+              }
               if (json.type === 'content_block_start' && json.content_block?.type === 'text' && Array.isArray(json.content_block?.citations)) {
                   this._emitNativeSearchEvidence(null, effective, requestOpts, json.content_block.citations);
               }
@@ -1297,7 +1393,7 @@ Object.assign(ai, {
              }
              if (finishReason) return { finishReason };
               return null;
-          }, signal);
+          }, signal, requestOpts.onStreamingEvidence);
     },
 
     async _callGemini(messages, maxTokens, key, stream, onChunk, effective = this.getEffectiveConfig?.() || this.cfg, signal = null, requestOpts = {}) {
@@ -1306,7 +1402,7 @@ Object.assign(ai, {
         const contents = window.searchToolLoop?.mapMessages?.('gemini', sourceContents) || sourceContents.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
         const action = stream ? `streamGenerateContent?alt=sse&key=${key}` : `generateContent?key=${key}`;
         const url = `${effective.baseUrl}/models/${effective.model}:${action}`;
-        const reasoning = this._reasoningRequestOptions(effective, maxTokens);
+        const reasoning = await this._prepareReasoningRequestOptions(effective, maxTokens, requestOpts);
         const body = {
             contents,
             generationConfig: {
@@ -1321,6 +1417,7 @@ Object.assign(ai, {
             || { body, json: JSON.stringify(body) };
         const res = await fetch(url, {
             method: 'POST',
+            ...(requestOpts?.capabilityProbe === true ? { redirect: 'error' } : {}),
             headers: { 'Content-Type': 'application/json' },
             body: prepared.json,
             signal
@@ -1331,8 +1428,9 @@ Object.assign(ai, {
         }
         if (!stream) {
             const d = await res.json();
-            const text = d.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+            const text = d.candidates?.[0]?.content?.parts?.filter(p => p?.thought !== true).map(p => p.text).join('') || '';
             this._assertCompleteAiResponse('gemini', d, { requireCompleteOutput: requestOpts?.requireCompleteOutput, text });
+            this._emitReasoningProbeResponse(requestOpts, res, d, prepared.body?.generationConfig || body.generationConfig, Array.isArray(d.candidates) && d.candidates.length > 0);
             this._emitNativeSearchEvidence(d, effective, requestOpts, (d.candidates || []).flatMap(item => item?.groundingMetadata?.groundingChunks || []).map(chunk => chunk?.web || {}).filter(Boolean));
             if (requestOpts.returnToolEnvelope) return window.searchToolLoop?.responseEnvelope?.('gemini', d, text) || { text, toolCalls: [] };
             return text;
@@ -1340,8 +1438,8 @@ Object.assign(ai, {
           return this._readSSE(res, onChunk,
               (json) => {
                   const cited = (json.candidates || []).flatMap(item => item?.groundingMetadata?.groundingChunks || []).map(chunk => chunk?.web || {}).filter(Boolean);
-                  if (cited.length) this._emitNativeSearchEvidence(json, effective, requestOpts, cited);
-                  return json.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+                  this._emitNativeSearchEvidence(json, effective, requestOpts, cited);
+                  return json.candidates?.[0]?.content?.parts?.filter(p => p?.thought !== true).map(p => p.text).join('') || '';
               },
               (json) => {
                  const meta = json.usageMetadata || null;
@@ -1352,12 +1450,12 @@ Object.assign(ai, {
                  } : null;
                  return usage || finishReason ? { usage, finishReason } : null;
               },
-              signal
+              signal, requestOpts.onStreamingEvidence
           );
     },
 
-    async _readSSE(res, onChunk, extract, extractUsage = null, signal = null) {
-        if (!res.body) {
+    async _readSSE(res, onChunk, extract, extractUsage = null, signal = null, onStreamingEvidence = null) {
+        if (!res.body || /^application\/json(?:\s*;|$)/i.test(res.headers?.get?.('content-type') || '')) {
             signal?.throwIfAborted?.();
             const text = await res.text();
             signal?.throwIfAborted?.();
@@ -1405,6 +1503,7 @@ Object.assign(ai, {
                      }
                      const delta = extract(json);
                      if (!delta) continue;
+                     onStreamingEvidence?.();
                      full += delta;
                      onChunk(delta, full, lastMeta ? { ...lastMeta } : undefined);
                  } catch {}
@@ -1443,6 +1542,7 @@ Object.assign(ai, {
         if (typeof this.runJson === 'function') {
             return this.runJson({
                 taskId: 'food.text',
+                networkPolicy: { mode: 'off' },
                 messages,
                 maxTokens: 2000,
                 disableNetworkSearch: true,
@@ -1456,6 +1556,7 @@ Object.assign(ai, {
         }
         const raw = this.resolveTaskConfig ? await this.run({
             taskId: 'food.text',
+            networkPolicy: { mode: 'off' },
             messages,
             maxTokens: 2000,
             disableNetworkSearch: true,
@@ -1471,8 +1572,16 @@ Object.assign(ai, {
         return 'rehab_diet_photo_vision_failures';
     },
 
-    _visionFailureCacheId(provider, model) {
-        return `${String(provider || '').toLowerCase()}::${String(model || '').toLowerCase()}`;
+    _visionFailureCacheId(provider, model, profileId) {
+        const profile = this.findProfile?.(profileId);
+        if (!profileId || !model) return '';
+        let endpoint = '';
+        try {
+            const url = new URL(profile?.baseUrl || '');
+            // Strip tokens and fragments; retain path case and exact model ID.
+            endpoint = `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+        } catch {}
+        return JSON.stringify([profileId, provider, endpoint, model]);
     },
 
     _readVisionFailureCache() {
@@ -1489,14 +1598,16 @@ Object.assign(ai, {
         }
     },
 
-    getVisionFailure(provider, model) {
-        const cache = this._readVisionFailureCache();
-        return cache[this._visionFailureCacheId(provider, model)] || null;
+    getVisionFailure(provider, model, profileId) {
+        const key = this._visionFailureCacheId(provider, model, profileId);
+        return key ? this._readVisionFailureCache()[key] || null : null;
     },
 
-    markVisionFailure(provider, model, reason) {
+    markVisionFailure(provider, model, reason, profileId) {
+        const key = this._visionFailureCacheId(provider, model, profileId);
+        if (!key) return;
         const cache = this._readVisionFailureCache();
-        cache[this._visionFailureCacheId(provider, model)] = {
+        cache[key] = {
             reason: String(reason || '当前模型可能不支持图片').slice(0, 80),
             at: Date.now(),
             expiresAt: Date.now() + 24 * 60 * 60 * 1000
@@ -1504,9 +1615,11 @@ Object.assign(ai, {
         try { localStorage.setItem(this._visionFailureCacheKey(), JSON.stringify(cache)); } catch {}
     },
 
-    clearVisionFailure(provider, model) {
+    clearVisionFailure(provider, model, profileId) {
+        const key = this._visionFailureCacheId(provider, model, profileId);
+        if (!key) return;
         const cache = this._readVisionFailureCache();
-        delete cache[this._visionFailureCacheId(provider, model)];
+        delete cache[key];
         try { localStorage.setItem(this._visionFailureCacheKey(), JSON.stringify(cache)); } catch {}
     },
 
@@ -1519,6 +1632,7 @@ Object.assign(ai, {
             opts.onProgress?.({ stage: 'request' });
             const result = await this.runJson({
                 taskId: 'food.vision',
+                networkPolicy: { mode: 'off' },
                 promptText: prompt,
                 systemText: sysMsg,
                 imageFile: file,
@@ -1544,20 +1658,15 @@ Object.assign(ai, {
             return result?.value;
         }
         const result = this.resolveTaskConfig
-            ? await this.run({ ...opts, taskId: 'food.vision', promptText: prompt, imageFile: file, systemText: sysMsg, maxTokens: 2000, disableNetworkSearch: true, returnMeta: true })
+            ? await this.run({ ...opts, taskId: 'food.vision', networkPolicy: { mode: 'off' }, promptText: prompt, imageFile: file, systemText: sysMsg, maxTokens: 2000, disableNetworkSearch: true, returnMeta: true })
             : await this.callVisionTextImage(prompt, file, 2000, sysMsg, opts);
         const raw = result && typeof result === 'object' && typeof result.text === 'string' ? result.text : result;
         if (result?.meta) opts.onResolvedMeta?.(result.meta);
         opts.onProgress?.({ stage: 'parse' });
-        try {
-            return this._parseAiJsonPayload(raw, {
-                expected: 'array',
-                wrapperKeys: this.FOOD_WRAPPER_KEYS
-            });
-        } catch (e) {
-            console.warn('AI 返回格式异常:', String(raw || '').slice(0, 80));
-            throw e;
-        }
+        return this._parseAiJsonPayload(raw, {
+            expected: 'array',
+            wrapperKeys: this.FOOD_WRAPPER_KEYS
+        });
     },
 
     async weightLossPlan(params, options = {}) {

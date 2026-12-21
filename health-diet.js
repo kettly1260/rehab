@@ -35,19 +35,22 @@
             return this._dietMeal;
         },
 
-        getDietPhotoSupportInfo() {
-            const cfg = window.ai?.getEffectiveConfig?.() || window.ai?.cfg || {};
+        getDietPhotoSupportInfo(routeOverride = null) {
+            const ai = window.ai;
+            const cfg = ai?.resolveTaskConfig?.('food.vision', routeOverride) || ai?.getEffectiveConfig?.() || ai?.cfg || {};
             const provider = String(cfg.provider || '').toLowerCase();
-            const model = String(cfg.model || '').toLowerCase();
-            if (!cfg.enabled) return { supported: false, reason: '请先填写 Base URL 和模型' };
-            if (!cfg.apiKey) return { supported: false, reason: '请先在当前 AI 配置中填写 API Key' };
-            if (!window.aiVisionPure?.isKnownDietPhotoProvider?.(provider)) return { supported: false, reason: '当前提供商暂不支持拍照识别' };
-            const verdict = window.ai?.analyzeVisionModel?.(model, provider) || { vision: false, isImageGen: false, highRes: false };
-            if (verdict.isImageGen) return { supported: false, reason: '图像生成模型不能用于拍照识别', verdict };
-            const failure = window.ai?.getVisionFailure?.(provider, model);
-            if (failure) return { supported: true, warning: `上次识别失败：${failure.reason}，仍可重试`, verdict, failure };
-            if (!verdict.vision) return { supported: true, warning: '该模型未在视觉白名单中，识别可能失败但可尝试', verdict };
-            return { supported: true, reason: '拍照识别', verdict };
+            const model = String(cfg.modelId || cfg.model || '');
+            if (cfg.capabilities?.vision === false || cfg.capabilityState?.status === 'incompatible') {
+                return { supported: false, reason: '此连接的所选模型不支持图片输入，请切换拍照识别模型' };
+            }
+            if (!cfg.enabled) return { supported: false, reason: '请先为拍照识别选择可用的供应商和模型' };
+            if (!cfg.apiKey && ai?.requiresApiKey?.(provider) !== false) return { supported: false, reason: '请先为拍照识别使用的连接填写 API Key' };
+            const knownProvider = window.aiVisionPure?.isKnownDietPhotoProvider;
+            if (typeof knownProvider === 'function' && !knownProvider(provider) && provider !== 'acp') return { supported: false, reason: '当前接口协议暂不支持拍照识别' };
+            const failure = ai?.getVisionFailure?.(provider, model, cfg.profileId);
+            if (failure) return { supported: true, warning: `上次识别失败：${failure.reason}，仍可重试`, failure };
+            if (cfg.capabilities?.vision !== true) return { supported: true, warning: '此连接尚未证实支持图片输入，可以尝试识别' };
+            return { supported: true, reason: '拍照识别' };
         },
 
         dietPhotoTitle() {
@@ -254,7 +257,7 @@
                 if (inputEl) inputEl.value = '';
                 return;
             }
-            const support = this.getDietPhotoSupportInfo();
+            const support = this.getDietPhotoSupportInfo(options?.routeOverride || null);
             if (!support.supported) {
                 this.setDietPhotoStatus('failed', support.reason || '当前 AI 配置不可用');
                 window.toast?.show?.(support.reason || '当前 AI 配置不可用', 'info');
@@ -272,7 +275,7 @@
             const cfg = window.ai?.resolveTaskConfig?.('food.vision', options?.routeOverride || null)
                 || window.ai?.getEffectiveConfig?.()
                 || {};
-            let requestMeta = { provider: cfg.provider, modelId: cfg.modelId || cfg.model };
+            let requestMeta = { provider: cfg.provider, modelId: cfg.modelId || cfg.model, profileId: cfg.profileId || options?.routeOverride?.profileId };
             const isHeic = window.ai?._isHeicFile?.(file);
             const controller = new AbortController();
             this._dietPhotoAbortController = controller;
@@ -288,7 +291,7 @@
                     signal: controller.signal,
                     timeoutMs: isHeic ? 45000 : 30000,
                     routeOverride: options?.routeOverride || null,
-                    onResolvedMeta: (meta) => { requestMeta = meta; },
+                    onResolvedMeta: (meta) => { requestMeta = { ...requestMeta, ...meta }; },
                     onProgress: ({ stage }) => {
                         if (stage === 'heic') this.setDietPhotoStatus('decode', '正在处理 HEIC 照片…', () => controller.abort());
                         else if (stage === 'resize') this.setDietPhotoStatus('resize', '正在压缩照片…', () => controller.abort());
@@ -315,12 +318,15 @@
                 }
                 this.renderAiFoodResults?.();
                 this.setDietPhotoStatus('done', `AI 已识别 ${items.length} 项，点击逐个添加或批量添加`);
-                window.ai?.clearVisionFailure?.(requestMeta?.provider || cfg.provider, requestMeta?.modelId || cfg.model);
+                window.ai?.clearVisionFailure?.(requestMeta?.provider || cfg.provider, requestMeta?.modelId || cfg.model, requestMeta?.profileId);
                 window.haptics?.success?.();
                 window.toast?.show?.(`识别到 ${items.length} 项食物`, 'success');
             } catch (e) {
                 const classified = window.aiVisionPure?.classifyVisionError?.(e) || { type: 'unknown', message: sanitizeMessage(e), isErrorToast: true };
-                if (classified.cacheVisionFailure) window.ai?.markVisionFailure?.(requestMeta?.provider || cfg.provider, requestMeta?.modelId || cfg.model, classified.message);
+                if (classified.cacheVisionFailure) {
+                    const failed = e?.aiAttempt || requestMeta;
+                    window.ai?.markVisionFailure?.(failed?.provider || cfg.provider, failed?.modelId || cfg.model, classified.message, failed?.profileId);
+                }
                 if (classified.type === 'cancelled') {
                     this.setDietPhotoStatus('cancelled', '已取消');
                     return;

@@ -27,7 +27,7 @@ export function estimateOneRm(weightKg, reps) {
 /**
  * @param {StrengthLogLike} log
  */
-export function normalizeStrengthEntry(log) {
+function normalizeStrengthEntry(log) {
     const name = String(log?.customName || '').trim();
     if (!name) return null;
     const weightKg = Number(log?.weightKg || 0);

@@ -650,7 +650,7 @@
         return merged;
     }
 
-    async function mergeRemoteModelsIntoCatalog(profileId, baseUrl, models = [], thoughtLevels = []) {
+    async function mergeRemoteModelsIntoCatalog(profileId, baseUrl, models = [], thoughtLevels = [], currentModelId = '') {
         const ai = root.ai;
         if (!profileId || !ai || !Array.isArray(models) || !models.length) return false;
         const list = Array.isArray(ai.models) ? [...ai.models] : [];
@@ -666,9 +666,11 @@
         for (const item of models) {
             const id = String(item?.id || '').trim();
             if (!id) continue;
+            const modelLevels = id === currentModelId ? normalizedLevels : null;
             const idx = list.findIndex(m => String(m?.profileId || '') === profileId && String(m?.id || '') === id);
             if (idx < 0) {
-                const baseCaps = item.capabilities || { text: true, vision: true, streaming: true, reasoning: true };
+                const baseCaps = { ...(item.capabilities || { text: true, streaming: true }) };
+                if (!modelLevels) { delete baseCaps.reasoningLevels; delete baseCaps.reasoningSource; delete baseCaps.reasoning; }
                 list.push({
                     profileId,
                     provider: 'acp',
@@ -677,8 +679,8 @@
                     displayName: item.displayName || id,
                     description: item.description || '',
                     vendor: item.vendor || 'Google',
-                    capabilities: normalizedLevels
-                        ? { ...baseCaps, reasoning: true, reasoningSource: 'upstream', reasoningLevels: normalizedLevels }
+                    capabilities: modelLevels
+                        ? { ...baseCaps, reasoning: true, reasoningSource: 'upstream', reasoningLevels: modelLevels }
                         : baseCaps,
                     enabled: true,
                     source: 'discovered'
@@ -688,12 +690,12 @@
                 const existing = list[idx];
                 const existingCaps = existing.capabilities && typeof existing.capabilities === 'object' ? existing.capabilities : {};
                 const needName = Boolean(item.displayName && existing.displayName !== item.displayName);
-                const needLevels = Boolean(normalizedLevels && JSON.stringify(existingCaps.reasoningLevels || []) !== levelsSig);
+                const needLevels = Boolean(modelLevels && JSON.stringify(existingCaps.reasoningLevels || []) !== levelsSig);
                 if (needName || needLevels) {
                     list[idx] = {
                         ...existing,
                         ...(needName ? { displayName: item.displayName } : {}),
-                        ...(needLevels ? { capabilities: { ...existingCaps, reasoning: true, reasoningSource: 'upstream', reasoningLevels: normalizedLevels } } : {})
+                        ...(needLevels ? { capabilities: { ...existingCaps, reasoning: true, reasoningSource: 'upstream', reasoningLevels: modelLevels } } : {})
                     };
                     changed = true;
                 }
@@ -772,7 +774,7 @@
                     mcpServers: []
                 }, reqSignal);
                 const state = recordRemoteState(pid, conn.initResult, sessionResult, conn.transport);
-                const modelsChanged = await mergeRemoteModelsIntoCatalog(pid, resolvedBaseUrl, state.models, state.thoughtLevels);
+                const modelsChanged = await mergeRemoteModelsIntoCatalog(pid, resolvedBaseUrl, state.models, state.thoughtLevels, state.currentModelId);
                 if (syncToLocal && pid) {
                     await this.applyRemoteStateToRoute(state, taskId);
                 }
@@ -899,10 +901,7 @@
                     const fresh = await this.fetchRemoteState({ profileId: targetProfile.id, taskId });
                     pickerLastRefreshAt.set(targetProfile.id, Date.now());
                     if (!isAttached()) return;
-                    if (kind === 'model' && fresh.modelsChanged && typeof panel?.openAdviceModelPicker === 'function') {
-                        panel.openAdviceModelPicker();
-                        return;
-                    }
+                    if (kind === 'model' && fresh.modelsChanged) root.advicePanel?.refreshOpenAdviceModelPicker?.call(panel);
                     renderState(fresh, '已实时同步远端状态');
                 } catch (err) {
                     if (!isAttached()) return;
@@ -995,6 +994,7 @@
                 stream,
                 onToken,
                 onProgress: opts.onProgress,
+                onReasoningDispatch: opts.onReasoningDispatch,
                 signal
             });
         },
@@ -1030,6 +1030,7 @@
             stream = true,
             onToken = null,
             onProgress = null,
+            onReasoningDispatch = null,
             signal = null
         } = {}) {
             const P = proto();
@@ -1048,21 +1049,44 @@
             if (!sessionId) throw new Error('ACP 未返回有效的 sessionId');
             recordRemoteState(profileId, conn.initResult, sessionResult, conn.transport);
 
-            const switchCalls = P.resolveAcpModelSwitchCalls(
-                sessionResult,
-                effective.modelId || effective.model || '',
-                effective.reasoningDepth || 'auto'
-            );
-            for (const call of switchCalls) {
-                try {
-                    const switchRes = await conn.request(call.method, { sessionId, ...call.params }, signal);
-                    if (switchRes && (switchRes.configOptions || switchRes.models)) {
-                        recordRemoteState(profileId, conn.initResult, switchRes, conn.transport);
-                    }
-                } catch (err) {
-                    if (err?.rpcCode !== -32601 && err?.rpcCode !== -32602) throw err;
+            const target = String(effective.modelId || effective.model || '').trim();
+            const requestedDepth = String(effective.reasoningDepth || 'auto').trim().toLowerCase();
+            const needsModel = target && target !== 'acp-default';
+            let current = P.extractAcpRemoteState(conn.initResult, sessionResult);
+            const modelSwitches = P.resolveAcpModelSwitchCalls(sessionResult, target, 'auto');
+            const rejectDepth = () => Object.assign(new Error('ACP 未确认所选模型支持该思考档位，请选择供应商默认'), { code: 'AI_REASONING_UNSUPPORTED' });
+            if (needsModel && current.currentModelId !== target && modelSwitches.length === 0) {
+                throw Object.assign(new Error('ACP 无法确认所选模型，不发送提问'), { code: 'AI_MODEL_UNCONFIRMED' });
+            }
+            for (const call of modelSwitches) {
+                // Never reuse thinking options returned for the previous model.
+                const selected = await conn.request(call.method, { sessionId, ...call.params }, signal);
+                current = P.extractAcpRemoteState(conn.initResult, selected || {});
+                if (selected?.configOptions || selected?.models) recordRemoteState(profileId, conn.initResult, selected, conn.transport);
+                if (current.currentModelId && needsModel && current.currentModelId !== target) {
+                    throw Object.assign(new Error('ACP 未切换到所选模型，不发送提问'), { code: 'AI_MODEL_UNCONFIRMED' });
                 }
             }
+            let parameterSent = false;
+            let confirmedDepth = null;
+            if (requestedDepth !== 'auto') {
+                if (!current.currentModelId || (needsModel && current.currentModelId !== target) || !current.thoughtConfigId) throw rejectDepth();
+                const wanted = requestedDepth.replace(/^custom:/, '');
+                const levels = current.thoughtLevels || [];
+                const choice = levels.find(item => item.value.toLowerCase() === wanted)
+                    || (!requestedDepth.startsWith('custom:') && levels.find(item => P.mapAcpThoughtToReasoningDepth(item.value) === wanted));
+                if (!choice) throw rejectDepth();
+                const currentValue = choice.value;
+                if (current.currentThoughtLevel !== currentValue) {
+                    const updated = await conn.request('session/set_config_option', { sessionId, configId: current.thoughtConfigId, value: currentValue }, signal);
+                    const acknowledged = P.extractAcpRemoteState(conn.initResult, updated || {});
+                    if (acknowledged.currentThoughtLevel !== currentValue || (acknowledged.currentModelId && acknowledged.currentModelId !== current.currentModelId)) throw rejectDepth();
+                    recordRemoteState(profileId, conn.initResult, updated, conn.transport);
+                    parameterSent = true;
+                }
+                confirmedDepth = requestedDepth;
+            }
+            onReasoningDispatch?.({ requestedDepth, parameterSent, sentDepth: parameterSent ? requestedDepth : null, confirmedDepth });
 
             const prompt = P.buildAcpPromptBlocks({
                 messages,

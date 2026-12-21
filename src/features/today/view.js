@@ -138,8 +138,9 @@ export function createTodayView(page, surface, context, scope) {
             const selected = plan.id === state.selectedId;
             const choice = button('picker-option', () => {
                 dismiss();
-                if (context.data?.selectTodayPlan) call('selectTodayPlan', plan.id);
-                else context.data.selectedPlanId = plan.id;
+                // This is a Today-only view selection, not a change to a saved plan.
+                // Keep the agenda responsive without invoking the legacy Plan UI gate.
+                if (context.data) context.data.selectedPlanId = plan.id;
                 render();
             }, node('span', '', plan.title), svgIcon(selected ? 'check' : 'right'));
             choice.setAttribute('aria-pressed', String(selected));

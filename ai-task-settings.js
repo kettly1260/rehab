@@ -183,12 +183,12 @@
     }
 
     function modelCapabilityMeta(model) {
-        const state = text(model?.capabilityState).trim().toLowerCase();
+        const state = text(model?.capabilityState?.status || model?.capabilityState).trim().toLowerCase();
         if (state === 'compatible') {
             return { state, label: '\u80fd\u529b\u517c\u5bb9', description: '\u5df2\u786e\u8ba4\u6ee1\u8db3\u6b64\u529f\u80fd\u6240\u9700\u80fd\u529b' };
         }
         if (state === 'incompatible') {
-            return { state, label: '\u80fd\u529b\u4e0d\u517c\u5bb9', description: '\u672a\u786e\u8ba4\u6ee1\u8db3\u6b64\u529f\u80fd\u6240\u9700\u80fd\u529b\uff0c\u4ecd\u53ef\u7ee7\u7eed\u9009\u62e9' };
+            return { state, label: '\u80fd\u529b\u4e0d\u517c\u5bb9', description: '当前连接明确不支持该功能所需能力' };
         }
         return { state: 'unknown', label: '\u80fd\u529b\u672a\u77e5', description: '\u5c1a\u672a\u9a8c\u8bc1\u662f\u5426\u6ee1\u8db3\u6b64\u529f\u80fd\u6240\u9700\u80fd\u529b\uff0c\u4ecd\u53ef\u9009\u62e9' };
     }
@@ -257,32 +257,6 @@
         modal.setAttribute('aria-hidden', 'false');
         root.navStack?.open?.('modal', 'aiModelPickerSheet', () => closeQuickSheet(true));
         modal.querySelector('[data-modal-close]')?.focus({ preventScroll: true });
-    }
-
-    function openIncompatibleModelConfirmation(model, onConfirm) {
-        const capability = modelCapabilityMeta(model);
-        openQuickSheet('\u786e\u8ba4\u4f7f\u7528\u4e0d\u517c\u5bb9\u6a21\u578b', body => {
-            const notice = el('div', 'ai-task-model-capability-notice');
-            notice.append(
-                el('strong', '', capability.label),
-                el('p', '', `${modelOptionLabel(model)}\uff1a${capability.description}`)
-            );
-            const actions = el('div', 'ai-task-compatibility-actions');
-            const cancel = el('button', 'md-btn ai-task-compatibility-cancel', '\u53d6\u6d88');
-            const confirm = el('button', 'md-btn md-btn-filled ai-task-compatibility-confirm', '\u4ecd\u7136\u4f7f\u7528');
-            let confirming = false;
-            cancel.type = 'button';
-            confirm.type = 'button';
-            cancel.addEventListener('click', closeQuickSheet);
-            confirm.addEventListener('click', () => {
-                if (confirming) return;
-                confirming = true;
-                confirm.disabled = true;
-                onConfirm();
-            });
-            actions.append(cancel, confirm);
-            body.append(notice, actions);
-        });
     }
 
     function selectedModel(models, route) {
@@ -392,12 +366,9 @@
                     });
                     return selectionPromise;
                 };
+                choose.disabled = capability.state === 'incompatible' || model?.unavailable === true;
                 choose.addEventListener('click', () => {
-                    if (capability.state === 'incompatible') {
-                        return openIncompatibleModelConfirmation(model, selectModel);
-                    } else {
-                        return selectModel();
-                    }
+                    if (!choose.disabled) return selectModel();
                 });
                 const isFavorite = favorites.has(modelKey(model));
                 const star = el('button', `model-picker-star ${isFavorite ? 'active' : ''}`);
@@ -457,18 +428,30 @@
             select.append(unavailable);
         }
         select.value = selectedKey;
+        for (const option of select.options || []) {
+            const item = lookup.get(option.value);
+            if (item && (modelCapabilityMeta(item).state === 'incompatible' || item.unavailable === true)) option.disabled = true;
+        }
         select.disabled = models.length === 0 && !selectedKey;
         select.addEventListener('change', () => onChange(lookup.get(select.value) || null));
         wrap.append(select);
         return wrap;
     }
 
+    function preserveInheritedPrimary(taskId, previous, next) {
+        const routes = root.ai?.cfg?.taskRoutes;
+        if (!routes || routes[taskId]?.primary || modelKey(next?.primary) !== modelKey(previous?.primary)) return next;
+        const { primary: _inherited, ...patch } = next;
+        return patch;
+    }
+
     function openTaskSettingsSheet(definition, route, models) {
         openQuickSheet(`${definition.label} \u00b7 \u5b8c\u6574\u8bbe\u7f6e`, body => {
             let current = { ...(route || {}) };
             const save = async next => {
+                const patch = preserveInheritedPrimary(definition.id, current, next);
                 current = next;
-                await callAi(['setTaskRoute', 'saveTaskRoute'], definition.id, next);
+                await callAi(['setTaskRoute', 'saveTaskRoute'], definition.id, patch);
                 root.dispatchEvent?.(new CustomEvent('ai:task-route-changed', { detail: { taskId: definition.id, route: next } }));
                 render();
             };
@@ -522,7 +505,8 @@
         const profileCfg = profiles.find(item => item && item.id === pid) || root.ai?.findProfile?.(pid) || null;
         const provider = text(target?.provider || profileCfg?.provider || root.ai?.cfg?.provider || 'openai').trim() || 'openai';
         const baseUrl = text(profileCfg?.baseUrl || target?.baseUrl || root.ai?.cfg?.baseUrl || '').trim();
-        const acpState = provider === 'acp' && pid ? root.acpClient?.getCachedRemoteState?.(pid) : null;
+        const remoteAcp = provider === 'acp' && pid ? root.acpClient?.getCachedRemoteState?.(pid) : null;
+        const acpState = remoteAcp?.currentModelId === mid ? remoteAcp : null;
         const pure = root.aiReasoningPure;
         const customOverride = pure?.readModelReasoningOverride?.(safeStorage(), pid, mid) || null;
         const resolved = pure?.resolveModelReasoningProfile?.({
@@ -532,6 +516,7 @@
             modelId: mid,
             capabilities: target?.capabilities || {},
             acpThoughtLevels: acpState?.thoughtLevels || null,
+            reasoningReference: root.ai?.getReasoningReference?.(pid, mid, provider, baseUrl),
             customOverride
         }) || {
             supported: true,
@@ -605,13 +590,14 @@
                 const option = el('button', `ai-reasoning-menu-item is-${tier}`);
                 option.type = 'button';
                 option.dataset.reasoningValue = depth.value;
+                option.disabled = depth.value !== 'auto' && !(profile?.options || []).some(item => item.value === depth.value);
                 option.append(icon(depth.icon || 'psychology'));
                 const labels = el('span', 'ai-task-model-labels');
                 const subText = depth.description || depth.hint || depth.title || '';
                 labels.append(el('strong', '', depth.label), el('small', '', subText));
                 option.append(labels);
                 if (depth.value === current) option.append(icon('check'));
-                option.addEventListener('click', () => { closeQuickSheet(); save({ ...activeRoute, reasoningDepth: depth.value }); });
+                option.addEventListener('click', () => { if (!option.disabled) { closeQuickSheet(); save({ ...activeRoute, reasoningDepth: depth.value }); } });
                 nodes.push(option);
             });
 
@@ -750,7 +736,7 @@
         if (invalidReason) meta.append(el('small', 'ai-task-invalid-reason', invalidReason));
 
         const controls = el('div', 'ai-task-controls');
-        const save = nextRoute => saveRoute(definition.id, nextRoute, row);
+        const save = nextRoute => saveRoute(definition.id, preserveInheritedPrimary(definition.id, route, nextRoute), row);
         const quick = el('div', 'ai-task-quick-controls');
         quick.append(createCompactModelControl(definition.id, models, route, save));
         const utility = el('div', 'ai-task-utility-controls');

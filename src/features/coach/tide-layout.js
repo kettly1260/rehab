@@ -96,11 +96,12 @@ export function createTideCoachLayout(root, data, scope, host) {
     const previewVisible = () => (wide.matches || drawer.open) && !preview.hidden;
     function renderPreview(key = '') {
         if (!previewVisible()) return;
-        const manage = typeof data?.toggleTemplateManager === 'function' ? () => {
-            if (!drawer.open) return data.toggleTemplateManager();
+        const manage = () => {
+            const open = () => { if (!scope.disposed) void data?._tideOpenPromptProfile?.(); };
+            if (!drawer.open) return open();
+            drawer.addEventListener('close', open, { once: true });
             requestContextClose();
-            scope.timeout(() => { if (!scope.disposed && !drawer.open) data.toggleTemplateManager(); }, 140);
-        } : null;
+        };
         preview.replaceChildren(...details.preview(renderPreview, manage));
         if (key) focus(preview.querySelector('[data-ctx-value="' + host.CSS.escape(key) + '"]'));
     }

@@ -4,11 +4,14 @@ import {
 import { escape, icon, empty, pretty, meals, minutes, choices, section, trend, timeline, rhythm, reports } from './tide-journal.js';
 
 import { contextAdvice, dietRecords, secondaryHero } from './tide-ledger.js';
+import { changeTideWeightChart, createTideWeightState, nextWeightRecordAnchor, tideWeightHero, tideWeightModel,
+    tideWeightSections } from './tide-weight.js';
 
 const weekMonth = [['week', '本周'], ['month', '本月']];
 
 // Preserve the approved Tide line art offline; the font subset lacks the heart.
 const paths = {
+    bluetooth: 'M6 7l12 10-6 5V2l6 5L6 17',
     fitness_center: 'm6 18 12-12M3 14l7 7M14 3l7 7M2 17l5 5M17 2l5 5M5 12l7 7M12 5l7 7',
     flag: 'M16.2 7a4.2 4.2 0 1 1-8.4 0 4.2 4.2 0 1 1 8.4 0ZM4 21a8 7 0 0 1 16 0Z',
     monitor_weight: 'M7 3h10q4 0 4 4v10q0 4-4 4H7q-4 0-4-4V7q0-4 4-4ZM7 8q5-3 10 0l-2 4q-3-1.5-6 0ZM12 11l1-2',
@@ -99,13 +102,6 @@ function overviewHero(snapshot, state, today) {
 
 const calendarDrillId = 'tide-records-calendar-drill';
 const reportRoomId = 'tide-records-stage-report';
-function sameWeightInput(data, snapshot) {
-    const weightRecords = snapshot.weights.map(row => [row.id, row.date, row.weight, row.note, row.updatedAt, row.source, row.sourceId]);
-    const reportRecords = snapshot.reports.slice(0, 12).map(row => [row.id, row.updatedAt, row.periodEnd]);
-    return JSON.stringify([weightRecords, data.normalizeWeightTrendRange?.(), data.normalizeWeightRecordRange?.(),
-        data.weightTrendGranularity, data.weightRecordGranularity, data.weightTrendAnchorKey, data.weightRecordAnchorKey,
-        reportRecords]);
-}
 
 export function mountRecordsView({ root, outlet, host, data, scope, cancelRecordsChartRuntime }) {
     outlet.innerHTML = shell();
@@ -114,6 +110,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
     const tabs = Array.from(outlet.querySelectorAll('[data-rc-view]'));
     const panel = outlet.querySelector('#tr-panel');
     const dateInput = outlet.querySelector('#tideRecordsDate');
+    const dateStrip = outlet.querySelector('.tr-date');
     const goToday = outlet.querySelector('[data-rc-action="today"]');
     const htmlCache = new WeakMap();
     const state = {
@@ -123,7 +120,9 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
     const frame = host.requestAnimationFrame?.bind(host) || host.setTimeout.bind(host);
     const cancelFrame = host.cancelAnimationFrame?.bind(host) || host.clearTimeout.bind(host);
     let queued = 0;
-    let weightKey = '';
+    const weightState = createTideWeightState();
+    let weightModel = null;
+    let weightPinch = null;
     let focusedDate = '';
     let subviews = /** @type {ReturnType<typeof import('./subviews.js').createRecordSubviews>|null} */ (null);
     let subviewsPending = /** @type {Promise<ReturnType<typeof import('./subviews.js').createRecordSubviews>|null>|null} */ (null);
@@ -138,12 +137,13 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         const node = elements[name];
         if (htmlCache.get(node) === markup) return false;
         const active = outlet.ownerDocument.activeElement;
-        const key = node.contains(active) && ['rcPeriod', 'rcKind', 'rcFilter', 'rcRange', 'rcMetric', 'rcMonthShift', 'rcCalendarDay', 'rcTrainingLens', 'rcRehabWeek', 'rcAction', 'rcReport']
+        const key = node.contains(active) && ['rcPeriod', 'rcKind', 'rcFilter', 'rcRange', 'rcMetric', 'rcMonthShift', 'rcCalendarDay', 'rcTrainingLens', 'rcRehabWeek', 'rcAction', 'rcReport', 'rcWeightRange', 'rcWeightGranularity',
+            'rcWeightRecordRange', 'rcWeightShift', 'rcWeightFold', 'rcWeightChart', 'rcWeightPoint']
             .find(key => active.dataset?.[key]);
         const value = key && active.dataset[key];
         node.innerHTML = markup;
         htmlCache.set(node, markup);
-        if (value) Array.from(node.querySelectorAll('button')).find(button => button.dataset[key] === value)?.focus({ preventScroll: true });
+        if (value) Array.from(node.querySelectorAll('button,[data-rc-weight-point]')).find(button => button.dataset[key] === value)?.focus({ preventScroll: true });
         return true;
     }
 
@@ -202,16 +202,19 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         if (!today) return;
         const view = recordViews.some(([key]) => key === data.healthView) ? data.healthView : 'overview';
         if (view !== state.view) {
-            if (state.view === 'weight') cancelRecordsChartRuntime(data, root, host);
+            if (state.view === 'weight') {
+                cancelRecordsChartRuntime(data, root, host);
+                weightModel = null;
+                weightPinch = null;
+            }
             state.view = view;
-            weightKey = '';
             if (view === 'calendar') changeDate(state.date || recordsDate(data.selectedCalendarDate) || today, false);
         }
         if (view === 'calendar' && data.selectedCalendarDate !== state.calendarDate) {
             state.calendarDate = recordsDate(data.selectedCalendarDate) || null;
             if (state.calendarDate) changeDate(state.calendarDate, false);
         }
-        const snapshot = recordsSnapshot(data, day(), view === 'training' ? 'week' : state.period);
+        const snapshot = recordsSnapshot(data, view === 'weight' ? today : day(), view === 'training' ? 'week' : state.period);
         root.dataset.v7RecordsMode = view === 'overview' ? 'overview' : 'subview';
         root.dataset.v7RecordsOverview = String(view === 'overview');
         root.dataset.v7RecordsView = view === 'overview' ? 'diet' : view;
@@ -223,11 +226,15 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         const loading = (view === 'training' || view === 'calendar') && !subviews && !subviewsFailed;
         panel.setAttribute('aria-busy', String(loading));
         panel.setAttribute('aria-labelledby', 'tr-tab-' + view);
+        dateStrip.hidden = view === 'weight';
         if (dateInput.value !== day()) dateInput.value = day();
         elements.date.textContent = day() === today ? '今天 · ' + shortRecordsDate(day()) : shortRecordsDate(day());
         elements.goal.textContent = snapshot.goal.label;
         goToday.hidden = day() === today;
-        assign('hero', view === 'overview' ? overviewHero(snapshot, state, today) : secondaryHero(view, snapshot, today, quick, state, subviews));
+        if (view === 'weight') {
+            weightModel = tideWeightModel(data, snapshot, weightState);
+            assign('hero', tideWeightHero(weightModel, quick, data.isMiScaleExperimentEnabled?.()));
+        } else assign('hero', view === 'overview' ? overviewHero(snapshot, state, today) : secondaryHero(view, snapshot, today, quick, state, subviews));
         if (view === 'overview') {
             assign('main', trend(snapshot, state, state.metric, true));
             assign('mainExtra', timeline(data, snapshot, state.filter));
@@ -239,17 +246,11 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             assign('side', trend(snapshot, state, 'diet'));
             assign('sideExtra', reports(snapshot.reports));
         } else if (view === 'weight') {
-            const key = sameWeightInput(data, snapshot);
-            if (key !== weightKey) {
-                // The two real charts keep their independent ranges and pinch bindings.
-                const chart = assign('main', data.renderWeightTrendCard?.() || empty('体重趋势暂未加载。'));
-                const history = assign('mainExtra', data.renderWeightRecordsCard?.() || empty('体重记录暂未加载。'));
-                // The existing record renderer may initialize an unset period anchor.
-                weightKey = sameWeightInput(data, snapshot);
-                if (chart || history) data.scheduleWeightChartPinchBinding?.();
-            }
-            assign('side', reports(snapshot.reports));
-            assign('sideExtra', contextAdvice(data, host, 'weight'));
+            const weight = tideWeightSections(weightModel, weightState);
+            assign('main', weight.trend);
+            assign('mainExtra', weight.stage);
+            assign('side', weight.records);
+            assign('sideExtra', '');
         } else if (view === 'training' && subviews) {
             const contents = subviews.trainingParts(snapshot, state.trainingLens, state.rehabWeek);
             assign('main', contents.main);
@@ -392,12 +393,27 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             return go('training');
         }
         if (code === 'report') return openReport(trigger);
+        if (code === 'weight-ai') {
+            const first = weightModel?.raw[0]?.date;
+            const last = weightModel?.raw.at(-1)?.date;
+            const focus = first && last ? first + ' 至 ' + last + '（' + weightModel.raw.length + ' 条测量）' : '我已记录的体重';
+            if (!(await host.appRoute?.apply?.({ page: 'ai-coach' }))) return;
+            const input = outlet.ownerDocument.getElementById('advicePrompt');
+            if (input && !input.value.trim()) {
+                input.value = '请分析' + focus + '的体重变化趋势与可能的波动原因。';
+                data.onAdvicePromptInput?.(input);
+                input.focus({ preventScroll: true });
+            }
+            return;
+        }
         const options = {
             trigger, originHash: host.location.hash,
             resolveTrigger: () => scope.disposed ? null : elements.hero.querySelector('[data-rc-action="' + code + '"]')
         };
-        if (code === 'add-weight') {
-            return data.openWeightModal?.({ ...options, date: day() });
+        if (code === 'add-weight' || code === 'scan-weight') {
+            const opened = await data.openWeightModal?.({ ...options, date: state.view === 'weight' ? now() : day() });
+            if (code === 'scan-weight' && opened && data.isMiScaleExperimentEnabled?.()) await data.scanMiScale?.();
+            return opened;
         } else if (code === 'add-diet' || code === 'manual-diet' || code === 'add-exercise') {
             // These two form owners write only to today; a canceled visit must not
             // move the date of the historical record the user is reading.
@@ -416,6 +432,77 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         outlet.querySelector('[data-rc-pick]')?.focus({ preventScroll: true });
     }
 
+    function weightControl(key) {
+        if (!weightModel) return;
+        if (key.rcWeightRange) data.setWeightTrendRange?.(key.rcWeightRange);
+        else if (key.rcWeightGranularity) data.setWeightTrendGranularity?.(key.rcWeightGranularity);
+        else if (key.rcWeightRecordRange) {
+            weightState.expanded = Object.create(null);
+            weightState.allMonths = false;
+            data.weightRecordAnchorKey = data.latestWeightDateKey?.() || now();
+            data.setWeightRecordRange?.(key.rcWeightRecordRange);
+        } else if (key.rcWeightShift) {
+            weightState.expanded = Object.create(null);
+            weightState.allMonths = false;
+            data.weightRecordAnchorKey = nextWeightRecordAnchor(data.weightRecordAnchorKey || now(), weightModel.recordRange, Number(key.rcWeightShift));
+        } else if (key.rcWeightFold) {
+            const expanded = outlet.querySelector('[data-rc-weight-fold="' + key.rcWeightFold + '"]')?.getAttribute('aria-expanded');
+            weightState.expanded[key.rcWeightFold] = expanded !== 'true';
+        } else if (key.rcWeightMore) weightState.allMonths = true;
+        else if (key.rcWeightDelete) data.deleteWeight?.(key.rcWeightDelete);
+        else if (key.rcWeightChart) {
+            const [command, amount] = ({
+                prev: ['select', -1], next: ['select', 1], left: ['pan', -1], right: ['pan', 1],
+                out: ['zoom', 1.45], in: ['zoom', .68], reset: ['reset', null]
+            })[key.rcWeightChart] || [];
+            if (command) changeTideWeightChart(weightModel, weightState, command, amount);
+        }
+        schedule();
+    }
+
+    // Own the gesture on the Tide chart, not the removed M3 card. A single touch
+    // still scrolls the document; two touch contacts zoom only inside this chart.
+    const distance = touches => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+    scope.listen(outlet, 'touchstart', event => {
+        const canvas = event.target.closest?.('[data-rc-weight-canvas]');
+        if (!weightModel || !canvas || event.touches.length !== 2 || weightModel.points.length < 2) return;
+        const b = canvas.getBoundingClientRect();
+        if (!b.width) return;
+        const mid = (event.touches[0].clientX + event.touches[1].clientX) / 2;
+        weightPinch = { distance: Math.max(1, distance(event.touches)), last: distance(event.touches),
+            focus: weightState.low + Math.max(0, Math.min(1, (mid - b.left) / b.width)) * (weightState.high - weightState.low) };
+    }, { passive: true });
+    scope.listen(outlet, 'touchmove', event => {
+        if (!weightPinch || event.touches.length !== 2) return;
+        if (event.cancelable) event.preventDefault();
+        weightPinch.last = distance(event.touches);
+    }, { passive: false });
+    scope.listen(outlet, 'touchend', event => {
+        if (!weightPinch || event.touches.length >= 2) return;
+        const pinch = weightPinch;
+        weightPinch = null;
+        const factor = pinch.distance / Math.max(1, pinch.last);
+        if (!weightModel || Math.abs(factor - 1) < .09) return;
+        changeTideWeightChart(weightModel, weightState, 'zoom', factor, pinch.focus);
+        schedule();
+    }, { passive: true });
+    scope.listen(outlet, 'touchcancel', () => { weightPinch = null; });
+    scope.listen(outlet, 'wheel', event => {
+        const canvas = event.target.closest?.('[data-rc-weight-canvas]');
+        if (!weightModel || !canvas || !event.ctrlKey || weightModel.points.length < 2) return;
+        if (event.cancelable) event.preventDefault();
+        changeTideWeightChart(weightModel, weightState, 'zoom', event.deltaY > 0 ? 1.45 : .68);
+        schedule();
+    }, { passive: false });
+
+    function chooseWeightPoint(target, command, amount) {
+        if (!weightModel) return;
+        changeTideWeightChart(weightModel, weightState, 'seek', target.dataset.rcWeightPoint);
+        if (command) changeTideWeightChart(weightModel, weightState, command, amount);
+        render();
+        outlet.querySelector('[data-rc-weight-point][aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
+
     scope.listen(outlet, 'rehab:records-render', schedule);
     scope.listen(outlet, 'change', event => {
         if (event.target === dateInput) changeDate(dateInput.value);
@@ -429,6 +516,12 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         }
     });
     scope.listen(outlet, 'keydown', event => {
+        const point = event.target.closest?.('[data-rc-weight-point]');
+        if (point && ['Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+            event.preventDefault();
+            chooseWeightPoint(point, event.key.startsWith('Arrow') ? 'select' : null, event.key === 'ArrowLeft' ? -1 : 1);
+            return;
+        }
         const date = event.target.dataset?.rcCalendarDay;
         if (date && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
             const shift = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
@@ -453,6 +546,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         go(tabs[next].dataset.rcView);
     });
     scope.listen(outlet, 'click', event => {
+        if (event.target.dataset?.rcWeightPoint) return chooseWeightPoint(event.target);
         if (event.target.dataset?.rcPoint) return pickPoint(event.target.dataset.rcPoint);
         const button = event.target.closest?.('button');
         if (!button || !outlet.contains(button)) return;
@@ -481,6 +575,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         else if (key.rcDetail) void openRecord(button, key.rcDetail, 'detail');
         else if (key.rcDelete) void openRecord(button, key.rcDelete, key.rcDeleteKind);
         else if (key.rcReport) openReport(button, key.rcReportKind, key.rcReport).catch(actionFailure);
+        else if (Object.keys(key).some(name => name.startsWith('rcWeight'))) weightControl(key);
     });
     scope.add(() => {
         reportRoom?.close();

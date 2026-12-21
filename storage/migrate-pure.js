@@ -87,7 +87,7 @@ export function recoverLargeCollections(meta, sources = {}) {
     });
 }
 
-export function stripInternalStorageFields(value) {
+function stripInternalStorageFields(value) {
     if (!value || Object.prototype.toString.call(value) !== '[object Object]') return value;
     const next = JSON.parse(JSON.stringify(value));
     delete next.largeCollections;

@@ -1,60 +1,10 @@
 /* --- V6 Workout (timer-panel V6 / mode-tabs V6 / md-fab V6 / md-field V6 / md-chip V6) --- */
-
-.timer-panel {
-    background: linear-gradient(160deg, color-mix(in srgb, var(--md-sys-primary) 90%, #000) 0%, var(--md-sys-primary) 40%, var(--md-sys-primary-container) 100%);
-    border-radius: 28px;
-    padding: 24px 20px;
-    margin-bottom: 12px;
-    color: var(--timer-foreground);
-    position: relative;
-    overflow: hidden;
-    isolation: isolate;
-    contain: paint;
-    box-shadow: 0 12px 32px color-mix(in srgb, var(--md-sys-primary) 35%, transparent);
-    transition: background 0.6s var(--md-sys-motion-emphasized);
-}
-.timer-panel:hover {
-    box-shadow: 0 12px 32px color-mix(in srgb, var(--md-sys-primary) 35%, transparent),
-                inset 0 0 0 9999px rgba(255, 255, 255, 0.05);
-}
-.timer-panel:active {
-    box-shadow: 0 12px 32px color-mix(in srgb, var(--md-sys-primary) 35%, transparent),
-                inset 0 0 0 9999px rgba(255, 255, 255, 0.1);
-}
-.timer-panel:focus { outline: none; }
-.timer-panel .timer-tts-btn,
-.timer-panel .skip-btn,
-.timer-panel .timer-wakelock-btn {
-    max-width: calc(100% - 20px);
-}
-.timer-panel .timer-tts-btn {
-    left: 10px;
-}
-.timer-panel .skip-btn,
-.timer-panel .timer-wakelock-btn {
-    right: 10px;
-}
-.timer-panel::before, .timer-panel::after { content: ''; position: absolute; border-radius: 50%; pointer-events: none; backface-visibility: hidden; }
-.timer-panel::before { width: 120px; height: 120px; background: color-mix(in srgb, var(--timer-foreground) 8%, transparent); top: -30px; right: -20px; transform: translate(4px, -6px) scale(1.04); }
-.timer-panel::after { width: 80px; height: 80px; background: color-mix(in srgb, var(--timer-foreground) 6%, transparent); bottom: -20px; left: 20px; transform: translate(3px, -5px) scale(1.03); }
-.status-text,
-.timer-panel #statusText { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 3px; color: var(--timer-foreground-muted); }
-.main-time,
-.timer-panel #mainTime { font-size: clamp(68px, 20vw, 88px); font-weight: 300; letter-spacing: -3px; line-height: 1; margin: 4px 0; color: var(--timer-time-color); text-shadow: 0 2px 12px rgba(0,0,0,0.15); }
-.sub-text,
-.timer-panel #subText { font-size: 13px; margin-bottom: 12px; color: var(--timer-foreground-muted); }
-.timer-stats { display: flex; gap: 8px; background: color-mix(in srgb, var(--timer-foreground) 12%, transparent); border: 1px solid color-mix(in srgb, var(--timer-foreground) 18%, transparent); border-radius: 16px; padding: 10px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .stat-item { flex: 1; text-align: center; }
-.timer-panel .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--timer-foreground-subtle); display: block; }
-.timer-panel .stat-item b { font-size: 16px; font-weight: 600; color: var(--timer-foreground); }
 
 .mode-tabs { display: flex; background: var(--glass-bg); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--glass-border); border-radius: 999px; padding: 4px; margin-bottom: 12px; }
 .mode-tab { flex: 1 1 0; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 8px 6px; border-radius: 999px; border: none; background: transparent; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--md-sys-on-surface-variant); transition: all 0.2s; -webkit-tap-highlight-color: transparent; }
 .mode-tab.active { background: var(--md-sys-primary); color: var(--md-sys-on-primary); box-shadow: var(--md-sys-elevation-1); }
 .mode-tab .material-symbols-rounded { font-size: 18px; }
-
-.strength-presets { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; }
-.strength-presets::-webkit-scrollbar { display: none; }
 #workout .md-chip { flex: none; min-height: 44px; padding: 6px 12px; border-radius: 999px; background: var(--glass-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--glass-border); font-size: 11px; font-weight: 600; color: var(--md-sys-on-primary-container); cursor: pointer; white-space: nowrap; transition: transform 0.15s var(--md-sys-motion-spring); }
 #workout .md-chip:active { transform: scale(0.95); }
 
@@ -65,66 +15,14 @@
 .md-field input,
 .md-field select,
 .md-field textarea { width: 100%; min-width: 0; border: none; background: transparent; font-size: 16px; font-weight: 500; color: var(--md-sys-on-surface); outline: none; }
-
-.workout-controls { display: inline-flex; justify-content: center; align-items: center; gap: 14px; margin: 12px auto; padding: 10px 16px; border-radius: 999px; background: var(--glass-bg); backdrop-filter: blur(18px) saturate(1.45); -webkit-backdrop-filter: blur(18px) saturate(1.45); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow-inset); }
 .md-fab { width: 56px; height: 56px; border-radius: 50%; border: none; background: var(--glass-bg); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid var(--glass-border); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: var(--md-sys-elevation-2); transition: transform 0.2s var(--md-sys-motion-spring); -webkit-tap-highlight-color: transparent; }
 .md-fab:active { transform: scale(0.94); }
-.fab-play-shell {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-    width: auto;
-    --fab-play-shell-min-width: 132px;
-    min-width: var(--fab-play-shell-min-width);
-    height: 56px;
-}
-.fab-play-aura {
-    position: absolute;
-    inset: 0;
-    border-radius: 28px;
-    pointer-events: none;
-    z-index: 0;
-    box-shadow: 0 8px 28px color-mix(in srgb, var(--md-sys-primary) 55%, transparent);
-    opacity: .46;
-    transform: scale(1.01);
-}
-.fab-play-shell > .fab-play {
-    position: relative;
-    z-index: 1;
-}
-.fab-play { width: auto; min-width: 132px; height: 56px; border-radius: 28px; background: var(--md-sys-primary); color: var(--md-sys-on-primary); gap: 6px; padding-inline: 18px; font-size: 13px; font-weight: 600; box-shadow: 0 6px 18px color-mix(in srgb, var(--md-sys-primary) 35%, transparent); }
-.fab-play .material-symbols-rounded { flex: none; }
-.fab-play .fab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body.is-training .fab-play-shell {
-    width: 56px;
-    min-width: 56px;
-    height: 56px;
-}
-body.is-training .fab-play-aura {
-    border-radius: 28px;
-}
-body.is-paused .fab-play-shell {
-    width: 72px;
-    min-width: 72px;
-}
-body.is-paused .fab-play-aura {
-    border-radius: 18px 30px 18px 30px;
-}
-.workout-plan-toolbar,
-.strength-presets {
+.workout-plan-toolbar {
     max-width: 100%;
     contain: inline-size;
 }
 
 @media (max-width: 380px) {
-    .main-time,
-    .timer-panel #mainTime { font-size: 64px; }
-    .timer-panel { padding: 20px 16px; }
     .mode-tab { font-size: 11px; gap: 2px; }
     .mode-tab .material-symbols-rounded { font-size: 16px; }
-    .workout-controls { gap: 10px; padding-inline: 12px; }
-    .fab-play { min-width: 116px; padding-inline: 12px; }
-    .workout-controls .fab-play-shell { --fab-play-shell-min-width: 116px; }
 }

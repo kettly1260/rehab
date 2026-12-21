@@ -14,3 +14,6 @@
 .tp-provider-room .tpr-search-provider { display: flex; align-items: center; padding-right: 12px; gap: 8px; }
 .tp-provider-room .tpr-search-provider + .tpr-search-provider { border-top: 1px solid var(--pf-border); }
 .tp-provider-room .tpr-search-provider > .pfListRow { flex: 1; min-width: 0; }
+.tp-provider-room .tpr-provider-managed-row + .tpr-provider-managed-row { border-top: 1px solid var(--pf-border); }
+.tp-provider-room .tpr-provider-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+.tp-provider-room .tpr-provider-actions button { min-height: 44px; }

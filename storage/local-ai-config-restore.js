@@ -1,20 +1,23 @@
+import { currentRestoreAiCipher, sameRestoreAiCipher } from './local-backup-ai.js';
+
 // Used only after explicit confirmation in Profile. Existing AI stores
 // remain the durable owners of profiles, keys, routes and derived caches.
-/** @param {any} ai @param {string} password @param {any} host */
-export async function restoreEncryptedAi(ai, password, host = window) {
+/** @param {any} ai @param {string} password @param {any} host @param {any} expected */
+export async function restoreEncryptedAi(ai, password, host = window, expected = null) {
     const data = host.data;
     if (!password) return { ok: false, reason: 'missing-password' };
     if (!host.crypto?.subtle) return { ok: false, reason: 'insecure' };
-    const record = data.db?.aiCipher;
-    const encrypted = record?.deleted ? null : (record?.payload || data.db?.encryptedAi);
-    if (!encrypted) return { ok: false, reason: 'missing-cipher' };
     if (data._dbWriteBlocked) return { ok: false, reason: 'stale' };
     if (ai._encryptedImportBusy) return { ok: false, reason: 'busy' };
     ai._encryptedImportBusy = true;
     try {
+        const selected = await currentRestoreAiCipher(host);
+        if (expected && !sameRestoreAiCipher(expected, selected)) return { ok: false, reason: 'cipher-changed' };
+        if (!selected) return { ok: false, reason: 'missing-cipher' };
+        if (data._dbWriteBlocked) return { ok: false, reason: 'stale' };
         let cfg;
         try {
-            cfg = JSON.parse(await ai.decryptData(encrypted, password));
+            cfg = JSON.parse(await ai.decryptData(selected.cipher, password));
             const ids = new Set();
             if (!Array.isArray(cfg?.profiles) || cfg.profiles.some(p => {
                 if (typeof p?.id !== 'string' || !p.id || ids.has(p.id)
@@ -29,6 +32,9 @@ export async function restoreEncryptedAi(ai, password, host = window) {
             return { ok: false, reason: 'bad-cipher' };
         }
         if (data._dbWriteBlocked) return { ok: false, reason: 'stale' };
+        const current = await currentRestoreAiCipher(host);
+        if (data._dbWriteBlocked) return { ok: false, reason: 'stale' };
+        if (!sameRestoreAiCipher(selected, current)) return { ok: false, reason: 'cipher-changed' };
         const profiles = cfg.profiles.map((p, index) => ({
             id: p.id, name: p.name, provider: p.provider, baseUrl: p.baseUrl, model: p.model,
             extraVisionKeywords: p.extraVisionKeywords || '', enabled: p.enabled !== false,

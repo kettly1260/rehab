@@ -31,15 +31,6 @@ function dietHero(snapshot, today, quick) {
             quick('manual-diet', historical ? '手动录入今日' : '手动录入 (kcal/kJ)', 'edit'));
 }
 
-function weightHero(snapshot, quick) {
-    const { latestWeight: last, previousWeight: prior } = snapshot;
-    const delta = last && prior ? last.weight - prior.weight : null;
-    const detail = last ? last.date + (delta === null ? '' : ' · 较上次 ' + (delta > 0 ? '+' : '') + pretty(delta, 2) + ' kg') :
-        '当天及之前没有测量。';
-    return heading('体重与长期趋势', last ? pretty(last.weight, 2) : '暂无体重', last ? 'kg' : '', detail) +
-        actions(quick('add-weight', '记录体重', 'monitor_weight', true), quick('report', '体重周期报告', 'assignment'));
-}
-
 const trainingLenses = [['history', '训练历史'], ['rehab', '康复追踪'], ['insights', '训练洞察']];
 function trainingHero(snapshot, today, quick, state) {
     const { date, summary, current, recent, daySessions } = snapshot;
@@ -69,7 +60,6 @@ function trainingHero(snapshot, today, quick, state) {
 
 export function secondaryHero(view, snapshot, today, quick, state, subviews) {
     if (view === 'diet') return dietHero(snapshot, today, quick);
-    if (view === 'weight') return weightHero(snapshot, quick);
     if (view === 'training') return trainingHero(snapshot, today, quick, state);
     const month = state.month || snapshot.date.slice(0, 7);
     const days = subviews?.calendarModel(month)?.days;

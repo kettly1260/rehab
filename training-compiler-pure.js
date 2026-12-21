@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Compile both previews and runtime phases.
 
-import * as doseMod from './training-dose-pure.js';
+import * as doseMod from './training-dose-pure.js?v=536';
 const { deepClone } = doseMod;
 
 function getDoseApi() {

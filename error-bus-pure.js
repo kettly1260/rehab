@@ -1,5 +1,5 @@
 /** @param {unknown} err */
-export function normalizeError(err) {
+function normalizeError(err) {
     if (err instanceof Error) return err;
     if (typeof err === 'string') return new Error(err);
     if (err && typeof err === 'object' && 'message' in err) return new Error(String(err.message));

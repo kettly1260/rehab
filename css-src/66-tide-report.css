@@ -40,3 +40,9 @@
 @media (min-width: 861px) {
     .tr-report-archive { position: sticky; top: 14px; border-block-start: 0; border-inline-start: 1px solid var(--tide-line); padding: 0 0 0 12px; }
 }
+
+/* Keep period buttons within the report on ultra-narrow or zoomed layouts. */
+@media (max-width: 289px) {
+    .tr-report-period-top { flex-wrap: wrap; }
+    .tr-report-period { flex: 0 0 auto; }
+}

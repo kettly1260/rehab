@@ -379,3 +379,181 @@ dialog.tide-plan-studio-host {
         overflow: auto;
     }
 }
+
+/* The native, shared plan-creation picker uses Tide surfaces and controls. */
+dialog.tide-plan-create {
+    position: fixed;
+    box-sizing: border-box;
+    width: min(calc(100% - 24px), 500px);
+    max-height: calc(100dvh - 24px);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--tide-line, var(--v7-border));
+    border-radius: clamp(18px, 5vw, 28px);
+    color: var(--tide-ink, var(--v7-text));
+    background: var(--tide-surface, var(--v7-surface));
+    box-shadow: 0 22px 70px #0004;
+    overflow: hidden;
+}
+
+dialog.tide-plan-create[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.tide-plan-create::backdrop {
+    background: #0716298c;
+    backdrop-filter: blur(5px);
+}
+
+.tide-plan-create :where(h2, p) { margin: 0; }
+
+.tide-plan-create-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 13px 15px 10px;
+}
+
+.tide-plan-create-heading { min-width: 0; }
+.tide-plan-create-heading h2 {
+    font-size: 1.12rem;
+    line-height: 1.25;
+}
+.tide-plan-create-kicker {
+    color: var(--tide-accent, var(--v7-primary-strong));
+    font-size: .75rem;
+    font-weight: 700;
+}
+
+.tide-plan-create-body {
+    display: grid;
+    gap: 9px;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 3px 15px 13px;
+    color: var(--tide-dim, var(--v7-text-muted));
+    font-size: .79rem;
+}
+
+.tide-plan-create-types {
+    display: grid;
+    gap: 6px;
+}
+
+.tide-plan-create :where(button) {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 44px;
+    border: 1px solid var(--tide-line, var(--v7-border));
+    border-radius: 12px;
+    background: var(--tide-inlay, var(--v7-surface-raised));
+    color: var(--tide-ink, var(--v7-text));
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.tide-plan-create :where(button):focus-visible {
+    outline: 2px solid var(--tide-focus, var(--v7-primary));
+    outline-offset: 1px;
+}
+
+.tide-plan-create-close {
+    display: grid;
+    flex: 0 0 44px;
+    place-items: center;
+    border-radius: 50%;
+}
+
+.tide-plan-create-option {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) 20px;
+    gap: 8px;
+    align-items: center;
+    padding: 5px 8px;
+    text-align: start;
+}
+
+.tide-plan-create [aria-pressed="true"] {
+    background: var(--tide-nav-active, var(--v7-primary-soft));
+    border-color: var(--tide-accent, var(--v7-primary-strong));
+}
+
+.tide-plan-create-glyph {
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--tide-surface, var(--v7-surface));
+    color: var(--tide-accent, var(--v7-primary-strong));
+    font-size: 18px;
+}
+
+.tide-plan-create-copy {
+    display: grid;
+    gap: 1px;
+    overflow-wrap: anywhere;
+    line-height: 1.22;
+}
+.tide-plan-create-copy strong { font-size: .85rem; }
+.tide-plan-create-copy small {
+    color: var(--tide-dim, var(--v7-text-muted));
+    font-size: .7rem;
+}
+.tide-plan-create-check {
+    visibility: hidden;
+    color: var(--tide-accent, var(--v7-primary-strong));
+    font-size: 19px;
+}
+.tide-plan-create-option[aria-pressed="true"] .tide-plan-create-check { visibility: visible; }
+
+.tide-plan-create-range {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 9px;
+}
+
+.tide-plan-create-range > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+.tide-plan-create-range button { padding-inline: 10px; }
+.tide-plan-create-note {
+    font-size: .74rem;
+    line-height: 1.4;
+}
+
+.tide-plan-create-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+    padding: 10px 15px max(11px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--tide-line, var(--v7-border));
+    font-size: .8rem;
+}
+
+.tide-plan-create-actions > button {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding-inline: 5px;
+}
+
+.tide-plan-create-actions .material-symbols-rounded { font-size: 17px; }
+
+.tide-plan-create-actions [data-plan-create-ai] {
+    border-color: var(--tide-accent, var(--v7-primary-strong));
+    background: var(--tide-cta, var(--v7-primary));
+    color: var(--tide-cta-ink, var(--v7-on-primary));
+}

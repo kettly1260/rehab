@@ -83,9 +83,15 @@ export function createTideEvidence(root, data) {
         const tokens = value => Number.isInteger(value) && value >= 0 ? String(value) : '未记录';
         // Older writers used 0 for a missing price; it is not proof of a free call.
         const cost = Number.isFinite(m.costUsd) && m.costUsd > 0 ? '$' + m.costUsd : '未记录';
+        const depth = m.reasoningExecution;
+        const depthLabel = value => value === 'provider-custom' ? '供应商自定义档位' : recorded(value);
+        const reasoning = depth?.confirmedDepth ? `上游明确确认 ${depthLabel(depth.confirmedDepth)}`
+            : depth?.parameterSent ? `已发送 ${depthLabel(depth.sentDepth)}；服务端执行未确认`
+            : depth?.requestedDefault ? '供应商默认；未额外发送参数'
+            : m.reasoningDepth ? `历史设置 ${recorded(m.reasoningDepth)}；未记录实际发送状态` : '未记录';
         const head = card(recorded(m.model) + ' · 回答详情与依据快照',
             hint('生成时间：' + recorded(m.at).replace('T', ' ')),
-            hint(`供应商：${recorded(m.provider)} · 任务：${recorded(m.taskId)} · 推理：${recorded(m.reasoningDepth)}`),
+            hint(`供应商：${recorded(m.provider)} · 任务：${recorded(m.taskId)} · 思考：${reasoning}`),
             hint(`Token 输入：${tokens(m.tokenUsage?.in)} · 输出：${tokens(m.tokenUsage?.out)} · 估算费用：${cost}`));
         const ev = m.contextEvidence;
         const internal = ev?.counts
@@ -130,10 +136,10 @@ export function createTideEvidence(root, data) {
             hint('此处只预估本次请求实际选用的数据范围。')));
         const active = data?.getActiveAdviceTemplate?.();
         const templates = data?.getAdviceTemplates?.() || [];
-        body.push(card('提示词模板与长期偏好', ...(templates.length
+        body.push(card('选择提示词模板', ...(templates.length
             ? [options(templates.map(item => [item.id, item.name]), key => key === active?.id,
                 key => set('selectAdviceTemplate', key), 'coCtxTemplates')]
-            : [hint('未指定提示词模板。')]), ...(manage ? [append(make('div', 'coCtxLink'), button('查看模板详情与长期偏好 →', manage))] : [])));
+            : [hint('未指定提示词模板。')]), ...(manage ? [append(make('div', 'coCtxLink'), button('在「我的」编辑模板与长期偏好 →', manage))] : [])));
         return body;
     }
     return { preview, answer, select, currentAnswer };

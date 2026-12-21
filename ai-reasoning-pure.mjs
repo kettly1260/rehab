@@ -6,7 +6,7 @@ export const STANDARD_REASONING_TOKENS = Object.freeze([
 export const REASONING_OVERRIDES_STORAGE_KEY = 'rehab.ai.reasoningOverrides.v1';
 
 export const STANDARD_DEPTH_META = Object.freeze(Object.fromEntries([
-    ['auto', '自动', '自动', '自动', 'auto_awesome', 'auto'],
+    ['auto', '供应商默认', '默认', '默认', 'auto_awesome', 'auto'],
     ['off', '直接回答', '关闭', '直答', 'block', 'off'],
     ['none', '无推理 (none)', '无', '无推理', 'block', 'off'],
     ['on', '开启思考', '开启', '思考', 'psychology', 'medium'],
@@ -35,7 +35,7 @@ const PROTOCOL_ALIASES = Object.freeze({
 });
 
 const PARAM_STYLES = new Set([
-    'auto', 'effort', 'openrouter-reasoning', 'enable-thinking',
+    'auto', 'effort', 'openai-responses', 'openrouter-reasoning', 'enable-thinking',
     'thinking-type', 'claude-budget', 'gemini-level', 'gemini-budget', 'none', 'acp'
 ]);
 
@@ -54,10 +54,9 @@ const OPENROUTER_STANDARD_PARAMS = new Set([
     'temperature', 'max_tokens', 'top_p', 'tools', 'seed', 'stop', 'response_format'
 ]);
 
-function clampBudget(num) {
-    const n = Math.floor(Number(num) || 0);
-    if (!Number.isFinite(n) || n < 128) return 128;
-    return Math.min(131072, n);
+function validBudget(num) {
+    const n = Number(num);
+    return Number.isInteger(n) && n >= 128 && n <= 131072 ? n : null;
 }
 
 /** Preserve budget and custom tokens. */
@@ -66,7 +65,10 @@ export function normalizeReasoningToken(value, fallback = 'auto') {
     if (!s) return fallback;
     if (Object.prototype.hasOwnProperty.call(STANDARD_DEPTH_META, s)) return s;
     const budgetMatch = /^budget:(\d{3,6})$/.exec(s);
-    if (budgetMatch) return `budget:${clampBudget(budgetMatch[1])}`;
+    if (budgetMatch) {
+        const value = validBudget(budgetMatch[1]);
+        return value == null ? fallback : `budget:${value}`;
+    }
     const customMatch = /^custom:([a-z0-9._-]{1,36})$/.exec(s);
     if (customMatch) return `custom:${customMatch[1]}`;
     return fallback;
@@ -77,7 +79,7 @@ export function toRouteDepthToken(rawValue, fallback = '') {
     if (!s || s === 'unsupported') return fallback;
     const direct = normalizeReasoningToken(s, '');
     if (direct) return direct;
-    if (/^\d{3,6}$/.test(s) && Number(s) >= 128) return `budget:${clampBudget(s)}`;
+    if (/^\d+$/.test(s)) return validBudget(s) == null ? fallback : `budget:${Number(s)}`;
     if (/^[a-z0-9._-]{1,36}$/.test(s)) return `custom:${s}`;
     return fallback;
 }
@@ -149,13 +151,15 @@ function normalizeUpstreamLevelsList(rawList) {
 }
 
 /** Keep upstream metadata sparse. */
-export function extractUpstreamReasoningMeta(rawModel = {}, provider = '') {
+export function extractUpstreamReasoningMeta(rawModel = {}, provider = '', baseUrl = '') {
     if (!rawModel || typeof rawModel !== 'object') return {};
     const capArr = Array.isArray(rawModel.capabilities) ? rawModel.capabilities.map(v => String(v || '').trim().toLowerCase()) : null;
     const capObj = rawModel.capabilities && typeof rawModel.capabilities === 'object' && !Array.isArray(rawModel.capabilities)
         ? rawModel.capabilities
         : {};
     const meta = {};
+    const officialOpenRouter = nativeHost(baseUrl, /^\/api\/v1\/?$/) === 'openrouter.ai';
+    const officialDeepSeek = nativeHost(baseUrl, /^\/(?:v1\/?)?$/) === 'api.deepseek.com';
 
     const rawLevels = rawModel.thinking_levels
         || rawModel.thinkingLevels
@@ -164,6 +168,7 @@ export function extractUpstreamReasoningMeta(rawModel = {}, provider = '') {
         || rawModel.supported_reasoning_efforts
         || rawModel.thoughtLevels
         || rawModel.thinking?.levels
+        || (officialDeepSeek ? rawModel.effort?.supported_levels : null)
         || capObj.reasoningLevels
         || capObj.thinking_levels
         || capObj.reasoning_efforts
@@ -173,6 +178,18 @@ export function extractUpstreamReasoningMeta(rawModel = {}, provider = '') {
         meta.reasoning = true;
         meta.reasoningLevels = levels;
         meta.reasoningSource = 'upstream';
+        if ([rawModel.reasoning_efforts, rawModel.reasoningEfforts, rawModel.supported_reasoning_efforts, capObj.reasoning_efforts,
+            officialDeepSeek ? rawModel.effort?.supported_levels : null].some(v => v === rawLevels)) {
+            const protocol = normalizeProtocol(provider);
+            if (protocol === 'openai-responses') meta.reasoningParam = 'openai-responses';
+            if (protocol === 'openai-chat') meta.reasoningParam = 'effort';
+        }
+        if (officialDeepSeek && rawLevels === rawModel.effort?.supported_levels
+            && ['deepseek-flash', 'deepseek-v4-pro'].includes(rawModel.id)
+            && ['openai-responses', 'openai-chat'].includes(normalizeProtocol(provider))
+            && !levels.some(item => item.value === 'none')) {
+            meta.reasoningLevels = [{ value: 'none', rawValue: 'none' }, ...levels];
+        }
     }
 
     if (Array.isArray(capObj.reasoningModes) && capObj.reasoningModes.length) {
@@ -188,14 +205,21 @@ export function extractUpstreamReasoningMeta(rawModel = {}, provider = '') {
     const rawParams = rawModel.supported_parameters || rawModel.supportedParameters || capObj.supported_parameters;
     if (Array.isArray(rawParams) && rawParams.length) {
         const paramSet = new Set(rawParams.map(v => String(v || '').trim().toLowerCase()).filter(Boolean));
-        const hasReasoning = paramSet.has('reasoning') || paramSet.has('reasoning_effort') || paramSet.has('thinking') || paramSet.has('include_reasoning');
+        const hasReasoning = [...paramSet].some(value => ['reasoning', 'reasoning_effort', 'thinking', 'enable_thinking', 'thinking.type', 'thinkinglevel', 'thinkingbudget'].includes(value));
         if (hasReasoning) {
             meta.reasoning = true;
             meta.reasoningSource = meta.reasoningSource || 'upstream';
-            if (paramSet.has('reasoning') && !paramSet.has('reasoning_effort') && !capObj.reasoningParam) {
-                meta.reasoningParam = 'openrouter-reasoning';
+            const protocol = normalizeProtocol(provider);
+            if (!capObj.reasoningParam) {
+                if (protocol === 'openai-responses' && paramSet.has('reasoning')) meta.reasoningParam = 'openai-responses';
+                if (protocol === 'openai-chat' && paramSet.has('reasoning_effort')) meta.reasoningParam = 'effort';
+                if (protocol === 'openai-chat' && paramSet.has('enable_thinking')) meta.reasoningParam = 'enable-thinking';
+                if (protocol === 'openai-chat' && paramSet.has('thinking.type')) meta.reasoningParam = 'thinking-type';
+                if (officialOpenRouter && protocol === 'openai-chat' && paramSet.has('reasoning') && !paramSet.has('reasoning_effort') && !meta.reasoningParam) meta.reasoningParam = 'openrouter-reasoning';
+                if (protocol === 'gemini' && paramSet.has('thinkinglevel')) meta.reasoningParam = 'gemini-level';
+                if (protocol === 'gemini' && paramSet.has('thinkingbudget')) meta.reasoningParam = 'gemini-budget';
             }
-        } else if (paramSet.size >= 3 && [...OPENROUTER_STANDARD_PARAMS].some(p => paramSet.has(p)) && meta.reasoning !== true) {
+        } else if (officialOpenRouter && paramSet.size >= 3 && [...OPENROUTER_STANDARD_PARAMS].some(p => paramSet.has(p)) && meta.reasoning !== true) {
             meta.reasoning = false;
             meta.reasoningSource = 'upstream';
         }
@@ -214,9 +238,12 @@ export function extractUpstreamReasoningMeta(rawModel = {}, provider = '') {
         meta.reasoningSource = 'upstream';
     }
 
-    if (typeof capObj.reasoningParam === 'string' && capObj.reasoningParam.trim()) {
-        meta.reasoningParam = capObj.reasoningParam.trim();
+    if ([capObj.reasoning, rawModel.reasoning, rawModel.thinking, rawModel.thinking?.supported].includes(false)) {
+        meta.reasoning = false;
+        meta.reasoningSource = 'upstream';
     }
+    const declaredStyle = capObj.reasoningParam || rawModel.reasoning_param || rawModel.reasoningParam;
+    if (typeof declaredStyle === 'string' && declaredStyle.trim()) meta.reasoningParam = declaredStyle.trim();
     if (typeof capObj.reasoningSource === 'string' && capObj.reasoningSource.trim() && !meta.reasoningSource) {
         meta.reasoningSource = capObj.reasoningSource.trim();
     }
@@ -260,8 +287,46 @@ export function normalizeReasoningOverride(raw) {
     const styleRaw = String(raw.paramStyle || 'auto').trim().toLowerCase();
     const paramStyle = PARAM_STYLES.has(styleRaw) ? styleRaw : 'auto';
     const levels = parseCustomLevelsInput(raw.levels);
+    const source = raw.wireMap && typeof raw.wireMap === 'object' ? raw.wireMap : {};
+    const wireMap = Object.fromEntries(levels.filter(key => Object.hasOwn(source, key)
+        && /^(?:[A-Za-z][A-Za-z0-9._-]{0,35}|[0-9]{1,6})$/.test(String(source[key]))).map(key => [key, String(source[key])]));
     if (paramStyle === 'auto' && !levels.length) return null;
-    return { paramStyle, levels };
+    return { paramStyle, levels, ...(Object.keys(wireMap).length ? { wireMap } : {}) };
+}
+
+export function parseConnectionReasoningInput(value, style = 'auto') {
+    const tokens = String(value || '').trim().split(/[\s,;，；]+/).filter(Boolean);
+    if (tokens.length > 20) return { error: '最多录入 20 个档位。' };
+    if (tokens.length && style === 'none') return { error: '禁用思考设置时，请留空档位。' };
+    const levels = [];
+    const pairs = [];
+    for (const item of tokens) {
+        const [name, wire, extra] = item.split('=');
+        const key = toRouteDepthToken(name, '');
+        if (!key || key === 'auto' || key === 'off' || levels.includes(key) || extra !== undefined
+            || (wire !== undefined && !/^(?:[A-Za-z][A-Za-z0-9._-]{0,35}|[0-9]{1,6})$/.test(wire))) {
+            return { error: '档位无效或重复；请输入档位或「档位=请求值」。' };
+        }
+        if (wire !== undefined && style === 'auto') return { error: '自定义请求值需要明确选择连接协议参数。' };
+        levels.push(key);
+        if (wire !== undefined) pairs.push([key, wire]);
+    }
+    return { override: normalizeReasoningOverride({ paramStyle: style, levels, wireMap: Object.fromEntries(pairs) }) };
+}
+
+function mappedWireValue(token, override, style) {
+    const mapped = override?.wireMap?.[token];
+    if (mapped == null) return null;
+    if (['claude-budget', 'gemini-budget'].includes(style)) {
+        if (style === 'gemini-budget' && mapped === '0') return '0';
+        const budget = validBudget(mapped);
+        return budget != null && (style !== 'claude-budget' || budget >= 1024) ? String(budget) : null;
+    }
+    if (style === 'gemini-level') return /^(?:minimal|low|medium|high|xhigh)$/i.test(mapped) ? mapped.toUpperCase() : null;
+    if (['effort', 'openai-responses', 'openrouter-reasoning'].includes(style)) {
+        return /^[A-Za-z][A-Za-z0-9._-]{0,35}$/.test(mapped) ? mapped : null;
+    }
+    return null;
 }
 
 export function overrideStorageKey(profileId = '', modelId = '') {
@@ -284,14 +349,19 @@ export function readModelReasoningOverride(storage, profileId = '', modelId = ''
         const rawMap = JSON.parse(store.getItem(REASONING_OVERRIDES_STORAGE_KEY) || '{}');
         if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return null;
         const exactKey = overrideStorageKey(profileId, mid);
-        const wildcardKey = overrideStorageKey('*', mid);
-        return normalizeReasoningOverride(rawMap[exactKey] || rawMap[wildcardKey]);
+        return normalizeReasoningOverride(rawMap[exactKey]);
     } catch {
         return null;
     }
 }
 
-/** Clears without relying on removeItem. */
+/**
+ * Clears without relying on removeItem.
+ * @param {Storage|{getItem:(key:string)=>string|null,setItem:(key:string,value:string)=>void}|null} storage
+ * @param {string} profileId
+ * @param {string} modelId
+ * @param {{paramStyle?:string,levels?:string|string[]}|null} overrideInput
+ */
 export function writeModelReasoningOverride(storage, profileId = '', modelId = '', overrideInput = null) {
     const store = defaultStorage(storage);
     const key = overrideStorageKey(profileId, modelId);
@@ -310,25 +380,33 @@ export function writeModelReasoningOverride(storage, profileId = '', modelId = '
     return normalized;
 }
 
+export function clearProfileReasoningOverrides(storage, profileId = '') {
+    const store = defaultStorage(storage);
+    const id = String(profileId || '').trim();
+    if (!store?.setItem || !id) return 0;
+    try {
+        const values = JSON.parse(store.getItem(REASONING_OVERRIDES_STORAGE_KEY) || '{}');
+        if (!values || typeof values !== 'object' || Array.isArray(values)) return 0;
+        const keys = Object.keys(values).filter(key => key.startsWith(id + '::'));
+        if (!keys.length) return 0;
+        for (const key of keys) delete values[key];
+        store.setItem(REASONING_OVERRIDES_STORAGE_KEY, JSON.stringify(values));
+        return keys.length;
+    } catch { return 0; }
+}
+
 function normalizeProtocol(value) {
     return PROTOCOL_ALIASES[String(value || '').trim().toLowerCase()] || '';
 }
 
-function defaultLevelsForParamStyle(paramStyle) {
-    if (paramStyle === 'enable-thinking' || paramStyle === 'thinking-type') return ['on'];
-    if (paramStyle === 'gemini-level') return ['minimal', 'low', 'medium', 'high'];
-    if (paramStyle === 'claude-budget' || paramStyle === 'gemini-budget') return ['low', 'medium', 'high', 'max'];
-    if (paramStyle === 'openrouter-reasoning') return ['minimal', 'low', 'medium', 'high', 'xhigh'];
-    if (paramStyle === 'none') return [];
-    return ['low', 'medium', 'high'];
-}
-
 function inferStyleHint(token, paramStyle) {
-    if (token === 'auto') return '跟随模型与任务默认策略';
+    if (token === 'auto') return '不发送思考设置，使用当前连接的供应商默认值。';
     if (token === 'off') {
         if (paramStyle === 'enable-thinking') return 'enable_thinking: false';
         if (paramStyle === 'thinking-type') return 'thinking.type: disabled';
-        return '不传推理参数，保持温度可用';
+        if (paramStyle === 'openrouter-reasoning') return 'reasoning.enabled: false';
+        if (paramStyle === 'acp') return 'ACP 远端明确声明关闭档位';
+        return '思考关闭（当前连接明确支持）';
     }
     if (token === 'none') return paramStyle === 'gemini-budget' ? 'thinkingBudget: 0' : 'effort: none';
     if (token.startsWith('budget:')) return `budget: ${token.slice(7)} tokens`;
@@ -336,7 +414,7 @@ function inferStyleHint(token, paramStyle) {
     if (paramStyle === 'thinking-type') return 'thinking.type: enabled';
     if (paramStyle === 'claude-budget') return `budget_tokens: ${DEFAULT_THINKING_BUDGETS[token] || 4096}`;
     if (paramStyle === 'gemini-budget') return `thinkingBudget: ${token === 'max' || token === 'xhigh' ? 24576 : (DEFAULT_THINKING_BUDGETS[token] || 4096)}`;
-    if (paramStyle === 'gemini-level') return `thinkingLevel: ${fromRouteDepthToken(token)}`;
+    if (paramStyle === 'gemini-level') return `thinkingLevel: ${fromRouteDepthToken(token).toUpperCase()}`;
     if (paramStyle === 'openrouter-reasoning') return `reasoning.effort: ${fromRouteDepthToken(token)}`;
     if (paramStyle === 'openai-responses') return `reasoning.effort: ${fromRouteDepthToken(token)}`;
     if (paramStyle === 'acp') return `ACP thought_level: ${fromRouteDepthToken(token)}`;
@@ -369,140 +447,176 @@ function buildProfileOptions(tokens = [], paramStyle = 'effort', upstreamEntries
     return list;
 }
 
-function inferProtocolParamStyle(normProtocol, modelId, capabilities = {}) {
-    const id = String(modelId || '').toLowerCase();
-    if (capabilities?.reasoningParam === 'openrouter-reasoning' && normProtocol === 'openai-chat') return 'openrouter-reasoning';
-    if (capabilities?.reasoningParam === 'thinkingLevel' && normProtocol === 'gemini') return 'gemini-level';
-    if (normProtocol === 'claude') return 'claude-budget';
-    if (normProtocol === 'gemini') return /gemini-3/i.test(id) ? 'gemini-level' : 'gemini-budget';
-    if (normProtocol === 'openai-responses') return 'openai-responses';
-    if (normProtocol === 'acp') return 'acp';
-    if (/(^|[/_-])(qwen3(?!.*qwq)|deepseek-v3\.2|hunyuan-t1|ernie-x1)/i.test(id)) return 'enable-thinking';
-    if (/(^|[/_-])glm-(4\.[567]|5)/i.test(id)) return 'thinking-type';
-    return 'effort';
+const REASONING_PROTOCOL_STYLES = {
+    'openai-chat': ['effort', 'openrouter-reasoning', 'enable-thinking', 'thinking-type'],
+    'openai-responses': ['openai-responses'],
+    claude: ['claude-budget'],
+    gemini: ['gemini-level', 'gemini-budget'],
+    acp: ['acp']
+};
+
+function styleForProtocol(raw, protocol) {
+    const value = String(raw || '').trim().toLowerCase();
+    const style = ({
+        reasoning_effort: 'effort', 'reasoning.effort': 'openai-responses',
+        enable_thinking: 'enable-thinking', 'thinking.type': 'thinking-type',
+        thinkingbudget: 'gemini-budget', thinkinglevel: 'gemini-level', budget_tokens: 'claude-budget'
+    })[value] || value;
+    const normalized = style === 'effort' && protocol === 'openai-responses' ? 'openai-responses' : style;
+    return REASONING_PROTOCOL_STYLES[protocol]?.includes(normalized) ? normalized : '';
 }
 
-const makeProfile = (supported, source, sourceLabel, paramStyle, tokens = [], up = [], includeOff = true) => ({
+function nativeHost(baseUrl, allowedPath = /^\/v1\/?$/) {
+    try {
+        const url = new URL(baseUrl);
+        if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash) return '';
+        if (!allowedPath.test(url.pathname)) return '';
+        return url.hostname;
+    } catch { return ''; }
+}
+
+function documentedContract(protocol, rawId, baseUrl) {
+    const host = nativeHost(baseUrl);
+    const id = rawId.toLowerCase().replace(/^models\//, '');
+    // Exact official host + registered model contract. Aliases on gateways do not inherit it.
+    // developers.openai.com/api/docs/models/gpt-6.3-astra
+    // ai.google.dev/api/generate-content (ThinkingConfig)
+    if (host === 'api.openai.com' && ['openai-chat', 'openai-responses'].includes(protocol)) {
+        const style = protocol === 'openai-chat' ? 'effort' : 'openai-responses';
+        if (['gpt-6-astra', 'gpt-6.3-astra'].includes(id)) return { style, tokens: ['low', 'medium', 'high', 'xhigh', 'max'] };
+        if (['gpt-5.4', 'gpt-5.4-2026-03-05'].includes(id)) return { style, tokens: ['none', 'low', 'medium', 'high', 'xhigh'] };
+    }
+    if (nativeHost(baseUrl, /^\/(?:v1\/?)?$/) === 'api.deepseek.com'
+        && ['deepseek-flash', 'deepseek-v4-pro'].includes(id) && ['openai-chat', 'openai-responses'].includes(protocol)) {
+        // api-docs.deepseek.com/guides/thinking_mode: medium/xhigh map to high, so only expose exact tiers.
+        return { style: protocol === 'openai-chat' ? 'effort' : 'openai-responses', tokens: ['none', 'low', 'high', 'max'] };
+    }
+    if (protocol === 'openai-chat' && ['api.moonshot.ai', 'api.moonshot.cn'].includes(host)) {
+        // platform.kimi.ai/docs/guide/use-thinking-models; MoonshotAI/Kimi-K2.5 official API example.
+        if (['kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3'].includes(id)) {
+            return { style: 'effort', tokens: ['low', 'high', 'max'] };
+        }
+        if (id === 'kimi-k2.5') return { style: 'thinking-type', tokens: ['off'] };
+    }
+    if (protocol === 'openai-chat'
+        && ['api.z.ai', 'open.bigmodel.cn'].includes(nativeHost(baseUrl, /^\/api\/paas\/v4\/?$/))
+        && ['glm-4.6', 'glm-4.7', 'glm-5', 'glm-5.1', 'glm-5.2'].includes(id)) {
+        // docs.z.ai/guides/capabilities/thinking-mode; no OFF guess for GLM 5.3/5.4.
+        return { style: 'thinking-type', tokens: ['off'] };
+    }
+    if (nativeHost(baseUrl, /^\/v1beta\/?$/) === 'generativelanguage.googleapis.com' && protocol === 'gemini') {
+        const levelContract = {
+            'gemini-3-flash-preview': ['minimal', 'low', 'medium', 'high'],
+            'gemini-3-pro-preview': ['low', 'high'],
+            'gemini-3.1-pro-preview': ['low', 'medium', 'high'],
+            'gemini-3.1-flash-lite': ['minimal', 'low', 'medium', 'high']
+        };
+        if (Object.hasOwn(levelContract, id)) return { style: 'gemini-level', tokens: levelContract[id] };
+        if (id === 'gemini-2.5-pro') return { style: 'gemini-budget', tokens: ['low', 'medium', 'high'] };
+        if (id === 'gemini-2.5-flash' || id === 'gemini-2.5-flash-lite') return { style: 'gemini-budget', tokens: ['none', 'low', 'medium', 'high'] };
+    }
+    return null;
+}
+
+function canRepresent(token, style, declared = false) {
+    if (token === 'auto') return false;
+    if (style === 'acp') return true;  // Remote config values are exact.
+    if (style === 'enable-thinking' || style === 'thinking-type') return ['on', 'off'].includes(token);
+    if (style === 'gemini-level') return ['minimal', 'low', 'medium', 'high', 'xhigh'].includes(token);
+    if (style === 'claude-budget' || style === 'gemini-budget') {
+        if (style === 'gemini-budget' && token === 'none') return true;
+        if (token.startsWith('budget:')) return Number(token.slice(7)) >= (style === 'claude-budget' ? 1024 : 128);
+        return Object.hasOwn(DEFAULT_THINKING_BUDGETS, token) && !['on', 'adaptive'].includes(token);
+    }
+    if (style === 'openrouter-reasoning') {
+        if (['off', 'none', 'on'].includes(token) || token.startsWith('budget:')) return declared;
+        // OpenRouter's max is not xhigh; don't substitute one for the other.
+        if (token === 'max') return false;
+    }
+    return ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(token)
+        || (declared && token.startsWith('custom:'));
+}
+
+const makeProfile = (supported, source, sourceLabel, paramStyle, tokens = [], upstream = []) => ({
     supported,
     source,
     sourceLabel,
     paramStyle,
-    options: buildProfileOptions(tokens, paramStyle, up, includeOff)
+    options: buildProfileOptions(tokens, paramStyle, upstream, false)
 });
 
-/** Override > upstream > protocol/family. */
+// A catalog proves the model's tiers, not that a particular gateway applies them.
+// These are standard request shapes only; nonstandard mappings remain explicit.
+function catalogEffortProfile(reference, protocol, declaredStyle) {
+    const control = reference?.reasoning;
+    if (reference?.supportsReasoning !== true || control?.kind !== 'effort') return null;
+    const style = protocol === 'openai-responses' ? 'openai-responses'
+        : protocol === 'openai-chat' ? (declaredStyle === 'openrouter-reasoning' ? declaredStyle : 'effort')
+        : protocol === 'gemini' && reference.source?.host === 'google' ? 'gemini-level' : '';
+    if (!style || (declaredStyle && declaredStyle !== style)) return null;
+    const tokens = [...new Set((Array.isArray(control.levels) ? control.levels : [])
+        .map(level => normalizeReasoningToken(level, '')).filter(level => level && canRepresent(level, style)))];
+    return tokens.length ? makeProfile(true, 'catalog', '模型目录提供的思考档位；当前网关是否生效尚未验证。', style, tokens) : null;
+}
+
+/** Resolve one endpoint + procedure + model. Labels alone aren't protocol evidence. */
 export function resolveModelReasoningProfile(context = {}) {
-    const normProtocol = normalizeProtocol(context.protocol || context.provider || 'openai');
+    const protocol = normalizeProtocol(context.protocol || context.provider);
     const id = String(context.modelId || context.model || '').trim();
-    const lowerId = id.toLowerCase();
-    const capabilities = context.capabilities && typeof context.capabilities === 'object' ? context.capabilities : {};
-    const customOverride = normalizeReasoningOverride(context.customOverride);
-    const inferredStyle = inferProtocolParamStyle(normProtocol || 'openai-chat', id, capabilities);
-
-    // Per-model override
-    if (customOverride) {
-        const paramStyle = customOverride.paramStyle === 'auto' ? inferredStyle : customOverride.paramStyle;
-        if (paramStyle === 'none') return makeProfile(false, 'custom', '自定义：不支持思考', 'none');
-        const tokens = customOverride.levels.length ? customOverride.levels : defaultLevelsForParamStyle(paramStyle);
-        return makeProfile(true, 'custom', '自定义覆盖', paramStyle, tokens);
+    const caps = context.capabilities && typeof context.capabilities === 'object' ? context.capabilities : {};
+    const override = normalizeReasoningOverride(context.customOverride);
+    if (caps.reasoning === false || override?.paramStyle === 'none') {
+        return makeProfile(false, caps.reasoningSource === 'upstream' ? 'upstream' : 'capability', '当前连接明确不支持思考设置', 'none');
     }
 
-    // Discovered levels
-    const acpLevels = normProtocol === 'acp' ? normalizeUpstreamLevelsList(context.acpThoughtLevels) : [];
-    const upstreamLevels = acpLevels.length
-        ? acpLevels
-        : normalizeUpstreamLevelsList(capabilities.reasoningLevels || capabilities.reasoningModes);
-    if (upstreamLevels.length) {
-        const hasOffLike = upstreamLevels.some(item => item.value === 'off' || item.value === 'none');
-        return makeProfile(
-            true,
-            'upstream',
-            acpLevels.length ? 'ACP 远端直取' : '上游接口直取',
-            inferredStyle,
-            upstreamLevels.map(item => item.value),
-            upstreamLevels,
-            !hasOffLike
-        );
+    const official = documentedContract(protocol, id, context.baseUrl);
+    const declared = protocol === 'acp' ? 'acp' : styleForProtocol(caps.reasoningParam, protocol);
+    const metadataLevels = normalizeUpstreamLevelsList(
+        protocol === 'acp' && Array.isArray(context.acpThoughtLevels) && context.acpThoughtLevels.length
+            ? context.acpThoughtLevels
+            : caps.reasoningLevels?.length ? caps.reasoningLevels : caps.reasoningModes
+    );
+    const style = override?.paramStyle && override.paramStyle !== 'auto'
+        ? styleForProtocol(override.paramStyle, protocol)
+        : (declared || official?.style);
+
+    const referenceProfile = !override && !metadataLevels.length
+        ? catalogEffortProfile(context.reasoningReference, protocol, declared) : null;
+    if (!style) {
+        if (!caps.reasoningParam && referenceProfile) return referenceProfile;
+        return makeProfile(null, 'unknown', '没有可用的网关或模型目录档位；如有网关文档，可在供应商模型详情手动映射。', 'none');
     }
 
-    if (capabilities.reasoning === false) {
-        const fromUpstream = capabilities.reasoningSource === 'upstream';
-        return makeProfile(false, fromUpstream ? 'upstream' : 'capability', fromUpstream ? '上游声明不支持推理' : '模型声明不支持推理', 'none');
+    // An explicit per-connection advanced override is not an autodetection result.
+    if (override && override.levels.length) {
+        const tokens = override.levels.filter(token => Object.hasOwn(override.wireMap || {}, token)
+            ? mappedWireValue(token, override, style) !== null : canRepresent(token, style, true));
+        if (['enable-thinking', 'thinking-type'].includes(style) && tokens.includes('on')) tokens.unshift('off');
+        return makeProfile(tokens.length ? true : null, 'custom', '当前连接的手动覆盖（未验证）', style, tokens, tokens.filter(token => Object.hasOwn(override.wireMap || {}, token))
+            .map(token => ({ value: token, description: '实际发送：' + mappedWireValue(token, override, style) })));
     }
 
-    // Protocol/family
-    if (normProtocol === 'acp') {
-        return makeProfile(true, 'protocol', 'ACP 协议（刷新可获取精确档位）', 'acp', ['low', 'medium', 'high']);
+    if (metadataLevels.length) {
+        const allowed = metadataLevels.filter(entry => canRepresent(entry.value, style, true));
+        // Preserve a declared negative, and never invent an OFF or another tier.
+        return makeProfile(allowed.length ? true : null, 'upstream',
+            allowed.length ? '当前连接已声明的思考档位' : '已识别协议，但未确认可发送的思考档位',
+            style, allowed.map(entry => entry.value), allowed);
     }
-
-    if (normProtocol === 'gemini') {
-        if (/gemini-3/i.test(lowerId) || capabilities.reasoningParam === 'thinkingLevel') {
-            return makeProfile(true, 'family', 'Gemini Thinking Level', 'gemini-level', ['minimal', 'low', 'medium', 'high']);
-        }
-        if (/gemini-2\.5|flash-thinking/i.test(lowerId) || capabilities.reasoning === true) {
-            return makeProfile(true, 'family', 'Gemini Thinking Budget', 'gemini-budget', ['low', 'medium', 'high', 'max']);
-        }
-        return makeProfile(false, 'family', '该模型默认不支持思考', 'gemini-budget');
+    if (official?.style === style) {
+        return makeProfile(true, 'documented', '官方端点文档声明的思考档位', style, official.tokens);
     }
-
-    if (normProtocol === 'claude') {
-        if (/claude-(3-7|3\.7|4|opus-4|sonnet-4|haiku-4\.5)/i.test(lowerId) || capabilities.reasoning === true) {
-            return makeProfile(true, 'family', 'Claude Extended Thinking', 'claude-budget', ['low', 'medium', 'high', 'max']);
-        }
-        return makeProfile(false, 'family', '该模型默认不支持思考', 'claude-budget');
+    if (declared === style && ['enable-thinking', 'thinking-type'].includes(style)) {
+        return makeProfile(true, 'upstream', '当前连接已声明可开关思考', style, ['off', 'on']);
     }
-
-    const s = inferredStyle;
-    const isResp = s === 'openai-responses';
-    if (/(^|[/_-])(qwen3(?!.*qwq)|deepseek-v3\.2|hunyuan-t1|ernie-x1)/i.test(lowerId)) {
-        return makeProfile(true, 'family', isResp ? 'Responses Effort' : '开关型思考 (enable_thinking)', s, isResp ? ['low', 'medium', 'high'] : ['on']);
-    }
-    if (/(^|[/_-])glm-(4\.[567]|5)/i.test(lowerId)) {
-        return makeProfile(true, 'family', isResp ? 'Responses Effort' : '开关型思考 (thinking.type)', s, isResp ? ['low', 'medium', 'high'] : ['on']);
-    }
-    if (/(^|[/_-])(deepseek-r1|deepseek-reasoner|qwq)([/_:-]|$)/i.test(lowerId)) {
-        return makeProfile(true, 'family', '内置推理模型', s, ['low', 'medium', 'high']);
-    }
-    if (/grok-3-mini/i.test(lowerId)) {
-        return makeProfile(true, 'family', 'Grok Effort (low / high)', s, ['low', 'high']);
-    }
-    if (/(^|[/_-])(gpt-5\.[1-9]\d*|o[134]-pro)([/_:-]|$)/i.test(lowerId)) {
-        return makeProfile(true, 'family', 'OpenAI Extended Effort', s, ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
-    }
-    if (/(^|[/_-])(gpt-5|doubao-seed)([/_:-]|$)/i.test(lowerId)) {
-        return makeProfile(true, 'family', 'Effort (minimal–high)', s, ['minimal', 'low', 'medium', 'high']);
-    }
-    if (/(^|[/_-])o[134]([/_-]|$)/i.test(lowerId) || capabilities.reasoning === true) {
-        const isOpenRouter = s === 'openrouter-reasoning' || /openrouter\.ai/i.test(String(context.baseUrl || ''));
-        return makeProfile(
-            true,
-            capabilities.reasoningSource === 'upstream' ? 'upstream' : 'family',
-            capabilities.reasoningSource === 'upstream' ? '上游声明支持推理' : 'Reasoning Effort',
-            s,
-            isOpenRouter ? ['minimal', 'low', 'medium', 'high', 'xhigh'] : ['low', 'medium', 'high']
-        );
-    }
-    if (/(^|[/_-])(gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-3\.5|deepseek-chat|qwen2\.5|qwen-max|qwen-plus|qwen-turbo)([/_:-]|$)/i.test(lowerId)) {
-        return makeProfile(false, 'family', '常规对话模型（可自定义覆盖）', s);
-    }
-    return makeProfile(false, 'fallback', '通用兼容协议（按需选用或自定义）', s, ['low', 'medium', 'high']);
+    if (referenceProfile?.paramStyle === style) return referenceProfile;
+    return makeProfile(null, 'unknown', '当前连接尚未声明可用思考档位；使用供应商默认值。', style);
 }
 
 function resolveBudgetTokens(depth, style) {
-    if (depth.startsWith('budget:')) return clampBudget(depth.slice(7));
+    if (depth.startsWith('budget:')) return Number(depth.slice(7));
     if ((depth === 'max' || depth === 'xhigh') && style === 'gemini-budget') return 24576;
-    return DEFAULT_THINKING_BUDGETS[depth] || 4096;
-}
-
-function coerceEffortValue(depth) {
-    const raw = fromRouteDepthToken(depth);
-    if (raw === 'on' || raw === 'adaptive') return 'medium';
-    if (raw === 'max') return 'xhigh';
-    if (raw.startsWith('budget:')) {
-        const n = Number(raw.slice(7)) || 4096;
-        return n >= 8192 ? 'high' : (n <= 1024 ? 'low' : 'medium');
-    }
-    return raw;
+    return DEFAULT_THINKING_BUDGETS[depth];
 }
 
 function defaultRoutingError(code, message, details = {}) {
@@ -512,140 +626,84 @@ function defaultRoutingError(code, message, details = {}) {
     return error;
 }
 
-/** Keeps the legacy request-builder contract. */
+/** Build the actual wire settings. "Default" omits settings, not "disable reasoning". */
 export function buildAdaptiveReasoningOptions(options = {}, { routingError = defaultRoutingError } = {}) {
     const protocol = normalizeProtocol(options.protocol || options.provider);
     const modelId = String(options.modelId || options.model || '').trim();
-    const capabilities = options.capabilities && typeof options.capabilities === 'object' ? options.capabilities : {};
-    const customOverride = normalizeReasoningOverride(options.customOverride);
-    const requestedDepth = normalizeReasoningToken(options.reasoningDepth, 'auto');
+    const requestedDepth = normalizeReasoningToken(options.reasoningDepth, '');
     const visibleOutputTokens = Number.isFinite(Number(options.maxOutputTokens))
         ? Math.max(0, Math.floor(Number(options.maxOutputTokens)))
         : 0;
+    const profile = resolveModelReasoningProfile({ ...options, protocol, modelId });
     const base = {
-        requestedDepth,
-        effectiveDepth: 'off',
-        supported: true,
+        requestedDepth: requestedDepth || 'auto',
+        effectiveDepth: 'auto',
+        sentDepth: null,
+        supported: profile.supported,
         params: {},
-        omitTemperature: false,
+        // OpenAI reasoning models (including defaults) may reject explicit temperature.
+        omitTemperature: (profile.source !== 'catalog' && ['effort', 'openai-responses'].includes(profile.paramStyle) && profile.supported === true)
+            || (profile.source === 'documented' && ['api.moonshot.ai', 'api.moonshot.cn'].includes(nativeHost(options.baseUrl))),
         maxOutputTokens: visibleOutputTokens,
         visibleOutputTokens,
         thinkingBudget: 0
     };
-
-    const profile = resolveModelReasoningProfile({
-        provider: options.provider,
-        protocol,
-        baseUrl: options.baseUrl || '',
-        modelId,
-        capabilities,
-        customOverride
-    });
-
-    if (requestedDepth === 'off') {
-        if (protocol === 'openai-chat' && (profile.paramStyle === 'enable-thinking' || profile.paramStyle === 'thinking-type')) {
-            return {
-                ...base,
-                params: profile.paramStyle === 'thinking-type'
-                    ? { thinking: { type: 'disabled' } }
-                    : { enable_thinking: false }
-            };
-        }
-        return base;
-    }
-
-    const explicitlyUnsupported = capabilities.reasoning === false || customOverride?.paramStyle === 'none';
-    const inferredSupport = profile.supported === true && profile.source !== 'fallback';
-    if (requestedDepth === 'auto' && (explicitlyUnsupported || !protocol || (capabilities.reasoning !== true && !inferredSupport))) {
-        return { ...base, supported: !explicitlyUnsupported };
-    }
-
-    if (!protocol) {
-        throw routingError(
-            'AI_REASONING_UNSUPPORTED',
-            `Reasoning is not supported by ${protocol || 'unknown protocol'}${modelId ? ` / ${modelId}` : ''}`,
-            { protocol, modelId }
-        );
-    }
-
-    const candidateModes = profile.options.map(item => item.value).filter(v => v !== 'auto' && v !== 'off' && v !== 'none');
-    let effectiveDepth = requestedDepth;
-    if (requestedDepth === 'auto') {
-        const styleDefault = (profile.paramStyle === 'enable-thinking' || profile.paramStyle === 'thinking-type') ? 'on' : 'medium';
-        const preferred = normalizeReasoningToken(capabilities.defaultReasoningDepth, styleDefault);
-        effectiveDepth = candidateModes.includes(preferred) ? preferred : (candidateModes[0] || preferred);
-    }
-
-    const result = { ...base, effectiveDepth, omitTemperature: true };
-    const style = customOverride && customOverride.paramStyle !== 'auto'
-        ? customOverride.paramStyle
-        : profile.paramStyle;
-
-    if (protocol === 'openai-responses') {
-        result.params = { reasoning: { effort: coerceEffortValue(effectiveDepth) } };
-        return result;
-    }
-
-    if (protocol === 'openai-chat') {
-        if (style === 'enable-thinking') {
-            const enabled = effectiveDepth !== 'off' && effectiveDepth !== 'none';
-            result.params = { enable_thinking: enabled };
-            if (!enabled) result.omitTemperature = false;
-        } else if (style === 'thinking-type') {
-            const enabled = effectiveDepth !== 'off' && effectiveDepth !== 'none';
-            result.params = { thinking: { type: enabled ? 'enabled' : 'disabled' } };
-            if (!enabled) result.omitTemperature = false;
-        } else if (style === 'openrouter-reasoning') {
-            if (effectiveDepth.startsWith('budget:')) {
-                result.params = { reasoning: { max_tokens: resolveBudgetTokens(effectiveDepth, style) } };
-            } else if (effectiveDepth === 'none') {
-                result.params = { reasoning: { enabled: false } };
-            } else if (effectiveDepth === 'on' || effectiveDepth === 'adaptive') {
-                result.params = { reasoning: { enabled: true } };
-            } else {
-                const raw = fromRouteDepthToken(effectiveDepth);
-                result.params = { reasoning: { effort: raw === 'max' ? 'xhigh' : raw } };
-            }
-        } else {
-            result.params = { reasoning_effort: coerceEffortValue(effectiveDepth) };
-        }
-        return result;
-    }
-
-    if (protocol === 'claude') {
-        if (effectiveDepth === 'none') return base;
-        const thinkingBudget = resolveBudgetTokens(effectiveDepth, 'claude-budget');
-        result.params = { thinking: { type: 'enabled', budget_tokens: thinkingBudget } };
-        result.thinkingBudget = thinkingBudget;
-        result.maxOutputTokens = visibleOutputTokens + thinkingBudget;
-        return result;
-    }
-
-    if (protocol === 'gemini') {
-        if (effectiveDepth === 'none') {
-            result.params = { thinkingConfig: { thinkingBudget: 0 } };
-            result.omitTemperature = false;
-            return result;
-        }
-        if (style === 'gemini-level' && !effectiveDepth.startsWith('budget:')) {
-            const raw = fromRouteDepthToken(effectiveDepth);
-            const level = ['minimal', 'low', 'medium', 'high'].includes(raw)
-                ? raw
-                : (raw === 'xhigh' || raw === 'max' ? 'high' : 'medium');
-            result.params = { thinkingConfig: { thinkingLevel: level } };
-            return result;
-        }
-        const thinkingBudget = resolveBudgetTokens(effectiveDepth, 'gemini-budget');
-        result.params = { thinkingConfig: { thinkingBudget } };
-        result.thinkingBudget = thinkingBudget;
-        return result;
-    }
-
-    throw routingError(
+    if (requestedDepth === 'auto' || (!requestedDepth && !String(options.reasoningDepth || '').trim())) return base;
+    const unsupported = () => routingError(
         'AI_REASONING_UNSUPPORTED',
-        `Reasoning is not supported by ${protocol || 'unknown protocol'}${modelId ? ` / ${modelId}` : ''}`,
-        { protocol, modelId }
+        '当前连接未确认支持所选思考档位，请改用「供应商默认」或选择已声明的档位。',
+        { protocol, modelId, requestedDepth: requestedDepth || null }
     );
+    if (!profile.supported || !profile.options.some(option => option.value === requestedDepth)) throw unsupported();
+
+    const result = { ...base, effectiveDepth: requestedDepth, sentDepth: requestedDepth, omitTemperature: true };
+    const mapped = profile.source === 'custom'
+        ? mappedWireValue(requestedDepth, normalizeReasoningOverride(options.customOverride), profile.paramStyle) : null;
+    const raw = mapped ?? fromRouteDepthToken(requestedDepth);
+    const budget = mapped != null && ['claude-budget', 'gemini-budget'].includes(profile.paramStyle)
+        ? Number(mapped) : resolveBudgetTokens(requestedDepth, profile.paramStyle);
+    switch (profile.paramStyle) {
+        case 'openai-responses':
+            result.params = { reasoning: { effort: raw } };
+            break;
+        case 'effort':
+            result.params = { reasoning_effort: raw };
+            break;
+        case 'enable-thinking':
+        case 'thinking-type': {
+            const enabled = requestedDepth === 'on';
+            result.params = profile.paramStyle === 'thinking-type'
+                ? { thinking: { type: enabled ? 'enabled' : 'disabled' } }
+                : { enable_thinking: enabled };
+            result.omitTemperature = enabled || base.omitTemperature;
+            break;
+        }
+        case 'openrouter-reasoning':
+            result.params = { reasoning: requestedDepth.startsWith('budget:') ? { max_tokens: budget }
+                : requestedDepth === 'off' || requestedDepth === 'none' || requestedDepth === 'on'
+                    ? { enabled: requestedDepth === 'on' }
+                    : { effort: raw } };
+            break;
+        case 'claude-budget':
+            if (!budget) throw unsupported();
+            result.params = { thinking: { type: 'enabled', budget_tokens: budget } };
+            result.thinkingBudget = budget;
+            result.maxOutputTokens = Math.max(1, visibleOutputTokens) + budget;
+            break;
+        case 'gemini-level':
+            result.params = { thinkingConfig: { thinkingLevel: raw.toUpperCase() } };
+            break;
+        case 'gemini-budget':
+            if (!budget && requestedDepth !== 'none' && mapped !== '0') throw unsupported();
+            result.params = { thinkingConfig: { thinkingBudget: budget || 0 } };
+            result.thinkingBudget = budget || 0;
+            result.omitTemperature = requestedDepth !== 'none';
+            break;
+        default:
+            // ACP settings require an acknowledged session-level RPC, not an HTTP body guess.
+            throw unsupported();
+    }
+    return result;
 }
 
 const api = {
@@ -661,8 +719,10 @@ const api = {
     formatCustomLevelsInput,
     normalizeReasoningOverride,
     overrideStorageKey,
+    parseConnectionReasoningInput,
     readModelReasoningOverride,
     writeModelReasoningOverride,
+    clearProfileReasoningOverrides,
     resolveModelReasoningProfile,
     buildAdaptiveReasoningOptions
 };

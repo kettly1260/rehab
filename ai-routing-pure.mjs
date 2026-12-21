@@ -5,7 +5,6 @@ export const FALLBACK_MODES = Object.freeze(['manual', 'automatic']);
 const FALLBACK_REASONING_TOKENS = new Set([
   'auto', 'off', 'none', 'on', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'adaptive'
 ]);
-const EXPLICIT_REASONING_DEPTHS = new Set(['low', 'medium', 'high']);
 const PROTOCOL_ALIASES = Object.freeze({
   openai: 'openai-chat',
   'openai-compatible': 'openai-chat',
@@ -16,7 +15,6 @@ const PROTOCOL_ALIASES = Object.freeze({
   google: 'gemini',
   gemini: 'gemini'
 });
-const THINKING_BUDGETS = Object.freeze({ minimal: 1024, low: 1024, medium: 4096, high: 8192, xhigh: 16384, max: 16384 });
 const freeze = Object.freeze;
 
 function reasoningPure() {
@@ -252,24 +250,6 @@ function normalizeProtocol(value) {
   return PROTOCOL_ALIASES[String(value || '').trim().toLowerCase()] || '';
 }
 
-function inferReasoningSupport(protocol, modelId) {
-  const model = String(modelId || '').trim().toLowerCase();
-  if (protocol === 'openai-responses') {
-    return /(^|[\/_-])(o[134]|gpt-5)([\/_-]|$)/.test(model);
-  }
-  if (protocol === 'openai-chat') {
-    return /(^|[\/_-])(o[134]|gpt-5|deepseek-r1|qwq)([\/_-]|$)/.test(model);
-  }
-  if (protocol === 'claude') return /claude-(3-7|4|opus-4|sonnet-4)/.test(model);
-  if (protocol === 'gemini') return /gemini-(2\.5|3)/.test(model);
-  return false;
-}
-
-function supportedModes(capabilities = {}) {
-  if (!Array.isArray(capabilities.reasoningModes)) return null;
-  return [...new Set(capabilities.reasoningModes.map(item => normalizeDepth(item, '')).filter(item => EXPLICIT_REASONING_DEPTHS.has(item)))];
-}
-
 function unsupportedReasoning(protocol, modelId) {
   return routingError(
     'AI_REASONING_UNSUPPORTED',
@@ -285,16 +265,14 @@ export function buildReasoningOptions(options = {}) {
   }
   const protocol = normalizeProtocol(options.protocol || options.provider);
   const modelId = normalizeId(options.modelId || options.model);
-  const capabilities = options.capabilities && typeof options.capabilities === 'object'
-    ? options.capabilities
-    : {};
-  const requestedDepth = normalizeDepth(options.reasoningDepth, 'auto');
+  const suppliedDepth = options.reasoningDepth == null ? '' : String(options.reasoningDepth).trim().toLowerCase();
+  if (suppliedDepth && suppliedDepth !== 'auto') throw unsupportedReasoning(protocol, modelId);
   const visibleOutputTokens = Number.isFinite(Number(options.maxOutputTokens))
-    ? Math.max(0, Math.floor(Number(options.maxOutputTokens)))
-    : 0;
-  const base = {
-    requestedDepth,
-    effectiveDepth: 'off',
+    ? Math.max(0, Math.floor(Number(options.maxOutputTokens))) : 0;
+  return {
+    requestedDepth: 'auto',
+    effectiveDepth: 'auto',
+    sentDepth: null,
     supported: true,
     params: {},
     omitTemperature: false,
@@ -302,40 +280,6 @@ export function buildReasoningOptions(options = {}) {
     visibleOutputTokens,
     thinkingBudget: 0
   };
-  if (requestedDepth === 'off') return base;
-
-  const explicitlyUnsupported = capabilities.reasoning === false;
-  const inferredSupport = inferReasoningSupport(protocol, modelId);
-  if (requestedDepth === 'auto' && (explicitlyUnsupported || (!protocol || (capabilities.reasoning !== true && !inferredSupport)))) {
-    return { ...base, supported: !explicitlyUnsupported };
-  }
-  if (!protocol) throw unsupportedReasoning(protocol, modelId);
-
-  const modes = supportedModes(capabilities);
-  let effectiveDepth = requestedDepth;
-  if (requestedDepth === 'auto') {
-    const preferred = normalizeDepth(capabilities.defaultReasoningDepth, 'medium');
-    effectiveDepth = modes?.includes(preferred) ? preferred : (modes?.[0] || preferred);
-  }
-
-  const result = { ...base, effectiveDepth, omitTemperature: true };
-  if (protocol === 'openai-responses') {
-    result.params = { reasoning: { effort: effectiveDepth } };
-  } else if (protocol === 'openai-chat') {
-    result.params = { reasoning_effort: effectiveDepth };
-  } else if (protocol === 'claude') {
-    const thinkingBudget = THINKING_BUDGETS[effectiveDepth] || 4096;
-    result.params = { thinking: { type: 'enabled', budget_tokens: thinkingBudget } };
-    result.thinkingBudget = thinkingBudget;
-    result.maxOutputTokens = visibleOutputTokens + thinkingBudget;
-  } else if (protocol === 'gemini') {
-    const thinkingBudget = THINKING_BUDGETS[effectiveDepth] || 4096;
-    result.params = { thinkingConfig: { thinkingBudget } };
-    result.thinkingBudget = thinkingBudget;
-  } else {
-    throw unsupportedReasoning(protocol, modelId);
-  }
-  return result;
 }
 
 export function isRetryableAiError(errorLike) {

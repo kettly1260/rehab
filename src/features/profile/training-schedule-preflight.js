@@ -1,6 +1,10 @@
-import { createWorkoutItem, grantLocalRiskAcknowledgement } from '../../../training-dose-pure.js';
+// @ts-expect-error TypeScript does not resolve browser query-pinned ESM; bump-version checks the exact URL.
+import * as browserDose from '../../../training-dose-pure.js?v=536';
 import { compileWorkout } from '../../../training-compiler-pure.js';
 import { LOCAL_SCHEDULE_GOALS, readTrainingScheduleSettings, TRAINING_SCHEDULE_LOCK } from './training-schedule-settings.js';
+
+/** @type {typeof import('../../../training-dose-pure.js')} */
+const { createWorkoutItem, grantLocalRiskAcknowledgement } = browserDose;
 
 // See the actual final candidate, not the model's first draft. Only new tasks from
 // this preview get preview-only credit; no attribution is written into legacy data.

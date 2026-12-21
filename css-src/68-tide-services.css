@@ -27,6 +27,12 @@
     width: 44px; height: 100%; cursor: pointer; border-radius: 14px;
 }
 [data-profile-service] .pfSecretEye[aria-pressed=true] { color: var(--tp-accent); background: var(--tp-active); }
+[data-profile-backup] #aiEncryptPass:not(:disabled),
+[data-profile-backup] #aiDecryptPass:not(:disabled) { cursor: text; }
+[data-profile-backup] #aiEncryptPass:focus,
+[data-profile-backup] #aiDecryptPass:focus {
+    outline: 2px solid var(--tide-focus); outline-offset: 1px;
+}
 [data-profile-service] .pfSwitch input {
     position: absolute; inset: -8px 0; margin: 0; width: 100%; height: 44px; opacity: 0; cursor: pointer;
 }
@@ -56,4 +62,66 @@
 .pfServiceBody { overflow: auto; overscroll-behavior: contain; padding: 11px 22px calc(24px + env(safe-area-inset-bottom)); }
 @media (max-width:640px) {
     .pfServiceSheet { margin: auto auto 0; border-radius: 27px 27px 0 0; }
+}
+
+.ai-capability-editor {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  margin-block: 4px 12px;
+  border: 1px solid var(--md-sys-outline-variant);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ai-capability-editor p { margin: 0 0 6px; }
+
+.ai-capability-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ai-capability-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  color: inherit;
+  background: var(--md-sys-surface-container);
+  border: 1px solid var(--md-sys-outline-variant);
+  border-radius: 8px;
+  padding-inline: 8px;
+}
+
+.ai-capability-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-capability-actions :is(button, select) { min-height: 44px; }
+.ai-provider-models .ai-provider-toolbar { flex-wrap: wrap; }
+
+.ai-provider-model-row.has-capability-actions {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ai-provider-model-row.has-capability-actions .ai-model-added {
+  grid-column: 1 / -1;
+}
+
+.ai-capability-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ai-capability-row-actions .ai-icon-btn { min-width: 44px; min-height: 44px; }
+
+@media (width <= 390px) {
+  .ai-provider-model-row.has-capability-actions .ai-capability-row-actions {
+    grid-column: 1 / -1;
+  }
 }

@@ -4,7 +4,7 @@ import { readBackupEnvelope } from '../backup-import-pure.js';
 
 const storeNames = ['kv', 'history', 'ai_messages'];
 const markerKey = (key) => key + ':backup-recovery-v1';
-export const BACKUP_RECOVERY_REVISION = '__backupRecoveryRevision';
+const BACKUP_RECOVERY_REVISION = '__backupRecoveryRevision';
 const validId = (id) => (typeof id === 'string' && id.length > 0) || Number.isFinite(id);
 
 function normalizedRows(records, kind) {
@@ -24,7 +24,7 @@ function normalizedRows(records, kind) {
 }
 
 /** Pure preparation, separate from validation of the original archive checksum. */
-export function prepareBackupRecovery(snapshot) {
+function prepareBackupRecovery(snapshot) {
     const { db } = readBackupEnvelope({ db: structuredClone(snapshot) });
     const history = normalizedRows(db.history || [], 'history');
     const advice = normalizedRows(db.health?.aiAdviceChat || [], 'advice');

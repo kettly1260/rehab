@@ -189,7 +189,8 @@
             await root.searchStore?.init?.();
             if (this.listRender !== renderToken || this.panel !== 'list' || byId('searchProviderManager')?.classList.contains('hidden')) return;
             body.replaceChildren();
-            const providers = root.searchStore?.getProviders?.() || [];
+            const providers = root.searchStore?.getConfiguredProviders?.() || [];
+            body.append(el('p', '', '内置免 Key 来源在教练或任务联网设置中选择，不需要在此添加。'));
             if (!providers.length) body.append(el('p', 'search-settings-empty', '未配置外部搜索服务；食物核实将保持离线或使用模型原生联网。'));
             providers.forEach((provider, index) => body.append(this.providerRow(provider, index, providers.length)));
             const add = el('button', 'md-btn md-btn-filled search-provider-add');
@@ -346,7 +347,7 @@
         },
         updateSummary() {
             const node = document.getElementById('searchProviderSummary'); if (!node) return;
-            const providers = root.searchStore?.getProviders?.() || []; const enabled = providers.filter(item => item.enabled && !item.archived).length;
+            const enabled = root.searchRegistry?.list?.(root.ai?.getTaskNetworkPolicy?.('food.verify') || {})?.length || 0;
             node.textContent = enabled ? `食物核实：可用 ${enabled} 个后备服务` : '未配置 · 仅使用本地估算';
         },
         taskSection,

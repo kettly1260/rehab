@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/DDDMUC/dsh-free-search",
+  "commit": "4ee8d77f89857ea644b8cc182f658ba4aa51c7b2",
+  "upstream_sha256": {
+    "LICENSE": "2f15d3137845cfc5c935fc459516b931337fdffdf1a663a45414422cb3e456c2",
+    "lib/engines/shared.js": "1e04733f1d37f4e02bd25fc4402ca8cff749168d744b520dda5fce3f5eecddaa",
+    "lib/domain_filter.js": "733b083610fe28532f99863ada31b49f9a983d5956712b0881fecf818b145a60",
+    "lib/safe_text.js": "9aeb0c815a48aa34fb8b90c7cf874a4630303fda8386bba61ab5ef9c6b158a4e",
+    "lib/url_norm.js": "59f0dadab7b14a33bcebe7a00aa6eb66cd57e010f427b7e45317c45d66261515",
+    "lib/engines/bing.js": "91363cc6b4b9b32e85bc491f703d6592be1405dd1b0874027ca99d426b06d12f",
+    "lib/engines/ddg.js": "09c1a5d138286ce74b24ec1e36a5e1cef9bcb800ebf7f287662f517fba2c5a41",
+    "lib/engines/ddg-lite.js": "4b65d3794dd72bd6e72007f8a92fff35c5846923c450d35644a3967970e154dd"
+  }
+}

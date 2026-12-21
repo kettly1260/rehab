@@ -319,17 +319,21 @@ function attachPlanAliases() {
             return window.dataPlanAi.openPlanAiSheet.apply(data, args);
         }
         if (!data.beginActionBusy?.('openPlanAiSheet', '加载中')) return;
+        const page = currentActivePageId();
+        const navigation = currentNavigationGeneration();
+        const stillHere = () => page === currentActivePageId() && navigation === currentNavigationGeneration();
         try {
             if (typeof window.loadAppScript === 'function' && !window.dataPlanAi?.openPlanAiSheet) {
                 await window.loadAppScript('plan-ai');
             }
             data.refreshModules?.();
+            if (!stillHere()) return false;
             const open = window.dataPlanAi?.openPlanAiSheet;
             if (typeof open === 'function') return open.apply(data, args);
             window.toast?.show?.('AI 计划模块尚未加载完成，请稍后重试。', 'error');
         } catch (e) {
             window.errorBus?.report?.('lazy-plan.openPlanAiSheet', e);
-            window.toast?.show?.('AI 计划加载失败，请稍后重试。', 'error');
+            if (stillHere()) window.toast?.show?.('AI 计划加载失败，请稍后重试。', 'error');
         } finally {
             data.endActionBusy?.('openPlanAiSheet');
         }

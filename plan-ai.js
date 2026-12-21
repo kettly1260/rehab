@@ -1179,7 +1179,11 @@
                         <button id="planAiSubmitBtn" class="md-btn md-btn-filled" type="button" onclick="data.submitPlanAi()">生成</button>
                     </div>
                 </div>`;
-            const close = () => this.closePlanAiSheetInternal();
+            const close = () => {
+                const closed = this.closePlanAiSheetInternal();
+                if (closed !== false) from?.restoreFocus?.();
+                return closed;
+            };
             if (from) {
                 if (!nav?.replaceTopModal?.(from.entry, 'planAiSheet', close)) return false;
                 Object.assign(this, state);

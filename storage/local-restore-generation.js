@@ -1,3 +1,5 @@
+import { LOCAL_BACKUP_AI_KEY, normalizeBackupAiCipher } from './local-backup-ai.js';
+
 const DB_NAME = 'rehab_pro_storage';
 const DB_VERSION = 4;
 const STORE_NAME = 'kv';
@@ -119,6 +121,7 @@ function restoreReads(tx, dbKey, cfgKey) {
         next: kv.get(RESTORE_NEXT),
         metadata: kv.get(dbKey),
         cfg: cfgKey ? kv.get(cfgKey) : null,
+        backupAi: kv.get(LOCAL_BACKUP_AI_KEY),
         kvHistory: kv.get(dbKey + ':history'),
         kvAdvice: kv.get(dbKey + ':advice'),
         history: tx.objectStore(HISTORY_STORE_NAME).getAll(),
@@ -150,7 +153,7 @@ function orderById(records) {
     return [...records].sort((a, b) => indexedDB.cmp(a.id, b.id));
 }
 
-async function stageRestore(db, dbKey, cfgKey, snapshot, cfg, from) {
+async function stageRestore(db, dbKey, cfgKey, snapshot, cfg, backupAi, from) {
     if (!snapshot || !Array.isArray(snapshot.history) || !Array.isArray(snapshot.health?.aiAdviceChat)) {
         throw new Error('缺少完整的训练记录或 AI 对话数据');
     }
@@ -165,6 +168,7 @@ async function stageRestore(db, dbKey, cfgKey, snapshot, cfg, from) {
         const kv = tx.objectStore(STORE_NAME);
         kv.add(metadata, dbKey);
         if (cfgKey && cfg !== undefined) kv.add(cfg, cfgKey);
+        if (backupAi) kv.add(backupAi, LOCAL_BACKUP_AI_KEY);
         const historyStore = tx.objectStore(HISTORY_STORE_NAME);
         const adviceStore = tx.objectStore(AI_MESSAGES_STORE_NAME);
         for (const row of history) historyStore.add(row);
@@ -183,8 +187,8 @@ async function stageRestore(db, dbKey, cfgKey, snapshot, cfg, from) {
     await readDone;
     const verified = restoreValues(reads);
     if (verified.next !== undefined || verified.kvHistory !== undefined || verified.kvAdvice !== undefined ||
-        freezeSource([verified.metadata, verified.cfg, verified.history, verified.advice, marker.result]) !==
-            freezeSource([metadata, cfg, orderById(history), orderById(advice), ready])) {
+        freezeSource([verified.metadata, verified.cfg, verified.backupAi, verified.history, verified.advice, marker.result]) !==
+            freezeSource([metadata, cfg, backupAi || undefined, orderById(history), orderById(advice), ready])) {
         throw new Error('恢复数据读回核对未通过');
     }
 }
@@ -229,8 +233,8 @@ function discardStaged(name) {
 }
 
 export async function captureLocalRestoreFence(storage, dbKey, cfgKey = '') {
-    if (!dbKey || dbKey === cfgKey || [RESTORE_NEXT, RESTORE_READY].includes(dbKey) ||
-        [RESTORE_NEXT, RESTORE_READY].includes(cfgKey)) throw new Error('恢复数据键无效');
+    if (!dbKey || dbKey === cfgKey || [RESTORE_NEXT, RESTORE_READY, LOCAL_BACKUP_AI_KEY].includes(dbKey) ||
+        [RESTORE_NEXT, RESTORE_READY, LOCAL_BACKUP_AI_KEY].includes(cfgKey)) throw new Error('恢复数据键无效');
     const db = await storage.open();
     const tx = db.transaction(RESTORE_STORES, 'readonly');
     const done = txDone(tx);
@@ -241,6 +245,7 @@ export async function captureLocalRestoreFence(storage, dbKey, cfgKey = '') {
     const fence = {
         metadata: values.metadata,
         cfg: values.cfg,
+        backupAi: values.backupAi,
         history: fullCollection(values.history, values.kvHistory, values.metadata?.history),
         advice: fullCollection(values.advice, values.kvAdvice, values.metadata?.health?.aiAdviceChat)
     };
@@ -248,7 +253,7 @@ export async function captureLocalRestoreFence(storage, dbKey, cfgKey = '') {
     return fence;
 }
 
-export async function publishLocalRestore(storage, { dbKey, cfgKey = '', snapshot, cfg, fence }) {
+export async function publishLocalRestore(storage, { dbKey, cfgKey = '', snapshot, cfg, fence, backupAi = fence?.backupAi }) {
     const proof = restoreFences.get(fence);
     const source = await storage.open();
     if (!proof || proof.source !== source.name || proof.dbKey !== dbKey || (proof.cfgKey && proof.cfgKey !== cfgKey)) {
@@ -259,7 +264,7 @@ export async function publishLocalRestore(storage, { dbKey, cfgKey = '', snapsho
     let stage = await openNamed(storage, name, 'new');
     let published = false;
     try {
-        await stageRestore(stage, dbKey, cfgKey, snapshot, cfg, source.name);
+        await stageRestore(stage, dbKey, cfgKey, snapshot, cfg, normalizeBackupAiCipher(backupAi), source.name);
         stage.close();
         stage = null;
         const result = await publishRestorePointer(source, dbKey, proof.cfgKey, proof, name);

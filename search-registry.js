@@ -5,14 +5,20 @@
         const seen = new Set();
         return (Array.isArray(value.providerIds) ? value.providerIds : []).map(id => String(id || '')).filter(id => id && !seen.has(id) && seen.add(id));
     }
+    function isOpenRouterWebEndpoint(effective = {}) {
+        if (!['openai', 'openai-chat'].includes(String(effective.provider || '').toLowerCase())) return false;
+        try {
+            const endpoint = new URL(String(effective.baseUrl || ''));
+            const host = endpoint.hostname.toLowerCase();
+            return endpoint.protocol === 'https:' && !endpoint.username && !endpoint.password
+                && (host === 'openrouter.ai' || host.endsWith('.openrouter.ai'));
+        } catch { return false; }
+    }
     function nativeCapabilityState(effective = {}) {
         const caps = effective.capabilities || {};
         const declared = caps.webSearch ?? caps.web_search ?? caps.tools?.webSearch;
         const provider = String(effective.provider || '').toLowerCase();
-        let host = '';
-        try { host = new URL(String(effective.baseUrl || '')).hostname.toLowerCase(); } catch {}
-        const identity = `${effective.profileName || ''} ${effective.providerName || ''}`.toLowerCase();
-        if (host === 'openrouter.ai' || host.endsWith('.openrouter.ai') || identity.includes('openrouter')) {
+        if (isOpenRouterWebEndpoint(effective)) {
             return { usable: true, code: 'openrouter-web-plugin', reason: '当前 OpenRouter 连接可使用统一 Web Search 插件', actions: [] };
         }
         if (declared !== true) {
@@ -51,8 +57,10 @@
                     : { id, index, provider: null, available: false, reason: 'missing' };
             });
         },
-        mark(providerId, ok, code = '') {
-            this.health.set(String(providerId || ''), { ok: !!ok, code: String(code || ''), checkedAt: Date.now() });
+        mark(providerId, ok, code = '', { cooldownMs = 0 } = {}) {
+            const checkedAt = Date.now();
+            this.health.set(String(providerId || ''), { ok: !!ok, code: String(code || ''), checkedAt,
+                ...(cooldownMs > 0 ? { cooldownUntil: checkedAt + Math.min(120000, cooldownMs) } : {}) });
         },
         state(providerId) { return this.health.get(String(providerId || '')) || null; },
         effectiveDomains(policyValue = {}) {
@@ -60,6 +68,7 @@
             const globalDomains = root.searchStore?.config?.networkDefaults?.allowedDomains || [];
             return globalDomains.length && !domains.length ? ['blocked.invalid'] : domains;
         },
+        isOpenRouterWebEndpoint,
         nativeCapabilityState,
         nativeUsable(effective = {}) { return nativeCapabilityState(effective).usable; },
         normalizeEvidence(value, options = {}) {

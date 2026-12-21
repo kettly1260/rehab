@@ -1,7 +1,7 @@
 // @ts-nocheck
 // DoseV2 migration, merge and rollback.
 
-import * as doseMod from './training-dose-pure.js';
+import * as doseMod from './training-dose-pure.js?v=536';
 const { deepClone, stableHash } = doseMod;
 
 function getDoseApi() {

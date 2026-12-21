@@ -127,12 +127,11 @@ export function mountTaskRoutes({ host, content, jump }) {
     }
     const explicit = id => Boolean(ai.cfg.taskRoutes?.[id]?.primary);
     const net = id => ai.getTaskNetworkPolicy(id);
-    const selectedNetwork = id => {
+    const storedNetwork = id => {
         const routes = ai.cfg.taskRoutes || {};
-        const source = routes[id] || (id === 'food.verify' && routes['food.text']);
-        // Never persist a resolved global whitelist as an explicit per-task rule.
-        return host.searchPolicyPure.normalizeNetworkPolicy(source?.network, ai.cfg.networkDefaults);
+        return routes[id]?.network || (id === 'food.verify' ? routes['food.text']?.network : null);
     };
+    const selectedNetwork = id => host.searchPolicyPure.normalizeNetworkPolicy(storedNetwork(id), ai.cfg.networkDefaults);
     function state(def, models) {
         const route = ai.getTaskRoute(def.id);
         const primary = route.primary;
@@ -222,11 +221,11 @@ export function mountTaskRoutes({ host, content, jump }) {
     }
     function write(def, patch, next) {
         const id = def.id;
-        const route = ai.getTaskRoute(id);
-        const prev = ai.cfg.taskRoutes?.[id];
         const network = selectedNetwork(id);
-        const update = { ...route, fallbacks: prev?.fallbacks || route.fallbacks, network, ...patch };
         return save(async () => {
+            // A resolved route includes the current global model. Only copy stored
+            // overrides so adjusting another control cannot turn that into a fixed model.
+            const update = { ...ai.cfg.taskRoutes?.[id], ...patch };
             const saved = await ai.setTaskRoute(id, update);
             host.dispatchEvent(new host.CustomEvent('ai:task-route-changed', { detail: { taskId: id, route: saved } }));
             if (patch.network && policy.shouldShowOnboarding(network.mode, patch.network.mode, policy.onboardingSeen(id))) {
@@ -272,8 +271,10 @@ export function mountTaskRoutes({ host, content, jump }) {
                     if (def?.requiredCapabilities.includes('vision') && live.capabilities?.vision === false) {
                         status.textContent = '图片任务不能使用此纯文本模型。'; return;
                     }
-                    if (live.capabilityState.status === 'incompatible' &&
-                        !host.confirm('此模型不支持 ' + live.capabilityState.incompatible.join('、') + '，仍要选择吗？')) return;
+                    if (live.capabilityState.status === 'incompatible') {
+                        status.textContent = '此模型不支持：' + live.capabilityState.incompatible.join('、') + '。';
+                        return;
+                    }
                     const { profileId, modelId } = live;
                     const ref = { profileId, modelId };
                     if (!def) {
@@ -349,8 +350,8 @@ export function mountTaskRoutes({ host, content, jump }) {
                     hint('联合身份：' + (primary ? primary.profileId + '::' + primary.modelId : '无'))));
             const main = actions(btn('更换主模型（独立覆盖）', e => picker(e.currentTarget, def, false, paint),
                 'tideMiniBtn accent', 'pfTaskPickPrimaryBtn'));
-            if (ai.cfg.taskRoutes?.[id]) main.append(btn('恢复继承全局默认', () =>
-                save(() => ai.resetTaskRoute(id), paint), 'tideMiniBtn', 'pfTaskResetInheritBtn'));
+            if (explicit(id)) main.append(btn('恢复继承全局默认', () =>
+                update({ primary: null }), 'tideMiniBtn', 'pfTaskResetInheritBtn'));
             const mode = options('pfSeg', [['manual', '手动确认重试'], ['automatic', '自动回退']],
                 route.fallbackMode, fallbackMode => update({ fallbackMode }));
             mode.lastElementChild.disabled = !backup;
@@ -373,9 +374,11 @@ export function mountTaskRoutes({ host, content, jump }) {
         const chips = options('tideChips', depths, route.reasoningDepth, reasoningDepth => update({ reasoningDepth }));
         const box = div('pfCard inset', strong('推理档位设置'), chips);
         if (!depths.some(([key]) => key === route.reasoningDepth)) {
-            box.append(hint('当前已选：' + depthName(route, models) + '，此模型未声明该档位。'));
+            box.append(hint('旧档位「' + depthName(route, models) + '」在此连接未确认，请改用供应商默认。'));
+        } else if (depths.length <= 1) {
+            box.append(hint('此连接只开放供应商默认设置。'));
         }
-        const details = fold('高级协议参数（按模型自动适配）',
+        const details = fold('高级协议诊断（正常使用无需配置）',
             hint(profile.sourceLabel + ' · ' + profile.paramStyle));
         if (modelId && profileId) {
             const styles = select([...tools.PARAM_STYLE_OPTIONS, ['acp', 'ACP']], customOverride?.paramStyle || 'auto');
@@ -397,15 +400,17 @@ export function mountTaskRoutes({ host, content, jump }) {
     function network(def, primary, update, paint) {
         const id = def.id;
         const current = selectedNetwork(id);
-        const saveNet = patch => update({ network: { ...selectedNetwork(id), ...patch } });
+        // Keep task-local preferences, not the effective whitelist inherited from global rules.
+        const saveNet = patch => update({ network: { ...storedNetwork(id), ...patch } });
         const control = (key, label, entries) => field(label, select(entries, current[key], value => saveNet({ [key]: value })));
         const box = div('pfCard inset', strong('任务联网策略'), div('pfGrid2',
             control('mode', '任务联网开关', [['off', '不联网'], ['auto', '需要时联网'], ['required', '必须先联网核实']]),
             control('execution', '执行顺序', [['native-first', '模型原生优先'], ['native-only', '仅模型原生'],
                 ['external-first', '外部搜索服务优先'], ['external-only', '仅外部搜索服务']])));
         const p = owner(primary);
+        const capabilities = host.aiModelCatalogPure?.capabilitiesForEndpoint?.(catalog(primary), p) || {};
         const native = host.searchRegistry?.nativeCapabilityState({
-            provider: p?.provider, baseUrl: p?.baseUrl, capabilities: catalog(primary)?.capabilities, network: net(id)
+            provider: p?.provider, baseUrl: p?.baseUrl, capabilities, network: net(id)
         });
         box.append(hint(native?.reason || '尚未确认原生联网能力。'), hint(policy.privacyCopy(id)));
         const tips = actions();
@@ -416,9 +421,9 @@ export function mountTaskRoutes({ host, content, jump }) {
                         : e => picker(e.currentTarget, def, false, paint);
             tips.append(btn(title, run));
         }
-        const more = fold('高级选项', control('sourcePolicy', '来源策略', policy.sourcePolicyChoices(id)),
-            control('fallback', '不可用时', [['local-estimate', '保留本地估算'], ['ask-user', '要求补充信息'], ['fail', '停止并提示失败']]),
-            strong('外部服务顺序'));
+        const fallback = current.mode === 'required' ? hint('必须联网时，没有可核验来源就停止并提示失败。')
+            : control('fallback', '不可用时', [['local-estimate', '保留本地估算'], ['ask-user', '要求补充信息'], ['fail', '停止并提示失败']]);
+        const more = fold('高级选项', control('sourcePolicy', '来源策略', policy.sourcePolicyChoices(id)), fallback, strong('外部服务顺序'));
         const providers = host.searchStore?.getProviders?.() || [];
         const ids = current.providerIds;
         const all = new Set([...ids, ...providers.map(p => p.id)]);
