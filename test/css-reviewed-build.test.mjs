@@ -31,7 +31,10 @@ test('reviewed CSS build strips only reviewed rules, preserves the v543 tail and
     ast.walkRules(rule => {
       if (!rule.selectors.every(selector => reviewed.has(selector))) return;
       for (const selector of rule.selectors) found.add(selector);
-      spans.push([rule.source.start.offset, rule.source.end.offset]);
+      const start = rule.source?.start;
+      const end = rule.source?.end;
+      assert.ok(start && end, 'Expected source offsets for reviewed CSS rule: ' + rule.selector);
+      spans.push([start.offset, end.offset]);
     });
     assert.deepEqual(found, reviewed);
     assert.equal(spans.length, 4);

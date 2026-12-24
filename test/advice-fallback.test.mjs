@@ -269,7 +269,8 @@ test('zero-output chat fallback retries the safe target without duplicating the 
     assert.equal(Object.isFrozen(proof.value), true);
     assert.equal(retriedCall.userProvidedUrls, proof.value);
     assert.equal(JSON.stringify(failed).includes('_userProvidedUrls'), false);
-    assert.equal(retriedAnswer.replyToId, failed.id);
+    assert.equal(retriedAnswer.replyToId, userMessages[0].id);
+    assert.equal(retriedAnswer.replyToId, failed.replyToId);
     assert.equal(retriedAnswer.versionIdx, 1);
     assert.equal(retriedAnswer.versionActive, true);
     assert.equal(failed.versionActive, false);

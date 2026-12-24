@@ -4,7 +4,7 @@ import { createAppContext } from './context.js';
 import { createRouter } from './router.js';
 const featureUrl = new URL('./feature-registry.js', import.meta.url);
 const bootstrapVersion = new URL(import.meta.url).searchParams.get('v');
-if (/^\d+$/.test(bootstrapVersion || '')) featureUrl.searchParams.set('v', bootstrapVersion);
+if (bootstrapVersion !== null && /^\d+$/.test(bootstrapVersion)) featureUrl.searchParams.set('v', bootstrapVersion);
 const { getFeature } = await import(featureUrl.href);
 import { createLegacyAdapters } from '../legacy/adapters/index.js';
 import { createEffectsController } from '../ui/effects/index.js';

@@ -36,16 +36,22 @@ test('Tide play has a static gradient and shadow with opt-in liquid press feedba
   assert.doesNotMatch(tide, /animation\s*:[^;]*\binfinite\b/);
 });
 
-test('timer orbs stay visible but static while timer panel remains isolated', () => {
-  assert.match(css, /\.timer-panel[\s\S]*isolation:\s*isolate/);
-  assert.match(css, /\.timer-panel::before[\s\S]*transform:\s*translate\(4px,\s*-6px\)\s*scale\(1\.04\)/);
-  assert.match(css, /\.timer-panel::after[\s\S]*transform:\s*translate\(3px,\s*-5px\)\s*scale\(1\.03\)/);
+test('Tide workout keeps its isolated page, static ring and non-interactive ambient decoration', () => {
+  assert.match(tide, /#workout\.page\.tide-workout\s*\{[^}]*isolation:\s*isolate/);
+  assert.match(tide, /\.tide-workout \.tw-ambient\s*\{[^}]*pointer-events:\s*none/);
+  assert.match(tide, /\.tide-workout \.tw-ambient\s*\{[^}]*background:\s*radial-gradient/);
+  assert.match(tide, /\.tide-workout \.tw-ring::before\s*\{[^}]*border:\s*2px solid/);
+  assert.doesNotMatch(tide, /animation\s*:[^;]*\binfinite\b/);
 });
 
 test('workout source and generated CSS ship no persistent page animation', () => {
   assert.doesNotMatch(css, /animation\s*:[^;]*\binfinite\b/);
   const start = generated.indexOf('/* --- V6 Workout');
-  const end = generated.indexOf('/* --- V6 Records', start);
+  const end = generated.indexOf('/* --- V6 AI Coach', start);
   assert.ok(start >= 0 && end > start, 'generated CSS must include the workout section');
   assert.doesNotMatch(generated.slice(start, end), /animation\s*:[^;]*\binfinite\b/);
+  const tideStart = generated.indexOf('/* --- Tide Workout --- */');
+  const tideEnd = generated.indexOf('/* --- V7 Records --- */', tideStart);
+  assert.ok(tideStart >= 0 && tideEnd > tideStart, 'generated CSS must include the active Tide workout section');
+  assert.doesNotMatch(generated.slice(tideStart, tideEnd), /animation\s*:[^;]*\binfinite\b/);
 });

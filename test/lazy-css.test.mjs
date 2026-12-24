@@ -93,13 +93,14 @@ test('health profile lazy CSS is not warmed without a real health intent', () =>
     assert.match(html, /page === 'records' && view === 'training'\) deps\.add\('42-health-profile'\)/);
 });
 
-test('records training keeps only critical health profile layout in eager CSS', () => {
-    const css = readRootFile('css-src/53-v6-records.css');
-    const critical = css.slice(css.indexOf('.health-swipe-page[data-health-page="training"] .health-profile-card'));
-
-    assert.match(critical, /profile-head/);
-    assert.match(critical, /grid-template-columns/);
-    assert.doesNotMatch(critical, /radial-gradient|linear-gradient|box-shadow|transition|:hover/);
+test('records training links to lazy Profile instead of duplicating the health profile layout', () => {
+    const css = readRootFile('css-src/66-tide-records.css');
+    const lenses = readRootFile('src/features/records/tide-training-lenses.js');
+    const view = readRootFile('src/features/records/tide-view.js');
+    assert.doesNotMatch(css, /\.health-profile-card|\.profile-head/);
+    assert.match(lenses, /follow\('health-profile', '健康档案'\)/);
+    assert.match(view, /code === 'rx-profile' \|\| code === 'health-profile'[\s\S]*?page: 'profile'[\s\S]*?profileTideRoot[\s\S]*?rehab:profile-open-detail/);
+    assert.match(readRootFile('css-src/42-health-profile.css'), /\.health-profile-card[\s\S]*?\.profile-head/);
 });
 
 test('lazy health profile CSS uses the same versioned path as service worker precache', () => {

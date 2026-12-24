@@ -1,8 +1,8 @@
 # css overlap report
 # real-conflict threshold: 220
-# gate conflict selectors (union): 123
+# gate conflict selectors (union): 120
 
-## REAL CONFLICTS (cross-file, declarations can overlap): 86
+## REAL CONFLICTS (cross-file, declarations can overlap): 77
 *
   files: 02-base.css, 36-responsive.css, 50-v6-ui.css, 40-a11y.css
     animation-duration: 1ms !important (36-responsive.css:137 @media (prefers-reduced-motion: reduce)) | 0.001ms !important (50-v6-ui.css:146 @media (prefers-reduced-motion: reduce))
@@ -44,53 +44,31 @@
         border-color .35s ease,
         box-shadow .6s var(--md-sys-motion-emphasized) (41-m3e-effects.css:71)
 
-.timer-panel
-  files: 09-workout-timer.css, 50-v6-ui.css, 52-v6-workout.css, 41-m3e-effects.css
-    background: linear-gradient(145deg, var(--timer-gradient-start), var(--timer-gradient-mid) 42%, var(--timer-gradient-end) 100%) (09-workout-timer.css:2) | linear-gradient(160deg, color-mix(in srgb, var(--md-sys-primary) 90%, #000) 0%, var(--md-sys-primary) 40%, var(--md-sys-primary-container) 100%) (52-v6-workout.css:3)
-    padding: 32px 16px 18px (09-workout-timer.css:2) | 24px 20px (52-v6-workout.css:3)
-    padding: 32px 16px 18px (09-workout-timer.css:2) | 20px 16px (52-v6-workout.css:124 @media (max-width: 380px))
-    transition: background 0.6s var(--md-sys-motion-emphasized) (52-v6-workout.css:3) | background .6s var(--md-sys-motion-emphasized),
-        color .35s ease,
-        border-color .35s ease,
-        box-shadow .6s var(--md-sys-motion-emphasized) (41-m3e-effects.css:71)
-
-.timer-panel::after
-  files: 09-workout-timer.css, 52-v6-workout.css
-    background: linear-gradient(115deg, transparent 0%, rgba(255,255,255,0.12) 46%, transparent 78%) (09-workout-timer.css:15) | color-mix(in srgb, var(--timer-foreground) 6%, transparent) (52-v6-workout.css:39)
-
-.timer-panel::before
-  files: 09-workout-timer.css, 52-v6-workout.css
-    top: -40% (09-workout-timer.css:24) | -30px (52-v6-workout.css:38)
-    right: -20% (09-workout-timer.css:24) | -20px (52-v6-workout.css:38)
-    width: 200px (09-workout-timer.css:24) | 120px (52-v6-workout.css:38)
-    height: 200px (09-workout-timer.css:24) | 120px (52-v6-workout.css:38)
-    background: radial-gradient(circle, var(--timer-orb) 0%, transparent 70%) (09-workout-timer.css:24) | color-mix(in srgb, var(--timer-foreground) 8%, transparent) (52-v6-workout.css:38)
-
 .timer-stats b
   files: 09-workout-timer.css, 36-responsive.css
     font-size: 16px (09-workout-timer.css:199) | 14px (36-responsive.css:72 @media (max-width: 480px))
 
 .md-field input
   files: 10-components-fields.css, 52-v6-workout.css
-    border: 1.5px solid var(--md-sys-outline-variant) (10-components-fields.css:6) | none (52-v6-workout.css:65)
-    background: var(--md-sys-surface-container-lowest) (10-components-fields.css:6) | transparent (52-v6-workout.css:65)
+    border: 1.5px solid var(--md-sys-outline-variant) (10-components-fields.css:6) | none (52-v6-workout.css:15)
+    background: var(--md-sys-surface-container-lowest) (10-components-fields.css:6) | transparent (52-v6-workout.css:15)
 
 .md-field select
   files: 10-components-fields.css, 52-v6-workout.css
-    border: 1.5px solid var(--md-sys-outline-variant) (10-components-fields.css:6) | none (52-v6-workout.css:65)
-    background: var(--md-sys-surface-container-lowest) (10-components-fields.css:6) | transparent (52-v6-workout.css:65)
+    border: 1.5px solid var(--md-sys-outline-variant) (10-components-fields.css:6) | none (52-v6-workout.css:15)
+    background: var(--md-sys-surface-container-lowest) (10-components-fields.css:6) | transparent (52-v6-workout.css:15)
 
 .md-field label
   files: 10-components-fields.css, 52-v6-workout.css
-    font-size: 13px (10-components-fields.css:23) | 10px (52-v6-workout.css:64)
+    font-size: 13px (10-components-fields.css:23) | 10px (52-v6-workout.css:14)
 
 .md-grid
   files: 11-components-grid.css, 36-responsive.css, 52-v6-workout.css
     grid-template-columns: repeat(2, 1fr) (11-components-grid.css:2) | repeat(2, minmax(0, 1fr)) (36-responsive.css:84 @media (max-width: 360px))
     grid-template-columns: repeat(2, 1fr) (11-components-grid.css:2) | repeat(3, 1fr) (36-responsive.css:131 @media (min-width: 600px))
-    grid-template-columns: repeat(2, 1fr) (11-components-grid.css:2) | 1fr 1fr (52-v6-workout.css:61)
-    grid-template-columns: repeat(2, minmax(0, 1fr)) (36-responsive.css:84 @media (max-width: 360px)) | 1fr 1fr (52-v6-workout.css:61)
-    grid-template-columns: repeat(3, 1fr) (36-responsive.css:131 @media (min-width: 600px)) | 1fr 1fr (52-v6-workout.css:61)
+    grid-template-columns: repeat(2, 1fr) (11-components-grid.css:2) | 1fr 1fr (52-v6-workout.css:11)
+    grid-template-columns: repeat(2, minmax(0, 1fr)) (36-responsive.css:84 @media (max-width: 360px)) | 1fr 1fr (52-v6-workout.css:11)
+    grid-template-columns: repeat(3, 1fr) (36-responsive.css:131 @media (min-width: 600px)) | 1fr 1fr (52-v6-workout.css:11)
 
 .md-btn
   files: 14-components-buttons.css, 50-v6-ui.css, 41-m3e-effects.css
@@ -189,25 +167,6 @@
     padding-top: 12px (16-history-hero-calendar.css:350) | 8px (36-responsive.css:59 @media (max-width: 480px))
     margin-top: 12px (16-history-hero-calendar.css:350) | 8px (36-responsive.css:59 @media (max-width: 480px))
 
-.record-tabs
-  files: 17-record-tabs-health.css, 53-v6-records.css, 41-m3e-effects.css
-    display: flex (17-record-tabs-health.css:2) | grid (53-v6-records.css:3)
-    gap: 8px (17-record-tabs-health.css:2) | 4px (53-v6-records.css:3)
-    border-radius: var(--md-sys-shape-full) (17-record-tabs-health.css:2) | 999px (53-v6-records.css:3)
-    background: var(--md-sys-surface-container) (17-record-tabs-health.css:2) | var(--glass-bg) (53-v6-records.css:3)
-
-.record-tab
-  files: 17-record-tabs-health.css, 50-v6-ui.css, 53-v6-records.css
-    border-radius: var(--md-sys-shape-full) (17-record-tabs-health.css:10) | 999px (53-v6-records.css:4)
-    font-weight: 700 (17-record-tabs-health.css:10) | 600 (53-v6-records.css:4)
-    display: inline-flex (17-record-tabs-health.css:10) | flex (53-v6-records.css:4)
-    gap: 6px (17-record-tabs-health.css:10) | 4px (53-v6-records.css:4)
-
-.record-tab.active
-  files: 17-record-tabs-health.css, 53-v6-records.css
-    background: var(--md-sys-primary-container) (17-record-tabs-health.css:23) | var(--md-sys-primary) (53-v6-records.css:5)
-    color: var(--md-sys-on-primary-container) (17-record-tabs-health.css:23) | var(--md-sys-on-primary) (53-v6-records.css:5)
-
 .daily-summary-card
   files: 17-record-tabs-health.css, 36-responsive.css
     gap: 8px (17-record-tabs-health.css:41) | 6px (36-responsive.css:69 @media (max-width: 480px))
@@ -245,38 +204,38 @@
 
 .mode-tabs
   files: 22-workout-mode-tabs.css, 52-v6-workout.css, 41-m3e-effects.css
-    display: grid (22-workout-mode-tabs.css:2) | flex (52-v6-workout.css:51)
-    border-radius: 22px (22-workout-mode-tabs.css:2) | 999px (52-v6-workout.css:51)
-    background: var(--md-sys-surface-container-low) (22-workout-mode-tabs.css:2) | var(--glass-bg) (52-v6-workout.css:51)
-    border: 1px solid var(--md-sys-outline-variant) (22-workout-mode-tabs.css:2) | 1px solid var(--glass-border) (52-v6-workout.css:51)
+    display: grid (22-workout-mode-tabs.css:2) | flex (52-v6-workout.css:4)
+    border-radius: 22px (22-workout-mode-tabs.css:2) | 999px (52-v6-workout.css:4)
+    background: var(--md-sys-surface-container-low) (22-workout-mode-tabs.css:2) | var(--glass-bg) (52-v6-workout.css:4)
+    border: 1px solid var(--md-sys-outline-variant) (22-workout-mode-tabs.css:2) | 1px solid var(--glass-border) (52-v6-workout.css:4)
 
 .mode-tab
   files: 22-workout-mode-tabs.css, 50-v6-ui.css, 52-v6-workout.css
-    border-radius: 18px (22-workout-mode-tabs.css:12) | 999px (52-v6-workout.css:52)
-    display: inline-flex (22-workout-mode-tabs.css:12) | flex (52-v6-workout.css:52)
-    gap: 6px (22-workout-mode-tabs.css:12) | 4px (52-v6-workout.css:52)
-    font-size: 14px (22-workout-mode-tabs.css:12) | 12px (52-v6-workout.css:52)
-    font-weight: 800 (22-workout-mode-tabs.css:12) | 600 (52-v6-workout.css:52)
+    border-radius: 18px (22-workout-mode-tabs.css:12) | 999px (52-v6-workout.css:5)
+    display: inline-flex (22-workout-mode-tabs.css:12) | flex (52-v6-workout.css:5)
+    gap: 6px (22-workout-mode-tabs.css:12) | 4px (52-v6-workout.css:5)
+    font-size: 14px (22-workout-mode-tabs.css:12) | 12px (52-v6-workout.css:5)
+    font-weight: 800 (22-workout-mode-tabs.css:12) | 600 (52-v6-workout.css:5)
     transition: transform var(--md-sys-motion-duration-medium) var(--md-expressive-spring),
         background var(--md-sys-motion-duration-medium) var(--md-sys-motion-emphasized),
         color var(--md-sys-motion-duration-medium) var(--md-sys-motion-emphasized),
         box-shadow var(--md-sys-motion-duration-short) var(--md-sys-motion-emphasized),
-        border-radius var(--md-sys-motion-duration-medium) var(--md-expressive-spring) (22-workout-mode-tabs.css:12) | all 0.2s (52-v6-workout.css:52)
-    gap: 6px (22-workout-mode-tabs.css:12) | 2px (52-v6-workout.css:125 @media (max-width: 380px))
-    font-size: 14px (22-workout-mode-tabs.css:12) | 11px (52-v6-workout.css:125 @media (max-width: 380px))
-    font-size: 12px (22-workout-mode-tabs.css:65 @media (max-width: 480px)) | 11px (52-v6-workout.css:125 @media (max-width: 380px))
-    gap: 4px (22-workout-mode-tabs.css:65 @media (max-width: 480px)) | 2px (52-v6-workout.css:125 @media (max-width: 380px))
+        border-radius var(--md-sys-motion-duration-medium) var(--md-expressive-spring) (22-workout-mode-tabs.css:12) | all 0.2s (52-v6-workout.css:5)
+    gap: 6px (22-workout-mode-tabs.css:12) | 2px (52-v6-workout.css:26 @media (max-width: 380px))
+    font-size: 14px (22-workout-mode-tabs.css:12) | 11px (52-v6-workout.css:26 @media (max-width: 380px))
+    font-size: 12px (22-workout-mode-tabs.css:65 @media (max-width: 480px)) | 11px (52-v6-workout.css:26 @media (max-width: 380px))
+    gap: 4px (22-workout-mode-tabs.css:65 @media (max-width: 480px)) | 2px (52-v6-workout.css:26 @media (max-width: 380px))
 
 .mode-tab .material-symbols-rounded
   files: 22-workout-mode-tabs.css, 52-v6-workout.css
-    font-size: 20px (22-workout-mode-tabs.css:43) | 18px (52-v6-workout.css:54)
-    font-size: 20px (22-workout-mode-tabs.css:43) | 16px (52-v6-workout.css:126 @media (max-width: 380px))
-    font-size: 18px (22-workout-mode-tabs.css:66 @media (max-width: 480px)) | 16px (52-v6-workout.css:126 @media (max-width: 380px))
+    font-size: 20px (22-workout-mode-tabs.css:43) | 18px (52-v6-workout.css:7)
+    font-size: 20px (22-workout-mode-tabs.css:43) | 16px (52-v6-workout.css:27 @media (max-width: 380px))
+    font-size: 18px (22-workout-mode-tabs.css:66 @media (max-width: 480px)) | 16px (52-v6-workout.css:27 @media (max-width: 380px))
 
 .mode-tab.active
   files: 22-workout-mode-tabs.css, 52-v6-workout.css
-    background: var(--md-sys-primary-container) (22-workout-mode-tabs.css:51) | var(--md-sys-primary) (52-v6-workout.css:53)
-    color: var(--md-sys-on-primary-container) (22-workout-mode-tabs.css:51) | var(--md-sys-on-primary) (52-v6-workout.css:53)
+    background: var(--md-sys-primary-container) (22-workout-mode-tabs.css:51) | var(--md-sys-primary) (52-v6-workout.css:6)
+    color: var(--md-sys-on-primary-container) (22-workout-mode-tabs.css:51) | var(--md-sys-on-primary) (52-v6-workout.css:6)
 
 .library-segment-wrap
   files: 24-routines-cards.css, 45-library-segment.css
@@ -309,36 +268,21 @@
     backdrop-filter: var(--glass-blur, blur(22px)) saturate(1.18) (27-layout-nav.css:104 @media (max-width: 640px)) | blur(24px) saturate(180%) (56-v6-nav.css:3)
     -webkit-backdrop-filter: var(--glass-blur, blur(22px)) saturate(1.18) (27-layout-nav.css:104 @media (max-width: 640px)) | blur(24px) saturate(180%) (56-v6-nav.css:3)
 
-.workout-controls
-  files: 28-workout-fab.css, 52-v6-workout.css
-    display: flex (28-workout-fab.css:2) | inline-flex (52-v6-workout.css:69)
-    margin: 0 (28-workout-fab.css:2) | 12px auto (52-v6-workout.css:69)
-    padding: 10px 12px (28-workout-fab.css:2) | 10px 16px (52-v6-workout.css:69)
-    border: none (28-workout-fab.css:2) | 1px solid var(--glass-border) (52-v6-workout.css:69)
-    border-radius: 34px (28-workout-fab.css:2) | 999px (52-v6-workout.css:69)
-    background: linear-gradient(135deg, rgba(255,255,255,0.72), rgba(244,243,250,0.42)),
-        color-mix(in srgb, var(--md-sys-primary-container) 18%, transparent) (28-workout-fab.css:2) | var(--glass-bg) (52-v6-workout.css:69)
-    box-shadow: 0 14px 36px rgba(0, 29, 54, 0.18),
-        0 4px 12px rgba(0, 0, 0, 0.12) (28-workout-fab.css:2) | var(--glass-shadow-inset) (52-v6-workout.css:69)
-    backdrop-filter: blur(22px) saturate(1.35) (28-workout-fab.css:2) | blur(18px) saturate(1.45) (52-v6-workout.css:69)
-    -webkit-backdrop-filter: blur(22px) saturate(1.35) (28-workout-fab.css:2) | blur(18px) saturate(1.45) (52-v6-workout.css:69)
-    gap: 14px (28-workout-fab.css:2) | 10px (52-v6-workout.css:127 @media (max-width: 380px))
-
 .md-fab
   files: 28-workout-fab.css, 52-v6-workout.css, 41-m3e-effects.css
-    width: 64px (28-workout-fab.css:37) | 56px (52-v6-workout.css:70)
-    height: 64px (28-workout-fab.css:37) | 56px (52-v6-workout.css:70)
-    border-radius: 22px (28-workout-fab.css:37) | 50% (52-v6-workout.css:70)
-    border: none (28-workout-fab.css:37) | 1px solid var(--glass-border) (52-v6-workout.css:70)
+    width: 64px (28-workout-fab.css:37) | 56px (52-v6-workout.css:18)
+    height: 64px (28-workout-fab.css:37) | 56px (52-v6-workout.css:18)
+    border-radius: 22px (28-workout-fab.css:37) | 50% (52-v6-workout.css:18)
+    border: none (28-workout-fab.css:37) | 1px solid var(--glass-border) (52-v6-workout.css:18)
     box-shadow: 0 6px 18px rgba(0, 29, 54, 0.18),
-        0 2px 6px rgba(0, 0, 0, 0.12) (28-workout-fab.css:37) | var(--md-sys-elevation-2) (52-v6-workout.css:70)
-    display: flex (28-workout-fab.css:37) | inline-flex (52-v6-workout.css:70)
+        0 2px 6px rgba(0, 0, 0, 0.12) (28-workout-fab.css:37) | var(--md-sys-elevation-2) (52-v6-workout.css:18)
+    display: flex (28-workout-fab.css:37) | inline-flex (52-v6-workout.css:18)
     transition: transform var(--md-sys-motion-duration-medium) var(--md-expressive-spring),
         border-radius var(--md-sys-motion-duration-medium) var(--md-expressive-spring),
         width var(--md-sys-motion-duration-medium) var(--md-expressive-spring),
         height var(--md-sys-motion-duration-medium) var(--md-expressive-spring),
         box-shadow var(--md-sys-motion-duration-medium) var(--md-sys-motion-emphasized),
-        background var(--md-sys-motion-duration-medium) var(--md-sys-motion-emphasized) (28-workout-fab.css:37) | transform 0.2s var(--md-sys-motion-spring) (52-v6-workout.css:70)
+        background var(--md-sys-motion-duration-medium) var(--md-sys-motion-emphasized) (28-workout-fab.css:37) | transform 0.2s var(--md-sys-motion-spring) (52-v6-workout.css:18)
     transition: transform var(--md-sys-motion-duration-medium) var(--md-expressive-spring),
         border-radius var(--md-sys-motion-duration-medium) var(--md-expressive-spring),
         width var(--md-sys-motion-duration-medium) var(--md-expressive-spring),
@@ -348,24 +292,14 @@
         color .35s ease,
         border-color .35s ease,
         box-shadow .6s var(--md-sys-motion-emphasized) (41-m3e-effects.css:71)
-    transition: transform 0.2s var(--md-sys-motion-spring) (52-v6-workout.css:70) | background .6s var(--md-sys-motion-emphasized),
+    transition: transform 0.2s var(--md-sys-motion-spring) (52-v6-workout.css:18) | background .6s var(--md-sys-motion-emphasized),
         color .35s ease,
         border-color .35s ease,
         box-shadow .6s var(--md-sys-motion-emphasized) (41-m3e-effects.css:71)
 
 .md-fab:active
   files: 28-workout-fab.css, 52-v6-workout.css
-    transform: scale(0.92) (28-workout-fab.css:76) | scale(0.94) (52-v6-workout.css:71)
-
-.fab-play
-  files: 28-workout-fab.css, 52-v6-workout.css
-    min-width: 136px (28-workout-fab.css:80) | 132px (52-v6-workout.css:97)
-    height: 68px (28-workout-fab.css:80) | 56px (52-v6-workout.css:97)
-    border-radius: 20px (28-workout-fab.css:80) | 28px (52-v6-workout.css:97)
-    gap: 8px (28-workout-fab.css:80) | 6px (52-v6-workout.css:97)
-    min-width: 136px (28-workout-fab.css:80) | 116px (52-v6-workout.css:128 @media (max-width: 380px))
-    background: var(--md-sys-primary-container) (28-workout-fab.css:109) | var(--md-sys-primary) (52-v6-workout.css:97)
-    color: var(--md-sys-on-primary-container) (28-workout-fab.css:109) | var(--md-sys-on-primary) (52-v6-workout.css:97)
+    transform: scale(0.92) (28-workout-fab.css:76) | scale(0.94) (52-v6-workout.css:19)
 
 .input-card
   files: 33-workout-input-card.css, 36-responsive.css
@@ -513,10 +447,6 @@
   files: 37-dark-mode.css, 56-v6-nav.css
     background: var(--md-sys-surface-container) (37-dark-mode.css:206) | color-mix(in srgb, var(--md-sys-surface-container-high) 85%, transparent) (56-v6-nav.css:13)
 
-.library-swipe-deck
-  files: 45-library-segment.css, 53-v6-records.css
-    overflow-y: visible (45-library-segment.css:70) | clip (53-v6-records.css:43)
-
 .plan-cooldown-progress
   files: 49-plan.css, 49-plan-ai.css
     height: 8px (49-plan.css:347) | 5px (49-plan-ai.css:258)
@@ -544,18 +474,14 @@
         border-color .35s ease,
         box-shadow .6s var(--md-sys-motion-emphasized) (41-m3e-effects.css:71)
 
-## DUPLICATES (cross-file, declarations can overlap): 16
-.timer-stats
-  files: 09-workout-timer.css, 52-v6-workout.css
-    display: flex (09-workout-timer.css:183) | flex (52-v6-workout.css:46)
-
+## DUPLICATES (cross-file, declarations can overlap): 7
 .stat-item
   files: 09-workout-timer.css, 52-v6-workout.css
-    text-align: center (09-workout-timer.css:190) | center (52-v6-workout.css:47)
+    text-align: center (09-workout-timer.css:190) | center (52-v6-workout.css:2)
 
 .md-field
   files: 10-components-fields.css, 50-v6-ui.css, 52-v6-workout.css, 41-m3e-effects.css
-    position: relative (10-components-fields.css:2) | relative (52-v6-workout.css:62)
+    position: relative (10-components-fields.css:2) | relative (52-v6-workout.css:12)
 
 .record-icon
   files: 15-components-lists.css, 17-record-tabs-health.css
@@ -581,10 +507,6 @@
     background: color-mix(in srgb, var(--event-color) 18%, var(--md-sys-surface-container-highest)) (16-history-hero-calendar.css:346) | color-mix(in srgb, var(--event-color) 18%, var(--md-sys-surface-container-highest)) (37-dark-mode.css:245)
     color: color-mix(in srgb, var(--event-color) 35%, var(--md-sys-on-surface)) (16-history-hero-calendar.css:346) | color-mix(in srgb, var(--event-color) 35%, var(--md-sys-on-surface)) (37-dark-mode.css:245)
 
-.record-tab .material-symbols-rounded
-  files: 17-record-tabs-health.css, 53-v6-records.css
-    font-size: 18px (17-record-tabs-health.css:27) | 18px (53-v6-records.css:6)
-
 .nav-item
   files: 27-layout-nav.css, 50-v6-ui.css, 41-m3e-effects.css
     min-width: 0 (27-layout-nav.css:19) | 0 (50-v6-ui.css:21)
@@ -593,39 +515,7 @@
   files: 27-layout-nav.css, 50-v6-ui.css
     white-space: nowrap (27-layout-nav.css:72) | nowrap (50-v6-ui.css:60)
 
-.strength-presets
-  files: 33-workout-input-card.css, 52-v6-workout.css
-    display: flex (33-workout-input-card.css:38) | flex (52-v6-workout.css:56)
-    gap: 6px (33-workout-input-card.css:38) | 6px (52-v6-workout.css:56)
-    overflow-x: auto (33-workout-input-card.css:38) | auto (52-v6-workout.css:56)
-    scrollbar-width: none (33-workout-input-card.css:38) | none (52-v6-workout.css:56)
-
-.strength-presets::-webkit-scrollbar
-  files: 33-workout-input-card.css, 52-v6-workout.css
-    display: none (33-workout-input-card.css:45) | none (52-v6-workout.css:57)
-
-.health-swipe-deck
-  files: 38-record-page.css, 53-v6-records.css
-    overflow-x: auto (38-record-page.css:104) | auto (53-v6-records.css:35)
-    overflow-y: visible (38-record-page.css:104) | visible (53-v6-records.css:35)
-
-.health-swipe-page
-  files: 38-record-page.css, 53-v6-records.css
-    min-width: 0 (38-record-page.css:118) | 0 (53-v6-records.css:51)
-
-.health-swipe-deck.is-swiping .health-swipe-page
-  files: 38-record-page.css, 53-v6-records.css
-    will-change: transform, opacity (38-record-page.css:129) | transform, opacity (53-v6-records.css:59)
-
-.health-swipe-page:not(.is-active) .md-card
-  files: 38-record-page.css, 53-v6-records.css
-    animation: none !important (38-record-page.css:132) | none !important (53-v6-records.css:56)
-
-.library-swipe-page
-  files: 45-library-segment.css, 53-v6-records.css
-    min-width: 0 (45-library-segment.css:86) | 0 (53-v6-records.css:51)
-
-## COMPLEMENTS (cross-file, disjoint properties): 44
+## COMPLEMENTS (cross-file, disjoint properties): 41
 :root
   files: 01-vars.css, 49-plan.css, 41-m3e-effects.css
 
@@ -644,11 +534,14 @@
 #app
   files: 06-layout-page.css, 36-responsive.css
 
-.timer-panel:hover
-  files: 09-workout-timer.css, 52-v6-workout.css
+.timer-panel
+  files: 09-workout-timer.css, 50-v6-ui.css, 41-m3e-effects.css
 
-.timer-panel:active
-  files: 09-workout-timer.css, 52-v6-workout.css
+.record-tabs
+  files: 17-record-tabs-health.css, 41-m3e-effects.css
+
+.record-tab
+  files: 17-record-tabs-health.css, 50-v6-ui.css
 
 .collapsible-card
   files: 17-record-tabs-health.css, 19-health-weightloss-ai.css
@@ -667,9 +560,6 @@
 
 .nav-item.active .nav-content > .material-symbols-rounded
   files: 27-layout-nav.css, 56-v6-nav.css
-
-.fab-play .material-symbols-rounded
-  files: 28-workout-fab.css, 52-v6-workout.css
 
 .strength-input-grid
   files: 33-workout-input-card.css, 36-responsive.css
@@ -696,7 +586,7 @@
   files: 50-v6-ui.css, 41-m3e-effects.css
 
 .stat-tile
-  files: 50-v6-ui.css, 53-v6-records.css, 41-m3e-effects.css
+  files: 50-v6-ui.css, 41-m3e-effects.css
 
 .setting-row
   files: 50-v6-ui.css, 55-v6-profile.css
@@ -714,9 +604,6 @@
   files: 50-v6-ui.css, 55-v6-profile.css
 
 .plan-card .plan-head
-  files: 50-v6-ui.css, 51-v6-today.css
-
-.calorie-head
   files: 50-v6-ui.css, 51-v6-today.css
 
 .ai-input
@@ -737,12 +624,6 @@
 .setting-row .copy small
   files: 50-v6-ui.css, 55-v6-profile.css
 
-.stat-tile .val
-  files: 50-v6-ui.css, 53-v6-records.css
-
-.stat-tile .delta
-  files: 50-v6-ui.css, 53-v6-records.css
-
 .plan-card .pn
   files: 50-v6-ui.css, 51-v6-today.css
 
@@ -758,7 +639,7 @@
 .rehab-v7-shell .v7-liquid-control
   files: 61-v7-primitives.css, 62-v7-effects.css
 
-## INTERNAL CONFLICTS (same file and applicability; included in gate): 38
+## INTERNAL CONFLICTS (same file and applicability; included in gate): 44
 .list-item
   files: 15-components-lists.css
     transition: all var(--md-sys-motion-duration-short) var(--md-sys-motion-emphasized) (15-components-lists.css:2) | transform .28s var(--md-expressive-spring) (15-components-lists.css:283)
@@ -794,11 +675,6 @@
   files: 49-plan.css
     color: var(--md-sys-on-surface-variant) (49-plan.css:609) | color-mix(in srgb, var(--md-sys-on-primary-container) 78%, transparent) (49-plan.css:614)
 
-.tl-item.now .tl-dot
-  files: 51-v6-today.css
-    background: var(--md-sys-primary-container) (51-v6-today.css:194) | var(--md-sys-primary) (51-v6-today.css:195)
-    color: var(--md-sys-on-primary-container) (51-v6-today.css:194) | var(--md-sys-on-primary) (51-v6-today.css:195)
-
 .weight-empty-chart.weight-chart-node.is-range-zoom
   files: 57-weight-report.css
     animation: none (57-weight-report.css:215) | weight-chart-range-zoom var(--md-sys-motion-duration-medium, 220ms) var(--md-sys-motion-emphasized, cubic-bezier(0.2, 0, 0, 1)) both (57-weight-report.css:220)
@@ -823,30 +699,50 @@
     background: var(--v7-surface-muted) (65-v7-workout.css:852) | var(--v7-primary) (65-v7-workout.css:866)
     color: var(--v7-text) (65-v7-workout.css:852) | var(--v7-on-primary) (65-v7-workout.css:866)
 
+.tide-workout .tw-top
+  files: 65-tide-workout.css
+    gap: 8px (65-tide-workout.css:63) | 8px 10px (65-tide-workout.css:72)
+    justify-content: space-between (65-tide-workout.css:71) | flex-start (65-tide-workout.css:72)
+
 .tide-workout .tw-meta
   files: 65-tide-workout.css
-    gap: 8px (65-tide-workout.css:62) | 0 7px (65-tide-workout.css:170)
+    gap: 8px (65-tide-workout.css:63) | 0 16px (65-tide-workout.css:175)
 
 .tide-workout .tw-actions
   files: 65-tide-workout.css
-    gap: 8px (65-tide-workout.css:62) | 13px (65-tide-workout.css:181)
+    gap: 8px (65-tide-workout.css:63) | 13px (65-tide-workout.css:187)
 
 .tide-workout .tw-top button[data-tw]
   files: 65-tide-workout.css
-    color: var(--tide-companion) (65-tide-workout.css:96) | var(--tw-accent) (65-tide-workout.css:106)
-    font-weight: 580 (65-tide-workout.css:96) | 500 (65-tide-workout.css:106)
+    color: var(--tide-companion) (65-tide-workout.css:100) | var(--tw-accent) (65-tide-workout.css:110)
+    font-weight: 580 (65-tide-workout.css:100) | 500 (65-tide-workout.css:110)
 
 .tide-workout .tw-actions button[data-tw]
   files: 65-tide-workout.css
-    padding: 0 13px (65-tide-workout.css:96) | 0 23px (65-tide-workout.css:117)
+    padding: 0 13px (65-tide-workout.css:100) | 0 23px (65-tide-workout.css:122)
 
 .tide-workout .tw-lib-tabs
   files: 65-tide-workout.css
-    gap: clamp(12px, 3vw, 22px) (65-tide-workout.css:119) | 16px (65-tide-workout.css:129)
+    gap: clamp(12px, 3vw, 22px) (65-tide-workout.css:124) | 16px (65-tide-workout.css:134)
 
 .tide-workout .tw-lib-tabs button
   files: 65-tide-workout.css
-    font-size: 13px (65-tide-workout.css:128) | 13.5px (65-tide-workout.css:130)
+    font-size: 13px (65-tide-workout.css:133) | 13.5px (65-tide-workout.css:135)
+
+.tide-workout .tw-live-head
+  files: 65-tide-workout.css
+    justify-content: center (65-tide-workout.css:407) | start (65-tide-workout.css:413)
+    gap: 7px (65-tide-workout.css:407) | 10px (65-tide-workout.css:413)
+
+.tide-workout .tw-live-foot
+  files: 65-tide-workout.css
+    gap: 7px (65-tide-workout.css:407) | 10px 14px (65-tide-workout.css:570)
+
+.tide-workout .tw-live-controls > button:not(#playBtn)
+  files: 65-tide-workout.css
+    inline-size: 36px (65-tide-workout.css:418) | 45px (65-tide-workout.css:433)
+    block-size: 36px (65-tide-workout.css:418) | 45px (65-tide-workout.css:433)
+    box-shadow: 0 4px 12px var(--tide-shade) (65-tide-workout.css:418) | none (65-tide-workout.css:433)
 
 .tr-date
   files: 66-tide-records.css
@@ -861,18 +757,31 @@
     box-shadow: inset 0 1px 1px var(--tide-rim), 0 3px 12px -6px var(--tide-shade) (66-tide-records.css:45) | none (66-tide-records.css:60)
     font-size: .8125rem (66-tide-records.css:51) | .75rem (66-tide-records.css:65)
 
+.tr-weight-plot-meta
+  files: 66-tide-records.css
+    align-items: center (66-tide-records.css:458) | flex-start (66-tide-records.css:465)
+
+.tr-weight-toolbar
+  files: 66-tide-records.css
+    gap: 5px 8px (66-tide-records.css:458) | 3px (66-tide-records.css:484)
+
+.tr-weight-month button[data-rc-weight-fold]
+  files: 66-tide-records.css
+    border: 1px solid var(--tide-line) (66-tide-records.css:485) | 0 (66-tide-records.css:547)
+    background: var(--tide-surface) (66-tide-records.css:485) | transparent (66-tide-records.css:547)
+
 .tide-weight-head button
   files: 66-tide-records.css
-    min-height: 44px (66-tide-records.css:506) | 36px (66-tide-records.css:507)
+    min-height: 44px (66-tide-records.css:604) | 36px (66-tide-records.css:605)
 
 .tide-weight-save
   files: 66-tide-records.css
-    background: var(--tide-hover) (66-tide-records.css:506) | linear-gradient(150deg,var(--tide-cta),var(--tide-cta-end)) (66-tide-records.css:519)
-    color: inherit (66-tide-records.css:506) | var(--tide-cta-ink) (66-tide-records.css:519)
+    background: var(--tide-hover) (66-tide-records.css:604) | linear-gradient(150deg,var(--tide-cta),var(--tide-cta-end)) (66-tide-records.css:617)
+    color: inherit (66-tide-records.css:604) | var(--tide-cta-ink) (66-tide-records.css:617)
 
 .tide-diet-field
   files: 66-tide-records.css
-    gap: 13px (66-tide-records.css:543) | 7px (66-tide-records.css:545)
+    gap: 13px (66-tide-records.css:641) | 7px (66-tide-records.css:643)
 
 .coSearchClear
   files: 67-tide-coach.css
@@ -900,18 +809,18 @@
 
 .tide-profile-icon-button
   files: 68-tide-profile.css
-    border: 0 (68-tide-profile.css:134) | 1px solid var(--tp-line) (68-tide-profile.css:145)
-    background: none (68-tide-profile.css:134) | var(--tp-surface) (68-tide-profile.css:145)
+    border: 0 (68-tide-profile.css:133) | 1px solid var(--tp-line) (68-tide-profile.css:145)
+    background: none (68-tide-profile.css:133) | var(--tp-surface) (68-tide-profile.css:145)
 
 .tide-profile-action
   files: 68-tide-profile.css
-    color: inherit (68-tide-profile.css:134) | var(--tp-accent) (68-tide-profile.css:264)
-    background: none (68-tide-profile.css:134) | var(--tp-active) (68-tide-profile.css:264)
+    color: inherit (68-tide-profile.css:133) | var(--tp-accent) (68-tide-profile.css:264)
+    background: none (68-tide-profile.css:133) | var(--tp-active) (68-tide-profile.css:264)
 
 .tide-profile-library-tab
   files: 68-tide-profile.css
-    border: 0 (68-tide-profile.css:134) | 1px solid var(--tp-line) (68-tide-profile.css:362)
-    background: none (68-tide-profile.css:134) | var(--tp-surface) (68-tide-profile.css:362)
+    border: 0 (68-tide-profile.css:133) | 1px solid var(--tp-line) (68-tide-profile.css:379)
+    background: none (68-tide-profile.css:133) | var(--tp-surface) (68-tide-profile.css:379)
 
 .tide-profile-identity
   files: 68-tide-profile.css
@@ -920,30 +829,26 @@
 
 .tide-profile-emblem
   files: 68-tide-profile.css
-    width: 44px (68-tide-profile.css:233) | 36px (68-tide-profile.css:325)
-    height: 44px (68-tide-profile.css:233) | 36px (68-tide-profile.css:325)
-    border-radius: 14px (68-tide-profile.css:233) | 11px (68-tide-profile.css:325)
-    background: var(--tp-active) (68-tide-profile.css:233) | var(--tp-inlay) (68-tide-profile.css:325)
-    font-weight: 700 (68-tide-profile.css:233) | normal (68-tide-profile.css:325)
+    width: 44px (68-tide-profile.css:233) | 36px (68-tide-profile.css:342)
+    height: 44px (68-tide-profile.css:233) | 36px (68-tide-profile.css:342)
+    border-radius: 14px (68-tide-profile.css:233) | 11px (68-tide-profile.css:342)
+    background: var(--tp-active) (68-tide-profile.css:233) | var(--tp-inlay) (68-tide-profile.css:342)
+    font-weight: 700 (68-tide-profile.css:233) | normal (68-tide-profile.css:342)
 
 .tide-profile-status
   files: 68-tide-profile.css
-    padding: 5px 10px (68-tide-profile.css:253) | 3px 8px (68-tide-profile.css:342)
-    font-size: 12px (68-tide-profile.css:253) | 11px (68-tide-profile.css:342)
+    padding: 5px 10px (68-tide-profile.css:253) | 3px 8px (68-tide-profile.css:359)
+    font-size: 12px (68-tide-profile.css:253) | 11px (68-tide-profile.css:359)
 
 .v7-plan-studio-head-line
   files: 69-tide-plan-studio.css
     flex-wrap: wrap (69-tide-plan-studio.css:82) | nowrap (69-tide-plan-studio.css:93)
 
-## INTERNAL OVERRIDES (same file; different applicability may overlap): 209
+## INTERNAL OVERRIDES (same file; different applicability may overlap): 221
 .md-card
   files: 36-responsive.css
     margin: 4px 8px (36-responsive.css:5 @media (max-width: 480px)) | 3px 6px (36-responsive.css:86 @media (max-width: 360px))
     padding: 12px (36-responsive.css:5 @media (max-width: 480px)) | 10px (36-responsive.css:86 @media (max-width: 360px))
-
-.timer-panel
-  files: 52-v6-workout.css
-    padding: 24px 20px (52-v6-workout.css:3) | 20px 16px (52-v6-workout.css:124 @media (max-width: 380px))
 
 .md-btn
   files: 14-components-buttons.css
@@ -1059,13 +964,13 @@
   files: 22-workout-mode-tabs.css, 52-v6-workout.css
     gap: 6px (22-workout-mode-tabs.css:12) | 4px (22-workout-mode-tabs.css:65 @media (max-width: 480px))
     font-size: 14px (22-workout-mode-tabs.css:12) | 12px (22-workout-mode-tabs.css:65 @media (max-width: 480px))
-    gap: 4px (52-v6-workout.css:52) | 2px (52-v6-workout.css:125 @media (max-width: 380px))
-    font-size: 12px (52-v6-workout.css:52) | 11px (52-v6-workout.css:125 @media (max-width: 380px))
+    gap: 4px (52-v6-workout.css:5) | 2px (52-v6-workout.css:26 @media (max-width: 380px))
+    font-size: 12px (52-v6-workout.css:5) | 11px (52-v6-workout.css:26 @media (max-width: 380px))
 
 .mode-tab .material-symbols-rounded
   files: 22-workout-mode-tabs.css, 52-v6-workout.css
     font-size: 20px (22-workout-mode-tabs.css:43) | 18px (22-workout-mode-tabs.css:66 @media (max-width: 480px))
-    font-size: 18px (52-v6-workout.css:54) | 16px (52-v6-workout.css:126 @media (max-width: 380px))
+    font-size: 18px (52-v6-workout.css:7) | 16px (52-v6-workout.css:27 @media (max-width: 380px))
 
 .routine-action-item
   files: 24-routines-cards.css
@@ -1118,15 +1023,6 @@
     backdrop-filter: blur(20px) (27-layout-nav.css:2) | var(--glass-blur, blur(22px)) saturate(1.18) (27-layout-nav.css:104 @media (max-width: 640px))
     -webkit-backdrop-filter: blur(20px) (27-layout-nav.css:2) | var(--glass-blur, blur(22px)) saturate(1.18) (27-layout-nav.css:104 @media (max-width: 640px))
     box-shadow: 0 -1px 0 var(--md-sys-outline-variant) (27-layout-nav.css:2) | var(--glass-shadow-inset), 0 10px 28px color-mix(in srgb, var(--md-sys-on-surface) 11%, transparent) (27-layout-nav.css:104 @media (max-width: 640px))
-
-.workout-controls
-  files: 52-v6-workout.css
-    gap: 14px (52-v6-workout.css:69) | 10px (52-v6-workout.css:127 @media (max-width: 380px))
-
-.fab-play
-  files: 52-v6-workout.css
-    min-width: 132px (52-v6-workout.css:97) | 116px (52-v6-workout.css:128 @media (max-width: 380px))
-    padding-inline: 18px (52-v6-workout.css:97) | 12px (52-v6-workout.css:128 @media (max-width: 380px))
 
 .strength-input-grid .md-field label
   files: 33-workout-input-card.css
@@ -1452,20 +1348,12 @@
 
 .ring-divider
   files: 51-v6-today.css
-    height: 60px (51-v6-today.css:82) | 52px (51-v6-today.css:228 @media (max-width: 380px))
+    height: 60px (51-v6-today.css:82) | 52px (51-v6-today.css:187 @media (max-width: 380px))
 
 .ring
   files: 51-v6-today.css
-    width: 108px (51-v6-today.css:92) | 96px (51-v6-today.css:227 @media (max-width: 380px))
-    height: 108px (51-v6-today.css:92) | 96px (51-v6-today.css:227 @media (max-width: 380px))
-
-.main-time
-  files: 52-v6-workout.css
-    font-size: clamp(68px, 20vw, 88px) (52-v6-workout.css:42) | 64px (52-v6-workout.css:122 @media (max-width: 380px))
-
-.timer-panel #mainTime
-  files: 52-v6-workout.css
-    font-size: clamp(68px, 20vw, 88px) (52-v6-workout.css:42) | 64px (52-v6-workout.css:122 @media (max-width: 380px))
+    width: 108px (51-v6-today.css:92) | 96px (51-v6-today.css:186 @media (max-width: 380px))
+    height: 108px (51-v6-today.css:92) | 96px (51-v6-today.css:186 @media (max-width: 380px))
 
 .advice-scroll-rail
   files: 54-v6-ai.css
@@ -1603,353 +1491,450 @@
 
 #todayTideRoot
   files: 64-tide-today.css
-    --td-gutter: clamp(18px, 5.5vw, 66px) (64-tide-today.css:11) | clamp(20px, 5vw, 44px) (64-tide-today.css:429 @media (max-width: 860px))
-    --td-header: var(--tide-header-height, 78px) (64-tide-today.css:11) | var(--tide-header-height, 66px) (64-tide-today.css:429 @media (max-width: 860px))
-    padding-bottom: calc(80px + env(safe-area-inset-bottom)) (64-tide-today.css:11) | calc(118px + env(safe-area-inset-bottom)) (64-tide-today.css:429 @media (max-width: 860px))
-    --td-gutter: clamp(18px, 5.5vw, 66px) (64-tide-today.css:11) | 16px (64-tide-today.css:468 @media (max-width: 360px))
-    --td-gutter: clamp(20px, 5vw, 44px) (64-tide-today.css:429 @media (max-width: 860px)) | 16px (64-tide-today.css:468 @media (max-width: 360px))
+    --td-gutter: clamp(18px, 5.5vw, 66px) (64-tide-today.css:12) | clamp(20px, 5vw, 44px) (64-tide-today.css:430 @media (max-width: 860px))
+    --td-header: var(--tide-header-height, 78px) (64-tide-today.css:12) | var(--tide-header-height, 66px) (64-tide-today.css:430 @media (max-width: 860px))
+    padding-bottom: calc(80px + env(safe-area-inset-bottom)) (64-tide-today.css:12) | calc(118px + env(safe-area-inset-bottom)) (64-tide-today.css:430 @media (max-width: 860px))
+    --td-gutter: clamp(18px, 5.5vw, 66px) (64-tide-today.css:12) | 16px (64-tide-today.css:469 @media (max-width: 360px))
+    --td-gutter: clamp(20px, 5vw, 44px) (64-tide-today.css:430 @media (max-width: 860px)) | 16px (64-tide-today.css:469 @media (max-width: 360px))
 
 #todayTideRoot .tide-today-wave
   files: 64-tide-today.css
-    height: 355px (64-tide-today.css:128) | 272px (64-tide-today.css:452 @media (max-width: 640px))
+    height: 355px (64-tide-today.css:129) | 272px (64-tide-today.css:453 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-intro .tide-today-wrap
   files: 64-tide-today.css
-    padding-top: calc(var(--td-header) + 15px) (64-tide-today.css:129) | calc(var(--td-header) + 8px) (64-tide-today.css:431 @media (max-width: 860px))
-    padding-top: calc(var(--td-header) + 15px) (64-tide-today.css:129) | calc(var(--td-header) + 8px - 4 * var(--td-short)) (64-tide-today.css:438 @media (max-width: 640px))
-    padding-top: calc(var(--td-header) + 8px) (64-tide-today.css:431 @media (max-width: 860px)) | calc(var(--td-header) + 8px - 4 * var(--td-short)) (64-tide-today.css:438 @media (max-width: 640px))
+    padding-top: calc(var(--td-header) + 15px) (64-tide-today.css:130) | calc(var(--td-header) + 8px) (64-tide-today.css:432 @media (max-width: 860px))
+    padding-top: calc(var(--td-header) + 15px) (64-tide-today.css:130) | calc(var(--td-header) + 8px - 4 * var(--td-short)) (64-tide-today.css:439 @media (max-width: 640px))
+    padding-top: calc(var(--td-header) + 8px) (64-tide-today.css:432 @media (max-width: 860px)) | calc(var(--td-header) + 8px - 4 * var(--td-short)) (64-tide-today.css:439 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-salute
   files: 64-tide-today.css
-    gap: 15px (64-tide-today.css:134) | 10px (64-tide-today.css:439 @media (max-width: 640px))
-    font-size: 16px (64-tide-today.css:134) | 13px (64-tide-today.css:439 @media (max-width: 640px))
-    gap: 15px (64-tide-today.css:134) | 7px (64-tide-today.css:469 @media (max-width: 360px))
-    font-size: 16px (64-tide-today.css:134) | 12px (64-tide-today.css:469 @media (max-width: 360px))
-    gap: 10px (64-tide-today.css:439 @media (max-width: 640px)) | 7px (64-tide-today.css:469 @media (max-width: 360px))
-    font-size: 13px (64-tide-today.css:439 @media (max-width: 640px)) | 12px (64-tide-today.css:469 @media (max-width: 360px))
+    gap: 15px (64-tide-today.css:135) | 10px (64-tide-today.css:440 @media (max-width: 640px))
+    font-size: 16px (64-tide-today.css:135) | 13px (64-tide-today.css:440 @media (max-width: 640px))
+    gap: 15px (64-tide-today.css:135) | 7px (64-tide-today.css:470 @media (max-width: 360px))
+    font-size: 16px (64-tide-today.css:135) | 12px (64-tide-today.css:470 @media (max-width: 360px))
+    gap: 10px (64-tide-today.css:440 @media (max-width: 640px)) | 7px (64-tide-today.css:470 @media (max-width: 360px))
+    font-size: 13px (64-tide-today.css:440 @media (max-width: 640px)) | 12px (64-tide-today.css:470 @media (max-width: 360px))
 
 #todayTideRoot .tide-today-mood
   files: 64-tide-today.css
-    min-height: 38px (64-tide-today.css:145) | 32px (64-tide-today.css:440 @media (max-width: 640px))
-    padding: 8px 14px (64-tide-today.css:145) | 6px 10px (64-tide-today.css:440 @media (max-width: 640px))
-    font-size: 14px (64-tide-today.css:145) | 12px (64-tide-today.css:440 @media (max-width: 640px))
-    padding: 8px 14px (64-tide-today.css:145) | 5px 8px (64-tide-today.css:470 @media (max-width: 360px))
-    font-size: 14px (64-tide-today.css:145) | 11px (64-tide-today.css:470 @media (max-width: 360px))
-    padding: 6px 10px (64-tide-today.css:440 @media (max-width: 640px)) | 5px 8px (64-tide-today.css:470 @media (max-width: 360px))
-    font-size: 12px (64-tide-today.css:440 @media (max-width: 640px)) | 11px (64-tide-today.css:470 @media (max-width: 360px))
+    min-height: 38px (64-tide-today.css:146) | 32px (64-tide-today.css:441 @media (max-width: 640px))
+    padding: 8px 14px (64-tide-today.css:146) | 6px 10px (64-tide-today.css:441 @media (max-width: 640px))
+    font-size: 14px (64-tide-today.css:146) | 12px (64-tide-today.css:441 @media (max-width: 640px))
+    padding: 8px 14px (64-tide-today.css:146) | 5px 8px (64-tide-today.css:471 @media (max-width: 360px))
+    font-size: 14px (64-tide-today.css:146) | 11px (64-tide-today.css:471 @media (max-width: 360px))
+    padding: 6px 10px (64-tide-today.css:441 @media (max-width: 640px)) | 5px 8px (64-tide-today.css:471 @media (max-width: 360px))
+    font-size: 12px (64-tide-today.css:441 @media (max-width: 640px)) | 11px (64-tide-today.css:471 @media (max-width: 360px))
 
 #todayTideRoot .tide-today-mood .tide-today-icon
   files: 64-tide-today.css
-    width: 18px (64-tide-today.css:155) | 16px (64-tide-today.css:441 @media (max-width: 640px))
-    height: 18px (64-tide-today.css:155) | 16px (64-tide-today.css:441 @media (max-width: 640px))
+    width: 18px (64-tide-today.css:156) | 16px (64-tide-today.css:442 @media (max-width: 640px))
+    height: 18px (64-tide-today.css:156) | 16px (64-tide-today.css:442 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-mood .tide-today-icon:last-child
   files: 64-tide-today.css
-    width: 15px (64-tide-today.css:156) | 13px (64-tide-today.css:442 @media (max-width: 640px))
-    height: 15px (64-tide-today.css:156) | 13px (64-tide-today.css:442 @media (max-width: 640px))
+    width: 15px (64-tide-today.css:157) | 13px (64-tide-today.css:443 @media (max-width: 640px))
+    height: 15px (64-tide-today.css:157) | 13px (64-tide-today.css:443 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-summary
   files: 64-tide-today.css
-    padding-block: 4px 12px (64-tide-today.css:158) | 8px 14px (64-tide-today.css:418 @media (min-width: 861px))
+    padding-block: 4px 12px (64-tide-today.css:159) | 8px 14px (64-tide-today.css:419 @media (min-width: 861px))
 
 #todayTideRoot .tide-today-overview
   files: 64-tide-today.css
-    gap: 2px (64-tide-today.css:182) | 24px (64-tide-today.css:419 @media (min-width: 861px))
+    gap: 2px (64-tide-today.css:183) | 24px (64-tide-today.css:420 @media (min-width: 861px))
 
 #todayTideRoot .tide-today-project
   files: 64-tide-today.css
-    padding-block: 32px 12px (64-tide-today.css:230) | 24px 4px (64-tide-today.css:432 @media (max-width: 860px))
-    padding-block: 32px 12px (64-tide-today.css:230) | calc(20px - var(--td-short)) calc(3px - var(--td-short)) (64-tide-today.css:446 @media (max-width: 640px))
-    padding-block: 24px 4px (64-tide-today.css:432 @media (max-width: 860px)) | calc(20px - var(--td-short)) calc(3px - var(--td-short)) (64-tide-today.css:446 @media (max-width: 640px))
+    padding-block: 32px 12px (64-tide-today.css:231) | 24px 4px (64-tide-today.css:433 @media (max-width: 860px))
+    padding-block: 32px 12px (64-tide-today.css:231) | calc(20px - var(--td-short)) calc(3px - var(--td-short)) (64-tide-today.css:447 @media (max-width: 640px))
+    padding-block: 24px 4px (64-tide-today.css:433 @media (max-width: 860px)) | calc(20px - var(--td-short)) calc(3px - var(--td-short)) (64-tide-today.css:447 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-headline
   files: 64-tide-today.css
-    font-size: clamp(34px, 3.8vw, 49px) (64-tide-today.css:231) | clamp(29px, 8.2vw, 37px) (64-tide-today.css:443 @media (max-width: 640px))
+    font-size: clamp(34px, 3.8vw, 49px) (64-tide-today.css:232) | clamp(29px, 8.2vw, 37px) (64-tide-today.css:444 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-switch-plan
   files: 64-tide-today.css
-    gap: 14px (64-tide-today.css:232) | 10px (64-tide-today.css:444 @media (max-width: 640px))
+    gap: 14px (64-tide-today.css:233) | 10px (64-tide-today.css:445 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-switch-plan .tide-today-icon
   files: 64-tide-today.css
-    width: 24px (64-tide-today.css:234) | 20px (64-tide-today.css:445 @media (max-width: 640px))
-    height: 24px (64-tide-today.css:234) | 20px (64-tide-today.css:445 @media (max-width: 640px))
+    width: 24px (64-tide-today.css:235) | 20px (64-tide-today.css:446 @media (max-width: 640px))
+    height: 24px (64-tide-today.css:235) | 20px (64-tide-today.css:446 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-meta
   files: 64-tide-today.css
-    gap: 16px (64-tide-today.css:235) | 10px (64-tide-today.css:447 @media (max-width: 640px))
-    font-size: 16px (64-tide-today.css:235) | 14px (64-tide-today.css:447 @media (max-width: 640px))
-    margin-top: 13px (64-tide-today.css:235) | 7px (64-tide-today.css:447 @media (max-width: 640px))
+    gap: 16px (64-tide-today.css:236) | 10px (64-tide-today.css:448 @media (max-width: 640px))
+    font-size: 16px (64-tide-today.css:236) | 14px (64-tide-today.css:448 @media (max-width: 640px))
+    margin-top: 13px (64-tide-today.css:236) | 7px (64-tide-today.css:448 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-actions
   files: 64-tide-today.css
-    gap: 13px (64-tide-today.css:248) | 10px (64-tide-today.css:448 @media (max-width: 640px))
-    margin-top: 33px (64-tide-today.css:248) | calc(21px - 2 * var(--td-short)) (64-tide-today.css:448 @media (max-width: 640px))
+    gap: 13px (64-tide-today.css:249) | 10px (64-tide-today.css:449 @media (max-width: 640px))
+    margin-top: 33px (64-tide-today.css:249) | calc(21px - 2 * var(--td-short)) (64-tide-today.css:449 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-actions button
   files: 64-tide-today.css
-    min-height: 50px (64-tide-today.css:249) | 45px (64-tide-today.css:449 @media (max-width: 640px))
-    padding-inline: 23px (64-tide-today.css:249) | 18px (64-tide-today.css:449 @media (max-width: 640px))
-    font-size: 15px (64-tide-today.css:249) | 14px (64-tide-today.css:449 @media (max-width: 640px))
+    min-height: 50px (64-tide-today.css:250) | 45px (64-tide-today.css:450 @media (max-width: 640px))
+    padding-inline: 23px (64-tide-today.css:250) | 18px (64-tide-today.css:450 @media (max-width: 640px))
+    font-size: 15px (64-tide-today.css:250) | 14px (64-tide-today.css:450 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-actions .tide-today-primary
   files: 64-tide-today.css
-    padding-inline: 29px (64-tide-today.css:256) | 22px (64-tide-today.css:450 @media (max-width: 640px))
-    font-size: 16px (64-tide-today.css:256) | 15px (64-tide-today.css:450 @media (max-width: 640px))
+    padding-inline: 29px (64-tide-today.css:257) | 22px (64-tide-today.css:451 @media (max-width: 640px))
+    font-size: 16px (64-tide-today.css:257) | 15px (64-tide-today.css:451 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-actions .tide-today-icon
   files: 64-tide-today.css
-    width: 18px (64-tide-today.css:265) | 17px (64-tide-today.css:451 @media (max-width: 640px))
-    height: 18px (64-tide-today.css:265) | 17px (64-tide-today.css:451 @media (max-width: 640px))
+    width: 18px (64-tide-today.css:266) | 17px (64-tide-today.css:452 @media (max-width: 640px))
+    height: 18px (64-tide-today.css:266) | 17px (64-tide-today.css:452 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-content
   files: 64-tide-today.css
-    grid-template-columns: minmax(0, 1.57fr) minmax(0, 1fr) (64-tide-today.css:267) | minmax(0, 1fr) (64-tide-today.css:433 @media (max-width: 860px))
-    row-gap: 34px (64-tide-today.css:267) | 28px (64-tide-today.css:433 @media (max-width: 860px))
-    margin-top: 24px (64-tide-today.css:267) | 25px (64-tide-today.css:433 @media (max-width: 860px))
-    padding: 26px 30px 34px (64-tide-today.css:267) | 23px (64-tide-today.css:433 @media (max-width: 860px))
-    margin-top: 24px (64-tide-today.css:267) | calc(17px - var(--td-short)) (64-tide-today.css:453 @media (max-width: 640px))
-    padding: 26px 30px 34px (64-tide-today.css:267) | calc(15px - 2 * var(--td-short)) 16px 20px (64-tide-today.css:453 @media (max-width: 640px))
-    border-radius: 31px (64-tide-today.css:267) | 25px (64-tide-today.css:453 @media (max-width: 640px))
-    padding: 23px (64-tide-today.css:433 @media (max-width: 860px)) | calc(15px - 2 * var(--td-short)) 16px 20px (64-tide-today.css:453 @media (max-width: 640px))
-    margin-top: 25px (64-tide-today.css:433 @media (max-width: 860px)) | calc(17px - var(--td-short)) (64-tide-today.css:453 @media (max-width: 640px))
+    grid-template-columns: minmax(0, 1.57fr) minmax(0, 1fr) (64-tide-today.css:268) | minmax(0, 1fr) (64-tide-today.css:434 @media (max-width: 860px))
+    row-gap: 34px (64-tide-today.css:268) | 28px (64-tide-today.css:434 @media (max-width: 860px))
+    margin-top: 24px (64-tide-today.css:268) | 25px (64-tide-today.css:434 @media (max-width: 860px))
+    padding: 26px 30px 34px (64-tide-today.css:268) | 23px (64-tide-today.css:434 @media (max-width: 860px))
+    margin-top: 24px (64-tide-today.css:268) | calc(17px - var(--td-short)) (64-tide-today.css:454 @media (max-width: 640px))
+    padding: 26px 30px 34px (64-tide-today.css:268) | calc(15px - 2 * var(--td-short)) 16px 20px (64-tide-today.css:454 @media (max-width: 640px))
+    border-radius: 31px (64-tide-today.css:268) | 25px (64-tide-today.css:454 @media (max-width: 640px))
+    padding: 23px (64-tide-today.css:434 @media (max-width: 860px)) | calc(15px - 2 * var(--td-short)) 16px 20px (64-tide-today.css:454 @media (max-width: 640px))
+    margin-top: 25px (64-tide-today.css:434 @media (max-width: 860px)) | calc(17px - var(--td-short)) (64-tide-today.css:454 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-section-head
   files: 64-tide-today.css
-    margin-bottom: 11px (64-tide-today.css:280) | 2px (64-tide-today.css:454 @media (max-width: 640px))
+    margin-bottom: 11px (64-tide-today.css:281) | 2px (64-tide-today.css:455 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-section-head h2
   files: 64-tide-today.css
-    font-size: 22px (64-tide-today.css:287) | 20px (64-tide-today.css:455 @media (max-width: 640px))
+    font-size: 22px (64-tide-today.css:288) | 20px (64-tide-today.css:456 @media (max-width: 640px))
 
 #todayTideRoot :is(.tide-today-link, .tide-today-more)
   files: 64-tide-today.css
-    font-size: 14px (64-tide-today.css:289) | 13px (64-tide-today.css:456 @media (max-width: 640px))
+    font-size: 14px (64-tide-today.css:290) | 13px (64-tide-today.css:457 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-emblem-icon
   files: 64-tide-today.css
-    width: 46px (64-tide-today.css:310) | 38px (64-tide-today.css:460 @media (max-width: 640px))
-    height: 46px (64-tide-today.css:310) | 38px (64-tide-today.css:460 @media (max-width: 640px))
-    padding: 9px (64-tide-today.css:310) | 7px (64-tide-today.css:460 @media (max-width: 640px))
-    width: 46px (64-tide-today.css:310) | 32px (64-tide-today.css:474 @media (max-width: 360px))
-    height: 46px (64-tide-today.css:310) | 32px (64-tide-today.css:474 @media (max-width: 360px))
-    padding: 9px (64-tide-today.css:310) | 5px (64-tide-today.css:474 @media (max-width: 360px))
-    width: 38px (64-tide-today.css:460 @media (max-width: 640px)) | 32px (64-tide-today.css:474 @media (max-width: 360px))
-    height: 38px (64-tide-today.css:460 @media (max-width: 640px)) | 32px (64-tide-today.css:474 @media (max-width: 360px))
-    padding: 7px (64-tide-today.css:460 @media (max-width: 640px)) | 5px (64-tide-today.css:474 @media (max-width: 360px))
+    width: 46px (64-tide-today.css:311) | 38px (64-tide-today.css:461 @media (max-width: 640px))
+    height: 46px (64-tide-today.css:311) | 38px (64-tide-today.css:461 @media (max-width: 640px))
+    padding: 9px (64-tide-today.css:311) | 7px (64-tide-today.css:461 @media (max-width: 640px))
+    width: 46px (64-tide-today.css:311) | 32px (64-tide-today.css:475 @media (max-width: 360px))
+    height: 46px (64-tide-today.css:311) | 32px (64-tide-today.css:475 @media (max-width: 360px))
+    padding: 9px (64-tide-today.css:311) | 5px (64-tide-today.css:475 @media (max-width: 360px))
+    width: 38px (64-tide-today.css:461 @media (max-width: 640px)) | 32px (64-tide-today.css:475 @media (max-width: 360px))
+    height: 38px (64-tide-today.css:461 @media (max-width: 640px)) | 32px (64-tide-today.css:475 @media (max-width: 360px))
+    padding: 7px (64-tide-today.css:461 @media (max-width: 640px)) | 5px (64-tide-today.css:475 @media (max-width: 360px))
 
 #todayTideRoot .tide-today-row-end
   files: 64-tide-today.css
-    width: 33px (64-tide-today.css:322) | 30px (64-tide-today.css:462 @media (max-width: 640px))
-    height: 33px (64-tide-today.css:322) | 30px (64-tide-today.css:462 @media (max-width: 640px))
-    padding: 8px (64-tide-today.css:322) | 7px (64-tide-today.css:462 @media (max-width: 640px))
-    width: 33px (64-tide-today.css:322) | 26px (64-tide-today.css:476 @media (max-width: 360px))
-    height: 33px (64-tide-today.css:322) | 26px (64-tide-today.css:476 @media (max-width: 360px))
-    padding: 8px (64-tide-today.css:322) | 5px (64-tide-today.css:476 @media (max-width: 360px))
-    width: 30px (64-tide-today.css:462 @media (max-width: 640px)) | 26px (64-tide-today.css:476 @media (max-width: 360px))
-    height: 30px (64-tide-today.css:462 @media (max-width: 640px)) | 26px (64-tide-today.css:476 @media (max-width: 360px))
-    padding: 7px (64-tide-today.css:462 @media (max-width: 640px)) | 5px (64-tide-today.css:476 @media (max-width: 360px))
+    width: 33px (64-tide-today.css:323) | 30px (64-tide-today.css:463 @media (max-width: 640px))
+    height: 33px (64-tide-today.css:323) | 30px (64-tide-today.css:463 @media (max-width: 640px))
+    padding: 8px (64-tide-today.css:323) | 7px (64-tide-today.css:463 @media (max-width: 640px))
+    width: 33px (64-tide-today.css:323) | 26px (64-tide-today.css:477 @media (max-width: 360px))
+    height: 33px (64-tide-today.css:323) | 26px (64-tide-today.css:477 @media (max-width: 360px))
+    padding: 8px (64-tide-today.css:323) | 5px (64-tide-today.css:477 @media (max-width: 360px))
+    width: 30px (64-tide-today.css:463 @media (max-width: 640px)) | 26px (64-tide-today.css:477 @media (max-width: 360px))
+    height: 30px (64-tide-today.css:463 @media (max-width: 640px)) | 26px (64-tide-today.css:477 @media (max-width: 360px))
+    padding: 7px (64-tide-today.css:463 @media (max-width: 640px)) | 5px (64-tide-today.css:477 @media (max-width: 360px))
 
 #todayTideRoot .tide-today-insight
   files: 64-tide-today.css
-    padding: 21px (64-tide-today.css:371) | calc(16px - var(--td-short)) 16px (64-tide-today.css:463 @media (max-width: 640px))
-    border-radius: 26px (64-tide-today.css:371) | 22px (64-tide-today.css:463 @media (max-width: 640px))
+    padding: 21px (64-tide-today.css:372) | calc(16px - var(--td-short)) 16px (64-tide-today.css:464 @media (max-width: 640px))
+    border-radius: 26px (64-tide-today.css:372) | 22px (64-tide-today.css:464 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-picker
   files: 64-tide-today.css
-    width: min(460px, calc(100% - 24px)) (64-tide-today.css:392) | 100% (64-tide-today.css:464 @media (max-width: 640px))
-    border-radius: 29px (64-tide-today.css:392) | 27px 27px 0 0 (64-tide-today.css:464 @media (max-width: 640px))
+    width: min(460px, calc(100% - 24px)) (64-tide-today.css:393) | 100% (64-tide-today.css:465 @media (max-width: 640px))
+    border-radius: 29px (64-tide-today.css:393) | 27px 27px 0 0 (64-tide-today.css:465 @media (max-width: 640px))
 
 #todayTideRoot .tide-today-task-row
   files: 64-tide-today.css
-    gap: 10px (64-tide-today.css:457 @media (max-width: 640px)) | 7px (64-tide-today.css:473 @media (max-width: 360px))
+    gap: 10px (64-tide-today.css:458 @media (max-width: 640px)) | 7px (64-tide-today.css:474 @media (max-width: 360px))
 
 #todayTideRoot .tide-today-task-row strong
   files: 64-tide-today.css
-    font-size: 15px (64-tide-today.css:458 @media (max-width: 640px)) | 13px (64-tide-today.css:477 @media (max-width: 360px))
+    font-size: 15px (64-tide-today.css:459 @media (max-width: 640px)) | 13px (64-tide-today.css:478 @media (max-width: 360px))
 
 #todayTideRoot .tide-today-task-row + .tide-today-task-row::before
   files: 64-tide-today.css
-    inset-inline-start: 48px (64-tide-today.css:461 @media (max-width: 640px)) | 39px (64-tide-today.css:475 @media (max-width: 360px))
+    inset-inline-start: 48px (64-tide-today.css:462 @media (max-width: 640px)) | 39px (64-tide-today.css:476 @media (max-width: 360px))
 
 .tide-workout .tw-ambient
   files: 65-tide-workout.css
-    height: 390px (65-tide-workout.css:22) | 325px (65-tide-workout.css:660 @media (max-width: 640px))
+    height: 390px (65-tide-workout.css:22) | 325px (65-tide-workout.css:801 @media (max-width: 640px))
 
 .tide-workout .tw-ambient canvas
   files: 65-tide-workout.css
-    height: 355px (65-tide-workout.css:33) | 272px (65-tide-workout.css:661 @media (max-width: 640px))
+    height: 355px (65-tide-workout.css:33) | 272px (65-tide-workout.css:802 @media (max-width: 640px))
+
+.tide-workout .tw-hero
+  files: 65-tide-workout.css
+    padding-top: max(16px, env(safe-area-inset-top)) (65-tide-workout.css:797 @media (max-width: 860px)) | max(15px, env(safe-area-inset-top)) (65-tide-workout.css:803 @media (max-width: 640px))
+
+.tide-workout .tw-project
+  files: 65-tide-workout.css
+    padding: 18px 0 8px (65-tide-workout.css:58) | 14px 0 4px (65-tide-workout.css:804 @media (max-width: 640px))
 
 .tide-workout .tw-top
   files: 65-tide-workout.css
-    min-height: 38px (65-tide-workout.css:70) | 34px (65-tide-workout.css:663 @media (max-width: 640px))
+    min-height: 38px (65-tide-workout.css:71) | 32px (65-tide-workout.css:805 @media (max-width: 640px))
 
 .tide-workout .tw-section-head
   files: 65-tide-workout.css
-    gap: 8px (65-tide-workout.css:62) | 4px (65-tide-workout.css:679 @media (max-width: 360px))
-    margin-bottom: 11px (65-tide-workout.css:71) | 2px (65-tide-workout.css:675 @media (max-width: 640px))
+    gap: 8px (65-tide-workout.css:63) | 4px (65-tide-workout.css:828 @media (max-width: 360px))
+    margin-bottom: 11px (65-tide-workout.css:74) | 2px (65-tide-workout.css:817 @media (max-width: 640px))
 
 .tide-workout .tw-meta
   files: 65-tide-workout.css
-    font-size: 16px (65-tide-workout.css:115) | 14px (65-tide-workout.css:669 @media (max-width: 640px))
-    margin-top: 13px (65-tide-workout.css:170) | 7px (65-tide-workout.css:669 @media (max-width: 640px))
+    gap: 8px (65-tide-workout.css:63) | 0 10px (65-tide-workout.css:810 @media (max-width: 640px))
+    font-size: 16px (65-tide-workout.css:120) | 14px (65-tide-workout.css:810 @media (max-width: 640px))
+    gap: 0 16px (65-tide-workout.css:175) | 0 10px (65-tide-workout.css:810 @media (max-width: 640px))
+    margin-top: 13px (65-tide-workout.css:175) | 7px (65-tide-workout.css:810 @media (max-width: 640px))
 
 .tide-workout .tw-actions
   files: 65-tide-workout.css
-    gap: 8px (65-tide-workout.css:62) | 10px (65-tide-workout.css:670 @media (max-width: 640px))
-    gap: 13px (65-tide-workout.css:181) | 10px (65-tide-workout.css:670 @media (max-width: 640px))
-    margin-top: 20px (65-tide-workout.css:181) | 14px (65-tide-workout.css:670 @media (max-width: 640px))
+    gap: 8px (65-tide-workout.css:63) | 10px (65-tide-workout.css:812 @media (max-width: 640px))
+    gap: 13px (65-tide-workout.css:187) | 10px (65-tide-workout.css:812 @media (max-width: 640px))
+    margin-top: 20px (65-tide-workout.css:187) | 14px (65-tide-workout.css:812 @media (max-width: 640px))
 
 .tide-workout .tw-section-head small
   files: 65-tide-workout.css
-    font-size: 13px (65-tide-workout.css:72) | 12px (65-tide-workout.css:681 @media (max-width: 360px))
+    font-size: 13px (65-tide-workout.css:75) | 12px (65-tide-workout.css:830 @media (max-width: 360px))
 
 .tide-workout .tw-top button[data-tw]
   files: 65-tide-workout.css
-    padding: 0 13px (65-tide-workout.css:96) | 5px 9px (65-tide-workout.css:665 @media (max-width: 640px))
-    font-size: 13px (65-tide-workout.css:106) | 11.5px (65-tide-workout.css:665 @media (max-width: 640px))
-    min-height: 38px (65-tide-workout.css:106) | 34px (65-tide-workout.css:665 @media (max-width: 640px))
+    padding: 0 13px (65-tide-workout.css:100) | 5px 9px (65-tide-workout.css:807 @media (max-width: 640px))
+    font-size: 13px (65-tide-workout.css:110) | 11.5px (65-tide-workout.css:807 @media (max-width: 640px))
+    min-height: 38px (65-tide-workout.css:110) | 34px (65-tide-workout.css:807 @media (max-width: 640px))
 
 .tide-workout .tw-actions button[data-tw]
   files: 65-tide-workout.css
-    padding: 0 13px (65-tide-workout.css:96) | 0 18px (65-tide-workout.css:671 @media (max-width: 640px))
-    min-height: 50px (65-tide-workout.css:117) | 45px (65-tide-workout.css:671 @media (max-width: 640px))
-    padding: 0 23px (65-tide-workout.css:117) | 0 18px (65-tide-workout.css:671 @media (max-width: 640px))
-    font-size: 15px (65-tide-workout.css:117) | 14px (65-tide-workout.css:671 @media (max-width: 640px))
+    padding: 0 13px (65-tide-workout.css:100) | 0 18px (65-tide-workout.css:813 @media (max-width: 640px))
+    min-height: 50px (65-tide-workout.css:122) | 45px (65-tide-workout.css:813 @media (max-width: 640px))
+    padding: 0 23px (65-tide-workout.css:122) | 0 18px (65-tide-workout.css:813 @media (max-width: 640px))
+    font-size: 15px (65-tide-workout.css:122) | 14px (65-tide-workout.css:813 @media (max-width: 640px))
 
 .tide-workout .tw-top button[data-tw]::before
   files: 65-tide-workout.css
-    inset: -4px 0 (65-tide-workout.css:113) | -5px 0 (65-tide-workout.css:666 @media (max-width: 640px))
+    inset: -4px 0 (65-tide-workout.css:118) | -5px 0 (65-tide-workout.css:808 @media (max-width: 640px))
 
 .tide-workout .tw-top > span
   files: 65-tide-workout.css
-    font-size: 16px (65-tide-workout.css:115) | 13px (65-tide-workout.css:664 @media (max-width: 640px))
+    font-size: 16px (65-tide-workout.css:120) | 13px (65-tide-workout.css:806 @media (max-width: 640px))
 
 .tide-workout .tw-planpick h1
   files: 65-tide-workout.css
-    font-size: clamp(34px, 3.8vw, 49px) (65-tide-workout.css:145) | clamp(29px, 8.2vw, 37px) (65-tide-workout.css:668 @media (max-width: 640px))
+    font-size: clamp(34px, 3.8vw, 49px) (65-tide-workout.css:150) | clamp(29px, 8.2vw, 37px) (65-tide-workout.css:809 @media (max-width: 640px))
+
+.tide-workout .tw-meta button::before
+  files: 65-tide-workout.css
+    margin-inline-end: 6px (65-tide-workout.css:185) | 0 (65-tide-workout.css:811 @media (max-width: 640px))
 
 #workout.tide-workout #playBtn
   files: 65-tide-workout.css
-    height: 50px (65-tide-workout.css:183) | 45px (65-tide-workout.css:672 @media (max-width: 640px))
-    min-height: 50px (65-tide-workout.css:183) | 45px (65-tide-workout.css:672 @media (max-width: 640px))
-    padding-inline: 29px (65-tide-workout.css:183) | 22px (65-tide-workout.css:672 @media (max-width: 640px))
-    font-size: 16px (65-tide-workout.css:183) | 15px (65-tide-workout.css:672 @media (max-width: 640px))
+    height: 50px (65-tide-workout.css:189) | 45px (65-tide-workout.css:814 @media (max-width: 640px))
+    min-height: 50px (65-tide-workout.css:189) | 45px (65-tide-workout.css:814 @media (max-width: 640px))
+    padding-inline: 29px (65-tide-workout.css:189) | 22px (65-tide-workout.css:814 @media (max-width: 640px))
+    font-size: 16px (65-tide-workout.css:189) | 15px (65-tide-workout.css:814 @media (max-width: 640px))
 
 .tide-workout .tw-content
   files: 65-tide-workout.css
-    padding: 26px 30px 34px (65-tide-workout.css:199) | 23px (65-tide-workout.css:657 @media (max-width: 860px))
-    padding: 26px 30px 34px (65-tide-workout.css:199) | 15px 16px 20px (65-tide-workout.css:673 @media (max-width: 640px))
-    margin-top: 24px (65-tide-workout.css:199) | 17px (65-tide-workout.css:673 @media (max-width: 640px))
-    border-radius: 31px (65-tide-workout.css:199) | 25px (65-tide-workout.css:673 @media (max-width: 640px))
-    padding: 23px (65-tide-workout.css:657 @media (max-width: 860px)) | 15px 16px 20px (65-tide-workout.css:673 @media (max-width: 640px))
+    gap: 34px 5% (65-tide-workout.css:205) | 28px (65-tide-workout.css:798 @media (max-width: 860px))
+    padding: 26px 30px 34px (65-tide-workout.css:205) | 23px (65-tide-workout.css:798 @media (max-width: 860px))
+    padding: 26px 30px 34px (65-tide-workout.css:205) | 15px 16px 20px (65-tide-workout.css:815 @media (max-width: 640px))
+    margin-top: 24px (65-tide-workout.css:205) | 17px (65-tide-workout.css:815 @media (max-width: 640px))
+    border-radius: 31px (65-tide-workout.css:205) | 25px (65-tide-workout.css:815 @media (max-width: 640px))
+    padding: 23px (65-tide-workout.css:798 @media (max-width: 860px)) | 15px 16px 20px (65-tide-workout.css:815 @media (max-width: 640px))
+
+.tide-workout .tw-content .tw-principle
+  files: 65-tide-workout.css
+    padding: 21px (65-tide-workout.css:216) | 16px (65-tide-workout.css:818 @media (max-width: 640px))
+    border-radius: 26px (65-tide-workout.css:216) | 22px (65-tide-workout.css:818 @media (max-width: 640px))
 
 .tide-workout .tw-content h2
   files: 65-tide-workout.css
-    font-size: 22px (65-tide-workout.css:210) | 20px (65-tide-workout.css:674 @media (max-width: 640px))
+    font-size: 22px (65-tide-workout.css:232) | 20px (65-tide-workout.css:816 @media (max-width: 640px))
+
+.tide-workout .tw-library .tw-library-row
+  files: 65-tide-workout.css
+    min-height: 80px (65-tide-workout.css:275) | 73px (65-tide-workout.css:819 @media (max-width: 640px))
+    gap: 15px (65-tide-workout.css:275) | 10px (65-tide-workout.css:819 @media (max-width: 640px))
+    gap: 15px (65-tide-workout.css:275) | 7px (65-tide-workout.css:831 @media (max-width: 360px))
+    gap: 10px (65-tide-workout.css:819 @media (max-width: 640px)) | 7px (65-tide-workout.css:831 @media (max-width: 360px))
+
+.tide-workout .tw-library-row + .tw-library-row::before
+  files: 65-tide-workout.css
+    inset-inline-start: 48px (65-tide-workout.css:820 @media (max-width: 640px)) | 39px (65-tide-workout.css:832 @media (max-width: 360px))
+
+.tide-workout .tw-library-row .tw-row-icon
+  files: 65-tide-workout.css
+    width: 46px (65-tide-workout.css:295) | 38px (65-tide-workout.css:821 @media (max-width: 640px))
+    height: 46px (65-tide-workout.css:295) | 38px (65-tide-workout.css:821 @media (max-width: 640px))
+    width: 46px (65-tide-workout.css:295) | 32px (65-tide-workout.css:833 @media (max-width: 360px))
+    height: 46px (65-tide-workout.css:295) | 32px (65-tide-workout.css:833 @media (max-width: 360px))
+    flex-basis: 38px (65-tide-workout.css:821 @media (max-width: 640px)) | 32px (65-tide-workout.css:833 @media (max-width: 360px))
+    width: 38px (65-tide-workout.css:821 @media (max-width: 640px)) | 32px (65-tide-workout.css:833 @media (max-width: 360px))
+    height: 38px (65-tide-workout.css:821 @media (max-width: 640px)) | 32px (65-tide-workout.css:833 @media (max-width: 360px))
+
+.tide-workout .tw-library-row .tw-row-main b
+  files: 65-tide-workout.css
+    font-size: 16px (65-tide-workout.css:296) | 15px (65-tide-workout.css:822 @media (max-width: 640px))
+    font-size: 16px (65-tide-workout.css:296) | 13px (65-tide-workout.css:834 @media (max-width: 360px))
+    font-size: 15px (65-tide-workout.css:822 @media (max-width: 640px)) | 13px (65-tide-workout.css:834 @media (max-width: 360px))
+
+.tide-workout .tw-row-end
+  files: 65-tide-workout.css
+    width: 33px (65-tide-workout.css:299) | 30px (65-tide-workout.css:824 @media (max-width: 640px))
+    height: 33px (65-tide-workout.css:299) | 30px (65-tide-workout.css:824 @media (max-width: 640px))
+    width: 33px (65-tide-workout.css:299) | 26px (65-tide-workout.css:835 @media (max-width: 360px))
+    height: 33px (65-tide-workout.css:299) | 26px (65-tide-workout.css:835 @media (max-width: 360px))
+    width: 30px (65-tide-workout.css:824 @media (max-width: 640px)) | 26px (65-tide-workout.css:835 @media (max-width: 360px))
+    height: 30px (65-tide-workout.css:824 @media (max-width: 640px)) | 26px (65-tide-workout.css:835 @media (max-width: 360px))
 
 .tide-workout .tw-live-head
   files: 65-tide-workout.css
-    gap: 7px (65-tide-workout.css:343) | 4px (65-tide-workout.css:685 @media (max-width: 380px))
+    gap: 7px (65-tide-workout.css:407) | 4px (65-tide-workout.css:839 @media (max-width: 380px))
+    gap: 10px (65-tide-workout.css:413) | 4px (65-tide-workout.css:839 @media (max-width: 380px))
 
 .tide-workout .tw-live-foot
   files: 65-tide-workout.css
-    gap: 7px (65-tide-workout.css:343) | 4px (65-tide-workout.css:685 @media (max-width: 380px))
+    gap: 7px (65-tide-workout.css:407) | 4px (65-tide-workout.css:839 @media (max-width: 380px))
+    gap: 10px 14px (65-tide-workout.css:570) | 4px (65-tide-workout.css:839 @media (max-width: 380px))
+
+.tide-workout .tw-live-head > span
+  files: 65-tide-workout.css
+    font-size: 13px (65-tide-workout.css:417) | 12px (65-tide-workout.css:573 @media (max-width: 360px))
+
+.tide-workout .tw-ring
+  files: 65-tide-workout.css
+    width: min(100%, 64vw, 31vh, 240px) (65-tide-workout.css:485) | 162px (65-tide-workout.css:572 @media (max-width: 360px))
+    min-width: 168px (65-tide-workout.css:485) | 154px (65-tide-workout.css:572 @media (max-width: 360px))
+
+#workout.tide-workout .tw-live .tw-live-controls
+  files: 65-tide-workout.css
+    gap: 13% (65-tide-workout.css:544) | 10% (65-tide-workout.css:574 @media (max-width: 360px))
+
+.tw-minibar
+  files: 65-tide-workout.css
+    left: 50% (65-tide-workout.css:597) | max(20px, calc((100% - 1060px) / 2)) (65-tide-workout.css:644 @media (min-width: 861px))
+    transform: translateX(-50%) (65-tide-workout.css:597) | none (65-tide-workout.css:644 @media (min-width: 861px))
+    bottom: calc(92px + env(safe-area-inset-bottom)) (65-tide-workout.css:597) | 24px (65-tide-workout.css:644 @media (min-width: 861px))
+    width: min(490px, calc(100% - 28px)) (65-tide-workout.css:597) | min(410px, calc(100% - 110px)) (65-tide-workout.css:644 @media (min-width: 861px))
+    gap: 7px 11px (65-tide-workout.css:597) | 6px 8px (65-tide-workout.css:647 @media (max-width: 380px))
+    padding: 10px 12px 9px 15px (65-tide-workout.css:597) | 9px 10px 8px 12px (65-tide-workout.css:647 @media (max-width: 380px))
+
+.tw-minibar button
+  files: 65-tide-workout.css
+    min-width: 34px (65-tide-workout.css:621) | 32px (65-tide-workout.css:648 @media (max-width: 380px))
+    min-height: 34px (65-tide-workout.css:621) | 32px (65-tide-workout.css:648 @media (max-width: 380px))
+
+.tw-minibar [data-tray="return"]
+  files: 65-tide-workout.css
+    padding: 0 11px (65-tide-workout.css:636) | 0 9px (65-tide-workout.css:649 @media (max-width: 380px))
+    font-size: 13px (65-tide-workout.css:636) | 12px (65-tide-workout.css:649 @media (max-width: 380px))
 
 .tide-workout .tw-draft-row
   files: 65-tide-workout.css
-    grid-template-columns: 44px minmax(0, 1fr) auto (65-tide-workout.css:543) | 38px minmax(0, 1fr) auto (65-tide-workout.css:644 @media (max-width: 360px))
-    gap: 12px (65-tide-workout.css:543) | 8px (65-tide-workout.css:644 @media (max-width: 360px))
+    grid-template-columns: 44px minmax(0, 1fr) auto (65-tide-workout.css:684) | 38px minmax(0, 1fr) auto (65-tide-workout.css:785 @media (max-width: 360px))
+    gap: 12px (65-tide-workout.css:684) | 8px (65-tide-workout.css:785 @media (max-width: 360px))
 
 .tide-workout .tw-draft-emblem
   files: 65-tide-workout.css
-    width: 42px (65-tide-workout.css:556) | 36px (65-tide-workout.css:645 @media (max-width: 360px))
-    height: 42px (65-tide-workout.css:556) | 36px (65-tide-workout.css:645 @media (max-width: 360px))
+    width: 42px (65-tide-workout.css:697) | 36px (65-tide-workout.css:786 @media (max-width: 360px))
+    height: 42px (65-tide-workout.css:697) | 36px (65-tide-workout.css:786 @media (max-width: 360px))
 
 .tr-header-actions
   files: 66-tide-records.css
-    gap: 8px (66-tide-records.css:44) | 4px (66-tide-records.css:290 @media (max-width: 360px))
+    gap: 8px (66-tide-records.css:44) | 4px (66-tide-records.css:304 @media (max-width: 360px))
 
 .tr-date
   files: 66-tide-records.css
-    min-width: 0 (66-tide-records.css:34) | 188px (66-tide-records.css:299 @media (min-width: 641px))
+    min-width: 0 (66-tide-records.css:34) | 188px (66-tide-records.css:313 @media (min-width: 641px))
 
 .tr-intro
   files: 66-tide-records.css
-    gap: 3px (66-tide-records.css:39) | 4px 14px (66-tide-records.css:297 @media (min-width: 641px))
-    padding-top: 7px (66-tide-records.css:39) | 6px (66-tide-records.css:297 @media (min-width: 641px))
+    gap: 3px (66-tide-records.css:39) | 4px 14px (66-tide-records.css:311 @media (min-width: 641px))
+    padding-top: 7px (66-tide-records.css:39) | 6px (66-tide-records.css:311 @media (min-width: 641px))
 
 .tr-header-actions button
   files: 66-tide-records.css
-    padding-inline: 10px (66-tide-records.css:65) | 7px (66-tide-records.css:292 @media (max-width: 360px))
+    padding-inline: 10px (66-tide-records.css:65) | 7px (66-tide-records.css:306 @media (max-width: 360px))
 
 .tr-tabs button
   files: 66-tide-records.css
-    min-width: 44px (66-tide-records.css:69) | 52px (66-tide-records.css:300 @media (min-width: 641px))
-    font-size: .875rem (66-tide-records.css:69) | 1rem (66-tide-records.css:300 @media (min-width: 641px))
+    min-width: 44px (66-tide-records.css:69) | 52px (66-tide-records.css:314 @media (min-width: 641px))
+    font-size: .875rem (66-tide-records.css:69) | 1rem (66-tide-records.css:314 @media (min-width: 641px))
 
 .tr-hero
   files: 66-tide-records.css
-    gap: 10px (66-tide-records.css:111) | 8px (66-tide-records.css:272 @media (max-width: 640px))
-    gap: 10px (66-tide-records.css:111) | 8px (66-tide-records.css:301 @media (min-width: 641px))
+    gap: 10px (66-tide-records.css:111) | 8px (66-tide-records.css:286 @media (max-width: 640px))
+    gap: 10px (66-tide-records.css:111) | 8px (66-tide-records.css:315 @media (min-width: 641px))
 
 .tr-ledger
   files: 66-tide-records.css
-    padding: 10px 0 (66-tide-records.css:124) | 8px 0 4px (66-tide-records.css:285 @media (max-width: 640px))
+    padding: 10px 0 (66-tide-records.css:124) | 8px 0 4px (66-tide-records.css:299 @media (max-width: 640px))
 
 .tr-ledger dd
   files: 66-tide-records.css
-    font-size: clamp(1rem, .76rem + 1.25vw, 1.25rem) (66-tide-records.css:135) | .875rem (66-tide-records.css:293 @media (max-width: 360px))
+    font-size: clamp(1rem, .76rem + 1.25vw, 1.25rem) (66-tide-records.css:135) | .875rem (66-tide-records.css:307 @media (max-width: 360px))
 
 .tr-card
   files: 66-tide-records.css
-    border-radius: 31px (66-tide-records.css:154) | 25px (66-tide-records.css:287 @media (max-width: 640px))
-    padding: 23px (66-tide-records.css:154) | 15px 16px 20px (66-tide-records.css:287 @media (max-width: 640px))
+    border-radius: 31px (66-tide-records.css:154) | 25px (66-tide-records.css:301 @media (max-width: 640px))
+    padding: 23px (66-tide-records.css:154) | 15px 16px 20px (66-tide-records.css:301 @media (max-width: 640px))
+
+.tr-choices button[data-rc-metric][aria-pressed=true]
+  files: 66-tide-records.css
+    box-shadow: inset 0 0 0 1px var(--tide-accent) (66-tide-records.css:196) | none (66-tide-records.css:200 @media (forced-colors: active))
 
 .tr-quick-row:has(> :nth-child(4)) .tr-quick
   files: 66-tide-records.css
-    font-size: .71875rem (66-tide-records.css:274 @media (max-width: 640px)) | .6875rem (66-tide-records.css:294 @media (max-width: 360px))
-    white-space: nowrap (66-tide-records.css:274 @media (max-width: 640px)) | normal (66-tide-records.css:294 @media (max-width: 360px))
+    font-size: .71875rem (66-tide-records.css:288 @media (max-width: 640px)) | .6875rem (66-tide-records.css:308 @media (max-width: 360px))
+    white-space: nowrap (66-tide-records.css:288 @media (max-width: 640px)) | normal (66-tide-records.css:308 @media (max-width: 360px))
 
 #recordsTideRoot .tr-record-detail
   files: 66-tide-records.css
-    margin: auto auto 0 (66-tide-records.css:393) | auto (66-tide-records.css:436 @media (min-width: 900px))
-    border-radius: 27px 27px 0 0 (66-tide-records.css:393) | 27px (66-tide-records.css:436 @media (min-width: 900px))
+    margin: auto auto 0 (66-tide-records.css:400) | auto (66-tide-records.css:443 @media (min-width: 900px))
+    border-radius: 27px 27px 0 0 (66-tide-records.css:400) | 27px (66-tide-records.css:443 @media (min-width: 900px))
+
+.tr-weight-figure
+  files: 66-tide-records.css
+    padding: 14px (66-tide-records.css:449) | 10px (66-tide-records.css:561 @media (max-width: 640px))
 
 .tide-weight-sheet
   files: 66-tide-records.css
-    max-height: 90dvh (66-tide-records.css:484) | 88dvh (66-tide-records.css:521 @media (max-width: 640px))
-    margin: auto (66-tide-records.css:484) | auto auto 0 (66-tide-records.css:521 @media (max-width: 640px))
-    border-radius: 29px (66-tide-records.css:484) | 27px 27px 0 0 (66-tide-records.css:521 @media (max-width: 640px))
+    max-height: 90dvh (66-tide-records.css:582) | 88dvh (66-tide-records.css:619 @media (max-width: 640px))
+    margin: auto (66-tide-records.css:582) | auto auto 0 (66-tide-records.css:619 @media (max-width: 640px))
+    border-radius: 29px (66-tide-records.css:582) | 27px 27px 0 0 (66-tide-records.css:619 @media (max-width: 640px))
 
 .tide-diet-paper
   files: 66-tide-records.css
-    max-height: calc(90dvh - var(--v7-keyboard-inset, 0px)) (66-tide-records.css:529) | calc(88dvh - var(--v7-keyboard-inset,0px)) (66-tide-records.css:557 @media (max-width: 640px))
-    border-radius: 29px (66-tide-records.css:529) | 27px 27px 0 0 (66-tide-records.css:557 @media (max-width: 640px))
+    max-height: calc(90dvh - var(--v7-keyboard-inset, 0px)) (66-tide-records.css:627) | calc(88dvh - var(--v7-keyboard-inset,0px)) (66-tide-records.css:655 @media (max-width: 640px))
+    border-radius: 29px (66-tide-records.css:627) | 27px 27px 0 0 (66-tide-records.css:655 @media (max-width: 640px))
 
 .rehab-v7-shell #ai-coach.v7-feature-coach
   files: 67-v7-coach.css
     padding-inline: clamp(14px, 4vw, 24px) (67-v7-coach.css:2) | var(--v7-space-3) (67-v7-coach.css:52 @media (max-width: 480px))
-    padding-inline: clamp(14px, 4vw, 24px) (67-v7-coach.css:2) | var(--v7-space-4) (67-v7-coach.css:739 @media (max-width: 390px))
-    padding-inline: var(--v7-space-3) (67-v7-coach.css:52 @media (max-width: 480px)) | var(--v7-space-4) (67-v7-coach.css:739 @media (max-width: 390px))
+    padding-inline: clamp(14px, 4vw, 24px) (67-v7-coach.css:2) | var(--v7-space-4) (67-v7-coach.css:690 @media (max-width: 390px))
+    padding-inline: var(--v7-space-3) (67-v7-coach.css:52 @media (max-width: 480px)) | var(--v7-space-4) (67-v7-coach.css:690 @media (max-width: 390px))
 
 .rehab-v7-shell #ai-coach .v7-coach-model-capsule
   files: 67-v7-coach.css
-    max-width: 14.5rem (67-v7-coach.css:67) | 13.75rem (67-v7-coach.css:743 @media (max-width: 390px))
-    max-width: 14.5rem (67-v7-coach.css:67) | 12.25rem (67-v7-coach.css:748 @media (max-width: 360px))
-    max-width: 13.75rem (67-v7-coach.css:743 @media (max-width: 390px)) | 12.25rem (67-v7-coach.css:748 @media (max-width: 360px))
+    max-width: 14.5rem (67-v7-coach.css:67) | 13.75rem (67-v7-coach.css:694 @media (max-width: 390px))
+    max-width: 14.5rem (67-v7-coach.css:67) | 12.25rem (67-v7-coach.css:699 @media (max-width: 360px))
+    max-width: 13.75rem (67-v7-coach.css:694 @media (max-width: 390px)) | 12.25rem (67-v7-coach.css:699 @media (max-width: 360px))
 
 .rehab-v7-shell #ai-coach .v7-coach-model-name
   files: 67-v7-coach.css
-    max-width: 6.5rem (67-v7-coach.css:188) | 5.25rem (67-v7-coach.css:744 @media (max-width: 390px))
-    max-width: 6.5rem (67-v7-coach.css:188) | 4rem (67-v7-coach.css:749 @media (max-width: 360px))
-    max-width: 5.25rem (67-v7-coach.css:744 @media (max-width: 390px)) | 4rem (67-v7-coach.css:749 @media (max-width: 360px))
+    max-width: 6.5rem (67-v7-coach.css:188) | 5.25rem (67-v7-coach.css:695 @media (max-width: 390px))
+    max-width: 6.5rem (67-v7-coach.css:188) | 4rem (67-v7-coach.css:700 @media (max-width: 360px))
+    max-width: 5.25rem (67-v7-coach.css:695 @media (max-width: 390px)) | 4rem (67-v7-coach.css:700 @media (max-width: 360px))
 
 #ai-coach[data-tide-coach="true"] .tc-page
   files: 67-tide-coach.css
-    display: flex (67-tide-coach.css:19) | grid (67-tide-coach.css:728 @media (width >= 1024px))
-    gap: 12px (67-tide-coach.css:19) | 14px (67-tide-coach.css:728 @media (width >= 1024px))
-    width: min(100%, 760px) (67-tide-coach.css:19) | 100% (67-tide-coach.css:728 @media (width >= 1024px))
+    display: flex (67-tide-coach.css:19) | grid (67-tide-coach.css:792 @media (width >= 1024px))
+    gap: 12px (67-tide-coach.css:19) | 14px (67-tide-coach.css:792 @media (width >= 1024px))
 
 .coHistoryResults
   files: 67-tide-coach.css
@@ -1963,37 +1948,37 @@
 
 #ai-coach[data-tide-coach="true"] .advice-composer-stack
   files: 67-tide-coach.css
-    width: min(calc(100% - 2 * var(--tc-inline)), 760px) (67-tide-coach.css:570) | 100% (67-tide-coach.css:745 @media (width >= 1024px))
-    bottom: var(--tc-dock-bottom) (67-tide-coach.css:570) | 0 (67-tide-coach.css:745 @media (width >= 1024px))
+    width: calc(100% - 2 * var(--tc-inline)) (67-tide-coach.css:582) | 100% (67-tide-coach.css:822 @media (width >= 1024px))
+    bottom: var(--tc-dock-bottom) (67-tide-coach.css:582) | 0 (67-tide-coach.css:822 @media (width >= 1024px))
 
 #profileTideRoot
   files: 68-tide-profile.css
-    --tp-gutter: 14px (68-tide-profile.css:10) | clamp(14px, 3vw, 28px) (68-tide-profile.css:387 @media (min-width: 861px))
-    --tp-gutter: 14px (68-tide-profile.css:10) | 10px (68-tide-profile.css:466 @media (max-width: 360px))
-    --tp-sheet: var(--tide-sheet, #fbf6e9f8) (68-tide-profile.css:10) | var(--tp-surface) (68-tide-profile.css:472 @media (prefers-reduced-transparency: reduce))
-    --tp-header-filter: blur(var(--tide-blur, 27px)) saturate(145%) (68-tide-profile.css:10) | none (68-tide-profile.css:472 @media (prefers-reduced-transparency: reduce))
+    --tp-gutter: 14px (68-tide-profile.css:10) | clamp(14px, 3vw, 28px) (68-tide-profile.css:404 @media (min-width: 861px))
+    --tp-gutter: 14px (68-tide-profile.css:10) | 10px (68-tide-profile.css:482 @media (max-width: 360px))
+    --tp-sheet: var(--tide-sheet, #fbf6e9f8) (68-tide-profile.css:10) | var(--tp-surface) (68-tide-profile.css:488 @media (prefers-reduced-transparency: reduce))
+    --tp-header-filter: blur(var(--tide-blur, 27px)) saturate(145%) (68-tide-profile.css:10) | none (68-tide-profile.css:488 @media (prefers-reduced-transparency: reduce))
 
 .tide-profile-shell
   files: 68-tide-profile.css
-    grid-template-columns: minmax(0, 1fr) (68-tide-profile.css:57) | 248px minmax(0, 1fr) (68-tide-profile.css:388 @media (min-width: 861px))
-    grid-template-columns: minmax(0, 1fr) (68-tide-profile.css:57) | 272px minmax(0, 1fr) 292px (68-tide-profile.css:435 @media (min-width: 1121px))
-    grid-template-columns: 248px minmax(0, 1fr) (68-tide-profile.css:388 @media (min-width: 861px)) | 272px minmax(0, 1fr) 292px (68-tide-profile.css:435 @media (min-width: 1121px))
+    grid-template-columns: minmax(0, 1fr) (68-tide-profile.css:57) | 248px minmax(0, 1fr) (68-tide-profile.css:405 @media (min-width: 861px))
+    grid-template-columns: minmax(0, 1fr) (68-tide-profile.css:57) | 272px minmax(0, 1fr) 292px (68-tide-profile.css:451 @media (min-width: 1121px))
+    grid-template-columns: 248px minmax(0, 1fr) (68-tide-profile.css:405 @media (min-width: 861px)) | 272px minmax(0, 1fr) 292px (68-tide-profile.css:451 @media (min-width: 1121px))
 
 .tide-profile-rail
   files: 68-tide-profile.css
-    display: none (68-tide-profile.css:72) | grid (68-tide-profile.css:391 @media (min-width: 861px))
+    display: none (68-tide-profile.css:72) | grid (68-tide-profile.css:408 @media (min-width: 861px))
 
 .tide-profile-context
   files: 68-tide-profile.css
-    display: none (68-tide-profile.css:72) | grid (68-tide-profile.css:436 @media (min-width: 1121px))
+    display: none (68-tide-profile.css:72) | grid (68-tide-profile.css:452 @media (min-width: 1121px))
 
 .tide-profile-header
   files: 68-tide-profile.css
-    top: max(8px, env(safe-area-inset-top)) (68-tide-profile.css:74) | 8px (68-tide-profile.css:389 @media (min-width: 861px))
+    top: max(8px, env(safe-area-inset-top)) (68-tide-profile.css:74) | 8px (68-tide-profile.css:406 @media (min-width: 861px))
 
 .tide-profile-entry
   files: 68-tide-profile.css
-    gap: 10px (68-tide-profile.css:307) | 7px (68-tide-profile.css:468 @media (max-width: 360px))
+    gap: 10px (68-tide-profile.css:324) | 7px (68-tide-profile.css:484 @media (max-width: 360px))
 
 .tide-profile-button-text
   files: 68-tide-profile.css
@@ -2001,15 +1986,15 @@
 
 .tide-profile-identity
   files: 68-tide-profile.css
-    padding: 16px (68-tide-profile.css:205) | 13px (68-tide-profile.css:467 @media (max-width: 360px))
+    padding: 16px (68-tide-profile.css:205) | 13px (68-tide-profile.css:483 @media (max-width: 360px))
 
 .tide-profile-card
   files: 68-tide-profile.css
-    padding: 16px (68-tide-profile.css:205) | 13px (68-tide-profile.css:467 @media (max-width: 360px))
+    padding: 16px (68-tide-profile.css:205) | 13px (68-tide-profile.css:483 @media (max-width: 360px))
 
 #searchProviderManager .search-provider-row
   files: 68-tide-provider-manager.css
-    grid-template-columns: minmax(0, 1fr) (68-tide-provider-manager.css:147) | minmax(0, 1fr) auto (68-tide-provider-manager.css:156 @media (min-width: 620px))
+    grid-template-columns: minmax(0, 1fr) (68-tide-provider-manager.css:144) | minmax(0, 1fr) auto (68-tide-provider-manager.css:152 @media (min-width: 620px))
 
 .v7-plan-studio-brief-grid
   files: 69-tide-plan-studio.css

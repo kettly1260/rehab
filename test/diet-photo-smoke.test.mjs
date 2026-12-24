@@ -13,7 +13,10 @@ test('diet photo browser assets are wired for offline use', async () => {
     assert.match(html, /ai-vision-pure/);
     const precacheAssets = sw.match(/const ASSETS = \[([\s\S]*?)\];/)?.[1] || '';
     assert.doesNotMatch(precacheAssets, /assets\/heic2any\.min\.js/);
-    assert.doesNotMatch(precacheAssets, /ai-vision-pure\.mjs|assets\/vision-models\.json/);
+    // First offline Coach needs the shared vision runtime; the remote model catalog
+    // and optional HEIC converter remain lazy.
+    assert.match(precacheAssets, /['"]ai-vision-pure\.mjs\?v=\d+['"]/);
+    assert.doesNotMatch(precacheAssets, /assets\/vision-models\.json/);
     assert.match(sw, /RUNTIME_CACHE_FIRST_ASSETS[\s\S]*assets\/heic2any\.min\.js/);
     assert.match(sw, /fetchRuntimeCacheFirst/);
     assert.match(form, /image\/jpeg,image\/png,image\/webp,image\/heic,image\/heif/);

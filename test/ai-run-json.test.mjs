@@ -224,7 +224,7 @@ test('required runJson does not grant a fresh search budget to JSON retry', asyn
     assert.equal(budget.remaining, 0);
 });
 
-test('runJson retries truncated JSON and succeeds with same model and reasoning off', async () => {
+test('runJson retries truncated JSON and succeeds with same model and supplier default reasoning', async () => {
     const { ai, calls } = loadApiWithRun(['{"actions":[', goodObject]);
     const retries = [];
     const value = await ai.runJson({
@@ -242,7 +242,7 @@ test('runJson retries truncated JSON and succeeds with same model and reasoning 
     assert.equal(retries[0]?.attempt, 2);
     assert.equal(calls[1].maxTokens, 4000);
     const retryRoute = calls[1].routeOverride || calls[1].opts?.routeOverride || {};
-    assert.equal(retryRoute.reasoningDepth, 'off');
+    assert.equal(retryRoute.reasoningDepth, 'auto');
     assert.equal(retryRoute.fallbackMode, 'manual');
     assert.equal(Array.isArray(retryRoute.fallbacks) && retryRoute.fallbacks.length === 0, true);
     assert.equal(retryRoute.primary?.modelId, 'model-a');
@@ -536,7 +536,7 @@ test('bodyGoalPlan retries truncated plan JSON then succeeds without partial ret
     });
     assert.equal(value.fast.weeklyLoss, 0.8);
     assert.equal(calls.length, 2);
-    assert.equal(calls[1].routeOverride?.reasoningDepth, 'off');
+    assert.equal(calls[1].routeOverride?.reasoningDepth, 'auto');
 });
 
 test('bodyGoalPlan second failure does not return partial plan', async () => {

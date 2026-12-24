@@ -107,7 +107,7 @@ test('selectable models expose family and advisory capability state for compatib
       displayName: '实验室视觉助手',
       family: 'Claude',
       enabled: true,
-      capabilities: { vision: true, json: true }
+      capabilities: { text: true, vision: true, json: true }
     },
     {
       profileId: 'p1',
@@ -121,7 +121,7 @@ test('selectable models expose family and advisory capability state for compatib
       id: 'text-only',
       family: 'Qwen',
       enabled: true,
-      capabilities: { vision: false, json: true }
+      capabilities: { text: true, vision: false, json: true }
     }
   ];
 
@@ -155,7 +155,7 @@ test('selectable models expose family and advisory capability state for compatib
         modelId: 'manual-unknown',
         displayName: 'Claude branded manual entry',
         family: '其他',
-        capabilityState: { status: 'unknown', missing: ['json'], incompatible: [] }
+        capabilityState: { status: 'unknown', missing: ['text'], incompatible: [] }
       },
       {
         modelId: 'text-only',
@@ -174,8 +174,8 @@ test('selectable models expose family and advisory capability state for compatib
       incompatible: Array.from(row.capabilityState?.incompatible || [])
     } })),
     [
-      { value: 'p1::shared-model', capabilityState: { status: 'unknown', missing: ['vision', 'json'], incompatible: [] } },
-      { value: 'p2::shared-model', capabilityState: { status: 'unknown', missing: ['vision', 'json'], incompatible: [] } }
+      { value: 'p1::shared-model', capabilityState: { status: 'unknown', missing: ['vision'], incompatible: [] } },
+      { value: 'p2::shared-model', capabilityState: { status: 'compatible', missing: [], incompatible: [] } }
     ],
     'a missing browser helper degrades capability labels without changing selectable model identities'
   );

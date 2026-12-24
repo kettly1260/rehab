@@ -92,6 +92,11 @@ test('Profile voice shows native frozen Tide panels, real preferences and explic
                 await sheet.waitFor({ state: 'detached' });
                 await pane.getByText('合成音源', { exact: true }).waitFor();
                 assert.equal(await page.evaluate(() => window['data'].db.voice.engines[0].name), '合成音源');
+                const sourceIcon = pane.locator('#pfLegadoRow_0 .pfRowIcon');
+                assert.equal(await sourceIcon.textContent(), '', 'the glyph cannot leak a ligature name');
+                assert.equal(await sourceIcon.locator('svg[aria-hidden="true"] path').isVisible(), true);
+                const size = await sourceIcon.locator('svg').boundingBox();
+                assert.ok(size && size.width === 18 && size.height === 18);
                 await pane.locator('#pfVoiceTestBtn').tap();
                 assert.match(await pane.locator('#pfVoiceTestStatus').innerText(), /fixture/);
                 assert.equal(await page.evaluate(() => window['__calls']), 1);

@@ -96,14 +96,15 @@ test('O01-O09: SW precaches all training modules, offline full workflow runs, an
         page.on('pageerror', (e) => pageErrors.push(String(e)));
 
         await page.goto(`${http.base}/index.html`, { waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab));
+        await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab)
+            && window.rehabV7?.lifecycle?.activeId === 'today' && !window.navStack?._suppress);
 
         // O01: Wait for SW active + controlled and verify all training-*.js precached
         await page.waitForFunction(async () => {
             if (!('serviceWorker' in navigator)) return false;
             const reg = await navigator.serviceWorker.ready;
-            return Boolean(reg?.active);
-        }, { timeout: 15000 });
+            return Boolean(reg?.active && navigator.serviceWorker.controller);
+        }, null, { timeout: 15000 });
 
         const cachedAssets = await page.evaluate(async (targetCache) => {
             const cache = await caches.open(targetCache);
@@ -140,7 +141,8 @@ test('O01-O09: SW precaches all training modules, offline full workflow runs, an
         // O02-O05: Go offline -> reload -> verify Library, Picker, Dose Editor, Workbench, and Execution work completely offline
         await context.setOffline(true);
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab));
+        await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab)
+            && window.rehabV7?.lifecycle?.activeId === 'today' && !window.navStack?._suppress);
 
         await page.locator('.nav-item[onclick*="\'workout\'"]').click();
         await page.waitForSelector('#workout.active');

@@ -42,6 +42,11 @@ module.exports = {
             parserOptions: { sourceType: 'module' }
         },
         {
+            files: ['tools/local-search/vendor/lib/**/*.js'],
+            parserOptions: { sourceType: 'module' },
+            env: { node: true }
+        },
+        {
             files: ['sw.js'],
             env: { serviceworker: true }
         },

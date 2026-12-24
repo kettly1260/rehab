@@ -172,7 +172,7 @@ test('Section 4.1-4.3 E2E: direct AI Today flow, top model switch, preview cance
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && typeof window.data?.openPlanTodayAiSheet === 'function', null, { timeout: 45000 });
 
         // 1. Cold empty Today -> click AI 安排 -> opens #planAiSheet directly (no plan created, no AI call yet)
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) #planAiTaskPicker button.ai-compact-model', { timeout: 20000 });
         const sheetCheck = await page.evaluate(() => {
             const sheet = document.querySelector('#planAiSheet .plan-ai-sheet');
@@ -266,7 +266,7 @@ test('Section 4.1-4.3 E2E: direct AI Today flow, top model switch, preview cance
                 rest: plans[0].items[0].spec.actionRest,
                 weight: plans[0].items[0].spec.weight,
                 targetRpe: plans[0].items[0].spec.targetRpe,
-                hasAdjustBtn: Array.from(document.querySelectorAll('#todayPlanStatus button')).some((b) => b.textContent?.includes('AI 调整今日计划')) || !!document.querySelector('#todayPlanStatus')?.textContent?.includes('AI 调整今日计划')
+                hasAdjustBtn: Array.from(document.querySelectorAll('#today .tide-today-project button')).some(b => b.textContent?.trim() === 'AI 调整')
             };
         });
         assert.equal(afterReload.count, 1);
@@ -295,7 +295,7 @@ test('Section 4.1-4.3 E2E: direct AI Today flow, top model switch, preview cance
             window.data.save();
             window.data.renderTodayPage();
         });
-        await page.locator('#todayPlanStatus button:has-text("AI 调整今日计划")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 调整', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) #planAiSubmitBtn', { timeout: 20000 });
         const modeState = await page.evaluate(() => ({ mode: window.data._planAiMode, types: window.data._planAiTypes }));
         assert.equal(modeState.mode, 'today');
@@ -353,10 +353,16 @@ test('Section 4.1-4.3 E2E: direct AI Today flow, top model switch, preview cance
             window.data.renderTodayPage();
         });
         // Select 2nd plan tab on Today card -> both Today & Workout display neutral timed hold in seconds
-        await page.locator('#todayPlanStatus .today-plan-switcher button:has-text("增肌日程")').click();
-        assert.match(await page.locator('#todayPlanStatus').innerText(), /每次35秒/);
+        await page.locator('#today .tide-today-switch-plan').click();
+        await page.getByRole('dialog', { name: '切换今日计划' }).getByRole('button', { name: '增肌日程', exact: true }).click();
+        await page.waitForFunction(() => window.data.selectedPlanId === 'bulk-today-e2e');
+        const timedTask = page.locator('#today .tide-today-task-row').filter({ hasText: '中性计时控制' });
+        assert.match(await timedTask.innerText(), /2 组 × 35 秒.*双侧/);
         await page.locator('.nav-item[data-v7-page="workout"]').click();
-        await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'workout', null, { timeout: 20000 });
+        await page.waitForFunction(() => window.rehabV7?.diagnostics?.snapshot?.().features?.workout?.mounted === true
+            && document.documentElement.dataset.v7ActivePage === 'workout'
+            && document.querySelector('#workout.active .tw-queue .tw-row b')?.textContent?.trim() === '中性计时控制'
+            && document.getElementById('workout')?.dataset.v7WorkoutSource === 'plan', null, { timeout: 20000 });
         const workoutSecondPlan = await page.evaluate(() => document.getElementById('workout')?.innerText || '');
         assert.match(workoutSecondPlan, /增肌日程/);
         assert.match(workoutSecondPlan, /中性计时控制/);
@@ -399,7 +405,7 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && typeof window.data?.openPlanTodayAiSheet === 'function', null, { timeout: 45000 });
 
         // 1. No-model flow: open AI 安排 with zero providers -> 管理供应商 exists & prompt draft is preserved across reopen
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) #planAiTaskPicker button.ai-compact-model', { timeout: 20000 });
         await page.locator('#planAiPrompt').fill('保底草稿内容测试');
         await page.locator('#planAiTaskPicker button.ai-compact-model').click();
@@ -408,7 +414,7 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
         assert.equal(await page.locator('#aiModelPickerContent button:has-text("管理供应商")').count(), 1);
         await page.locator('#aiModelPickerSheet button[data-modal-close]').click();
         await page.locator('#planAiSheet button:has-text("取消")').click();
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden)', { timeout: 10000 });
         assert.equal(await page.locator('#planAiPrompt').inputValue(), '保底草稿内容测试', 'Draft prompt must survive closing and reopening sheet');
 
@@ -457,7 +463,7 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && typeof window.data?.openPlanTodayAiSheet === 'function', null, { timeout: 45000 });
         await page.evaluate(() => window.__rehabSeedAi());
 
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) [data-plan-ai-start="routine"]', { timeout: 20000 });
         await page.locator('[data-plan-ai-start="routine"]').click();
         await page.locator('.plan-ai-tpl-card button:has-text("复制为本次草稿")').first().click();
@@ -485,9 +491,8 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
             window.data.save();
             window.data.renderTodayPage();
         });
-        await page.locator('#todayPlanStatus .today-primary-launch:has-text("手动创建计划")').click();
-        await page.waitForSelector('.md-modal[data-rl-modal="1"] button:has-text("手动创建")', { timeout: 15000 });
-        await page.locator('.md-modal[data-rl-modal="1"] button:has-text("手动创建")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: '手动创建计划', exact: true }).click();
+        await page.locator('#tidePlanCreateDialog[open] [data-plan-create-manual]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
         assert.equal(await page.evaluate(() => window.data.getTodayDailyPlans()[0].source), 'manual');
 
@@ -545,7 +550,7 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
         });
 
         // 1. A stopped template action can never be confirmed. Remove it to save the remaining actions.
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) [data-plan-ai-start="builtin"]', { timeout: 20000 });
         await page.locator('[data-plan-ai-start="builtin"]').click();
         await page.locator('.plan-ai-tpl-card:has-text("下肢温和激活与控制") button:has-text("选用此模板")').click();
@@ -582,7 +587,7 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
             window.data.save();
             window.data.renderTodayPage();
         });
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) #planAiDraftActionInput', { timeout: 15000 });
         const clearBtn = page.locator('#planAiDraftBox .plan-ai-draft-clear');
         if (await clearBtn.count()) await clearBtn.click();
@@ -635,7 +640,7 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
             window.data.save();
             window.data.renderTodayPage();
         });
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) [data-plan-ai-start="routine"]', { timeout: 15000 });
         await page.locator('[data-plan-ai-start="routine"]').click();
         await page.locator('.plan-ai-tpl-card:has-text("七动作零组休方案") button:has-text("复制为本次草稿")').click();
@@ -704,7 +709,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
             window.data.save();
             window.data.renderTodayPage();
         });
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) #planAiSubmitBtn', { timeout: 15000 });
         await page.evaluate(() => {
             window.ai.runStream = async () => ({
@@ -775,7 +780,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
             window.data.save();
             window.data.renderTodayPage();
         });
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) #planAiDraftActionInput', { timeout: 15000 });
         for (const nm of ['组休文字医嘱', '无组数休息医嘱', '疼痛限制医嘱', '部分计时强度动作']) {
             await page.locator('#planAiDraftActionInput').fill(nm);
@@ -867,7 +872,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
             window.data.save();
             window.data.renderTodayPage();
         });
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) [data-plan-ai-start="routine"]', { timeout: 15000 });
         await page.locator('[data-plan-ai-start="routine"]').click();
         await page.locator('.plan-ai-tpl-card:has-text("六主项方案") button:has-text("复制为本次草稿")').click();
@@ -898,7 +903,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
             window.data.save();
             window.data.renderTodayPage();
         });
-        await page.locator('#todayPlanStatus button:has-text("AI 安排")').click();
+        await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
         await page.waitForSelector('#planAiSheet:not(.hidden) #planAiSubmitBtn', { timeout: 15000 });
         const clr = page.locator('#planAiDraftBox .plan-ai-draft-clear');
         if (await clr.count()) await clr.click();
@@ -940,7 +945,9 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
             window.data.save();
             window.data.renderTodayPage();
         });
-        await page.locator('#todayPlanStatus button:has-text("查看全部")').click();
+        await page.locator('#today .tide-today-more').filter({ hasText: /查看全部.*项/ }).click();
+        await page.locator('#tideTodayTaskRoom .ttr-option').filter({ hasText: '管理计划' }).click();
+        await page.getByRole('dialog', { name: '切换今日计划' }).getByRole('button', { name: '任务管理：编辑与批量', exact: true }).click();
         await page.waitForSelector('#planTaskDrawer [data-plan-task-action="edit"]', { timeout: 10000 });
         await page.locator('#planTaskDrawer [data-plan-task-action="edit"]').first().click();
         await page.waitForSelector('#planEditReason', { timeout: 10000 });

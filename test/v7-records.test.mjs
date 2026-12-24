@@ -23,7 +23,12 @@ test('Records renders a single active subview and rebinding only occurs for weig
     assert.match(dataViewsSource, /getElementById\('recordsTideRoot'\).*?dispatchEvent\(new Event\('rehab:records-render'\)\)/s);
     assert.doesNotMatch(dataViewsSource, /renderHealthSwipeDeck\(/);
     assert.match(featureSource, /await import\('\.\/tide-view\.js'\)/);
-    assert.match(viewSource, /if \(chart \|\| history\) data\.scheduleWeightChartPinchBinding/);
+    // The active Tide chart owns its gesture rather than reusing the deleted card.
+    assert.match(viewSource, /scope\.listen\(outlet, 'touchstart'[\s\S]*?\[data-rc-weight-canvas\][\s\S]*?if \(!weightModel \|\| !canvas \|\| event\.touches\.length !== 2/);
+    assert.match(viewSource, /scope\.listen\(outlet, 'touchend'[\s\S]*?weightPinch = null;[\s\S]*?changeTideWeightChart\(weightModel, weightState, 'zoom'/);
+    assert.match(viewSource, /scope\.listen\(outlet, 'touchcancel', \(\) => \{ weightPinch = null; \}\)/);
+    assert.match(viewSource, /if \(state\.view === 'weight'\) \{[\s\S]*?cancelRecordsChartRuntime\(data, root, host\);[\s\S]*?weightModel = null;[\s\S]*?weightPinch = null;/);
+    assert.doesNotMatch(viewSource, /scheduleWeightChartPinchBinding/);
     assert.doesNotMatch(viewSource, /MutationObserver|renderHealthSwipeDeck/);
     assert.match(weightSource, /_p/);
     assert.match(featureSource, /removeEventListener/);

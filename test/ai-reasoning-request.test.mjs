@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
+import '../ai-reasoning-pure.mjs';
 import { buildReasoningOptions } from '../ai-routing-pure.mjs';
 
 const source = readFileSync(new URL('../ai-api.js', import.meta.url), 'utf8');
@@ -40,7 +41,7 @@ function loadApi() {
 test('OpenAI chat sends reasoning effort and omits temperature', async () => {
   const { ai, requests } = loadApi();
   await ai._callOpenAIChat([{ role: 'user', content: 'x' }], 1200, 'key', false, null, {
-    provider: 'openai', baseUrl: 'https://example.test/v1', model: 'gpt-5', reasoningDepth: 'high', capabilities: { reasoning: true }
+    provider: 'openai', baseUrl: 'https://example.test/v1', model: 'gpt-5', reasoningDepth: 'high', capabilities: { reasoning: true, reasoningParam:'effort', reasoningLevels:['high'] }
   });
   assert.equal(requests[0].body.reasoning_effort, 'high');
   assert.equal(requests[0].body.temperature, undefined);
@@ -50,7 +51,7 @@ test('OpenAI chat sends reasoning effort and omits temperature', async () => {
 test('Claude thinking adds hidden budget to visible output allowance', async () => {
   const { ai, requests } = loadApi();
   await ai._callClaude([{ role: 'user', content: 'x' }], 2000, 'key', false, null, {
-    provider: 'claude', baseUrl: 'https://example.test/v1', model: 'claude-4-sonnet', reasoningDepth: 'medium', capabilities: { reasoning: true }
+    provider: 'claude', baseUrl: 'https://example.test/v1', model: 'claude-4-sonnet', reasoningDepth: 'medium', capabilities: { reasoning: true, reasoningParam:'claude-budget', reasoningLevels:['medium'] }
   });
   assert.deepEqual(requests[0].body.thinking, { type: 'enabled', budget_tokens: 4096 });
   assert.equal(requests[0].body.max_tokens, 6096);
@@ -60,7 +61,7 @@ test('Claude thinking adds hidden budget to visible output allowance', async () 
 test('Gemini thinking config stays inside generationConfig', async () => {
   const { ai, requests } = loadApi();
   await ai._callGemini([{ role: 'user', content: 'x' }], 1800, 'key', false, null, {
-    provider: 'gemini', baseUrl: 'https://example.test/v1beta', model: 'gemini-2.5-pro', reasoningDepth: 'low', capabilities: { reasoning: true }
+    provider: 'gemini', baseUrl: 'https://example.test/v1beta', model: 'gemini-2.5-pro', reasoningDepth: 'low', capabilities: { reasoning: true, reasoningParam:'gemini-budget', reasoningLevels:['low'] }
   });
   assert.deepEqual(requests[0].body.generationConfig.thinkingConfig, { thinkingBudget: 1024 });
   assert.equal(requests[0].body.generationConfig.maxOutputTokens, 1800);

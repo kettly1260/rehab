@@ -88,6 +88,20 @@ async function openWorkoutPage(context, baseUrl, onDialog = null) {
     return page;
 }
 
+async function openTakeoverSheet(page) {
+    await page.locator('#playBtn[data-tw-resume="true"]').click();
+    const sheet = page.getByRole('dialog', { name: '恢复未完成的训练' });
+    await sheet.waitFor();
+    return sheet;
+}
+async function confirmTakeoverSheet(sheet) {
+    await sheet.getByRole('button', { name: '查看接管选项', exact: true }).click();
+    await sheet.waitFor({ state: 'hidden' });
+}
+async function requestTakeover(page) {
+    await confirmTakeoverSheet(await openTakeoverSheet(page));
+}
+
 async function seedManualWorkout(page) {
     await page.evaluate(async () => {
         const d = window.trainingDosePure;
@@ -159,7 +173,7 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
 
         const simWinnerPage = simStates[0].owned ? pSim1 : pSim2;
         const simLoserPage = simStates[0].owned ? pSim2 : pSim1;
-        await simWinnerPage.locator('[data-testid="training-runtime-confirm-step"]').click();
+        await simWinnerPage.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
         await simWinnerPage.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
         await simWinnerPage.evaluate(() => {
             window.data.db.history = [];
@@ -193,9 +207,11 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         let declineDialogCount = 0;
         const declineHandler = async (d) => { declineDialogCount += 1; await d.dismiss(); };
         const pageB = await openWorkoutPage(context, http.base, declineHandler);
+        assert.equal(declineDialogCount, 0, 'Entering another tab must never request takeover without explicit intent');
+        await requestTakeover(pageB);
         pageB.off('dialog', declineHandler);
         bindErrors(pageB, 'tabB');
-        assert.equal(declineDialogCount, 1, 'Tab B must prompt takeover confirmation once when entering workout');
+        assert.equal(declineDialogCount, 1, 'Tab B must prompt takeover confirmation exactly once after explicit recovery selection');
 
         const afterDecline = await pageB.evaluate(() => ({
             bPlaying: window.workout.isPlaying,
@@ -213,12 +229,40 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         await pageB.bringToFront();
         pageB.on('dialog', acceptHandler);
         await pageB.reload({ waitUntil: 'load' });
+        await requestTakeover(pageB);
         await pageB.waitForFunction(() => document.documentElement.dataset.activePage === 'workout' && Boolean(window.rehabV7) && Boolean(window.workout?.isPlaying) && Boolean(window.trainingRuntime?.hasOwnership?.()), null, { timeout: 15000, polling: 100 });
         pageB.off('dialog', acceptHandler);
 
         await pageA.bringToFront();
         await pageA.waitForFunction(() => !window.workout?.isPlaying && !window.trainingRuntime?.hasOwnership?.() && !window.trainingRuntime?.getSession?.(), null, { timeout: 5000, polling: 100 });
-        assert.equal(await pageA.locator('[data-testid="training-runtime-yielded"]').isVisible(), true);
+        const notice = pageA.locator('[data-testid="training-runtime-yielded"]');
+        await notice.waitFor({ state: 'visible' });
+        assert.equal(await notice.count(), 1, 'Yielded notice must be unique');
+        assert.equal(await notice.getAttribute('role'), 'status');
+        assert.match(await notice.textContent(), /接管.*让出控制权/);
+        for (const mode of ['light', 'dark']) {
+            await pageA.evaluate(value => window.theme.setMode(value), mode);
+            await pageA.waitForFunction(() => !document.getAnimations({ subtree: true }).some(a => String(a.effect?.pseudoElement || '').startsWith('::view-transition')));
+            assert.equal(await notice.isVisible(), true, mode + ' idle warning must remain visible');
+            const contrast = await notice.evaluate(node => {
+                const computed = getComputedStyle(node);
+                const luminance = value => {
+                    const channels = value.match(/[0-9.]+/g).slice(0, 3).map(Number).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+                    return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+                };
+                const colors = [luminance(computed.color), luminance(computed.backgroundColor)].sort((x, y) => y - x);
+                return (colors[0] + .05) / (colors[1] + .05);
+            });
+            assert.ok(contrast >= 4.5, mode + ' idle warning text contrast: ' + contrast);
+        }
+        await pageA.evaluate(() => window.theme.setMode('light'));
+        // Presentation-only clear and re-render: neither call may alter lock ownership.
+        await pageA.evaluate(() => window.workout.syncYieldedBanner(false));
+        await notice.waitFor({ state: 'detached' });
+        assert.equal(await pageA.evaluate(() => window.trainingRuntime.isYielded() && !window.trainingRuntime.hasOwnership()), true);
+        await pageA.evaluate(() => window.trainingRuntime.mountRuntimeControls());
+        await notice.waitFor({ state: 'visible' });
+        assert.equal(await notice.count(), 1);
 
         const lockAfterPoliteB = await pageB.evaluate(() => JSON.parse(localStorage.getItem('rehab_training_tab_lock') || 'null'));
         assert.ok(lockAfterPoliteB.epoch > tabAStart.lock.epoch, 'Takeover must strictly advance epoch');
@@ -226,13 +270,18 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         // =========================================================================
         // 3. BACKGROUND FREEZE TAKEOVER (steal: true) + FOREGROUND WAKE NO-RECLAIM
         // =========================================================================
-        const cdpB = await context.newCDPSession(pageB);
-        await cdpB.send('Emulation.setScriptExecutionDisabled', { value: true });
-
-        // Open Tab D while Tab B is frozen in background -> Tab D steals lock via timeout + steal:true
+        // Load D while B is still heartbeating and open the real recovery
+        // sheet first. Slow page startup must not consume the 12s lease
+        // before the frozen-owner takeover is requested.
         const pageD = await openWorkoutPage(context, http.base, acceptHandler);
         bindErrors(pageD, 'tabD');
         await pageD.bringToFront();
+        const frozenTakeoverSheet = await openTakeoverSheet(pageD);
+        assert.equal(await pageD.evaluate(() => window.trainingRuntime.hasOwnership()), false);
+        const cdpB = await context.newCDPSession(pageB);
+        await cdpB.send('Emulation.setScriptExecutionDisabled', { value: true });
+        // B is now frozen and cannot acknowledge; D must actually steal.
+        await confirmTakeoverSheet(frozenTakeoverSheet);
         await pageD.waitForFunction(() => Boolean(window.workout?.isPlaying) && Boolean(window.trainingRuntime?.hasOwnership?.()), null, { timeout: 15000, polling: 100 });
 
         const lockD = await pageD.evaluate(() => JSON.parse(localStorage.getItem('rehab_training_tab_lock') || 'null'));
@@ -267,7 +316,7 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         // 4. POST-FINISH OLD TAB REPEATED finish() + FINALIZED LEDGER IDEMPOTENCY
         // =========================================================================
         const preFinishJournal = await pageD.evaluate(() => localStorage.getItem('rehab_active_session'));
-        await pageD.locator('[data-testid="training-runtime-confirm-step"]').click();
+        await pageD.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
         await pageD.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
         const afterFinish = await pageD.evaluate((runId) => {
             window.workout.finish?.();
@@ -347,7 +396,7 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.equal(restoreLoserState.hasInt, false, 'Simultaneous restore loser must never start sessionInt');
         assert.ok(restoreStates[0].lock.epoch > 20, 'Recovered lock epoch must strictly exceed expired epoch 20');
 
-        await restoreWinner.locator('[data-testid="training-runtime-confirm-step"]').click();
+        await restoreWinner.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
         await restoreWinner.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
         await restoreWinner.evaluate(() => window.data.flush?.());
         const epochBeforeClose = await restoreWinner.evaluate(() => Number(localStorage.getItem('rehab_training_lock_epoch') || 0));
@@ -369,7 +418,7 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.ok(reopenState.lock.epoch > epochBeforeClose, `Epoch after release->close->reopen (${reopenState.lock.epoch}) MUST strictly exceed prior epoch (${epochBeforeClose})`);
         assert.equal(reopenState.persistedEpoch, reopenState.lock.epoch);
 
-        await pageReopened.locator('[data-testid="training-runtime-confirm-step"]').click();
+        await pageReopened.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
         await pageReopened.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
         await pageReopened.evaluate(() => {
             window.data.db.history = [];
@@ -386,8 +435,8 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         const pCard2 = await openWorkoutPage(context, http.base);
         bindErrors(pCard2, 'card2');
 
-        await pCard1.locator('[data-v7-workout-mode="cardio"]').click();
-        await pCard2.locator('[data-v7-workout-mode="cardio"]').click();
+        await pCard1.locator('[data-tw-mode="cardio"]').click();
+        await pCard2.locator('[data-tw-mode="cardio"]').click();
         pCard1.on('dialog', dismissConflict);
         pCard2.on('dialog', dismissConflict);
         await Promise.all([
@@ -415,7 +464,10 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         // Cross-mode takeover: losing page switches to strength and takes over running Cardio tab
         await cardioLoserPage.evaluate(() => window.workout.setMode('strength'));
         cardioLoserPage.on('dialog', acceptHandler);
-        await cardioLoserPage.locator('#playBtn').click();
+        // The hub primary button intentionally resumes a foreign journal when
+        // present. Exercise the explicit new-start engine path, not resume,
+        // for the cross-mode contention contract; keep native confirmation.
+        await cardioLoserPage.evaluate(() => window.workout.toggle());
         await cardioLoserPage.waitForSelector('[data-testid="training-runtime-confirm-step"]', { timeout: 10000 });
         cardioLoserPage.off('dialog', acceptHandler);
 
@@ -426,9 +478,15 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.equal(await cardioWinnerPage.evaluate(() => window.cardio.timer === null && window.workoutTabLock.isYielded()), true);
 
         // Finish Strength session, then race simultaneous Cardio journal restore across both pages
-        await cardioLoserPage.locator('[data-testid="training-runtime-confirm-step"]').click();
+        await cardioLoserPage.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
         await cardioLoserPage.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
         assert.equal(await cardioLoserPage.evaluate(() => localStorage.getItem('rehab_training_tab_lock')), null);
+        // Accept the completed run's real Tide settlement before reusing this
+        // browser page for the next independent cardio scenario.
+        const crossModeSummary = cardioLoserPage.locator('#tide-workout-summary');
+        await crossModeSummary.waitFor();
+        await crossModeSummary.getByRole('button', { name: '完成', exact: true }).click();
+        await crossModeSummary.waitFor({ state: 'hidden' });
 
         await cardioWinnerPage.evaluate(() => {
             localStorage.setItem('rehab_active_session', JSON.stringify({
@@ -455,14 +513,23 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
 
         const restoredCardioPage = cardioRestoreStates[0].owned ? pCard1 : pCard2;
         await restoredCardioPage.evaluate(() => window.cardio.reset());
+        assert.equal(await pCard1.evaluate(() => localStorage.getItem('rehab_active_session')), null);
+        assert.equal(await pCard1.evaluate(() => localStorage.getItem('rehab_training_tab_lock')), null);
+        // The direct fixture reset bypasses the visible Stop handler's paint.
+        // Notify only presentation after verifying that the real lock and journal ended.
+        const refreshCardioPresentation = async page => {
+            await page.evaluate(() => window.dispatchEvent(new CustomEvent('workout:state', { detail: { status: 'idle' } })));
+            await page.locator('[data-tw-mode="cardio"]').click();
+            await page.locator('#playBtn[aria-label="开始有氧"]:not([data-tw-resume])').waitFor({ state: 'visible' });
+        };
 
         // =========================================================================
         // 8. CARDIO END + DELAYED TAKEOVER NO-RESURRECTION & CONCURRENT CROSS-TAB saveCardioEdit()
         // =========================================================================
         // A starts Cardio, pCard2 captures stale journal WITHOUT taking over
-        await pCard1.evaluate(() => window.workout.setMode('cardio'));
-        await pCard2.evaluate(() => window.workout.setMode('cardio'));
-        await pCard1.locator('#playBtn').click();
+        await refreshCardioPresentation(pCard1);
+        await refreshCardioPresentation(pCard2);
+        await pCard1.locator('#playBtn[aria-label="开始有氧"]:not([data-tw-resume])').click({ noWaitAfter: true });
         await pCard1.waitForFunction(() => Boolean(window.cardio?.isRunning) && Boolean(window.workoutTabLock?.hasOwnership?.()), null, { timeout: 5000, polling: 100 });
         await pCard1.evaluate(() => window.workoutState.saveJournal());
         const capturedCardioSnap = await pCard2.evaluate(() => JSON.parse(localStorage.getItem('rehab_active_session') || 'null'));
@@ -492,7 +559,8 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.equal(postDelayedState.journal, null, 'Ended session must never re-write rehab_active_session');
 
         // Tight post-lock race in real Chromium: journal removed right after acquire grants lock
-        await pCard1.locator('#playBtn').click();
+        await refreshCardioPresentation(pCard1);
+        await pCard1.locator('#playBtn[aria-label="开始有氧"]:not([data-tw-resume])').click({ noWaitAfter: true });
         await pCard1.waitForFunction(() => Boolean(window.cardio?.isRunning) && Boolean(window.workoutTabLock?.hasOwnership?.()), null, { timeout: 5000, polling: 100 });
         await pCard1.evaluate(() => window.workoutState.saveJournal());
         const tightSnap = await pCard2.evaluate(() => JSON.parse(localStorage.getItem('rehab_active_session') || 'null'));
@@ -578,8 +646,8 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
 
         // 9.1 Concurrent restore of identical schema v1 strength journal across 2 real tabs -> strictly 1 winner
         await Promise.all([
-            pLeg1.evaluate(async () => { window.confirm = () => true; await window.workoutState.restoreIfNeeded(); }),
-            pLeg2.evaluate(async () => { window.confirm = () => true; await window.workoutState.restoreIfNeeded(); })
+            pLeg1.evaluate(async () => { const native = window.confirm; try { window.confirm = () => true; await window.workoutState.restoreIfNeeded(); } finally { window.confirm = native; } }),
+            pLeg2.evaluate(async () => { const native = window.confirm; try { window.confirm = () => true; await window.workoutState.restoreIfNeeded(); } finally { window.confirm = native; } })
         ]);
         const legConcurrentStates = await Promise.all([
             pLeg1.evaluate(() => ({ playing: window.workout.isPlaying, hasInt: window.workout.sessionInt !== null, owned: window.workoutTabLock.hasOwnership(), legacyRunId: window.workout._legacyRunId || '', lock: JSON.parse(localStorage.getItem('rehab_training_tab_lock') || 'null') })),
@@ -598,7 +666,9 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         // 9.2 Another tab starts v2 workout with takeover confirm -> restored schema v1 tab MUST yield and stop ticking
         await seedManualWorkout(legLoser);
         legLoser.on('dialog', acceptHandler);
-        await legLoser.locator('#playBtn').click();
+        // This case requires a different v2 run, not continuation of the
+        // existing v1 journal advertised by Tide's primary resume button.
+        await legLoser.evaluate(() => window.workout.toggle());
         await legLoser.waitForSelector('[data-testid="training-runtime-confirm-step"]', { timeout: 10000 });
         legLoser.off('dialog', acceptHandler);
 
@@ -613,14 +683,16 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         let legTakeoverPrompts = 0;
         const declineLegacy = async (d) => { legTakeoverPrompts += 1; await d.dismiss(); };
         const pLeg3 = await openWorkoutPage(context, http.base, declineLegacy);
+        assert.equal(legTakeoverPrompts, 0, 'Entering with a legacy journal must not prompt without explicit intent');
+        await requestTakeover(pLeg3);
         pLeg3.off('dialog', declineLegacy);
         bindErrors(pLeg3, 'legacy3');
-        assert.equal(legTakeoverPrompts, 1, 'Entering with legacy v1 journal while v2 tab runs must ask takeover confirmation');
+        assert.equal(legTakeoverPrompts, 1, 'Explicit recovery with legacy v1 journal while v2 tab runs must ask takeover confirmation once');
         assert.equal(await pLeg3.evaluate(() => !window.workout.isPlaying && window.workout.sessionInt === null && !window.workoutTabLock.hasOwnership()), true);
         assert.equal(await legLoser.evaluate(() => window.workout.isPlaying && window.trainingRuntime.hasOwnership()), true);
 
         // Finish v2 tab cleanly, delete journal, and verify delayed / tight-race restore on schema v1 fails with zero orphan lock
-        await legLoser.locator('[data-testid="training-runtime-confirm-step"]').click();
+        await legLoser.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
         await legLoser.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
         assert.equal(await pLeg3.evaluate(() => localStorage.getItem('rehab_training_tab_lock')), null);
 

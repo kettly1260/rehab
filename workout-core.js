@@ -75,9 +75,9 @@ Object.assign(workout, {
             document.body.classList.toggle('is-cardio-paused', nextPaused);
         } else {
             this.isPaused = nextPaused;
-            if (!nextPaused) window.speechSynthesis.resume();
+            if (!nextPaused) this.resumeTrainingSpeech?.();
         }
-        if (nextPaused) (window.workoutVoice?.cancel?.() ?? window.speechSynthesis.cancel());
+        if (nextPaused) this.cancelTrainingSpeech?.();
         window.errorBus?.event?.('workout', nextPaused ? 'pause' : 'resume', { mode: this.mode, phase: window.workoutEngine?.state?.phase || '', phaseLeft: this._phaseLeft });
         document.getElementById('playIcon').innerText = nextPaused ? 'play_arrow' : 'pause';
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = nextPaused ? 'paused' : 'playing';
@@ -412,13 +412,15 @@ Object.assign(workout, {
             }
             document.getElementById('playIcon').innerText = 'pause';
             document.getElementById('stopBtn').classList.remove('hidden');
-            await this.acquireWakeLock();
+            // Screen wake is optional; a pending permission request must not
+            // delay the timer or the first interactive training state.
+            void Promise.resolve(this.acquireWakeLock()).catch(error => window.errorBus?.report?.('workout.wakelock', error));
             if (!this.isPlaying || this._runToken !== currentRunToken || (window.trainingRuntime?.hasActiveSession?.() && !window.trainingRuntime.hasOwnership?.())) return;
             this.setupMediaSession();
             try { window.dispatchEvent(new CustomEvent('workout:state', { detail: { status: 'playing', phase: 'intro', action: null, set: 0, rep: 0 } })); } catch {}
             this.keepAudioAlive();
             this.initBackGuard();
-            
+
             this._sessionLastTick = Date.now();
             this.sessionInt = setInterval(() => {
                 if (!this.isPlaying || this._runToken !== currentRunToken || (typeof window !== 'undefined' && ((window.workoutTabLock && !window.workoutTabLock.hasOwnership?.()) || (window.trainingRuntime?.hasActiveSession?.() && !window.trainingRuntime.hasOwnership?.())))) {
@@ -438,7 +440,7 @@ Object.assign(workout, {
                 this.updateUI();
             }, 1000);
             if (window.workoutState) workoutState.markActive();
-            
+
             await this.speak("训练开始");
             if (!this.isPlaying || this._runToken !== currentRunToken || (window.trainingRuntime?.hasActiveSession?.() && !window.trainingRuntime.hasOwnership?.())) return;
             if (window.workoutEngine) workoutEngine.start(currentRunToken, scopedSession);
@@ -510,7 +512,7 @@ Object.assign(workout, {
     },
     abortCurrentPhaseWait() {
         this.skipFlag = true;
-        (window.workoutVoice?.cancel?.() ?? window.speechSynthesis.cancel());
+        this.cancelTrainingSpeech?.();
         if (this._speakResolve) { this._speakResolve(); this._speakResolve = null; }
         if (this._countResolve) { this._countResolve(); this._countResolve = null; }
         clearInterval(this.timer);
@@ -521,12 +523,21 @@ Object.assign(workout, {
     syncYieldedBanner(yielded, yieldedTabId = '') {
         const panel = document.getElementById('twTimerSurface');
         if (!panel) return;
-        let notice = panel.querySelector('[data-testid="training-runtime-yielded"]');
+        // Tide hides the live timer after yielding. Keep the persistent warning
+        // in the visible training hub instead of the now-hidden timer surface.
+        const outlet = document.getElementById('workout')?.querySelector?.('.tw-hub .tw-content') || panel;
+        let notice = outlet.querySelector('[data-testid="training-runtime-yielded"]')
+            || (outlet !== panel ? panel.querySelector('[data-testid="training-runtime-yielded"]') : null);
         if (!yielded) { notice?.remove(); return; }
         if (!notice) {
             notice = document.createElement('div');
-            notice.className = 'tu-banner-warn tu-field-full';
+            notice.className = 'tu-banner-warn tu-field-full tw-yield-notice';
             notice.setAttribute('data-testid', 'training-runtime-yielded');
+            notice.setAttribute('role', 'status');
+        }
+        if (outlet !== panel) {
+            if (notice.parentNode !== outlet) outlet.prepend(notice);
+        } else if (notice.parentNode !== panel) {
             const readiness = panel.querySelector('#workoutReadiness');
             if (readiness) panel.insertBefore(notice, readiness);
             else panel.appendChild(notice);
@@ -553,7 +564,7 @@ Object.assign(workout, {
         clearInterval(this._audioKeepAliveInt); this._audioKeepAliveInt = null;
         if (this._countResolve) { const r = this._countResolve; this._countResolve = null; try { r(); } catch {} }
         if (this._speakResolve) { const r = this._speakResolve; this._speakResolve = null; try { r(); } catch {} }
-        try { window.workoutVoice?.cancel?.() ?? window.speechSynthesis?.cancel?.(); } catch {}
+        this.cancelTrainingSpeech?.();
         try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none'; } catch {}
         try { this.closePip?.(); } catch {}
     },
@@ -690,7 +701,7 @@ Object.assign(workout, {
         clearInterval(this._speechWatchdog); clearInterval(this._audioKeepAliveInt);
         this._speechWatchdog = null; this._audioKeepAliveInt = null;
         this.closePip();
-        (window.workoutVoice?.cancel?.() ?? window.speechSynthesis.cancel());
+        this.cancelTrainingSpeech?.();
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
         this.releaseWakeLock();
         try { window.dispatchEvent(new CustomEvent('workout:state', { detail: { status: 'stopped', phase: 'completed', action: null, set: 0, rep: 0 } })); } catch {}

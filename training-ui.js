@@ -1098,11 +1098,11 @@
         Promise.resolve(window.ui?.tab?.('workout', workoutNavEl())).then(setSource);
     }
 
-    function importRehabWeek(weekStart = '') {
+    function importRehabWeek(weekStart = '', weekId = '') {
         const cat = getCatalogApi().buildExerciseCatalog(window.data?.db || {});
         const prescriptions = (cat?.choices || []).filter((c) => c.kind === 'prescription');
         const targetWeek = weekStart || prescriptions[0]?.sourceRevision || '';
-        const choices = prescriptions.filter((c) => !targetWeek || c.sourceRevision === targetWeek);
+        const choices = prescriptions.filter((c) => (!targetWeek || c.sourceRevision === targetWeek) && (!weekId || c.sourceId === weekId));
         if (!choices.length) {
             window.toast?.show?.('当前康复处方没有可导入动作', 'info');
             return false;

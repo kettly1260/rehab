@@ -129,20 +129,27 @@ test('C-T1 browser: Today→Workout→Records→Today cancelled workout does not
             });
             const page = await context.newPage();
             await page.goto(http.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-            await page.waitForFunction(() => window.ui && window.data && document.querySelector('#today'), null, { timeout: 30000 });
+            await page.waitForFunction(() => window.ui && window.data?._readyState === 'ready'
+                && (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'today'
+                && !window.navStack?._suppress, null, { timeout: 30000 });
 
             // Instrument side-effect markers before rapid navigation.
             await page.evaluate(() => {
                 /** @type {any} */
                 const sideFx = { setMode: [], swipeInit: 0, workoutStateInit: 0 };
                 window.__sideFx = sideFx;
+                const wrapped = new WeakMap();
                 const wrap = (obj, key, bucket) => {
                     if (!obj || typeof obj[key] !== 'function') return;
-                    const orig = obj[key].bind(obj);
-                    obj[key] = (...args) => {
-                        sideFx[bucket] = (sideFx[bucket] || 0) + 1;
+                    const keys = wrapped.get(obj) || new Set();
+                    if (keys.has(key)) return;
+                    keys.add(key);
+                    wrapped.set(obj, keys);
+                    const orig = obj[key];
+                    obj[key] = function (...args) {
                         if (bucket === 'setMode') sideFx.setMode.push(args[0]);
-                        return orig(...args);
+                        else sideFx[bucket] += 1;
+                        return orig.apply(this, args);
                     };
                 };
                 // Patch after modules may load via Proxy on window.
@@ -155,14 +162,18 @@ test('C-T1 browser: Today→Workout→Records→Today cancelled workout does not
             });
 
             // Fire overlapping navigations: workout load is delayed; finish on today.
+            const delayedWorkout = page.waitForRequest(request =>
+                /workout-(engine|system|core)\.js(?:\?|$)/.test(request.url()));
+            await page.evaluate(() => {
+                const nav = [...document.querySelectorAll('.nav-item')];
+                (/** @type {any} */ (window)).__pendingWorkout = window.ui.tab('workout', nav[1]);
+            });
+            await delayedWorkout;
             await page.evaluate(async () => {
                 const nav = [...document.querySelectorAll('.nav-item')];
-                const p1 = window.ui.tab('workout', nav[1]);
-                await new Promise((r) => setTimeout(r, 80));
                 const p2 = window.ui.tab('records', nav[2]);
-                await new Promise((r) => setTimeout(r, 80));
                 const p3 = window.ui.tab('today', nav[0]);
-                await Promise.allSettled([p1, p2, p3]);
+                await Promise.allSettled([ (/** @type {any} */ (window)).__pendingWorkout, p2, p3]);
             });
             await delay(2500);
 
@@ -180,6 +191,7 @@ test('C-T1 browser: Today→Workout→Records→Today cancelled workout does not
             });
             await writeFile(path.join(evidenceRoot, 'c-t1.json'), JSON.stringify({ snap, workoutHits: http.workoutHits }, null, 2));
 
+            assert.ok(http.workoutHits > 0, 'cancelled an actual pending workout dependency request');
             assert.equal(snap.active, 'today');
             assert.equal(snap.activePageId, 'today');
             // Cancelled workout path must not have applied strength mode side effect.

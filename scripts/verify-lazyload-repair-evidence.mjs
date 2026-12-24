@@ -16,6 +16,8 @@ import { launchAuditBrowser } from '../test/helpers/browser-launch.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(__filename), '..');
 const repoRoot = path.resolve(root, '../../..');
+const releaseVersion = /const releaseVersion = ['"](\d+)['"]/.exec(readFileSync(path.join(root, 'index.html'), 'utf8'))?.[1];
+if (!releaseVersion) throw new Error('Missing release version in index.html');
 // Evidence stays inside the repo (`.tmp/` is gitignored), matching the header comment.
 const evidenceRoot = path.join(root, '.tmp', 'lazyload-repair', 'evidence');
 mkdirSync(evidenceRoot, { recursive: true });
@@ -282,10 +284,10 @@ async function main() {
                 page.on('pageerror', (e) => pageErrors.push(e.message));
                 await page.goto(http.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
                 await waitBoot(page);
-                await page.locator('button:has-text("手动创建计划"), button:has-text("新建计划")').first().click({ timeout: 10000 });
-                await page.waitForFunction(() => !!document.querySelector('.md-modal[data-rl-modal="1"]'), null, { timeout: 15000 });
-                const modals = await page.locator('.md-modal[data-rl-modal="1"]').count();
-                const ok = modals === 1 && pageErrors.filter((m) => /TypeError|is not a function/i.test(m)).length === 0;
+                await page.locator('#today.active').getByRole('button', { name: '手动创建计划', exact: true }).click({ timeout: 10000 });
+                await page.waitForFunction(() => !!document.querySelector('dialog#tidePlanCreateDialog[open]'), null, { timeout: 15000 });
+                const modals = await page.locator('dialog#tidePlanCreateDialog[open]').count();
+                const ok = modals === 1 && http.planUiHits === 1 && pageErrors.filter((m) => /TypeError|is not a function/i.test(m)).length === 0;
                 record('S1-plan-delay-first-click', ok, { modals, planUiHits: http.planUiHits, pageErrors });
                 save('s1-plan-delay.json', { modals, planUiHits: http.planUiHits, pageErrors });
                 await ctx.close();
@@ -335,7 +337,9 @@ async function main() {
                 await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
                 await waitBoot(page);
                 // Ensure plan-ui path will actually hit the network (loader ready).
-                await page.waitForFunction(() => typeof window.loadAppScript === 'function', null, { timeout: 20000 });
+                await page.waitForFunction(() => typeof window.loadAppScript === 'function'
+                    && window.data?._readyState === 'ready'
+                    && !!document.querySelector('#today.active'), null, { timeout: 20000 });
 
                 // First open while plan-ui 404 — expect toast, no TypeError, no modal yet.
                 // Clear prior capture noise (boot-time toasts) so S2 asserts this attempt.
@@ -362,7 +366,7 @@ async function main() {
                         busy,
                         capture,
                         appToast,
-                        modals: document.querySelectorAll('.md-modal[data-rl-modal="1"]').length
+                        modals: document.querySelectorAll('dialog#tidePlanCreateDialog[open]').length
                     };
                 });
 
@@ -387,7 +391,7 @@ async function main() {
                         capture: c,
                         appToast,
                         busy,
-                        modals: document.querySelectorAll('.md-modal[data-rl-modal="1"]').length
+                        modals: document.querySelectorAll('dialog#tidePlanCreateDialog[open]').length
                     };
                 });
 
@@ -409,9 +413,9 @@ async function main() {
                 await page.evaluate(async () => {
                     await window.data.openNewPlanSheet();
                 });
-                await page.waitForFunction(() => !!document.querySelector('.md-modal[data-rl-modal="1"]'), null, { timeout: 15000 });
-                const modals = await page.locator('.md-modal[data-rl-modal="1"]').count();
-                const retryOk = modals === 1 && planUiOkHits >= 1;
+                await page.waitForFunction(() => !!document.querySelector('dialog#tidePlanCreateDialog[open]'), null, { timeout: 15000 });
+                const modals = await page.locator('dialog#tidePlanCreateDialog[open]').count();
+                const retryOk = modals === 1 && planUiOkHits === 1;
 
                 const ok = first404Ok
                     && typeErrorOk
@@ -505,23 +509,24 @@ async function main() {
                 await page.goto(http.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
                 await waitBoot(page);
                 // Register SW and wait controller
-                await page.evaluate(async () => {
-                    if (!('serviceWorker' in navigator)) return;
-                    const reg = await navigator.serviceWorker.register('./sw.js?v=345', { updateViaCache: 'none' });
+                await page.evaluate(async (version) => {
+                    if (!('serviceWorker' in navigator)) throw new Error('Service worker unavailable');
+                    const reg = await navigator.serviceWorker.register('./sw.js?v=' + version, { updateViaCache: 'none' });
                     await reg.update?.();
                     await navigator.serviceWorker.ready;
-                });
-                await delay(3000);
+                }, releaseVersion);
+                await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 });
                 // Go offline at browser level
                 await ctx.setOffline(true);
-                await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => null);
-                await delay(2000);
-                const offlineSnap = await page.evaluate(async () => {
-                    const hasToday = !!document.querySelector('#today, .page');
+                await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+                await page.waitForFunction(() => window.data?._readyState === 'ready'
+                    && !!document.querySelector('#today.active'), null, { timeout: 20000 });
+                const offlineSnap = await page.evaluate(async (version) => {
+                    const hasToday = !!document.querySelector('#today.active');
                     let historyView = typeof window.historyView;
                     let todayCore = typeof window.todayViewCore || typeof window.renderToday;
                     // Fetch essential assets via SW cache
-                    const assets = ['history-view.js?v=345', 'today-view-core.js?v=345', 'data.js?v=345'];
+                    const assets = ['history-view.js', 'today-view-core.js', 'data.js'].map(name => name + '?v=' + version);
                     const fetchResults = {};
                     for (const a of assets) {
                         try {
@@ -532,10 +537,10 @@ async function main() {
                         }
                     }
                     return { hasToday, historyView, todayCore, fetchResults, controller: !!navigator.serviceWorker?.controller };
-                });
-                const ok = offlineSnap.hasToday
-                    && offlineSnap.fetchResults['history-view.js?v=345']?.ok
-                    && offlineSnap.fetchResults['today-view-core.js?v=345']?.ok;
+                }, releaseVersion);
+                const ok = offlineSnap.hasToday && offlineSnap.controller
+                    && Object.keys(offlineSnap.fetchResults).length === 3
+                    && Object.values(offlineSnap.fetchResults).every(result => result.ok);
                 record('S5-offline-today-history-view', ok, offlineSnap);
                 save('s5-offline-today.json', offlineSnap);
                 await ctx.close();
@@ -558,19 +563,19 @@ async function main() {
                 await waitBoot(pageB);
                 // Ensure app-update is present on both tabs
                 for (const p of [pageA, pageB]) {
-                    await p.evaluate(async () => {
+                    await p.evaluate(async (version) => {
                         if (window.appUpdate?.apply) return;
                         await new Promise((resolve, reject) => {
                             const s = document.createElement('script');
-                            s.src = 'app-update.js?v=345';
+                            s.src = 'app-update.js?v=' + version;
                             s.onload = resolve;
                             s.onerror = reject;
                             document.head.appendChild(s);
                         });
-                    });
+                    }, releaseVersion);
                 }
                 // Mark B as active training session and notify SW
-                await pageB.evaluate(() => {
+                await pageB.evaluate((version) => {
                     window.workout = window.workout || {};
                     window.workout.isPlaying = true;
                     window.workout.isPaused = false;
@@ -580,10 +585,10 @@ async function main() {
                     window.appUpdate?.notifyServiceWorkerSessionDefer?.();
                     navigator.serviceWorker?.controller?.postMessage?.({
                         type: 'UPDATE_DEFER_FOR_SESSION',
-                        version: '345',
+                        version,
                         reason: 'active-rehab-session'
                     });
-                });
+                }, releaseVersion);
                 const aIdle = await pageA.evaluate(() => {
                     const w = window.workoutSystem || window.workout;
                     return !(w?.isPlaying || w?.isPaused);
@@ -654,17 +659,17 @@ async function main() {
                 await page.goto(http.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
                 await waitBoot(page);
                 // Load app-update
-                await page.evaluate(async () => {
+                await page.evaluate(async (version) => {
                     if (!window.appUpdate) {
                         await new Promise((resolve, reject) => {
                             const s = document.createElement('script');
-                            s.src = 'app-update.js?v=345';
+                            s.src = 'app-update.js?v=' + version;
                             s.onload = resolve;
                             s.onerror = reject;
                             document.head.appendChild(s);
                         });
                     }
-                });
+                }, releaseVersion);
                 const cases = await page.evaluate(() => {
                     const out = {};
                     const au = window.appUpdate;
@@ -823,24 +828,25 @@ async function main() {
                 page.on('pageerror', (e) => pageErrors.push(e.message));
                 await page.goto(http.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
                 await waitBoot(page);
-                await page.waitForFunction(() => typeof window.loadAppScript === 'function', null, { timeout: 20000 });
+                await page.waitForFunction(() => typeof window.loadAppScript === 'function'
+                    && window.data?._readyState === 'ready'
+                    && !!document.querySelector('#today.active'), null, { timeout: 20000 });
+                const entry = page.locator('#today.active').getByRole('button', { name: '手动创建计划', exact: true });
+                const dialog = page.locator('dialog#tidePlanCreateDialog[open]');
                 for (let i = 0; i < 10; i++) {
-                    await page.evaluate(async () => {
-                        try { await window.data.openNewPlanSheet(); } catch { /* ignore */ }
-                    });
-                    await delay(400);
-                    await page.evaluate(() => {
-                        document.querySelectorAll('.md-modal[data-rl-modal="1"]').forEach((el) => el.remove());
-                        document.querySelectorAll('.md-scrim, .modal-backdrop').forEach((el) => el.remove());
-                    });
-                    await delay(150);
+                    await entry.click();
+                    await dialog.waitFor({ state: 'visible' });
+                    await dialog.locator('header [data-plan-create-close]').click();
+                    await dialog.waitFor({ state: 'detached' });
+                    await page.waitForFunction(() => !window.navStack.stack.some(({ id }) => id === 'tidePlanCreateDialog'));
                 }
                 const final = await page.evaluate(() => ({
-                    modals: document.querySelectorAll('.md-modal[data-rl-modal="1"]').length,
+                    modals: document.querySelectorAll('dialog#tidePlanCreateDialog[open]').length,
+                    frames: window.navStack.stack.filter(({ id }) => id === 'tidePlanCreateDialog').length,
                     listenersHint: typeof window.data?.openNewPlanSheet
                 }));
                 const typeErrors = pageErrors.filter((m) => /TypeError|is not a function/i.test(m));
-                const ok = typeErrors.length === 0 && final.modals <= 1;
+                const ok = typeErrors.length === 0 && final.modals === 0 && final.frames === 0;
                 record('S10-ten-round-leak', ok, { pageErrors, typeErrors, final, rounds: 10 });
                 save('s10-ten-round.json', { pageErrors, typeErrors, final });
                 await ctx.close();
@@ -855,7 +861,7 @@ async function main() {
     const summary = {
         durationMs: Date.now() - t0,
         channel,
-        version: '345',
+        version: releaseVersion,
         results,
         pass: results.filter((r) => r.ok).length,
         fail: results.filter((r) => !r.ok).length

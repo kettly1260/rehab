@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 function loadUiState() {
@@ -14,7 +14,7 @@ function loadUiState() {
 }
 
 const css38 = readFileSync(new URL('../css-src/38-record-page.css', import.meta.url), 'utf8');
-const css53 = readFileSync(new URL('../css-src/53-v6-records.css', import.meta.url), 'utf8');
+assert.equal(existsSync(new URL('../css-src/53-v6-records.css', import.meta.url)), false);
 const src = readFileSync(new URL('../data-ui-state.js', import.meta.url), 'utf8');
 
 test('Records route owns one visible pane without requesting or animating a legacy deck', () => {
@@ -44,5 +44,5 @@ test('V7 records surfaces avoid idle paint cost', () => {
   assert.match(css66, /\.weight-chart-wrap[\s\S]*touch-action:\s*pan-y/);
   assert.doesNotMatch(css66, /will-change:\s*transform/);
   assert.doesNotMatch(css38, /\.health-swipe-deck\s*\{[^}]*will-change/);
-  assert.doesNotMatch(css53, /\.health-swipe-deck\s*\{[^}]*will-change/);
+  assert.doesNotMatch(tide, /\.health-swipe-deck/);
 });

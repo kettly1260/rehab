@@ -155,15 +155,15 @@ test('A-T1 browser: first click with delayed plan-ui opens one modal without Typ
             await waitBoot(page);
 
             // Click as soon as the plan entry is visible — do not wait for plan-ui.
-            const btn = page.locator('button:has-text("新建计划"), button:has-text("创建计划")').first();
+            const btn = page.locator('#today.active').getByRole('button', { name: '手动创建计划', exact: true });
             await btn.waitFor({ state: 'visible', timeout: 20000 });
             await btn.click({ timeout: 5000 });
 
             await page.waitForFunction(() => {
-                return !!document.querySelector('.md-modal[data-rl-modal="1"]');
+                return !!document.querySelector('dialog#tidePlanCreateDialog[open]');
             }, null, { timeout: 15000 });
 
-            const modals = await page.locator('.md-modal[data-rl-modal="1"]').count();
+            const modals = await page.locator('dialog#tidePlanCreateDialog[open]').count();
             const evidence = {
                 pageErrors,
                 modals,
@@ -174,8 +174,10 @@ test('A-T1 browser: first click with delayed plan-ui opens one modal without Typ
             await writeFile(path.join(evidenceRoot, 'a-t1.json'), JSON.stringify(evidence, null, 2));
 
             assert.equal(pageErrors.filter((m) => /is not a function|TypeError/i.test(m)).length, 0, String(pageErrors));
-            assert.ok(modals >= 1, 'expected a plan modal');
-            assert.equal(modals, 1);
+            assert.equal(modals, 1, 'expected exactly one open Tide plan dialog');
+            assert.equal(await page.getByRole('dialog', { name: '新建训练计划' }).isVisible(), true);
+            assert.equal(http.planUiHits, 1, 'first open must load plan-ui once');
+            assert.equal(await page.evaluate(() => window.navStack.stack.filter(({ id }) => id === 'tidePlanCreateDialog').length), 1);
             await context.close();
         });
     } finally {
@@ -232,7 +234,7 @@ test('A-T2 browser: five rapid clicks open only one modal and load plan-ui once'
                 );
             });
             await page.waitForFunction(() => {
-                return !!document.querySelector('.md-modal[data-rl-modal="1"]')
+                return !!document.querySelector('dialog#tidePlanCreateDialog[open]')
                     || window.data?.planFeatureGate?.getState?.() === 'failed'
                     || window.data?.planFeatureGate?.getState?.() === 'ready';
             }, null, { timeout: 30000 });
@@ -243,7 +245,7 @@ test('A-T2 browser: five rapid clicks open only one modal and load plan-ui once'
                     gate: window.data?.planFeatureGate?.getState?.() || null,
                     activePageId: window.data?._activePageId || null,
                     navToken: window.ui?._navigationToken ?? null,
-                    modal: !!document.querySelector('.md-modal[data-rl-modal="1"]'),
+                    modal: !!document.querySelector('dialog#tidePlanCreateDialog[open]'),
                     settledCount: Array.isArray(settled) ? settled.length : 0,
                     errors: window.__planOpenErrors || [],
                     hasLoad: typeof window.loadAppScript === 'function',
@@ -253,13 +255,17 @@ test('A-T2 browser: five rapid clicks open only one modal and load plan-ui once'
             });
             results.pre = pre;
             await delay(200);
-            const modals = await page.locator('.md-modal[data-rl-modal="1"]').count();
+            const modals = await page.locator('dialog#tidePlanCreateDialog[open]').count();
             const evidence = { pageErrors, modals, planUiHits: http.planUiHits, results };
             await writeFile(path.join(evidenceRoot, 'a-t2.json'), JSON.stringify(evidence, null, 2));
             assert.equal(pageErrors.length, 0, String(pageErrors));
             assert.equal(results.gate, 'ready', `gate=${results.gate} diag=${JSON.stringify(evidence)}`);
             assert.equal(modals, 1, `modals=${modals} diag=${JSON.stringify(evidence)}`);
-            assert.ok(http.planUiHits >= 1 && http.planUiHits <= 2, `plan-ui hits=${http.planUiHits}`);
+            assert.equal(http.planUiHits, 1, `plan-ui hits=${http.planUiHits}`);
+            assert.equal(results.settledCount, 5);
+            assert.deepEqual(results.errors, []);
+            assert.equal(await page.getByRole('dialog', { name: '新建训练计划' }).isVisible(), true);
+            assert.equal(await page.evaluate(() => window.navStack.stack.filter(({ id }) => id === 'tidePlanCreateDialog').length), 1);
             await context.close();
         });
     } finally {
@@ -271,14 +277,18 @@ test('A-T3 browser: plan-ui 404 surfaces toast, no TypeError, recovers after unf
     await mkdir(evidenceRoot, { recursive: true });
     // First server fails plan-ui
     let failMode = true;
+    let planUiHits = 0;
     const server = createServer(async (req, res) => {
         try {
             const rawUrl = new URL(req.url || '/', 'http://127.0.0.1');
             const pathname = decodeURIComponent(rawUrl.pathname === '/' ? '/index.html' : rawUrl.pathname);
-            if (/plan-ui\.js(?:\?|$)/.test(pathname) && failMode) {
-                res.writeHead(404, { 'cache-control': 'no-store' });
-                res.end('missing');
-                return;
+            if (/plan-ui\.js(?:\?|$)/.test(pathname)) {
+                planUiHits += 1;
+                if (failMode) {
+                    res.writeHead(404, { 'cache-control': 'no-store' });
+                    res.end('missing');
+                    return;
+                }
             }
             const resolved = path.resolve(root, `.${pathname}`);
             if (!resolved.startsWith(root)) {
@@ -316,6 +326,9 @@ test('A-T3 browser: plan-ui 404 surfaces toast, no TypeError, recovers after unf
             page.on('pageerror', (err) => pageErrors.push(err.message));
             await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
             await waitBoot(page);
+            await page.waitForFunction(() => typeof window.loadAppScript === 'function'
+                && window.data?._readyState === 'ready'
+                && !!document.querySelector('#today.active'), null, { timeout: 20000 });
             // Capture toast API — body.innerText can miss #appToast when it auto-hides.
             const toastCapture = await page.evaluate(async () => {
                 const captured = [];
@@ -352,19 +365,25 @@ test('A-T3 browser: plan-ui 404 surfaces toast, no TypeError, recovers after unf
             );
             assert.equal(pageErrors.filter((m) => /openNewPlanSheet is not a function/i.test(m)).length, 0);
 
+            assert.equal(await page.locator('dialog#tidePlanCreateDialog[open]').count(), 0, 'failed import must not open a dialog');
+            const failedHits = planUiHits;
+            assert.ok(failedHits >= 1, 'actual failed request reached server');
             failMode = false;
             await page.evaluate(async () => {
                 await window.data.openNewPlanSheet();
             });
-            await page.waitForFunction(() => !!document.querySelector('.md-modal[data-rl-modal="1"]'), null, { timeout: 15000 });
-            const modals = await page.locator('.md-modal[data-rl-modal="1"]').count();
+            await page.waitForFunction(() => !!document.querySelector('dialog#tidePlanCreateDialog[open]'), null, { timeout: 15000 });
+            const modals = await page.locator('dialog#tidePlanCreateDialog[open]').count();
             await writeFile(path.join(evidenceRoot, 'a-t3.json'), JSON.stringify({
                 pageErrors,
                 modals,
                 toastCapture,
                 toastSnippet: joined.slice(0, 400)
             }, null, 2));
-            assert.ok(modals >= 1);
+            assert.equal(modals, 1);
+            assert.equal(planUiHits, failedHits + 1, 'retry actually fetched plan-ui once');
+            assert.equal(await page.getByRole('dialog', { name: '新建训练计划' }).isVisible(), true);
+            assert.equal(await page.evaluate(() => window.navStack.stack.filter(({ id }) => id === 'tidePlanCreateDialog').length), 1);
             await context.close();
         });
     } finally {
@@ -650,12 +669,28 @@ test('H1-T6 browser: a first Studio open works offline through the real service 
         await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 });
         assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
             .some((entry) => entry.name.includes('/plan-studio/host.js'))), false, 'no module opened before going offline');
-        const exact = await page.evaluate(async () => Promise.all([
-            'src/features/plan-studio/host.js', 'training-dose-pure.js', 'training-compiler-pure.js'
-        ].map(async (asset) => Boolean(await caches.match(new URL(asset, document.baseURI).href)))));
-        assert.deepEqual(exact, [true, true, true], 'real precache has the unversioned import keys');
+        const exact = await page.evaluate(async () => {
+            const controller = navigator.serviceWorker.controller;
+            if (!controller) throw new Error('service worker controller missing');
+            const version = new URL(controller.scriptURL).searchParams.get('v');
+            const cache = await caches.open('training-assistant-v' + version);
+            return Promise.all([
+                'src/features/plan-studio/host.js', 'training-dose-pure.js?v=' + version, 'training-compiler-pure.js'
+            ].map(async (asset) => Boolean(await cache.match(new URL(asset, document.baseURI).href))));
+        });
+        assert.deepEqual(exact, [true, true, true], 'real precache has the current canonical import keys');
         await context.setOffline(true);
         try {
+            const pinned = await page.evaluate(async () => {
+                const controller = navigator.serviceWorker.controller;
+            if (!controller) throw new Error('service worker controller missing');
+            const version = new URL(controller.scriptURL).searchParams.get('v');
+                const cache = await caches.open('training-assistant-v' + version);
+                const canonical = await cache.match(new URL('training-dose-pure.js?v=' + version, document.baseURI).href);
+                const response = await fetch(new URL('training-dose-pure.js?v=536', document.baseURI).href);
+                return response.ok && canonical != null && await response.text() === await canonical.text();
+            });
+            assert.equal(pinned, true, 'pinned model import resolves to the current release offline');
             await recentPlans(page).tap();
             const dialog = page.locator(studioDialog);
             await dialog.getByRole('tab', { name: '周计划', exact: true }).waitFor();

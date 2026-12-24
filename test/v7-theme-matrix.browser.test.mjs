@@ -79,27 +79,73 @@ function loadPlaywright() {
 
 async function snapshot(page, config) {
     return await page.evaluate(({ rootSelector, surfaceSelector, ctaSelector }) => {
-        const parseColor = (value) => {
-            const rgb = String(value || '').match(/rgba?\(\s*([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)/i);
-            if (rgb) return rgb.slice(1, 4).map(Number);
-            const srgb = String(value || '').match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i);
-            if (srgb) return srgb.slice(1, 4).map((item) => Number(item) * 255);
-            return null;
+        // Measure computed CSS colors as painted, including transparent material and
+        // gradient stops, rather than treating transparent black as an opaque background.
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('color sampling canvas unavailable');
+        const parseColor = value => {
+            if (!CSS.supports('color', value)) throw new Error('unparseable computed color: ' + value);
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = value;
+            ctx.fillRect(0, 0, 1, 1);
+            return Array.from(ctx.getImageData(0, 0, 1, 1).data);
         };
-        const luminance = (value) => {
-            const rgb = parseColor(value);
-            if (!rgb) return null;
-            const channel = rgb.map((item) => {
+        const over = (fg, bg) => {
+            const alpha = fg[3] / 255;
+            return [0, 1, 2].map(i => fg[i] * alpha + bg[i] * (1 - alpha)).concat(255);
+        };
+        const luminance = rgb => {
+            const channel = rgb.slice(0, 3).map(item => {
                 const n = item / 255;
                 return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
             });
             return 0.2126 * channel[0] + 0.7152 * channel[1] + 0.0722 * channel[2];
         };
-        const contrast = (a, b) => {
-            const la = luminance(a);
-            const lb = luminance(b);
-            if (la == null || lb == null) return null;
+        const contrast = (fg, bg) => {
+            const la = luminance(over(fg, bg));
+            const lb = luminance(bg);
             return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+        };
+        const layers = value => {
+            let depth = 0, offset = 0;
+            const result = [];
+            for (let i = 0; i < value.length; i++) {
+                if (value[i] === '(') depth++;
+                if (value[i] === ')') depth--;
+                if (value[i] === ',' && depth === 0) {
+                    result.push(value.slice(offset, i).trim()); offset = i + 1;
+                }
+            }
+            result.push(value.slice(offset).trim());
+            return result;
+        };
+        const painted = node => {
+            const ancestors = [];
+            for (let current = node; current; current = current.parentElement) ancestors.unshift(current);
+            let colors = [[255, 255, 255, 255]];
+            const unique = values => [...new Map(values.map(v => [v.map(n => n.toFixed(4)).join(','), v])).values()];
+            for (const ancestor of ancestors) {
+                const style = getComputedStyle(ancestor);
+                const base = parseColor(style.backgroundColor);
+                colors = base[3] === 255 ? [base] : unique(colors.map(bg => over(base, bg)));
+                for (const layer of layers(style.backgroundImage).reverse()) {
+                    if (layer === 'none') continue;
+                    if (!/^(?:repeating-)?(?:linear|radial|conic)-gradient\(/.test(layer)) {
+                        throw new Error('unsupported painted surface image: ' + layer.slice(0, 100));
+                    }
+                    // Computed gradient stops are emitted as rgb/rgba/color() values.
+                    const stops = [...layer.matchAll(/(?:rgba?|color)\([^()]+\)/g)].map(m => parseColor(m[0]));
+                    if (!stops.length) throw new Error('gradient has no computed stops');
+                    const points = [...stops];
+                    for (let i = 1; i < stops.length; i++) {
+                        for (const t of [0.25, 0.5, 0.75]) points.push(stops[i - 1].map((v, j) => v + (stops[i][j] - v) * t));
+                    }
+                    colors = unique(points.flatMap(fg => fg[3] === 255 ? [fg] : colors.map(bg => over(fg, bg))));
+                }
+            }
+            return colors;
         };
         const rootNode = document.querySelector(rootSelector);
         const surface = rootNode?.querySelector(surfaceSelector);
@@ -119,12 +165,14 @@ async function snapshot(page, config) {
         document.body.appendChild(dangerProbe);
         const dangerColor = getComputedStyle(dangerProbe).color;
         dangerProbe.remove();
+        const backgrounds = surface ? painted(surface) : [];
+        const foreground = surfaceStyle ? parseColor(surfaceStyle.color) : null;
         return {
             primary: rootStyle.getPropertyValue('--md-sys-primary').trim(),
             mode: document.documentElement.dataset.themeMode || document.documentElement.getAttribute('data-theme-mode'),
-            surfaceBg: surfaceStyle?.backgroundColor || '',
+            surfaceBg: backgrounds.map(rgb => 'rgb(' + rgb.slice(0, 3).map(Math.round).join(', ') + ')').join(' | '),
             surfaceColor: surfaceStyle?.color || '',
-            surfaceContrast: surfaceStyle ? contrast(surfaceStyle.color, surfaceStyle.backgroundColor) : null,
+            surfaceContrast: foreground && backgrounds.length ? Math.min(...backgrounds.map(bg => contrast(foreground, bg))) : null,
             dangerColor,
             indicatorBg: material(indicator),
             ctaBg: material(cta),

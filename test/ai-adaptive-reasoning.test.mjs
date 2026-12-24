@@ -15,6 +15,7 @@ import {
     writeModelReasoningOverride
 } from '../ai-reasoning-pure.mjs';
 import { buildReasoningOptions, normalizeTaskRoute } from '../ai-routing-pure.mjs';
+import { normalizeReferenceCatalog, findModelReference } from '../ai-reference-catalog-pure.mjs';
 import { normalizeCatalogModel } from '../ai-model-catalog-pure.mjs';
 import { extractAcpRemoteState, extractDiscoveredAcpModels, resolveAcpModelSwitchCalls } from '../acp-protocol-pure.mjs';
 
@@ -127,59 +128,38 @@ test('Layer 1: ACP native thought levels preserve extended and custom tokens acr
     });
     assert.equal(profile.source, 'upstream');
     assert.deepEqual(profile.options.map(o => o.value), [
-        'auto', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'custom:deep_think'
+        'auto', 'minimal', 'low', 'medium', 'high', 'xhigh', 'custom:deep_think'
     ]);
 });
 
-test('Layer 2: protocol and model-family inference selects accurate levels and request params', () => {
-    const gpt54 = resolveModelReasoningProfile({ provider: 'openai-responses', modelId: 'gpt-5.4' });
-    assert.deepEqual(gpt54.options.map(o => o.value), ['auto', 'off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
-    assert.deepEqual(
-        buildReasoningOptions({ protocol: 'openai-responses', modelId: 'gpt-5.4', reasoningDepth: 'xhigh' }).params,
-        { reasoning: { effort: 'xhigh' } }
-    );
-
-    const grokMini = resolveModelReasoningProfile({ provider: 'openai', modelId: 'grok-3-mini' });
-    assert.deepEqual(grokMini.options.map(o => o.value), ['auto', 'off', 'low', 'high']);
-
-    const qwen3 = resolveModelReasoningProfile({ provider: 'openai', modelId: 'qwen3-235b-a22b' });
-    assert.equal(qwen3.paramStyle, 'enable-thinking');
-    assert.deepEqual(qwen3.options.map(o => o.value), ['auto', 'off', 'on']);
-    assert.deepEqual(
-        buildReasoningOptions({ protocol: 'openai', modelId: 'qwen3-235b-a22b', reasoningDepth: 'on' }).params,
-        { enable_thinking: true }
-    );
-    assert.deepEqual(
-        buildReasoningOptions({ protocol: 'openai', modelId: 'qwen3-235b-a22b', reasoningDepth: 'off' }).params,
-        { enable_thinking: false }
-    );
-
-    const glm46 = resolveModelReasoningProfile({ provider: 'openai', modelId: 'glm-4.6' });
-    assert.equal(glm46.paramStyle, 'thinking-type');
-    assert.deepEqual(
-        buildReasoningOptions({ protocol: 'openai', modelId: 'glm-4.6', reasoningDepth: 'auto' }).params,
-        { thinking: { type: 'enabled' } }
-    );
-
-    const gem3 = resolveModelReasoningProfile({ provider: 'gemini', modelId: 'gemini-3-flash' });
-    assert.equal(gem3.paramStyle, 'gemini-level');
-    assert.deepEqual(
-        buildReasoningOptions({ protocol: 'gemini', modelId: 'gemini-3-flash', reasoningDepth: 'minimal' }).params,
-        { thinkingConfig: { thinkingLevel: 'minimal' } }
-    );
-
-    const gem25 = buildReasoningOptions({ protocol: 'gemini', modelId: 'gemini-2.5-pro', reasoningDepth: 'max', maxOutputTokens: 2048 });
-    assert.deepEqual(gem25.params, { thinkingConfig: { thinkingBudget: 24576 } });
-    assert.equal(gem25.maxOutputTokens, 2048);
-
-    const claudeMax = buildReasoningOptions({ protocol: 'claude', modelId: 'claude-sonnet-4-6', reasoningDepth: 'max', maxOutputTokens: 2000 });
-    assert.deepEqual(claudeMax.params, { thinking: { type: 'enabled', budget_tokens: 16384 } });
-    assert.equal(claudeMax.maxOutputTokens, 18384);
-
-    const gpt4o = resolveModelReasoningProfile({ provider: 'openai', modelId: 'gpt-4o' });
-    assert.equal(gpt4o.supported, false);
-    assert.deepEqual(gpt4o.options.map(o => o.value), ['auto', 'off']);
-
+test('Layer 2: exact documented and declared protocol contracts; catalog fills gateway tiers without proving execution', () => {
+    const gpt = { provider: 'openai-responses', baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-5.4' };
+    assert.deepEqual(resolveModelReasoningProfile(gpt).options.map(o => o.value), ['auto', 'none', 'low', 'medium', 'high', 'xhigh']);
+    assert.deepEqual(buildReasoningOptions({ ...gpt, reasoningDepth: 'xhigh' }).params, { reasoning: { effort: 'xhigh' } });
+    const catalog = normalizeReferenceCatalog(JSON.parse(readFileSync(new URL('../assets/reference-models.json', import.meta.url), 'utf8')));
+    const ref = findModelReference(catalog, 'gpt-5.4');
+    assert.ok(ref);
+    const gateway = { provider: 'openai', baseUrl: 'https://example.test/v1', modelId: 'gpt-5.4', reasoningReference: ref };
+    assert.equal(resolveModelReasoningProfile(gateway).source, 'catalog');
+    assert.ok(resolveModelReasoningProfile(gateway).options.some(o => o.value === 'high'));
+    assert.deepEqual(buildReasoningOptions({ ...gateway, reasoningDepth: 'high' }).params, { reasoning_effort: 'high' });
+    assert.deepEqual(resolveModelReasoningProfile({ ...gateway, reasoningReference: null }).options.map(o => o.value), ['auto']);
+    const qwen = { provider: 'openai', modelId: 'gateway-qwen', capabilities: { reasoning: true, reasoningParam: 'enable-thinking', reasoningLevels: ['off','on'] } };
+    assert.deepEqual(resolveModelReasoningProfile(qwen).options.map(o => o.value), ['auto','off','on']);
+    assert.deepEqual(buildReasoningOptions({ ...qwen, reasoningDepth: 'on' }).params, { enable_thinking: true });
+    assert.deepEqual(buildReasoningOptions({ ...qwen, reasoningDepth: 'off' }).params, { enable_thinking: false });
+    const glm = { provider: 'openai', modelId: 'glm-4.6', baseUrl: 'https://api.z.ai/api/paas/v4' };
+    assert.deepEqual(buildReasoningOptions({ ...glm, reasoningDepth: 'auto' }).params, {});
+    assert.deepEqual(buildReasoningOptions({ ...glm, reasoningDepth: 'off' }).params, { thinking: { type: 'disabled' } });
+    const gemini = { provider: 'gemini', modelId: 'gemini-3-flash-preview', baseUrl: 'https://generativelanguage.googleapis.com/v1beta' };
+    assert.deepEqual(buildReasoningOptions({ ...gemini, reasoningDepth: 'minimal' }).params, { thinkingConfig: { thinkingLevel: 'MINIMAL' } });
+    const budget = { provider: 'gemini', modelId: 'gemini-2.5-pro', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', reasoningDepth: 'high', maxOutputTokens: 2048 };
+    assert.deepEqual(buildReasoningOptions(budget).params, { thinkingConfig: { thinkingBudget: 8192 } });
+    assert.equal(buildReasoningOptions(budget).maxOutputTokens, 2048);
+    const noReasoning = { provider: 'openai', modelId: 'gpt-4o', capabilities: { reasoning: false } };
+    assert.equal(resolveModelReasoningProfile(noReasoning).supported, false);
+    assert.deepEqual(resolveModelReasoningProfile(noReasoning).options.map(o => o.value), ['auto']);
+    assert.throws(() => buildReasoningOptions({ ...noReasoning, reasoningDepth: 'off' }), e => e.code === 'AI_REASONING_UNSUPPORTED');
     assert.equal(normalizeReasoningToken('unsupported'), 'auto');
 });
 
@@ -289,7 +269,7 @@ test('UI QuickSheet renders dynamic model-specific levels and Layer 3 custom ove
     };
     root.window = root;
     const pureClean = pureCode.replace(/\bexport\s+(?=const|function)/g, '');
-    const sandbox = { window: root, globalThis: root, document: doc, localStorage: storage, AbortController, CustomEvent: class {} };
+    const sandbox = { URL, window: root, globalThis: root, document: doc, localStorage: storage, AbortController, CustomEvent: class {} };
     vm.runInNewContext(pureClean, sandbox);
     vm.runInNewContext(uiCode, sandbox);
 
@@ -302,10 +282,10 @@ test('UI QuickSheet renders dynamic model-specific levels and Layer 3 custom ove
 
     const items = find(body, n => n.className?.includes('ai-reasoning-menu-item'));
     assert.deepEqual(items.map(i => i.dataset.reasoningValue), [
-        'auto', 'off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'
+        'auto', 'none', 'low', 'medium', 'high', 'xhigh'
     ]);
-    items.find(i => i.dataset.reasoningValue === 'minimal')._listeners.click();
-    assert.equal(savedRoutes[0].reasoningDepth, 'minimal');
+    items.find(i => i.dataset.reasoningValue === 'low')._listeners.click();
+    assert.equal(savedRoutes[0].reasoningDepth, 'low');
 
     // Reopen QuickSheet and test saving Layer 3 custom override inside it
     root.aiTaskSettings.openReasoningMenu(
@@ -316,10 +296,10 @@ test('UI QuickSheet renders dynamic model-specific levels and Layer 3 custom ove
     const select = find(body, n => n.className === 'ai-reasoning-custom-select')[0];
     const input = find(body, n => n.className === 'ai-reasoning-custom-input')[0];
     const saveBtn = find(body, n => n.tagName === 'BUTTON' && n.textContent === '保存覆盖')[0];
-    select.value = 'enable-thinking';
-    input.value = 'on';
+    select.value = 'openai-responses';
+    input.value = 'low, high';
     saveBtn._listeners.click();
 
     const updatedItems = find(body, n => n.className?.includes('ai-reasoning-menu-item'));
-    assert.deepEqual(updatedItems.map(i => i.dataset.reasoningValue), ['auto', 'off', 'on', 'xhigh']);
+    assert.deepEqual(updatedItems.map(i => i.dataset.reasoningValue), ['auto', 'low', 'high', 'xhigh']);
 });

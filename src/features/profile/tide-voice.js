@@ -159,7 +159,7 @@ export function mountVoice({ host, data, content }) {
             let hostname = '';
             try { hostname = new URL(item.url).hostname; } catch {}
             const title = item.name || 'Legado ' + (index + 1);
-            const entry = row('language', title, hostname, badge(item.contentType || 'audio/mpeg'),
+            const entry = row('globe', title, hostname, badge(item.contentType || 'audio/mpeg'),
                 () => sourceDialog(entry, item, index));
             entry.id = 'pfLegadoRow_' + index;
             const test = btn('测试', () => play(index));

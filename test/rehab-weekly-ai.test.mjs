@@ -168,13 +168,14 @@ async function loadRehabWeeklyHarness(rawOrHandler) {
     return { host, statuses, calls, errorReports, elements, ai: sandbox.ai, routing: sandbox.ai };
 }
 
-test('rehab.weekly task definition is registered with local picker and off reasoning', async () => {
+test('rehab.weekly task definition is registered with local picker and provider default reasoning', async () => {
     const routingSource = await readFile(new URL('../ai-routing.js', import.meta.url), 'utf8');
-    assert.match(routingSource, /id:\s*['"]rehab\.weekly['"]/);
-    assert.match(routingSource, /group:\s*['"]康复['"]/);
-    assert.match(routingSource, /defaultReasoningDepth:\s*['"]off['"]/);
-    assert.match(routingSource, /localPicker:\s*true/);
-    assert.match(routingSource, /requiredCapabilities:\s*\[[^\]]*['"]text['"][^\]]*['"]json['"]/);
+    const definition = routingSource.match(/\{ id: 'rehab\.weekly',[\s\S]*?\}/)?.[0];
+    assert.ok(definition);
+    assert.match(definition, /group:\s*['"]康复['"]/);
+    assert.match(definition, /defaultReasoningDepth:\s*['"]auto['"]/);
+    assert.match(definition, /localPicker:\s*true/);
+    assert.match(definition, /requiredCapabilities:\s*\[\s*['"]text['"]\s*\]/);
 });
 
 test('rehab weekly sheet markup includes data-ai-task-picker for rehab.weekly', async () => {

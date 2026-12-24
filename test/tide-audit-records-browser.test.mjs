@@ -297,7 +297,9 @@ test('Records touch audit: live forms, calendar drill-back, read-only history an
                 const weight = page.locator('#recordsTideRoot .tr-hero [data-rc-action="add-weight"]');
                 await weight.tap();
                 const form = await formlabel(page, '记录体重', '体重 kg');
-                assert.equal(await form.getByLabel('日期', { exact: true }).inputValue(), '2027-01-01');
+                // Weight is independent of the previously selected calendar day.
+                // 00:30 CST is still the preceding logical day (04:00 cutoff).
+                assert.equal(await form.getByLabel('日期', { exact: true }).inputValue(), '2026-12-31');
                 assert.equal(await form.getByLabel('体重 kg', { exact: true }).getAttribute('inputmode'), 'decimal');
                 if (width === 390) {
                     const alerts = [];
@@ -306,6 +308,8 @@ test('Records touch audit: live forms, calendar drill-back, read-only history an
                     assert.match(alerts.join(' '), /请输入有效体重/);
                     assert.equal(await form.isVisible(), true);
                 }
+                await form.getByLabel('日期', { exact: true }).fill('2027-01-01');
+                assert.equal(await form.getByLabel('日期', { exact: true }).inputValue(), '2027-01-01');
                 await form.getByLabel('体重 kg', { exact: true }).fill('70.9');
                 await form.getByLabel('备注', { exact: true }).fill('触屏补录历史日');
                 await form.getByRole('button', { name: '保存记录' }).tap();
@@ -356,9 +360,15 @@ test('Records touch audit: live forms, calendar drill-back, read-only history an
                 await page.evaluate(() => data._pendingPersistPromise);
                 await page.reload({ waitUntil: 'domcontentloaded' });
                 await page.locator('#tr-tab-weight[aria-selected="true"]').waitFor();
-                await date(page).fill('2027-01-01');
-                await page.getByText('70.90', { exact: true }).first().waitFor();
+                assert.equal(await date(page).isVisible(), false, 'weight has an independent ledger period');
+                const allWeightRecords = page.locator('[data-rc-weight-record-range="all"]');
+                await allWeightRecords.tap();
+                await page.locator('[data-rc-weight-record-range="all"][aria-pressed="true"]').waitFor();
+                const savedWeight = page.locator('.tr-weight-entry').filter({ hasText: '2027-01-01 · 触屏补录历史日' });
+                await savedWeight.getByText('70.90 kg', { exact: true }).waitFor();
+                assert.equal(await savedWeight.count(), 1);
                 await recordsTab(page, 'calendar');
+                await date(page).fill('2027-01-01');
                 await calendarDay(page, '2027-01-01').waitFor();
                 assert.ok(await geometry(page) <= 1, 'no overflow on ' + width);
                 await page.screenshot({ path: path.join(evidence, 'calendar-' + width + 'x' + height + '.png') });

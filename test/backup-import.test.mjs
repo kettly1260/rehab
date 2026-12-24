@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { backupImportPure, buildBackupImportPlan } from '../backup-import-pure.js';
 import { planBackupRingPrune, sortSnapshotsNewestFirst } from '../backup-ring-pure.js';
@@ -24,7 +25,10 @@ function loadBackup(overrides = {}) {
   };
   Object.assign(sandbox, overrides);
   vm.createContext(sandbox);
-  vm.runInContext(code, sandbox);
+  vm.runInContext(code, sandbox, {
+    filename: fileURLToPath(new URL('../backup.js', import.meta.url)),
+    importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER
+  });
   return sandbox.window.backup;
 }
 

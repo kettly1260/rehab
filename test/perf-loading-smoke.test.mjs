@@ -46,17 +46,18 @@ test('service worker awaits runtime cache writes and keeps heavy lazy modules ou
     for (const asset of [
         'assets/heic2any.min.js',
         'plan-ai.js',
-        'plan-auto-adjust.js',
-        'routine-library.js',
         'weekly-summary.js',
-        'report-panel.js',
-        'ai-api.js',
-        'ai-store.js',
-        'ai-profile.js',
-        'ai-models.js',
-        'ai-vision-pure.mjs'
+        'report-panel.js'
     ]) {
         assert.doesNotMatch(precacheAssets, new RegExp(asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    }
+    // These are the explicit cold-offline Coach closure, not optional heavy features.
+    const installed = new Set(Array.from(precacheAssets.matchAll(/['"]([^'"]+)['"]/g), item => item[1]));
+    const version = sw.match(/const CACHE = 'training-assistant-v(\d+)'/)?.[1];
+    assert.ok(version);
+    assert.ok(installed.has('plan-auto-adjust.js?v=' + version), 'first-offline Workout loader requires plan-auto-adjust');
+    for (const asset of ['routine-library.js', 'ai-api.js', 'ai-store.js', 'ai-profile.js', 'ai-models.js', 'ai-vision-pure.mjs']) {
+        assert.ok(installed.has(asset + '?v=' + version), 'missing first-offline Coach dependency ' + asset);
     }
 });
 

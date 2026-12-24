@@ -76,7 +76,9 @@ async function isolatedPage(width, height) {
     const requests = [];
     page.setDefaultTimeout(11_000);
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+    page.on('console', (message) => {
+        if (message.type() === 'error' || /Blocked aria-hidden/.test(message.text())) errors.push(message.text());
+    });
     page.on('request', (request) => requests.push(new URL(request.url()).pathname));
     return { context, page, errors, requests };
 }
@@ -293,6 +295,15 @@ test('Running and resting Workout can minimize without rebuilding the idle workb
     const { context, page, errors } = await isolatedPage(390, 844);
     try {
         await page.addInitScript(() => {
+            window.__wakeRequests = 0;
+            Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: {
+                request() {
+                    window.__wakeRequests++;
+                    return new Promise((resolve, reject) => {
+                        window.__denyWake = () => reject(new DOMException('Synthetic permission denial', 'NotAllowedError'));
+                    });
+                }
+            } });
             localStorage.setItem('rehab_pro_universal_db', JSON.stringify({ schemaVersion: 1,
                 actions: [{ id: 'tray-freeze', name: '缩小切换回归', nature: 'strength', mode: 'hold', work: 8,
                     sets: 2, reps: 1, repRest: 0, actionRest: 15, groupRest: 15 }],
@@ -302,6 +313,16 @@ test('Running and resting Workout can minimize without rebuilding the idle workb
         await page.goto(origin + '/index.html#/workout', { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.data?._readyState === 'ready' &&
             window.rehabV7?.lifecycle?.activeId === 'workout' && window.trainingUi && window.trainingRuntime);
+        // Simulate dismissing the install notice while its own action still has focus.
+        await page.waitForFunction(() => Boolean(window.pwaSupport));
+        await page.evaluate(() => {
+            window.__rehabInstallPrompt = { prompt() {} };
+            window.dispatchEvent(new CustomEvent('rehab:install-prompt'));
+        });
+        const banner = page.locator('#appInstallBanner');
+        await banner.getByRole('button').last().focus();
+        await page.evaluate(() => window.pwaSupport.dismissInstall());
+        assert.ok(await banner.evaluate(el => el.inert && !el.contains(document.activeElement)));
         await page.locator('#workout #playBtn').tap();
         const live = page.locator('#workout .tw-live');
         await page.getByTestId('training-runtime-phase').waitFor();
@@ -315,17 +336,62 @@ test('Running and resting Workout can minimize without rebuilding the idle workb
         const minimize = async () => {
             await live.locator('[data-tw="min"]').tap();
             await tray.waitFor();
+            assert.match(await tray.locator('.tw-minibar-copy strong').innerText(), /缩小切换回归/);
+            assert.match(await tray.locator('.tw-minibar-copy small').innerText(), /总用时/);
+            assert.equal(await tray.locator('[data-tray="stop"] svg').count(), 1);
+            assert.equal(await tray.locator('.tw-minibar-rail').isVisible(), true);
             await page.evaluate(() => window.dispatchEvent(new CustomEvent('training:draft-changed')));
             assert.equal(await page.evaluate(() => window.__minimizedIdleRender), 0);
             const elapsed = await page.evaluate(() => window.workout.totalSec);
             await page.waitForFunction(n => window.workout.totalSec > n, elapsed);
+            assert.equal(await tray.locator('[data-tray="return"]').evaluate(el => document.activeElement === el), true);
             await tray.getByRole('button', { name: '回到训练' }).tap();
             await live.waitFor();
             assert.equal(await page.evaluate(() => window.trainingRuntime.getSession().runId), runId);
         };
         await minimize();
+        assert.equal(await page.evaluate(() => window.__wakeRequests), 1, 'A pending wake lock must not block minimizing or retry every tick');
+        await page.evaluate(() => window.__denyWake());
         await page.getByTestId('training-runtime-rest-plus').waitFor();
         await minimize();
+        assert.equal(await page.evaluate(() => window.__wakeRequests), 1, 'A denied wake lock is not retried on each phase change');
+        assert.equal(await live.locator('.tw-live-tools button > svg:visible').count(), 3);
+        assert.equal(await live.locator('#playBtn > svg:visible').count(), 1);
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('Workout completes a timed session with no Web Speech API', { timeout: 30_000 }, async () => {
+    const { context, page, errors } = await isolatedPage(390, 844);
+    try {
+        await page.addInitScript(() => {
+            Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: undefined });
+            Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: undefined });
+            localStorage.setItem('rehab_pro_universal_db', JSON.stringify({ schemaVersion: 1,
+                actions: [{ id: 'no-native-speech', name: '无语音计时回归', nature: 'strength', mode: 'hold', work: 4,
+                    sets: 2, reps: 1, repRest: 0, actionRest: 8, groupRest: 8 }],
+                dailyPlans: [], history: [], routines: [], health: { rehabWeekly: [] }
+            }));
+        });
+        await page.goto(origin + '/index.html#/workout', { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => window.data?._readyState === 'ready' &&
+            window.rehabV7?.lifecycle?.activeId === 'workout' && window.trainingUi && window.trainingRuntime);
+        const pageRoot = page.locator('#workout');
+        await pageRoot.locator('#playBtn').tap();
+        await page.getByTestId('training-runtime-phase').waitFor();
+        const run = await page.evaluate(() => window.trainingRuntime.getSession().runId);
+        await pageRoot.locator('#playBtn').tap();
+        await page.waitForFunction(() => window.workout.isPaused && document.querySelector('#workout').dataset.v7WorkoutState === 'paused');
+        await pageRoot.locator('#playBtn').tap();
+        await page.waitForFunction(() => !window.workout.isPaused && document.querySelector('#workout').dataset.v7WorkoutState === 'running');
+        await page.getByTestId('training-runtime-rest-plus').waitFor();
+        await pageRoot.locator('.tw-live [data-tw="min"]').tap();
+        const tray = page.getByRole('complementary', { name: '正在进行的训练' });
+        await tray.getByRole('button', { name: '回到训练' }).tap();
+        await pageRoot.locator('.tw-live [data-tw="complete"]').tap();
+        await page.waitForFunction((id) => !window.workout.isPlaying &&
+            window.data.db.history.some(row => row.finalizeId === id), run, { timeout: 13000 });
+        assert.equal(await page.evaluate(id => window.data.db.history.filter(row => row.finalizeId === id).length, run), 1);
         assert.deepEqual(errors, []);
     } finally { await context.close(); }
 });

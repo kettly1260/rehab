@@ -20,7 +20,14 @@ export function rehabSection(data, snapshot, selected) {
     const rows = actions.map(item => '<div class="tr-row"><span><strong>' + escape(item.name || item.actionName || '未命名动作') +
         '</strong><small>' + escape(item.spec || item.doseText || '') + '</small></span><small class="tr-rx-status">' +
         status(item) + '</small></div>').join('');
-    const controls = '<div class="tr-actions">' + follow('rx-profile', '管理处方') + follow('health-profile', '健康档案') + '</div>';
+    const weekKey = String(wk?.weekStart || wk?.date || '');
+    const weekId = String(wk?.id || weekKey);
+    // Copy the current effective prescription through V04. Historical views stay read-only.
+    const canImport = wk === weeks[0] && snapshot.date === recordsDate(data.logicalDateKey?.())
+        && weekKey && weekId && actions.length;
+    const importButton = canImport ? '<button type="button" class="tr-text" data-rc-action="rx-import-week" data-rc-week="' +
+        escape(weekKey) + '" data-rc-week-id="' + escape(weekId) + '">导入至自由训练</button>' : '';
+    const controls = '<div class="tr-actions">' + importButton + follow('rx-profile', '管理处方') + follow('health-profile', '健康档案') + '</div>';
     const info = wk ? '<div class="tr-review"><strong>' + (wk === weeks[0] ? '所选日期最新处方 ' : '历史处方 ') +
         escape(label(wk)) + '</strong><p>此处只读；请在「我的」核对或修改处方。</p></div>' : empty('所选日期尚无处方记录。');
     return section('康复周记录与处方', (tabs ? '<div class="tr-weight-ranges" aria-label="处方周次">' + tabs + '</div>' : '') + info + rows + controls);

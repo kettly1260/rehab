@@ -521,6 +521,9 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
 
         await workoutSource.locator('[data-tw="plans"]').tap();
         await page.locator('#tide-workout-info').getByRole('button', { name: savedTaskMeta.title, exact: true }).tap();
+        await page.waitForFunction(({ id, title }) => window.data?.selectedPlanId === id
+            && document.querySelector('#workout [data-tw-text="title"]')?.textContent?.trim() === title,
+        { id: savedTaskMeta.planId, title: savedTaskMeta.title });
         await page.locator('.nav-item[data-v7-page="today"]').click();
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today', null, { timeout: 30000 });
         await page.locator('#today .tide-today-switch-plan').getByText(savedTaskMeta.title, { exact: true }).waitFor();

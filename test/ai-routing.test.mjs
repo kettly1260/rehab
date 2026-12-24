@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
+import '../ai-reasoning-pure.mjs';
 import * as routingPure from '../ai-routing-pure.mjs';
 
 import {
@@ -240,93 +241,61 @@ test('fallback routes default to manual and require explicit automatic authoriza
   assert.equal(normalizeTaskRoute({ ...manual, fallbackMode: 'AUTOMATIC' }).fallbackMode, 'automatic');
 });
 
-test('off reasoning sends no provider options and keeps temperature', () => {
-  assert.deepEqual(buildReasoningOptions({
-    protocol: 'openai-responses',
-    modelId: 'o3',
-    reasoningDepth: 'off',
-    maxOutputTokens: 3000
-  }), {
-    requestedDepth: 'off',
-    effectiveDepth: 'off',
-    supported: true,
-    params: {},
-    omitTemperature: false,
-    maxOutputTokens: 3000,
-    visibleOutputTokens: 3000,
-    thinkingBudget: 0
-  });
+test('supplier default sends no reasoning parameter; declared toggle off sends exact false', () => {
+  const defaultRoute = buildReasoningOptions({protocol:'openai-chat', modelId:'unknown', reasoningDepth:'auto', maxOutputTokens:3000});
+  assert.equal(defaultRoute.effectiveDepth, 'auto');
+  assert.equal(defaultRoute.sentDepth, null);
+  assert.deepEqual(defaultRoute.params, {});
+  assert.equal(defaultRoute.omitTemperature, false);
+  assert.equal(defaultRoute.maxOutputTokens, 3000);
+  const disabled = buildReasoningOptions({protocol:'openai-chat', modelId:'declared-toggle', reasoningDepth:'off', capabilities:{reasoning:true, reasoningParam:'enable-thinking', reasoningLevels:['off','on']}});
+  assert.deepEqual(disabled.params,{enable_thinking:false});
+  assert.equal(disabled.sentDepth,'off');
 });
 
 test('OpenAI Responses and Chat use their distinct reasoning contracts', () => {
-  const responses = buildReasoningOptions({
-    protocol: 'openai-responses', modelId: 'o3', reasoningDepth: 'high', maxOutputTokens: 2500
-  });
-  assert.deepEqual(responses.params, { reasoning: { effort: 'high' } });
-  assert.equal(responses.omitTemperature, true);
-  const chat = buildReasoningOptions({
-    protocol: 'openai-chat', modelId: 'deepseek-r1', reasoningDepth: 'low',
-    capabilities: { reasoning: true }
-  });
-  assert.deepEqual(chat.params, { reasoning_effort: 'low' });
-  assert.equal(chat.omitTemperature, true);
+  const responses = buildReasoningOptions({protocol:'openai-responses', modelId:'declared-model', reasoningDepth:'high', maxOutputTokens:2500, capabilities:{reasoning:true, reasoningParam:'openai-responses', reasoningLevels:['high']}});
+  assert.deepEqual(responses.params,{reasoning:{effort:'high'}});
+  assert.equal(responses.omitTemperature,true);
+  const chat = buildReasoningOptions({protocol:'openai-chat', modelId:'declared-model', reasoningDepth:'low', capabilities:{reasoning:true, reasoningParam:'effort', reasoningLevels:['low']}});
+  assert.deepEqual(chat.params,{reasoning_effort:'low'});
+  assert.equal(chat.omitTemperature,true);
 });
 
 test('Claude thinking budget is added to visible output budget', () => {
-  const result = buildReasoningOptions({
-    protocol: 'claude', modelId: 'claude-sonnet', reasoningDepth: 'medium', maxOutputTokens: 3000,
-    capabilities: { reasoning: true }
-  });
-  assert.deepEqual(result.params, { thinking: { type: 'enabled', budget_tokens: 4096 } });
-  assert.equal(result.thinkingBudget, 4096);
-  assert.equal(result.visibleOutputTokens, 3000);
-  assert.equal(result.maxOutputTokens, 7096);
-  assert.equal(result.omitTemperature, true);
+  const result = buildReasoningOptions({protocol:'claude', modelId:'declared-model', reasoningDepth:'medium',maxOutputTokens:3000,capabilities:{reasoning:true,reasoningParam:'claude-budget',reasoningLevels:['medium']}});
+  assert.deepEqual(result.params,{thinking:{type:'enabled',budget_tokens:4096}});
+  assert.equal(result.thinkingBudget,4096);
+  assert.equal(result.visibleOutputTokens,3000);
+  assert.equal(result.maxOutputTokens,7096);
+  assert.equal(result.omitTemperature,true);
 });
 
 test('Gemini thinking budget does not consume visible output token setting', () => {
-  const result = buildReasoningOptions({
-    protocol: 'gemini', modelId: 'gemini-pro', reasoningDepth: 'high', maxOutputTokens: 3000,
-    capabilities: { reasoning: true }
-  });
-  assert.deepEqual(result.params, { thinkingConfig: { thinkingBudget: 8192 } });
-  assert.equal(result.maxOutputTokens, 3000);
-  assert.equal(result.visibleOutputTokens, 3000);
-  assert.equal(result.omitTemperature, true);
+  const result = buildReasoningOptions({protocol:'gemini', modelId:'declared-model', reasoningDepth:'high',maxOutputTokens:3000,capabilities:{reasoning:true,reasoningParam:'gemini-budget',reasoningLevels:['high']}});
+  assert.deepEqual(result.params,{thinkingConfig:{thinkingBudget:8192}});
+  assert.equal(result.maxOutputTokens,3000);
+  assert.equal(result.visibleOutputTokens,3000);
+  assert.equal(result.omitTemperature,true);
 });
 
-test('explicit reasoning remains user-controlled while auto may safely degrade to off', () => {
-  const explicit = buildReasoningOptions({
-    protocol: 'openai-chat', modelId: 'plain-model', reasoningDepth: 'high',
-    capabilities: { reasoning: false }
-  });
-  assert.equal(explicit.effectiveDepth, 'high');
-  assert.deepEqual(explicit.params, { reasoning_effort: 'high' });
-  const auto = buildReasoningOptions({
-    protocol: 'openai-chat', modelId: 'plain-model', reasoningDepth: 'auto',
-    capabilities: { reasoning: false }, maxOutputTokens: 1000
-  });
-  assert.equal(auto.effectiveDepth, 'off');
-  assert.deepEqual(auto.params, {});
-  assert.equal(auto.omitTemperature, false);
-  assert.throws(
-    () => buildReasoningOptions({ protocol: 'unknown', reasoningDepth: 'medium' }),
-    error => error.code === 'AI_REASONING_UNSUPPORTED'
-  );
+test('explicit reasoning rejects unsupported protocol while auto leaves supplier default', () => {
+  const context = {protocol:'openai-chat', modelId:'plain-model',capabilities:{reasoning:false}};
+  assert.throws(()=>buildReasoningOptions({...context,reasoningDepth:'high'}),e=>e.code==='AI_REASONING_UNSUPPORTED');
+  const auto=buildReasoningOptions({...context,reasoningDepth:'auto',maxOutputTokens:1000});
+  assert.equal(auto.effectiveDepth,'auto');
+  assert.deepEqual(auto.params,{});
+  assert.equal(auto.omitTemperature,false);
+  assert.throws(()=>buildReasoningOptions({protocol:'unknown',reasoningDepth:'medium'}),e=>e.code==='AI_REASONING_UNSUPPORTED');
 });
 
-test('auto uses model capability default while explicit depth remains user-controlled', () => {
-  const auto = buildReasoningOptions({
-    protocol: 'openai-chat', modelId: 'custom-reasoner', reasoningDepth: 'auto',
-    capabilities: { reasoning: true, reasoningModes: ['low', 'high'], defaultReasoningDepth: 'high' }
-  });
-  assert.equal(auto.effectiveDepth, 'high');
-  assert.deepEqual(auto.params, { reasoning_effort: 'high' });
-  const explicit = buildReasoningOptions({
-    protocol: 'openai-chat', modelId: 'custom-reasoner', reasoningDepth: 'medium',
-    capabilities: { reasoning: true, reasoningModes: ['low', 'high'] }
-  });
-  assert.equal(explicit.effectiveDepth, 'medium');
+test('auto preserves supplier default while explicit depth must be declared', () => {
+  const context={protocol:'openai-chat',modelId:'custom-reasoner',capabilities:{reasoning:true,reasoningParam:'effort',reasoningModes:['low','high'],defaultReasoningDepth:'high'}};
+  const auto=buildReasoningOptions({...context,reasoningDepth:'auto'});
+  assert.equal(auto.effectiveDepth,'auto');
+  assert.deepEqual(auto.params,{});
+  assert.deepEqual(buildReasoningOptions({...context,reasoningDepth:'high'}).params,{reasoning_effort:'high'});
+  assert.throws(()=>buildReasoningOptions({...context,reasoningDepth:'medium'}),e=>e.code==='AI_REASONING_UNSUPPORTED');
 });
 
 test('only transient transport and service errors are retryable', () => {

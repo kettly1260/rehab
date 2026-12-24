@@ -155,7 +155,7 @@ test('R6: AI context reads actualSets and includes reps, weight, and RPE', () =>
         dateKey: d => d.toISOString().slice(0, 10),
         dateFromKey: k => new Date(k)
     };
-    const messages = coach.buildAdviceMessages('分析训练', 'gpt-4o', { contextMode: 'light' });
+    const messages = coach.buildAdviceMessages('分析训练', 'gpt-4o', { contextMode: 'light', analysisRange: 'week' });
     const content = messages.map(m => m.content).join('\n');
     assert.ok(content.includes('7次@2kg@RPE8'), 'Context must include fine-grained actualSets details');
 });
@@ -196,7 +196,7 @@ test('R7: critical pain items in daily plans are prioritized and not dropped by 
         dateKey: d => d.toISOString().slice(0, 10),
         dateFromKey: k => new Date(k)
     };
-    const messages = coach.buildAdviceMessages('分析康复训练', 'gpt-4o', { contextMode: 'light' });
+    const messages = coach.buildAdviceMessages('分析康复训练', 'gpt-4o', { contextMode: 'light', analysisRange: 'week' });
     const content = messages.map(m => m.content).join('\n');
     assert.ok(content.includes('膝关节严重疼痛'), 'Light mode must prioritize and include painScore 9 item');
     assert.ok(messages.contextEvidence.truncations.length > 0, 'contextEvidence.truncations must report truncation');
@@ -1712,7 +1712,7 @@ test('R9-01-INTEGRATION: real core stop -> new training start -> delayed wake lo
 
     assert.equal(workout.isPlaying, true);
     assert.equal(workout._runToken, 1);
-    assert.equal(workout.sessionInt, null, 'sessionInt must not be scheduled while wakeLock is pending');
+    assert.notEqual(workout.sessionInt, null, 'A pending optional wake lock must not delay the session timer');
 
     // 2. User stops Workout 1 while acquireWakeLock is still pending
     workout.stop('用户终止');
@@ -1734,6 +1734,7 @@ test('R9-01-INTEGRATION: real core stop -> new training start -> delayed wake lo
     // 4. Delayed WakeLock 1 now resolves AFTER Workout 2 has already started!
     resolveWakeLock1(lock1);
     await togglePromise1;
+    await Promise.resolve();
 
     // 5. Verify old Lock 1 was immediately released and did NOT overwrite Workout 2 lock2
     assert.equal(lock1Released, true, 'Delayed Lock 1 must be immediately released due to stale token');

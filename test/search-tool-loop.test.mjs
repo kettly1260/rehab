@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import * as searchPolicyPure from '../search-policy-pure.mjs';
 import * as aiJsonPure from '../ai-json-pure.mjs';
 
 const loopSource = readFileSync(new URL('../search-tool-loop.js', import.meta.url), 'utf8');
@@ -15,20 +16,17 @@ function harness({ providerIds = ['search_one'], adapter, reader } = {}) {
   ];
   const root = {
     aiJsonPure,
-    searchPolicyPure: {
-      safeSearchQuery: value => String(value || '').trim(),
-      safeFetchUrl: value => /^https:\/\/[a-z0-9.-]+(?:\/[^\s]*)?$/i.test(String(value || '')) ? String(value).replace(/#.*$/, '') : ''
-    },
+    searchPolicyPure,
     searchStore: { config: { networkDefaults: { maxToolCalls: 2, maxResultChars: 12000 } } },
     searchRegistry: { select: policy => providers.filter(provider => providerIds.includes(provider.id) && policy.providerIds?.includes(provider.id)), nativeUsable: effective => effective.capabilities?.webSearch === true },
     searchAdapters: {
-      async search(provider) { return adapter ? adapter(provider) : [{ id: 'ev_1', title: 'Official', url: 'https://example.com', domain: 'example.com', snippet: 'facts', sourceType: 'other', official: false, readStatus: 'summary' }]; },
+      async search(provider) { return adapter ? adapter(provider) : [{ id: 'ev_1', title: 'Official', url: 'https://example.com/', domain: 'example.com', snippet: 'facts', sourceType: 'other', official: false, readStatus: 'summary' }]; },
       async fetchUrl(provider, url, options) {
         return reader ? reader(provider, url, options) : { ...(options.evidence || {}), id: options.evidence?.id || 'ev_read', title: options.evidence?.title || 'Read', url, domain: 'example.com', snippet: 'facts', sourceType: 'other', official: false, readStatus: 'deep-read', contentExcerpt: 'full page content' };
       }
     }
   };
-  const context = { window: root, console, Error, Object, JSON, String, Number, Math, Array, Set, Map, Date, TypeError, setTimeout, clearTimeout };
+  const context = { window: root, URL, console, Error, Object, JSON, String, Number, Math, Array, Set, Map, Date, TypeError, setTimeout, clearTimeout };
   vm.runInNewContext(loopSource, context);
   return { root, loop: root.searchToolLoop, context };
 }
@@ -142,7 +140,7 @@ test('external search ignores model providerId and charges each ordered provider
     adapter: async provider => {
       attempted.push(provider.id);
       if (provider.id === 'search_one') throw Object.assign(new Error('down'), { code: 'SEARCH_NETWORK_ERROR' });
-      return [{ id: 'ev_2', title: 'Fallback', url: 'https://example.com', domain: 'example.com', snippet: 'facts', sourceType: 'other', official: false }];
+      return [{ id: 'ev_2', title: 'Fallback', url: 'https://example.com/', domain: 'example.com', snippet: 'facts', sourceType: 'other', official: false }];
     }
   });
   const budget = { limit: 2, remaining: 2, attempts: [] };
@@ -191,7 +189,7 @@ test('ai.run routes required external-only tasks through the shared tool loop', 
       ? { text: '', toolCalls: [{ id: 'call_1', name: 'search_web', arguments: { query: 'source' } }] }
       : { text: 'verified', toolCalls: [] };
   };
-  const result = await ai.run({ taskId: 'plan.week', messages: [{ role: 'user', content: 'latest guidance' }], returnMeta: true });
+  const result = await ai.run({ taskId: 'plan.week', publicSearchQuery: 'source', messages: [{ role: 'user', content: 'latest guidance' }], returnMeta: true });
   assert.equal(result.text, 'verified');
   assert.equal(result.meta.searchEvidence.length, 1);
   assert.equal(requestCount, 2);
@@ -215,7 +213,8 @@ test('ai.run rejects fetch authorization inferred from serialized database conte
   await assert.rejects(() => ai.run({
     taskId: 'plan.week',
     messages: [{ role: 'user', content: 'SERIALIZED_DATABASE_CONTEXT https://imported.example/page' }]
-  }), error => error?.code === 'SEARCH_REQUIRED_UNSATISFIED');
+  }), error => error?.code === 'SEARCH_PUBLIC_QUERY_REQUIRED');
+  assert.equal(calls, 0);
   assert.equal(readerCalled, false);
 });
 
@@ -252,6 +251,7 @@ test('advice.vision external-only uses hidden vision context before the text sea
   };
   const result = await ai.run({
     taskId: 'advice.vision',
+    publicSearchQuery: 'shoulder sprain cold compress guidance',
     messages: [
       { role: 'user', content: 'old history' },
       { role: 'assistant', content: 'old answer' },
@@ -282,6 +282,7 @@ test('advice.vision required external search does not disguise context extractio
   ai.call = async () => { throw new Error('text search must not start'); };
   await assert.rejects(() => ai.run({
     taskId: 'advice.vision',
+    publicSearchQuery: 'shoulder sprain cold compress guidance',
     messages: [{ role: 'user', content: '看图给建议' }],
     attachments: [{ kind: 'image', file: {} }],
     searchBudget: { limit: 2, remaining: 2, attempts: [] }
@@ -303,7 +304,7 @@ test('ai.run falls back from unsupported native-first to external search', async
   ai.call = async () => (++count === 1
     ? { text: '', toolCalls: [{ id: 'call', name: 'search_web', arguments: { query: 'facts' } }] }
     : { text: 'external answer', toolCalls: [] });
-  const result = await ai.run({ taskId: 'rehab.weekly', messages: [{ role: 'user', content: 'latest' }], returnMeta: true });
+  const result = await ai.run({ taskId: 'rehab.weekly', publicSearchQuery: 'facts', messages: [{ role: 'user', content: 'latest' }], returnMeta: true });
   assert.equal(result.text, 'external answer');
   assert.equal(result.meta.searchEvidence.length, 1);
 });

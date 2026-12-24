@@ -186,6 +186,14 @@ function readFreeItems(page) {
     return page.evaluate(() => JSON.stringify(window.data.db.workoutDrafts.find((draft) => draft.id === 'draft-free')?.items));
 }
 
+async function openAdvancedTodayDrawer(page) {
+    await page.locator('#today.active .tide-today-more').filter({ hasText: /查看全部/ }).tap();
+    const native = page.locator('#tideTodayTaskRoom');
+    await native.locator('.ttr-option').filter({ hasText: '管理计划' }).tap();
+    await page.getByRole('dialog', { name: '切换今日计划' }).getByRole('button', { name: '任务管理：编辑与批量', exact: true }).tap();
+    await page.locator('#planTaskDrawer').waitFor({ state: 'visible' });
+}
+
 async function completeContinuousFromTodayDrawer(page) {
     const drawer = page.locator('#planTaskDrawer');
     const start = drawer.locator('[data-plan-start-continuous="plan-p06"]');
@@ -232,7 +240,12 @@ async function completeContinuousFromTodayDrawer(page) {
         'One actual completion settles both tasks exactly once');
     const fbSkip = page.getByTestId('tide-workout-plan-feedback').getByRole('button', { name: '跳过', exact: true });
     await fbSkip.first().tap({ timeout: 5_000 });
-    await page.waitForFunction(() => history.state?.id === 'workout' && window.navStack.top()?.id === 'workout' && !window.navStack._suppress);
+    try {
+        await page.waitForFunction(() => history.state?.rehabNav === true && history.state.navIndex === 1 && location.hash === '#/workout' && window.navStack.top()?.id === 'workout' && !window.navStack._suppress, null, { timeout: 10000 });
+    } catch (failure) {
+        const snap = await page.evaluate(() => ({ hash: location.hash, history: history.state, stack: window.navStack.stack.map(f => [f.type, f.id]), suppress: window.navStack._suppress, dialogs: [...document.querySelectorAll('dialog[open]')].map(d => d.id), legacy: [...document.querySelectorAll('.md-modal:not(.hidden)')].map(d=>d.id) }));
+        throw new Error('Post-feedback route did not settle: ' + JSON.stringify(snap), {cause:failure});
+    }
     await page.evaluate(() => history.back());
     await page.waitForFunction(() => location.hash === '#/today' && document.querySelector('#today.active')
         && history.state?.navIndex === 0 && window.navStack.top()?.id === 'today');
@@ -282,12 +295,15 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
             return tk;
         }, todayPlanFixture);
 
-        // B1: Records -> Training subview -> Rehab weekly card -> click "导入" -> V04 Import Preview -> verify missing & risk flags -> commit
-        await page.locator('.nav-item[onclick*="\'records\'"]').click();
-        await page.waitForSelector('[data-health-view="training"]');
-        await page.locator('[data-health-view="training"]').first().click();
-        await page.waitForSelector('.rehab-week-card button:has-text("导入")');
-        await page.locator('.rehab-week-card button:has-text("导入")').click();
+        // B1: Records -> Training subview -> Rehab weekly card -> V04 Import Preview.
+        await page.waitForFunction(() => window.rehabV7?.diagnostics?.snapshot?.().features?.today?.mounted
+            && document.documentElement.dataset.v7ActivePage === 'today' && !window.navStack?._suppress);
+        await page.locator('.nav-item[data-v7-page="records"]').tap();
+        await page.waitForFunction(() => window.rehabV7?.diagnostics?.snapshot?.().features?.records?.mounted
+            && document.documentElement.dataset.v7ActivePage === 'records');
+        await page.locator('#tr-tab-training').tap();
+        await page.locator('[data-rc-training-lens="rehab"]').tap();
+        await page.locator('[data-rc-action="rx-import-week"][data-rc-week="2026-12-07"][data-rc-week-id="wk-p06"]').tap();
         await page.waitForSelector('[data-testid="training-import-preview"]');
 
         const previewHtml = await page.locator('[data-testid="training-import-preview"]').textContent();
@@ -318,13 +334,19 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
         await page.waitForFunction(() => !document.querySelector('[data-testid="training-task-shell"]'));
         await page.waitForSelector('.tw-draft-entry');
 
+        await page.locator('#workout [data-tw="manage"]').tap();
+        await page.getByRole('dialog', { name: '管理本次训练清单' }).getByRole('button', { name: /整理动作顺序与选择/ }).tap();
         await page.locator('.tw-draft-entry:has-text("慎用风险动作") [data-testid^="training-item-remove-"]').click();
+        await page.locator('#workout [data-tw="manage"]').tap();
+        await page.getByRole('dialog', { name: '管理本次训练清单' }).getByRole('button', { name: /完成清单整理/ }).tap();
         await page.locator('#playBtn').click();
         await page.waitForSelector('[data-testid="training-runtime-confirm-step"]', { timeout: 10000 });
         await page.locator('[data-testid="training-runtime-confirm-step"]').click();
         await page.waitForSelector('[data-testid="training-runtime-confirm-step"]', { timeout: 10000 });
         await page.locator('[data-testid="training-runtime-confirm-step"]').click();
-        await page.waitForFunction(() => !window.workout?.isPlaying, { timeout: 5000 });
+        await page.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
+        await page.locator('#tide-workout-summary').getByRole('button', { name: '完成', exact: true }).tap();
+        await page.locator('#tide-workout-summary').waitFor({ state: 'detached' });
 
         // Routine import via V04 preview (replace existing draft after accepting confirm)
         await page.evaluate(() => window.data.loadRoutine(0));
@@ -339,8 +361,7 @@ test('P06 multi-source convergence: Weekly Prescription V04, Routine V04, Today 
         assert.match(freeBefore, /晚间拉伸A/);
         await page.locator('.nav-item[onclick*="\'today\'"]').click();
         await page.waitForSelector('#today.active');
-        await page.locator('#today button:has-text("查看全部")').first().tap();
-        await page.waitForSelector('#planTaskDrawer');
+        await openAdvancedTodayDrawer(page);
         await page.locator('[data-menu-action="edit-task"], .plan-task-row button:has-text("编辑"), [data-plan-task-action="edit"]').first().click();
         await page.waitForSelector('#planEditReason');
         await page.locator('#planEditReason').fill('仅修改备注保留休息');
@@ -414,15 +435,17 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
             const freeBefore = await readFreeItems(page);
             assert.match(freeBefore, /free-original-p06/);
             const open = page.locator('#today button:has-text("查看全部")').first();
+            const nativeDrawer = page.locator('#tideTodayTaskRoom');
             const drawer = page.locator('#planTaskDrawer');
-            const waitForDrawerClose = () => page.waitForFunction(() => !document.getElementById('planTaskDrawer')
+            const waitForDrawerClose = () => page.waitForFunction(() => !document.getElementById('tideTodayTaskRoom')
+                && !document.getElementById('planTaskDrawer')
                 && history.state?.navIndex === 0 && window.navStack.top()?.id === 'today' && !window.navStack._suppress);
 
             await open.tap();
-            await drawer.getByRole('button', { name: '关闭', exact: true }).tap();
+            await nativeDrawer.getByRole('button', { name: '关闭', exact: true }).tap();
             await waitForDrawerClose();
             await open.tap();
-            await drawer.waitFor({ state: 'visible' });
+            await nativeDrawer.waitFor({ state: 'visible' });
             await page.evaluate(() => history.back());
             await waitForDrawerClose();
             assert.equal(new URL(page.url()).hash, '#/today');
@@ -444,7 +467,7 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
                             return original.call(this, id, ...params);
                         };
                     }, navResult);
-                    await open.tap();
+                    await openAdvancedTodayDrawer(page);
                     await drawer.locator('[data-plan-start-continuous]').tap();
                     await page.getByText('训练模块尚未就绪，请重试。', { exact: true }).first().waitFor();
                     await waitForDrawerClose();
@@ -460,7 +483,7 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) {
                 }
             }
 
-            await open.tap();
+            await openAdvancedTodayDrawer(page);
             await completeContinuousFromTodayDrawer(page);
             assert.equal(await readFreeItems(page), freeBefore);
             assert.deepEqual(errors, []);

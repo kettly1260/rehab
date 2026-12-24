@@ -17,17 +17,17 @@ const UI_KEYFRAMES_CSS = 'css-src/50-v6-ui.css';
 const IDLE_PAGE_SELECTORS = [
   { file: TODAY_CSS, selector: '.hero-motion-aura' },
   { file: TODAY_CSS, selector: '.ring-motion-aura' },
-  { file: TODAY_CSS, selector: '.tl-item.now .tl-dot::after' },
-  { file: WORKOUT_CSS, selector: '.fab-play-aura' },
-  { file: WORKOUT_CSS, selector: '.timer-panel::before' },
-  { file: WORKOUT_CSS, selector: '.timer-panel::after' }
+  { file: 'css-src/64-tide-today.css', selector: '#todayTideRoot .tide-today-row-end' },
+  { file: 'css-src/65-tide-workout.css', selector: '.tide-workout .tw-play > .tw-symbol' },
+  { file: 'css-src/09-workout-timer.css', selector: '.timer-panel::before' },
+  { file: 'css-src/09-workout-timer.css', selector: '.timer-panel::after' }
 ];
 
 const FORBIDDEN_HOST_ANIMATIONS = [
   { file: TODAY_CSS, selector: '.hero', banned: ['glass-breathe'] },
   { file: TODAY_CSS, selector: '.ring', banned: ['ring-breathe'] },
-  { file: TODAY_CSS, selector: '.tl-item.now .tl-dot', banned: ['pulse'] },
-  { file: WORKOUT_CSS, selector: '.fab-play', banned: ['fab-glow'] }
+  { file: 'css-src/64-tide-today.css', selector: '#todayTideRoot .tide-today-next .tide-today-row-end', banned: ['pulse'] },
+  { file: 'css-src/65-tide-workout.css', selector: '#workout.tide-workout #playBtn', banned: ['fab-glow'] }
 ];
 
 const FROZEN_PATHS = [
@@ -214,6 +214,9 @@ test('Today and Workout page CSS contain no persistent animations', () => {
   const workout = readRepo(WORKOUT_CSS);
   assert.doesNotMatch(today, /animation\s*:[^;]*\binfinite\b/);
   assert.doesNotMatch(workout, /animation\s*:[^;]*\binfinite\b/);
+  assert.doesNotMatch(readRepo('css-src/64-tide-today.css'), /animation\s*:[^;]*\binfinite\b/);
+  assert.doesNotMatch(readRepo('css-src/65-tide-workout.css'), /animation\s*:[^;]*\binfinite\b/);
+  assert.doesNotMatch(readRepo('css-src/64-tide-today.css'), /\.tl-item\b|\.tl-dot\b/);
 });
 
 test('idle visual selectors are detached from continuous motion', () => {
@@ -240,7 +243,7 @@ test('frozen product files stay untouched since BASE_COMMIT', () => {
   assert.ok(!changed.has('css-src/55-v6-profile.css'), 'profile page CSS must not change');
 });
 
-test('cardio preserves frozen timing and settlement; only its calibration presentation may change', () => {
+test('cardio preserves frozen timing and settlement apart from reviewed calibration and optional platform safeguards', () => {
   const baseline = execFileSync('git', ['show', `${BASE_COMMIT}:workout-cardio.js`], { cwd: ROOT, encoding: 'utf8' }).replace(/\r\n/g, '\n');
   let current = readRepo('workout-cardio.js').replace(/\r\n/g, '\n');
   const permitted = [
@@ -263,6 +266,21 @@ test('cardio preserves frozen timing and settlement; only its calibration presen
       "        modal.classList.add('hidden');\n        modal.setAttribute('aria-hidden', 'true');"
     ]
   ];
+  // Only the reviewed optional audio and non-blocking Wake Lock compatibility changes.
+  permitted.push(...[
+  [
+    "void Promise.resolve(workout.acquireWakeLock()).catch(error => window.errorBus?.report?.('workout.wakelock', error));",
+    "await workout.acquireWakeLock();"
+  ],
+  [
+    "workout.cancelTrainingSpeech?.();",
+    "(window.workoutVoice?.cancel?.() ?? window.speechSynthesis.cancel());"
+  ],
+  [
+    "    speak(text) {\n        workout.playCue?.('normal');\n        try {\n            const rate = parseFloat(data.db.rate || 1.1);\n            if (typeof window.workoutVoice?.speak === 'function') {\n                void Promise.resolve(window.workoutVoice.speak(text, { rate })).catch(() => {});\n                return;\n            }\n            const synth = window.speechSynthesis;\n            if (typeof synth?.speak !== 'function' || typeof window.SpeechSynthesisUtterance !== 'function') return;\n            synth.cancel?.();\n            const u = new window.SpeechSynthesisUtterance(text);\n            u.lang = 'zh-CN';\n            u.rate = rate;\n            u.volume = 1;\n            u.pitch = 1.05;\n            synth.speak(u);\n        } catch {}\n    },",
+    "    speak(text) {\n        workout.playCue?.('normal');\n        if (window.workoutVoice?.speak) {\n            window.workoutVoice.speak(text, { rate: parseFloat(data.db.rate || 1.1) });\n            return;\n        }\n        window.speechSynthesis.cancel();\n        const u = new SpeechSynthesisUtterance(text);\n        u.lang = 'zh-CN';\n        u.rate = parseFloat(data.db.rate || 1.1);\n        u.volume = 1;\n        u.pitch = 1.05;\n        window.speechSynthesis.speak(u);\n    },"
+  ]
+]);
   for (const [ui, oldUi] of permitted) {
     assert.equal(current.split(ui).length - 1, 1, 'only the reviewed calibration UI replacement is allowed');
     current = current.replace(ui, oldUi);
@@ -270,7 +288,7 @@ test('cardio preserves frozen timing and settlement; only its calibration presen
   assert.equal(current, baseline, 'cardio timing, validation, storage and execution remain frozen');
 });
 
-test('Sol preserves timing and settlement apart from the reviewed UI confirmation and task result handoff', () => {
+test('Sol preserves timing and settlement apart from reviewed UI confirmation, task handoff and optional speech safeguards', () => {
   const baseline = execFileSync('git', ['show', `${BASE_COMMIT}:workout-core.js`], { cwd: ROOT, encoding: 'utf8' });
   const current = readRepo('workout-core.js');
   for (const name of ['setTrainingPaused', 'updateUI', 'stop', 'finish']) {
@@ -297,6 +315,17 @@ test('Sol preserves timing and settlement apart from the reviewed UI confirmatio
       assert.equal(body.split(readSettlement).length - 1, 1, 'capture the task result once before clearing the session');
       assert.equal(body.split(handoff).length - 1, 2, 'pass the captured result on both short and ordinary finish paths');
       body = body.replace(readSettlement, '').replaceAll(handoff, 'window.data?.handlePlanWorkoutFinished?.(historyRecord);');
+    }
+
+    const permittedAudio = name === 'setTrainingPaused' ? [
+        ['if (!nextPaused) this.resumeTrainingSpeech?.();', 'if (!nextPaused) window.speechSynthesis.resume();'],
+        ['if (nextPaused) this.cancelTrainingSpeech?.();','if (nextPaused) (window.workoutVoice?.cancel?.() ?? window.speechSynthesis.cancel());']
+    ] : name === 'finish' ? [
+        ['this.cancelTrainingSpeech?.();','(window.workoutVoice?.cancel?.() ?? window.speechSynthesis.cancel());']
+    ] : [];
+    for (const [currentAudio, oldAudio] of permittedAudio) {
+        assert.equal(body.split(currentAudio).length - 1, 1, 'only reviewed non-blocking speech changes are allowed');
+        body = body.replace(currentAudio, oldAudio);
     }
     assert.equal(body, extract(baseline), name);
   }

@@ -54,6 +54,7 @@ test('run keeps legacy string result unless metadata is requested', async () => 
     text: 'answer:gpt-5',
     meta: {
       taskId: 'advice.chat', profileId: 'p1', provider: 'openai', modelId: 'gpt-5', reasoningDepth: 'medium',
+      reasoning: { requestedDepth: 'medium', parameterSent: false, sentDepth: null },
       fallback: { used: false, index: 0, mode: 'manual' }
     }
   });

@@ -118,7 +118,7 @@ const cardio = {
             const currentRunToken = workout._runToken;
             this._runToken = currentRunToken;
             this.updatePlan();
-            await workout.acquireWakeLock();
+            void Promise.resolve(workout.acquireWakeLock()).catch(error => window.errorBus?.report?.('workout.wakelock', error));
             if (!this.isRunning || !workout.isPlaying || workout._runToken !== currentRunToken || (lockApi && !lockApi.hasOwnership?.())) return;
             workout.setupMediaSession();
             workout.keepAudioAlive();
@@ -311,7 +311,7 @@ const cardio = {
         clearInterval(workout._speechWatchdog); clearInterval(workout._audioKeepAliveInt);
         workout._speechWatchdog = null; workout._audioKeepAliveInt = null;
         workout.closePip();
-        (window.workoutVoice?.cancel?.() ?? window.speechSynthesis.cancel());
+        workout.cancelTrainingSpeech?.();
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
         workout.releaseWakeLock();
         document.body.classList.remove('is-cardio', 'is-cardio-paused');
@@ -325,17 +325,22 @@ const cardio = {
 
     speak(text) {
         workout.playCue?.('normal');
-        if (window.workoutVoice?.speak) {
-            window.workoutVoice.speak(text, { rate: parseFloat(data.db.rate || 1.1) });
-            return;
-        }
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'zh-CN';
-        u.rate = parseFloat(data.db.rate || 1.1);
-        u.volume = 1;
-        u.pitch = 1.05;
-        window.speechSynthesis.speak(u);
+        try {
+            const rate = parseFloat(data.db.rate || 1.1);
+            if (typeof window.workoutVoice?.speak === 'function') {
+                void Promise.resolve(window.workoutVoice.speak(text, { rate })).catch(() => {});
+                return;
+            }
+            const synth = window.speechSynthesis;
+            if (typeof synth?.speak !== 'function' || typeof window.SpeechSynthesisUtterance !== 'function') return;
+            synth.cancel?.();
+            const u = new window.SpeechSynthesisUtterance(text);
+            u.lang = 'zh-CN';
+            u.rate = rate;
+            u.volume = 1;
+            u.pitch = 1.05;
+            synth.speak(u);
+        } catch {}
     },
 
     haltForYield() {

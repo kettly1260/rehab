@@ -57,28 +57,28 @@ for (const width of [390, 1100]) {
             await list.getByText('legacy note 111', { exact: true }).waitFor();
             assert.equal(await list.locator('[data-message-id]').count(), 30);
             const dock = page.locator('.tc-jump-dock');
-            const scrollY = () => page.evaluate(() => data._adviceCurrentScrollY(data._adviceScrollContainer()));
+            const scrollY = () => page.evaluate(() => window.data._adviceCurrentScrollY(window.data._adviceScrollContainer()));
             await dock.waitFor();
             // Start the step test inside the current window, independent of the
             // first-paint scroll policy or the fixed composer/dock clearance.
             await page.evaluate(() => {
-                const viewport = data._adviceScrollContainer();
-                data._adviceSetScrollY(viewport, data._adviceMaxScrollY(viewport) * 0.6, false);
+                const viewport = window.data._adviceScrollContainer();
+                window.data._adviceSetScrollY(viewport, window.data._adviceMaxScrollY(viewport) * 0.6, false);
             });
-            await page.waitForFunction(() => data._adviceCurrentScrollY(data._adviceScrollContainer()) > 100);
+            await page.waitForFunction(() => window.data._adviceCurrentScrollY(window.data._adviceScrollContainer()) > 100);
             const inside = await scrollY();
             await dock.getByRole('button', { name: '上一段对话' }).click();
-            await page.waitForFunction(previous => data._adviceCurrentScrollY(data._adviceScrollContainer()) < previous - 8, inside);
+            await page.waitForFunction(previous => window.data._adviceCurrentScrollY(window.data._adviceScrollContainer()) < previous - 8, inside);
             await dock.getByRole('button', { name: '回到顶部' }).click();
             await list.getByText('older needle sapphire', { exact: true }).waitFor();
             const oldest = await scrollY();
             await dock.getByRole('button', { name: '下一段对话' }).click();
-            await page.waitForFunction(previous => data._adviceCurrentScrollY(data._adviceScrollContainer()) > previous + 8, oldest);
+            await page.waitForFunction(previous => window.data._adviceCurrentScrollY(window.data._adviceScrollContainer()) > previous + 8, oldest);
             await dock.getByRole('button', { name: '回到最新' }).click();
             await list.getByText('legacy note 111', { exact: true }).waitFor();
             await page.waitForFunction(() => {
                 const content = document.querySelector('[data-message-id="legacy-111"] .advice-bubble-content');
-                const viewport = data._adviceScrollContainer();
+                const viewport = window.data._adviceScrollContainer();
                 if (!content || !viewport) return false;
                 const rect = content.getBoundingClientRect();
                 const bar = document.querySelector('.tc-bar')?.getBoundingClientRect();
@@ -106,20 +106,20 @@ for (const width of [390, 1100]) {
             await sidebar.getByRole('button', { name: '＋ 新建对话' }).click();
             await list.getByText('Rehab 个人健康教练').waitFor();
             assert.equal(await prompt.inputValue(), '');
-            const newSession = await page.evaluate(() => data._coachSessions.currentSessionId());
+            const newSession = await page.evaluate(() => window.data._coachSessions.currentSessionId());
             assert.notEqual(newSession, 'legacy');
             // Seed only a fake provider and intercept the model call in-process.
             await page.evaluate(async () => {
-                await data.ensureAiRuntime();
+                await window.data.ensureAiRuntime();
                 const provider = 'openai-responses', profileId = 'fixture';
-                ai.cfg.enabled = true;
-                ai.cfg.profiles = [{id:profileId,name:'Fixture',provider,baseUrl:'https://mock.invalid/v1',model:'gemma-fixture'}];
-                ai.cfg.activeProfileId = profileId;
-                ai.keyMap = { [profileId]: 'fake-test-only' };
-                ai.models = [{id:'gemma-fixture',profileId,provider,capabilities:{text:true}}];
-                ai.cfg.taskRoutes = {'advice.chat':{primary:{profileId,modelId:'gemma-fixture'},fallbackMode:'manual'}};
+                window.ai.cfg.enabled = true;
+                window.ai.cfg.profiles = [{id:profileId,name:'Fixture',provider,baseUrl:'https://mock.invalid/v1',model:'gemma-fixture'}];
+                window.ai.cfg.activeProfileId = profileId;
+                window.ai.keyMap = { [profileId]: 'fake-test-only' };
+                window.ai.models = [{id:'gemma-fixture',profileId,provider,capabilities:{text:true}}];
+                window.ai.cfg.taskRoutes = {'advice.chat':{primary:{profileId,modelId:'gemma-fixture'},fallbackMode:'manual'}};
                 window.testCalls = [];
-                ai.runStream = async (_task, messages, _max, onToken, options = {}) => {
+                window.ai.runStream = async (_task, messages, _max, onToken, options = {}) => {
                     window.testCalls.push(messages.map(m => [m.role, m.content]));
                     const latest = String(messages.at(-1)?.content || '');
                     if (latest.includes('failure fixture')) throw new Error('fixture failure only');
@@ -140,10 +140,10 @@ for (const width of [390, 1100]) {
             await prompt.fill('fresh session question');
             await page.getByRole('button', { name: '发送问题', exact: true }).click();
             await list.getByText('isolated test answer', { exact: true }).waitFor();
-            await page.waitForFunction(() => !data._adviceSending);
+            await page.waitForFunction(() => !window.data._adviceSending);
             const audit = await page.evaluate(() => ({
                 calls: window.testCalls,
-                rows: data.db.health.aiAdviceChat.filter(row => ['fresh session question','isolated test answer'].includes(row.content))
+                rows: window.data.db.health.aiAdviceChat.filter(row => ['fresh session question','isolated test answer'].includes(row.content))
                     .map(row => row.coachSessionId)
             }));
             assert.ok(audit.calls.length);
@@ -156,20 +156,20 @@ for (const width of [390, 1100]) {
             assert.equal(await list.getByText('legacy note 111', { exact: true }).count(), 0);
             await prompt.fill('failure fixture');
             await page.getByRole('button', { name: '发送问题', exact: true }).click();
-            await page.waitForFunction(() => !data._adviceSending && data.db.health.aiAdviceChat.some(r => r.error && r.retryPrompt === 'failure fixture'));
+            await page.waitForFunction(() => !window.data._adviceSending && window.data.db.health.aiAdviceChat.some(r => r.error && r.retryPrompt === 'failure fixture'));
             await prompt.fill('stop fixture');
             await page.getByRole('button', { name: '发送问题', exact: true }).click();
-            await page.waitForFunction(() => data._adviceSending && data.db.health.aiAdviceChat.some(r => r.id === data._activeAdvicePendingId && String(r.content).includes('isolated')));
+            await page.waitForFunction(() => window.data._adviceSending && window.data.db.health.aiAdviceChat.some(r => r.id === window.data._activeAdvicePendingId && String(r.content).includes('isolated')));
             await page.getByRole('button', { name: '停止生成', exact: true }).click();
-            await page.waitForFunction(() => !data._adviceSending);
-            const exceptional = await page.evaluate(() => data.db.health.aiAdviceChat.filter(r => r.stopped || (r.error && r.retryPrompt === 'failure fixture')).map(r => r.coachSessionId));
+            await page.waitForFunction(() => !window.data._adviceSending);
+            const exceptional = await page.evaluate(() => window.data.db.health.aiAdviceChat.filter(r => r.stopped || (r.error && r.retryPrompt === 'failure fixture')).map(r => r.coachSessionId));
             assert.deepEqual(exceptional, [newSession,newSession]);
             await open();
             const query = sidebar.getByRole('searchbox', { name: '搜索聊天记录' });
             await query.fill('needle sapphire');
             await sidebar.getByRole('button').filter({ hasText: 'older needle sapphire' }).click();
             await list.getByText('older needle sapphire', { exact: true }).waitFor();
-            assert.equal(await page.evaluate(() => data._coachSessions.currentSessionId()), 'legacy');
+            assert.equal(await page.evaluate(() => window.data._coachSessions.currentSessionId()), 'legacy');
             assert.equal(await prompt.inputValue(), 'legacy unsent draft');
             assert.equal(await list.getByText('isolated test answer', { exact: true }).count(), 0);
             assert.ok(await list.locator('[data-message-id]').count() <= 30);
@@ -177,9 +177,9 @@ for (const width of [390, 1100]) {
             try { await list.getByText('older alternate answer', { exact: true }).waitFor(); }
             catch (error) {
                 console.log('variant diagnostic', JSON.stringify(await page.evaluate(async () => ({
-                    mode: data._storageMode,
-                    rows: data.db.health.aiAdviceChat.filter(x => x.id === 'legacy-1' || x.id === 'legacy-hidden').map(x => [x.id, x.versionActive, x.replyToId]),
-                    group: (await data._coachSessions.repo.getVersionRecords('legacy','legacy-1')).map(x => [x.id,x.versionActive]),
+                    mode: window.data._storageMode,
+                    rows: window.data.db.health.aiAdviceChat.filter(x => x.id === 'legacy-1' || x.id === 'legacy-hidden').map(x => [x.id, x.versionActive, x.replyToId]),
+                    group: (await window.data._coachSessions.repo.getVersionRecords('legacy','legacy-1')).map(x => [x.id,x.versionActive]),
                     mounted: [...document.querySelectorAll('.tc-session-timeline [data-message-id]')].slice(0,8).map(x=>x.dataset.messageId)
                 }))));
                 throw error;
@@ -188,10 +188,10 @@ for (const width of [390, 1100]) {
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
             assert.deepEqual(problems, []);
             assert.deepEqual(external.filter(url => /mock\.invalid/.test(url)), []);
-            console.log('QA ' + preview.id + ' ' + width + 'px storage=' + await page.evaluate(() => data._storageMode));
+            console.log('QA ' + preview.id + ' ' + width + 'px storage=' + await page.evaluate(() => window.data._storageMode));
             await page.reload();
             await page.waitForFunction(() => window.data?._readyState === 'ready' && window.data?._coachSessions);
-            assert.equal(await page.evaluate(() => data._coachSessions.currentSessionId()), 'legacy');
+            assert.equal(await page.evaluate(() => window.data._coachSessions.currentSessionId()), 'legacy');
             await page.waitForFunction(() => document.getElementById('advicePrompt')?.value === 'legacy unsent draft');
         } finally {
             await context?.close();

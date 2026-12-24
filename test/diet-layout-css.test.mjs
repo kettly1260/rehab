@@ -22,9 +22,16 @@ test('diet inline editor keeps cancel readable and save flexible on narrow scree
 
 test('expanded collapsible cards and records swipe deck do not clip tall diet content', () => {
     const recordHealthCss = readRootFile('css-src/17-record-tabs-health.css');
-    const v6RecordsCss = readRootFile('css-src/53-v6-records.css');
+    const v6RecordsCss = readRootFile('css-src/38-record-page.css');
+    const tide = readRootFile('css-src/66-tide-records.css');
 
     assert.match(recordHealthCss, /\.collapsible-card:not\(\.collapsed\) \.collapse-content\s*\{[^}]*max-height:\s*none/s);
     assert.match(recordHealthCss, /\.collapsible-card:not\(\.collapsed\) \.collapse-content\s*\{[^}]*overflow:\s*visible/s);
     assert.match(v6RecordsCss, /\.health-swipe-deck\s*\{[^}]*overflow-y:\s*visible/s);
+    for (const selector of ['tr-content','tr-section','tr-column']) {
+        const rules = [...tide.matchAll(/([^{}]+)\{([^{}]+)\}/g)].filter(m => m[1].split(',').some(x => x.trim() === '.'+selector));
+        assert.ok(rules.length, selector);
+        assert.match(rules.map(x=>x[2]).join(';'), /display:\s*grid/);
+        assert.doesNotMatch(rules.map(x=>x[2]).join(';'), /max-height\s*:|overflow(?:-y)?\s*:\s*(?:hidden|clip)/);
+    }
 });

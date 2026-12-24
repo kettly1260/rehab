@@ -1,5 +1,5 @@
 import {
-    recordViews, recordsDate, shiftRecordsDay, shortRecordsDate, recordsSnapshot, shiftRecordsMonth
+    recordViews, recordsDate, shiftRecordsDay, shortRecordsDate, recordsSnapshot, shiftRecordsMonth, activeRecordRows
 } from './snapshot.js';
 import { escape, icon, empty, pretty, meals, minutes, choices, section, trend, timeline, rhythm, reports } from './tide-journal.js';
 
@@ -380,6 +380,25 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         if (code === 'retry-calendar') { subviewsFailed = false; return ensureSubviews(); }
         if (code === 'today') return changeDate(now());
         if (code === 'goal') return host.appRoute?.apply?.({ page: 'profile', routineView: 'weightloss' });
+        if (code === 'rx-import-week') {
+            const week = trigger.dataset.rcWeek;
+            const id = trigger.dataset.rcWeekId;
+            const origin = host.location.hash;
+            const current = () => {
+                if (scope.disposed || !trigger.isConnected || origin !== host.location.hash ||
+                    state.view !== 'training' || state.trainingLens !== 'rehab' || day() !== now()) return false;
+                const latest = activeRecordRows(data, data.db?.health?.rehabWeekly)
+                    .filter(w => recordsDate(w.weekStart || w.date) && (w.weekStart || w.date) <= now())
+                    .sort((a, b) => String(b.weekStart || b.date).localeCompare(String(a.weekStart || a.date)))[0];
+                return Boolean(latest && String(latest.weekStart || latest.date) === week &&
+                    String(latest.id || latest.weekStart || latest.date) === id &&
+                    (!state.rehabWeek || state.rehabWeek === id));
+            };
+            if (!week || !id || !current()) return;
+            if (!host.trainingUi?.importRehabWeek) await host.loadAppScript?.('training-ui');
+            if (!current()) return;
+            return host.trainingUi?.importRehabWeek?.(week, id);
+        }
         if (code === 'rx-profile' || code === 'health-profile') {
             if (!(await host.appRoute?.apply?.({ page: 'profile', routineView: 'home' }))) return;
             const profile = outlet.ownerDocument.getElementById('profileTideRoot');

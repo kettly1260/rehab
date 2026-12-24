@@ -360,7 +360,7 @@ test('parseFood retries truncated JSON then returns array', async () => {
     assert.equal(parsed[0].name, '米饭');
     assert.equal(calls.length, 2);
     assert.equal(calls[0].taskId, 'food.text');
-    assert.equal(calls[1].routeOverride.reasoningDepth, 'off');
+    assert.equal(calls[1].routeOverride.reasoningDepth, 'auto');
 });
 
 test('parseFoodFromImage retry still returns resolved model meta', async () => {

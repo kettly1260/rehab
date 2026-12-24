@@ -9,7 +9,10 @@ export function dialOffset(host, clockText) {
     } else {
         const session = host.trainingRuntime?.getSession?.();
         const phase = session?.phases?.[session.cursor];
-        if (phase?.completion === 'timer') {
+        if (phase?.kind === 'work' && phase.completion === 'user' && phase.totalSets > 0) {
+            total = Number(phase.totalSets);
+            value = Number(phase.setIndex || 0) + 1;
+        } else if (phase?.completion === 'timer') {
             total = Number(phase.durationSec);
             value = Number(clockText);
             if (phase.kind !== 'work') {

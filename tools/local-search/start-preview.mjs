@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareWebRelease } from '../../scripts/prepare-web-release.mjs';
@@ -40,7 +40,16 @@ async function hashTree(dir = '') {
     }
 }
 await hashTree();
-const id = hash.digest('hex').slice(0, 16);
+const previewRevision = hash.digest('hex');
+const id = previewRevision.slice(0, 16);
+// Preview builds share the published version and can replace an earlier build
+// at the same origin. Change the staged worker bytes so the ordinary update
+// flow refreshes its precache without clearing the user's site data.
+const worker = path.join(app, 'sw.js');
+const workerText = await readFile(worker, 'utf8');
+const revision = /const CACHE_ASSET_REVISION = ['"][a-f0-9]{64}['"]/;
+if (!revision.test(workerText)) throw new Error('Cannot stamp the preview service worker revision.');
+await writeFile(worker, workerText.replace(revision, "const CACHE_ASSET_REVISION = '" + previewRevision + "'"));
 console.log(JSON.stringify({ app, id, count, url: 'http://127.0.0.1:' + port + '/index.html?preview=' + id + '#/ai-coach' }));
 
 if (!buildOnly) {

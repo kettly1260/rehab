@@ -23,6 +23,22 @@ export function paneKit({ host }) {
     const badge = (text, tone = '') => el('span', ('pfTagBadge ' + tone).trim(), text);
     const note = text => el('p', 'note', text);
     const icon = glyph => {
+        if (glyph === 'globe') {
+            // Frozen Tide globe. It must not fall back to icon-font ligature text.
+            const ns = 'http://www.w3.org/2000/svg';
+            const svg = doc.createElementNS(ns, 'svg');
+            const path = doc.createElementNS(ns, 'path');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('aria-hidden', 'true');
+            svg.setAttribute('width', '18');
+            svg.setAttribute('height', '18');
+            path.setAttribute('fill', 'none');
+            path.setAttribute('stroke', 'currentColor');
+            path.setAttribute('stroke-width', '1.75');
+            path.setAttribute('d', 'M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19ZM2.8 12h18.4M12 2.5a14 14 0 0 1 0 19M12 2.5a14 14 0 0 0 0 19');
+            svg.append(path);
+            return svg;
+        }
         const n = el('span', 'material-symbols-rounded', glyph);
         n.setAttribute('aria-hidden', 'true');
         return n;

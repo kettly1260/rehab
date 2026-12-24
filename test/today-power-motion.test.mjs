@@ -112,7 +112,12 @@ test('today css has no persistent animation while preserving static aura styling
   assert.doesNotMatch(css, /animation\s*:[^;]*\binfinite\b/);
   assert.match(css, /\.hero-motion-aura[\s\S]*opacity:\s*\.42/);
   assert.match(css, /\.ring-motion-aura[\s\S]*opacity:\s*\.48/);
-  assert.match(css, /\.tl-item\.now\s+\.tl-dot::after[\s\S]*opacity:\s*\.7/);
+  assert.doesNotMatch(css, /\.tl-item\.now\s+\.tl-dot/);
+  // The current Tide task row replaces the deleted animated timeline marker.
+  const tide = readFileSync(new URL('../css-src/64-tide-today.css', import.meta.url), 'utf8');
+  assert.match(tide, /\.tide-today-emblem-icon\s*\{[^}]*border-radius:\s*50%/);
+  assert.match(tide, /\.tide-today-emblem-icon\s*\{[^}]*background:\s*var\(--td-inlay\)/);
+  assert.doesNotMatch(tide, /animation\s*:[^;]*\binfinite\b/);
 });
 
 test('generated css ships the same idle-safe today styles', () => {

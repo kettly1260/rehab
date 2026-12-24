@@ -130,14 +130,24 @@ test('plan precache keeps versioned classic scripts and the unversioned Studio E
     for (const asset of queue) {
         if (visited.has(asset)) continue;
         visited.add(asset);
-        assert.ok(cached.has(asset), 'missing exact unversioned ESM cache key ' + asset);
-        const module = fs.readFileSync(path.join(root, asset), 'utf8');
+        // Historical version pins are intentionally served only from the exact
+        // canonical key in the current release cache (see version-fetch tests).
+        const pinned = /^(training-dose-pure\.js|ai-reasoning-pure\.mjs)\?v=536$/.exec(asset);
+        if (pinned) {
+            assert.match(sw, /const PINNED_ESM_REVISION = '536';/);
+            assert.match(sw, /const PINNED_ESM_PATHS = \['training-dose-pure\.js', 'ai-reasoning-pure\.mjs'\];/);
+            assert.ok(cached.has(pinned[1] + '?v=' + v), 'missing current release key for ' + asset);
+            if (v !== '536') assert.equal(cached.has(asset), false, 'must not precache stale pinned URL');
+        } else {
+            assert.ok(cached.has(asset), 'missing exact unversioned ESM cache key ' + asset);
+        }
+        const module = fs.readFileSync(path.join(root, pinned ? pinned[1] : asset), 'utf8');
         for (const item of module.matchAll(/^\s*(?:import|export)\s+(?:[^'"\n]*?\bfrom\s*)?['"](\.{1,2}\/[^'"\n]+)['"]/gm)) {
             queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(asset), item[1])));
         }
     }
     assert.ok(visited.has('src/features/plan-studio/rooms.js'));
-    assert.ok(visited.has('training-compiler-pure.js') && visited.has('training-dose-pure.js'));
+    assert.ok(visited.has('training-compiler-pure.js') && visited.has('training-dose-pure.js?v=536'));
 });
 
 test('quiet post-render registration does not auto-reload or force app-update', async () => {

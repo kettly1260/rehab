@@ -57,6 +57,18 @@ Object.assign(workout, {
         } catch {}
     },
 
+    cancelTrainingSpeech() {
+        // A void result from the voice service is not a fallback signal.
+        try {
+            if (typeof window.workoutVoice?.cancel === 'function') window.workoutVoice.cancel();
+            else window.speechSynthesis?.cancel?.();
+        } catch {}
+    },
+
+    resumeTrainingSpeech() {
+        try { window.speechSynthesis?.resume?.(); } catch {}
+    },
+
     async speak(text) {
         if (!text) return;
         return new Promise(resolve => {
@@ -70,24 +82,31 @@ Object.assign(workout, {
                 setTimeout(resolve, 160);
             };
             this._speakResolve = done;
-            (window.workoutVoice?.cancel?.() ?? window.speechSynthesis.cancel());
+            this.cancelTrainingSpeech();
             this._speechWatchdog = setInterval(() => {
                 if (this.isPaused || this.skipFlag || !this.isPlaying) return;
-                window.speechSynthesis.resume();
+                this.resumeTrainingSpeech();
                 document.getElementById('silentAudio').play().catch(()=>{});
             }, 2500);
             setTimeout(done, text.length * 450 + 1200);
             this.playCue?.(/^\d+$/.test(String(text)) ? 'countdown' : 'normal');
-            if (window.workoutVoice?.speak) {
-                window.workoutVoice.speak(text, { rate: parseFloat(data.db.rate) }).then(done).catch(done);
-            } else {
-                const u = new SpeechSynthesisUtterance(text);
+            try {
+                if (typeof window.workoutVoice?.speak === 'function') {
+                    Promise.resolve(window.workoutVoice.speak(text, { rate: parseFloat(data.db.rate) })).then(done, done);
+                    return;
+                }
+                const synth = window.speechSynthesis;
+                if (typeof synth?.speak !== 'function' || typeof window.SpeechSynthesisUtterance !== 'function') {
+                    done();
+                    return;
+                }
+                const u = new window.SpeechSynthesisUtterance(text);
                 u.lang = 'zh-CN'; u.rate = parseFloat(data.db.rate);
                 u.volume = 1;
                 u.pitch = 1.05;
                 u.onend = done; u.onerror = done;
-                window.speechSynthesis.speak(u);
-            }
+                synth.speak(u);
+            } catch { done(); }
         });
     },
 
@@ -133,7 +152,7 @@ Object.assign(workout, {
         this._audioKeepAliveInt = setInterval(() => {
             if (!this.isPlaying || this.isPaused) return;
             audio.play().catch(()=>{});
-            window.speechSynthesis.resume();
+            this.resumeTrainingSpeech();
         }, 5000);
         if (this._audioListenerBound) return;
         this._audioListenerBound = true;
@@ -141,7 +160,7 @@ Object.assign(workout, {
             if (!this.isPlaying || this._disarmBackGuard) return;
             if (!document.hidden) this.acquireWakeLock();
             audio.play().catch(()=>{});
-            window.speechSynthesis.resume();
+            this.resumeTrainingSpeech();
             this.renderPip();
             if (!document.hidden && window.workoutState) workoutState.compensateElapsed();
         });
@@ -151,7 +170,7 @@ Object.assign(workout, {
         if (!this.isPlaying) return;
         const audio = document.getElementById('silentAudio');
         if (audio && !this.isPaused) audio.play().catch(()=>{});
-        if (!this.isPaused) window.speechSynthesis.resume();
+        if (!this.isPaused) this.resumeTrainingSpeech();
         if (!document.hidden) this.acquireWakeLock();
         this.setupMediaSession();
     },
@@ -169,7 +188,7 @@ Object.assign(workout, {
     handleBackGuard() {
         if (!this.isPlaying) return false;
         this.showBackToast();
-        if (!this.isPaused) window.speechSynthesis.resume();
+        if (!this.isPaused) this.resumeTrainingSpeech();
         document.getElementById('silentAudio')?.play?.().catch(()=>{});
         try { history.pushState({ navWorkoutGuard: true }, ''); } catch {}
         return true;

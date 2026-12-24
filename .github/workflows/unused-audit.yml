@@ -1,0 +1,44 @@
+name: Unused code and CSS audit
+
+on:
+  push:
+    branches: ['sol/production-integration']
+  pull_request:
+    paths:
+      - '**/*.js'
+      - '**/*.mjs'
+      - '**/*.ts'
+      - '**/*.html'
+      - 'css-src/**'
+      - 'package*.json'
+      - '.github/workflows/unused-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unused-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run audit:unused
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unused-code-and-css
+          path: .tmp/audit-unused/*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

@@ -7,11 +7,14 @@ import { normalizeCatalogModel } from '../ai-model-catalog-pure.mjs';
 import { requiredCapabilityState } from '../ai-routing-pure.mjs';
 
 const source = await readFile(new URL('../ai-provider-manager.js', import.meta.url), 'utf8');
+const roomSource = await readFile(new URL('../src/features/profile/tide-provider-room.js', import.meta.url), 'utf8');
 const pickerSource = await readFile(new URL('../ai-task-settings.js', import.meta.url), 'utf8');
 
 test('provider manager exposes archived restore and pending migration flows', () => {
-    assert.match(source, /showArchived/);
-    assert.match(source, /async restore\(profileId\)/);
+    assert.match(source, /mountProviderRoom\(/);
+    assert.match(roomSource, /listState\.archived/);
+    assert.match(roomSource, /manager\?\.restore\(p\.id, true\)/);
+    assert.match(source, /async restore\(profileId, fromList = false\)/);
     assert.match(source, /renderMigration\(body, title\)/);
     assert.match(source, /migrationStatus: 'confirmed'/);
 });

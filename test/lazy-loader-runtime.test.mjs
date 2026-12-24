@@ -379,7 +379,7 @@ test('runWhenIdle without requestIdleCallback yields once through a zero-delay t
     assert.equal(delivered.timeRemaining(), 0);
 });
 
-function createTodayEnhancementHarness(initialPage) {
+function createTodayEnhancementHarness(initialPage, tideReady = false) {
     let activePage = initialPage;
     const timers = [];
     const idleCallbacks = [];
@@ -395,6 +395,7 @@ function createTodayEnhancementHarness(initialPage) {
         },
         document: {
             querySelector(selector) {
+                if (selector === '#todayTideRoot[data-tide-today-ready="true"]') return tideReady && activePage === 'today' ? {} : null;
                 assert.equal(selector, '.page.active');
                 return { id: activePage };
             }
@@ -455,4 +456,11 @@ for (const deepLinkPage of ['records', 'ai-coach']) {
 test('idle preload does not warm health profile CSS without a real health intent', () => {
     const idleBlock = extractBetween(html, "bootMark('boot:idle-preload:start');", 'logBootPerfSummary();');
     assert.doesNotMatch(idleBlock, /warmLazyCss\(['\"]42-health-profile['\"]\)/);
+});
+
+test('ready Tide Today does not preload legacy plan UI on idle', async () => {
+    const h = createTodayEnhancementHarness('today', true);
+    const pending = h.schedule(); h.runNextTimer(); h.runNextIdle(); await pending;
+    assert.deepEqual(h.loadCalls, []);
+    assert.deepEqual(h.renderCalls, []);
 });

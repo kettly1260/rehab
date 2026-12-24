@@ -195,12 +195,19 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
         const revText = await page.locator('[data-testid="training-runtime-phase"]').textContent();
         assert.ok(revText.includes(`rev.${revBefore + 1}`), `planRevision must increment to rev.${revBefore + 1}, got ${revText}`);
 
-        // Reload page -> accept beforeunload + recovery confirm -> verify Journal v2 restores paused rev
+        // Reload page -> accept beforeunload, explicitly resume the saved session -> verify Journal v2 restores paused rev
         await page.evaluate(() => window.data.flush?.());
         const acceptReload = (d) => d.accept();
         page.on('dialog', acceptReload);
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab) && Boolean(window.workout?.isPlaying));
+        await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab));
+        assert.equal(await page.evaluate(() => Boolean(window.workout?.isPlaying)), false, 'reload alone must not start a session');
+        await page.locator('#playBtn[data-tw-resume="true"]').click();
+        const recovery = page.getByRole('dialog', { name: '恢复未完成的训练' });
+        await recovery.waitFor();
+        await recovery.getByRole('button', { name: '继续这次训练', exact: true }).click();
+        await recovery.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => Boolean(window.workout?.isPlaying) && window.trainingRuntime?.hasOwnership?.());
         page.off('dialog', acceptReload);
         await page.waitForSelector('#workout.active .tw-live:not([hidden])');
         await page.waitForSelector('[data-testid="training-runtime-phase"]');
@@ -240,7 +247,11 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
             await window.data.saveAndBackup?.();
             await window.data.flush?.();
         });
-        await page.locator('.nav-item[onclick*="\'records\'"]').click();
+        // The Tide completion sheet owns navigation until dismissed.
+        const summary = page.locator('#tide-workout-summary');
+        await summary.waitFor();
+        await summary.getByRole('button', { name: '查看训练记录', exact: true }).click();
+        await summary.waitFor({ state: 'hidden' });
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.data?._readyState === 'ready');
         const reloadedHistoryCount = await page.evaluate(() => (window.data.db.history || []).filter((h) => !h.deleted).length);

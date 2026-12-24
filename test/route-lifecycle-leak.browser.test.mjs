@@ -18,7 +18,7 @@ const __filename = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(__filename), '..');
 const repoRoot = path.resolve(root, '../../..');
 const evidenceRoot = path.join(root, '.tmp', 'lazy-runtime-v344', 'playwright', 'lifecycle');
-const modalSelector = '.md-modal, [data-rl-modal="1"]';
+const modalSelector = '.md-modal, [data-rl-modal="1"], dialog';
 const scrimSelector = '.md-scrim, .modal-backdrop, .md-modal-backdrop';
 
 /**
@@ -364,10 +364,12 @@ async function cycleRoutes(page) {
         await delay(120);
         if (pageId === 'today') {
             await page.locator('#todayTideRoot').getByRole('button', { name: '手动创建计划', exact: true }).tap({ timeout: 10000 });
-            const plan = page.locator('.md-modal[data-rl-modal="1"]:has(#planCreateSheetBody)');
-            await plan.locator('.modal-actions button[data-modal-close]:visible').tap({ timeout: 10000 });
+            const plan = page.locator('dialog#tidePlanCreateDialog');
+            await plan.waitFor({ state: 'visible', timeout: 10000 });
+            await plan.locator('button[data-plan-create-close]:visible').last().tap({ timeout: 10000 });
             await plan.waitFor({ state: 'detached', timeout: 10000 });
-            await delay(100);
+            await page.waitForFunction(() => !window.navStack?._suppress
+                && !window.navStack?.stack?.some(frame => frame.id === 'tidePlanCreateDialog'));
         }
     }
     // Let the route's own cleanup run before sampling its disposable resources.

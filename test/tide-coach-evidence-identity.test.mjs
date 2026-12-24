@@ -61,7 +61,7 @@ test('answer details use only saved metadata and leave missing or unpriced metri
     assert.match(read(), /Token 输入：14 · 输出：8 · 估算费用：\$0\.000014/);
     assert.doesNotMatch(read(), /never-display/);
     evidence.select(legacy.id);
-    assert.match(read(), /生成时间：未记录.*供应商：未记录 · 任务：未记录 · 推理：未记录/);
+    assert.match(read(), /生成时间：未记录.*供应商：未记录 · 任务：未记录 · 思考：未记录/);
     assert.match(read(), /Token 输入：0 · 输出：未记录 · 估算费用：未记录/);
     assert.doesNotMatch(read(), /\$0|advice\.vision|high/);
 });

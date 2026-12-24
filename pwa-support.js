@@ -22,6 +22,13 @@
         const banner = document.getElementById('appInstallBanner');
         if (!banner) return false;
         const visible = !!installPrompt && !installDismissed && !isStandalone();
+        if (!visible && banner.contains?.(document.activeElement)) {
+            // A dismissed status banner no longer owns keyboard focus.
+            const target = document.querySelector?.('.nav-item[aria-current="page"], .nav-item.active');
+            if (target && !banner.contains(target)) target.focus({ preventScroll: true });
+            if (banner.contains(document.activeElement)) document.activeElement.blur();
+        }
+        banner.inert = !visible;
         banner.classList.toggle('hidden', !visible);
         banner.setAttribute('aria-hidden', visible ? 'false' : 'true');
         return visible;

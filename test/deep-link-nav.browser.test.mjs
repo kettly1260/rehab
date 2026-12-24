@@ -220,7 +220,9 @@ test('B-T2 browser: hash / DOM / navStack / subroute stay aligned', async () => 
                     && window.data?._activePageId === 'profile'
                     && window.data?.routineView === 'library'
                     && hasProfileTab
-                    && hasRoutineSub;
+                    && hasRoutineSub
+                    && document.documentElement.dataset.v7ActivePage === 'profile'
+                    && (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'profile';
             }, null, { timeout: 45000 });
             await delay(200);
             const settled = await snapshotNav(page);
@@ -458,21 +460,39 @@ test('V7-NAV browser: floating rail handles touch, rapid switching, pointer canc
             const geometry = await page.evaluate(() => {
                 const nav = /** @type {HTMLElement} */ (document.querySelector('.v7-bottom-nav'));
                 const style = getComputedStyle(nav);
+                const navRect = nav.getBoundingClientRect();
+                const fabRect = document.getElementById('quickRecordFab')?.getBoundingClientRect();
                 return {
                     count: nav.querySelectorAll('.nav-item').length,
                     position: style.position,
                     backdrop: style.backdropFilter,
                     bottom: style.bottom,
-                    width: nav.getBoundingClientRect().width,
+                    width: navRect.width,
+                    left: navRect.left,
+                    bottomGap: innerHeight - navRect.bottom,
+                    fabWidth: fabRect?.width,
+                    fabGap: fabRect ? fabRect.left - navRect.right : null,
+                    fabRightGap: fabRect ? innerWidth - fabRect.right : null,
                     overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth
                 };
             });
             assert.equal(geometry.count, 5);
-            assert.equal(geometry.position, 'fixed');
+            assert.equal(geometry.position, 'absolute', 'Tide dock lives inside the viewport shell');
             assert.ok(geometry.backdrop === 'none' || geometry.backdrop.includes('blur'));
-            assert.ok(geometry.width <= 366 && geometry.width > 300);
+            assert.ok(Math.abs(geometry.left - 14) <= 2);
+            assert.ok(Math.abs(geometry.bottomGap - 14) <= 2);
+            assert.ok(Math.abs(geometry.width - 294) <= 2);
+            assert.ok(Math.abs((geometry.fabWidth ?? 0) - 58) <= 2);
+            assert.ok(Math.abs((geometry.fabGap ?? 0) - 10) <= 2);
+            assert.ok(Math.abs((geometry.fabRightGap ?? 0) - 14) <= 2);
             assert.ok(geometry.overflow <= 1);
             assert.ok(Number.parseFloat(geometry.bottom) >= 0);
+            const beforeScroll = await page.locator('.v7-bottom-nav').boundingBox();
+            await page.locator('.page.active').evaluate(el => { el.scrollTop = el.scrollHeight; });
+            const afterScroll = await page.locator('.v7-bottom-nav').boundingBox();
+            assert.ok(beforeScroll && afterScroll);
+            assert.ok(Math.abs(beforeScroll.x - afterScroll.x) <= 1 && Math.abs(beforeScroll.y - afterScroll.y) <= 1, 'dock stays in place while page scrolls');
+            await page.locator('.page.active').evaluate(el => { el.scrollTop = 0; });
 
             const indicator = page.locator('.v7-bottom-nav__indicator');
             await indicator.dispatchEvent('pointerdown', { pointerId: 1, clientX: 30, clientY: 20, pointerType: 'touch' });
@@ -522,9 +542,9 @@ test('P0-1 browser: in-page back closes subtab cleanly so a single browser back 
             await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'profile'
                 && window.data?.routineView === 'ai'
                 && (window.navStack?.stack || []).some((e) => e.type === 'subtab' && e.id === 'routine')
-                && !!document.querySelector('#profile .profile-v6-back-btn'), null, { timeout: 45000 });
+                && !!document.querySelector('#profileTideRoot [data-profile-section="ai-overview"]'), null, { timeout: 45000 });
 
-            await page.locator('#profile .profile-v6-back-btn').click();
+            await page.locator('#profileTideRoot').getByRole('button', { name: '返回我的', exact: true }).click();
             await page.waitForFunction(() => document.querySelector('#profile')?.getAttribute('data-v7-profile-view') === 'home'
                 && window.location.hash === '#/profile'
                 && !window.navStack?._suppress, null, { timeout: 15000 });
@@ -542,9 +562,9 @@ test('P0-1 browser: in-page back closes subtab cleanly so a single browser back 
             await page.waitForFunction(() => (/** @type {any} */ (window)).rehabV7?.lifecycle?.activeId === 'records'
                 && document.querySelector('#records')?.getAttribute('data-v7-records-overview') === 'false'
                 && (window.navStack?.stack || []).some((e) => e.type === 'subtab' && e.id === 'health')
-                && !!document.querySelector('#records .v7-records-overview-link'), null, { timeout: 45000 });
+                && !!document.querySelector('#tr-tab-diet[aria-selected="true"]'), null, { timeout: 45000 });
 
-            await page.locator('#records .v7-records-overview-link').click();
+            await page.locator('#tr-tab-overview').click();
             await page.waitForFunction(() => document.querySelector('#records')?.getAttribute('data-v7-records-overview') === 'true'
                 && window.location.hash === '#/records'
                 && !window.navStack?._suppress, null, { timeout: 15000 });
@@ -574,15 +594,15 @@ test('P0-2 & P0-3 browser: same-tab hash transitions update DOM and records back
 
             await page.evaluate(() => { window.location.hash = '#/records/weight'; });
             await page.waitForFunction(() => document.querySelector('#records')?.getAttribute('data-v7-records-overview') === 'false'
-                && document.querySelector('#records .v7-records-subnav [aria-selected="true"]')?.getAttribute('data-v7-records-tab') === 'weight'
-                && document.querySelector('#records .health-swipe-page')?.getAttribute('data-health-page') === 'weight', null, { timeout: 15000 });
-            assert.equal(await page.locator('#records .app-title').textContent(), '体重记录');
+                && !!document.querySelector('#tr-tab-weight[aria-selected="true"]')
+                && !!document.querySelector('#recordsTideRoot .tr-weight-figure'), null, { timeout: 15000 });
+            await page.getByRole('heading', { name: '体重变化趋势', exact: true }).waitFor();
 
             await page.evaluate(() => { window.location.hash = '#/records/diet'; });
-            await page.waitForFunction(() => document.querySelector('#records .v7-records-subnav [aria-selected="true"]')?.getAttribute('data-v7-records-tab') === 'diet'
-                && document.querySelector('#records .health-swipe-page')?.getAttribute('data-health-page') === 'diet', null, { timeout: 15000 });
+            await page.waitForFunction(() => !!document.querySelector('#tr-tab-diet[aria-selected="true"]')
+                && window.data?.healthView === 'diet', null, { timeout: 15000 });
             assert.equal(await page.evaluate(() => window.location.hash), '#/records/diet');
-            assert.equal(await page.locator('#records .app-title').textContent(), '饮食记录');
+            await page.getByRole('heading', { name: '当天饮食明细', exact: true }).waitFor();
 
             await page.goBack();
             await page.waitForFunction(() => document.querySelector('#records')?.getAttribute('data-v7-records-overview') === 'true'
@@ -591,19 +611,19 @@ test('P0-2 & P0-3 browser: same-tab hash transitions update DOM and records back
             await page.evaluate(() => { window.location.hash = '#/profile'; });
             await page.waitForFunction(() => document.querySelector('.page.active')?.id === 'profile'
                 && document.querySelector('#profile')?.getAttribute('data-v7-profile-view') === 'home'
-                && !!document.querySelector('#profile .v7-profile-home'), null, { timeout: 15000 });
+                && !!document.querySelector('#profileTideRoot [data-profile-section="home"]'), null, { timeout: 15000 });
 
             await page.evaluate(() => { window.location.hash = '#/profile/library'; });
             await page.waitForFunction(() => document.querySelector('#profile')?.getAttribute('data-v7-profile-view') === 'library'
-                && !!document.querySelector('#profileContent [data-library-view]'), null, { timeout: 15000 });
+                && !!document.querySelector('#profileTideRoot [data-profile-section="actions"] [data-tide-library="actions"]'), null, { timeout: 15000 });
 
             await page.evaluate(() => { window.location.hash = '#/profile/ai'; });
             await page.waitForFunction(() => document.querySelector('#profile')?.getAttribute('data-v7-profile-view') === 'ai'
-                && !document.querySelector('#profileSettings')?.classList.contains('hidden'), null, { timeout: 15000 });
+                && !!document.querySelector('#profileTideRoot [data-profile-section="ai-overview"] [data-tide-ai-insights="ai-overview"]'), null, { timeout: 15000 });
 
             await page.evaluate(() => { window.location.hash = '#/profile'; });
             await page.waitForFunction(() => document.querySelector('#profile')?.getAttribute('data-v7-profile-view') === 'home'
-                && !!document.querySelector('#profile .v7-profile-home'), null, { timeout: 15000 });
+                && !!document.querySelector('#profileTideRoot [data-profile-section="home"]'), null, { timeout: 15000 });
             await context.close();
         });
     } finally {

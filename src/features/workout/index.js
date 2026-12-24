@@ -344,7 +344,7 @@ function handleClick(event, view, workout, paint) {
             showLiveInfo(view, button, 'options', {
                 title: row.name || '计划动作',
                 options: [
-                    { title: '查看动作与剂量', glyph: 'checklist', run: () => d?.handlePlanTaskTap?.(plan.id, twTask) },
+                    { title: '开始此项', glyph: 'play_arrow', run: () => d?.handlePlanTaskTap?.(plan.id, twTask) },
                     { title: '从这项开练', glyph: 'play_arrow', run: () => {
                         if (current()) d?.runPlanTask?.(plan.id, twTask, {
                             continuous: true, startHere: true, expectedPlanDate: plan.date, current,

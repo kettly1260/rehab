@@ -164,3 +164,24 @@ test('D-T3: the local Coach loader closure is precached without unrelated tools 
     assert.ok(assets.has('storage/local-ai-config-restore.js'), 'bare storage import is a separate key');
     assert.ok(![...assets].some(asset => /(?:virtual-core|acp-client|debug-ai)/.test(asset)));
 });
+
+test('D-T4: first-offline Workout loader closure is precached at the actual versioned URLs', () => {
+    const html = read('index.html');
+    const sw = read('sw.js');
+    const version = sw.match(/const CACHE = ['"]training-assistant-v(\d+)['"]/)?.[1];
+    assert.ok(version, 'worker version');
+    const roots = html.match(/workout:\s*\[([^\]]+)\]/)?.[1];
+    assert.ok(roots, 'PAGE_DEPS.workout');
+    const mjs = html.match(/const MJS_SCRIPTS = new Set\(\[([^\]]+)\]\)/)?.[1];
+    assert.ok(mjs, 'MJS_SCRIPTS');
+    const names = list => list.split(',').map(item => item.replace(/['"\s]/g, '')).filter(Boolean);
+    const moduleScripts = new Set(names(mjs));
+    const assets = new Set(extractAssets(sw));
+    const closure = expandClosure(names(roots), extractScriptPrerequisites(html));
+    assert.ok(closure.includes('workout-engine'));
+    assert.ok(closure.includes('workout-voice'));
+    for (const name of closure) {
+        const exact = name + (moduleScripts.has(name) ? '.mjs' : '.js') + '?v=' + version;
+        assert.ok(assets.has(exact), 'missing exact Workout loader URL: ' + exact);
+    }
+});

@@ -606,7 +606,7 @@ test('task model picker presents capability states as text and keeps every state
     assert.match(choices[2].attributes['aria-label'], /能力不兼容/);
 });
 
-test('incompatible task model selection requires existing sheet confirmation and saves exactly once', async () => {
+test('explicitly incompatible task model remains visible but cannot be selected', async () => {
     let saves = 0;
     const models = {
         'advice.chat': [{ profileId: 'profile-incompatible', profileName: 'Incompatible', modelId: 'visionless', capabilityState: 'incompatible' }]
@@ -626,18 +626,11 @@ test('incompatible task model selection requires existing sheet confirmation and
     assert.equal(saves, 0, 'opening confirmation must not persist a route');
     assert.equal(quickSheet.attributes['aria-hidden'], 'false');
     assert.match(quickSheetBody.textContent, /能力不兼容/);
-    const cancel = findElements(quickSheetBody, node => node.className === 'md-btn ai-task-compatibility-cancel')[0];
-    assert.ok(cancel, 'confirmation must reuse the existing sheet with an explicit cancel control');
-    cancel._listeners.click();
-    assert.equal(saves, 0, 'cancelling confirmation must not persist a route');
+    assert.equal(incompatible.disabled, true, 'explicitly incompatible model must not be selectable');
+    assert.equal(incompatible.dataset.capabilityState, 'incompatible');
+    await Promise.all([incompatible._listeners.click(), incompatible._listeners.click()]);
+    assert.equal(saves, 0, 'disabled model cannot persist a route');
 
-    trigger._listeners.click();
-    const retry = findElements(quickSheetBody, node => node.className === 'ai-task-model-main')[0];
-    await retry._listeners.click();
-    const confirm = findElements(quickSheetBody, node => node.className === 'md-btn md-btn-filled ai-task-compatibility-confirm')[0];
-    assert.ok(confirm, 'confirmation must expose an explicit continue action');
-    await Promise.all([confirm._listeners.click(), confirm._listeners.click()]);
-    assert.equal(saves, 1, 'confirmation double-click must not save more than once');
 });
 
 test('unknown capability state saves directly and untrusted labels remain text-only', async () => {

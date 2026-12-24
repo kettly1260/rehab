@@ -1209,6 +1209,7 @@
 
 .tu-banner-info { background: var(--v7-info-soft); color: var(--v7-info); }
 .tu-banner-warn { background: var(--v7-warning-soft); color: var(--v7-warning); }
+.tu-banner-warn.tw-yield-notice { color: var(--v7-text); }
 
 .tu-badge-warn {
     background: var(--v7-warning-soft);

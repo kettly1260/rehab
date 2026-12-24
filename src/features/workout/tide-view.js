@@ -4,7 +4,35 @@ import { selectWorkoutLibraryRows } from './tide-library-sheet.js';
 export { mountWorkoutPlanFeedback } from './tide-plan-feedback.js';
 
 const views = new WeakMap();
-const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${name}</span>`;
+// Paths from the frozen Tide shell. Workout controls do not need an icon font.
+const paths = {
+    chevron_left: 'm15 5-7 7 7 7',
+    chevron_right: 'm9 5 7 7-7 7',
+    expand_more: 'M5 9l7 7 7-7',
+    play_arrow: 'M6 5q0-3 2.6-1.6l11 7q2.4 1.6 0 3.2l-11 7Q6 22 6 19Z',
+    pause: 'M9 5v14M15 5v14',
+    stop: 'M6.5 6.5h11v11h-11z',
+    skip_next: 'M6 5v14M9.5 6.5 18 12l-8.5 5.5z',
+    skip_previous: 'M18 5v14M14.5 6.5 6 12l8.5 5.5z',
+    check: 'm4.5 12 5 5 10-10',
+    add: 'M12 3v18M3 12h18',
+    schedule: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM12 6.5V12l3.7 2.4',
+    checklist: 'M4 6h16M4 12h16M4 18h11',
+    picture_in_picture_alt: 'M3 6h18v12H3zM13 12h6v4h-6z',
+    volume_up: 'M4 10v4h3l4 3V7L7 10H4Zm11-1a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11',
+    volume_off: 'M4 10v4h3l4 3V7L7 10H4Zm11 0 4 4m0-4-4 4',
+    screen: 'M3 5h18v11H3zM6 4v2m12-2v2M9 20h6',
+    wave: 'M3 14c2.6 0 2.6-3.4 5.2-3.4S10.8 14 13.4 14s2.6-3.4 5.2-3.4S21.2 14 24 14',
+    search: 'M20 20l-3.6-3.6M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z',
+    history: 'M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7.5V12l3 1.8',
+    fitness_center: 'm6 18 12-12M3 14l7 7M14 3l7 7M2 17l5 5M17 2l5 5M5 12l7 7M12 5l7 7',
+    directions_run: 'M17 4a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 1 1 17 4ZM5 11l2-3 5-1 4 4h4m-8-4-2 6 5 2 1.5 6M3 18h4l2-3',
+    shield: 'M12 3 20 6v6c0 5-3.4 7.6-8 9-4.6-1.4-8-4-8-9V6Zm-3 9 2.2 2.2L15.5 10',
+    self_improvement: 'M13 4a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 1 1 13 4ZM11 8l-1 6-5 6m5-6 6 1 2 5M5 12l6-4 4 3 4-4',
+    library_books: 'M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM17 4h2v16h-2'
+};
+const solid = new Set(['play_arrow', 'stop', 'skip_next', 'skip_previous']);
+const icon = (name) => `<svg class="tw-symbol" data-glyph="${name}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${paths[name]}" fill="${solid.has(name) ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const action = (name, label, glyph = '') =>
@@ -66,7 +94,7 @@ function template() {
     </div>
     <section class="tw-live" aria-label="训练执行" hidden>
         <div class="tw-live-wrap">
-            <header class="tw-live-head">${action('min', '返回', 'chevron_left')}<strong data-tw-text="category"></strong><span data-tw-text="step"></span>${action('queue', '训练队列', 'checklist')}</header>
+            <header class="tw-live-head">${action('min', '最小化并返回', 'chevron_left')}<strong data-tw-text="category"></strong><span data-tw-text="step"></span><div class="tw-live-tools">${action('queue', '训练队列', 'checklist')}</div></header>
             <div class="tw-rail" aria-hidden="true"><span></span></div>
             <div class="tw-live-center">
                 <div id="twTransport" class="tw-live-controls" role="group" aria-label="训练控制"></div>
@@ -97,7 +125,7 @@ function paintClockLabel(clock) {
     const value = Number(raw);
     const text = /^\d+$/.test(raw)
         ? String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0')
-        : /^\d+\/\d+$/.test(raw) ? raw.replace('/', ' / ') + ' 次' : raw;
+        : /^\d+\/\d+$/.test(raw) ? raw.split('/')[1] + ' 次' : raw;
     if (clock.dataset.twDisplay !== text) {
         clock.dataset.twDisplay = text;
         clock.setAttribute('aria-label', text);
@@ -128,7 +156,7 @@ export function mountTideWorkout(root, host) {
     const heroActions = part('.tw-actions');
     const liveControls = part('.tw-live-controls');
     const liveFoot = part('.tw-live-foot');
-    const liveHead = part('.tw-live-head');
+    const liveTools = part('.tw-live-tools');
     const chips = Object.entries(labels).map(([key, label]) => {
         const node = key === 'strength' ? old.strengthBtn : key === 'cardio' ? old.cardioBtn : root.ownerDocument.createElement('button');
         node.type = 'button';
@@ -156,7 +184,13 @@ export function mountTideWorkout(root, host) {
     // Tide owns the surface; stable IDs below it are runtime output hooks.
     liveCenter.insertBefore(old.timer, liveControls);
     move(liveControls, old.prev, old.skip);
-    liveHead.append(old.pip, old.voice);
+    liveTools.append(old.pip, old.voice);
+    // Keep the original runtime hooks, but display Tide's own vector controls.
+    for (const [button, glyphs] of [
+        [old.prev, ['skip_previous']], [old.skip, ['skip_next']],
+        [old.play, ['play_arrow', 'pause']], [old.pip, ['picture_in_picture_alt']],
+        [old.voice, ['volume_up', 'volume_off']], [old.wake, ['screen']]
+    ]) button.insertAdjacentHTML('afterbegin', glyphs.map(icon).join(''));
     liveFoot.prepend(old.stop);
     liveFoot.append(old.wake);
     liveFoot.after(old.timer.querySelector('#workoutReadiness'));
@@ -168,12 +202,13 @@ export function mountTideWorkout(root, host) {
     bar.className = 'tw-minibar';
     bar.hidden = true;
     bar.setAttribute('aria-label', '正在进行的训练');
-    bar.innerHTML = `<button type="button" data-tray="return" aria-label="回到训练"><strong>训练进行中</strong><small></small></button>
+    bar.innerHTML = `${icon('wave')}<div class="tw-minibar-copy"><strong></strong><small></small></div>
         <div class="tw-minibar-actions">
-            <button type="button" data-tray="pause">暂停</button>
-            <button type="button" data-tray="pip" aria-pressed="false">小窗</button>
-            <button type="button" data-tray="stop">结束</button>
-        </div>`;
+            <button type="button" data-tray="pause" aria-label="暂停" title="暂停">${icon('pause')}${icon('play_arrow')}</button>
+            <button type="button" data-tray="return" aria-label="回到训练">回到执行</button>
+            <button type="button" data-tray="pip" aria-label="小窗" title="小窗" aria-pressed="false">${icon('picture_in_picture_alt')}</button>
+            <button type="button" data-tray="stop" aria-label="结束" title="结束训练">${icon('stop')}</button>
+        </div><div class="tw-minibar-rail" aria-hidden="true"><i></i></div>`;
     root.ownerDocument.body.append(bar);
     const view = { root, host, old, ambient, hub, live, bar, heroActions, liveControls, mode: 'all', library: 'all',
         plans: [], choices: [], active: false, minimized: false, historyStamp: null, catalogStamp: null,
@@ -185,6 +220,9 @@ export function mountTideWorkout(root, host) {
     const pauseButton = bar.querySelector('[data-tray="pause"]');
     const pipButton = bar.querySelector('[data-tray="pip"]');
     const stopButton = bar.querySelector('[data-tray="stop"]');
+    const barTitle = bar.querySelector('.tw-minibar-copy strong');
+    const barState = bar.querySelector('.tw-minibar-copy small');
+    const barRail = bar.querySelector('.tw-minibar-rail');
     const time = old.timer.querySelector('#sessionTime');
     view.syncBar = (away = false) => {
         const workout = host.workout;
@@ -194,10 +232,31 @@ export function mountTideWorkout(root, host) {
         const hidden = !running || !owned || (!away && root.classList.contains('active') && !view.minimized);
         if (bar.hidden !== hidden) bar.hidden = hidden;
         if (bar.hidden) return;
-        const paused = cardio?.isRunning ? cardio.isPaused : workout.isPaused;
-        write(returnButton.querySelector('strong'), paused ? '训练已暂停' : '训练进行中');
-        write(returnButton.querySelector('small'), time?.textContent?.trim() || '00:00');
-        write(pauseButton, paused ? '继续' : '暂停');
+        const isCardio = Boolean(cardio?.isRunning);
+        const paused = isCardio ? cardio.isPaused : workout?.isPaused;
+        const run = isCardio ? null : host.trainingRuntime?.getSession?.();
+        const phase = run?.phases?.[run.cursor];
+        const items = run?.draftSnapshot?.items || [];
+        const name = phase?.itemName || host.workoutEngine?.state?.activeAction?.name;
+        const title = isCardio ? '有氧训练'
+            : run?.draftSnapshot?.title || run?.draftSnapshot?.name
+                || (view.model?.source === 'plan' && view.model.selectedPlanTitle) || '自由训练';
+        const summary = name && name !== title ? title + ' · ' + name : title;
+        const elapsed = time?.textContent?.trim() || '00:00';
+        const status = paused ? '已暂停' : phase && phase.kind !== 'work' && phase.completion === 'timer' ? '休息中' : '进行中';
+        write(barTitle, summary);
+        write(barState, '总用时 ' + elapsed + ' · ' + status);
+        const label = paused ? '继续' : '暂停';
+        if (pauseButton.getAttribute('aria-label') !== label) {
+            pauseButton.setAttribute('aria-label', label);
+            pauseButton.title = label;
+        }
+        if (pauseButton.getAttribute('aria-pressed') !== String(Boolean(paused))) pauseButton.setAttribute('aria-pressed', String(Boolean(paused)));
+        const position = items.findIndex(item => item.itemId === phase?.itemId);
+        const target = 60 * Number(host.data?.db?.cardio?.target || 0);
+        const fraction = isCardio && target > 0 ? Number(cardio.seconds || 0) / target : position >= 0 ? (position + 1) / items.length : 0;
+        const percent = Math.round(Math.max(0, Math.min(1, fraction)) * 100) + '%';
+        if (barRail.style.getPropertyValue('--tw-tray-progress') !== percent) barRail.style.setProperty('--tw-tray-progress', percent);
         const pipActive = String(Boolean(workout?.isPipActive?.()));
         if (pipButton.getAttribute('aria-pressed') !== pipActive) pipButton.setAttribute('aria-pressed', pipActive);
     };
@@ -222,7 +281,6 @@ export function mountTideWorkout(root, host) {
             if (frame !== null) return;
             frame = host.requestAnimationFrame(() => { frame = null; view.syncBar(); });
         });
-        observer.observe(root.ownerDocument.body, { attributes: true, attributeFilter: ['class'] });
         observer.observe(root, { attributes: true, attributeFilter: ['class'] });
         if (time) observer.observe(time, { childList: true, characterData: true, subtree: true });
         observer.observe(old.pip, { attributes: true, attributeFilter: ['class','aria-pressed'] });
@@ -267,7 +325,17 @@ function doseLine(row) {
     if (row.invalidSpec || (!dose.reps && !dose.work)) return '待补剂量';
     const reps = Number(dose.reps || 0);
     const sec = Number(dose.work || 0);
-    return `${Math.max(1, Number(dose.sets || 1))} 组 × ${sec && reps <= 1 ? sec + ' 秒' : reps + ' 次'}${dose.actionRest ? ' · 组间 ' + dose.actionRest + ' 秒' : ''}`;
+    const mode = String(dose.mode || '');
+    const hold = mode ? mode === 'hold' || mode === 'alt-hold' : sec > 0 && reps <= 1;
+    const summary = `${Math.max(1, Number(dose.sets || 1))} 组 × ${hold ? (reps > 1 ? reps + ' × ' : '') + sec + ' 秒' : reps + ' 次'}`;
+    const weight = Number(dose.weight);
+    const rpe = Number(dose.targetRpe);
+    const unit = dose.weightUnit === 'lb' ? 'lb' : dose.weightUnit === 'band' ? '档' : 'kg';
+    return [summary, dose.actionRest ? '组间 ' + dose.actionRest + ' 秒' : '',
+        Number.isFinite(weight) && weight > 0 ? '负荷' + weight + unit : '',
+        Number.isFinite(rpe) && rpe >= 1 && rpe <= 10 ? '目标RPE ' + rpe : '',
+        dose.isAlt || mode.startsWith('alt-') ? '双侧' : ''
+    ].filter(Boolean).join(' · ');
 }
 export function activeRows(model, mode, kindOf) {
     const plan = model.source === 'plan';
@@ -400,9 +468,9 @@ export function renderLive(view, state, stepLabel) {
     view.active = playing;
     if (!playing) view.minimized = false;
     const visible = playing && !view.minimized;
-    view.ambient.hidden = visible;
-    view.hub.hidden = visible;
-    view.live.hidden = !visible;
+    if (view.ambient.hidden !== visible) view.ambient.hidden = visible;
+    if (view.hub.hidden !== visible) view.hub.hidden = visible;
+    if (view.live.hidden === visible) view.live.hidden = !visible;
     view.syncBar();
     const focus = root.ownerDocument.activeElement;
     const moved = place(visible ? liveControls : heroActions, old.play,
@@ -411,7 +479,13 @@ export function renderLive(view, state, stepLabel) {
     old.play.hidden = playing && !visible;
     view.dialWanted = visible && root.classList.contains('active');
     if (!view.dialWanted) view.dialStop?.();
-    else import('./tide-progress.js').then(m => m.syncDial(view), e => host.errorBus?.report?.('workout.tide.progress', e));
+    else if (view.progress) view.progress.syncDial(view);
+    else if (!view.progressPending) {
+        view.progressPending = import('./tide-progress.js').then(m => {
+            view.progress = m;
+            m.syncDial(view);
+        }, e => host.errorBus?.report?.('workout.tide.progress', e)).finally(() => { view.progressPending = null; });
+    }
     if (view.dismissInfo && visible === Boolean(view.infoOnHub)) view.dismissInfo();
     if (!visible) return visible;
     const session = host.trainingRuntime?.getSession?.();
@@ -434,7 +508,10 @@ export function renderLive(view, state, stepLabel) {
     status.dataset.twLabel = clockLabel;
     status.dataset.twPhase = state.status;
     status.setAttribute('aria-label', clockLabel);
-    view.text('clockKind', state.mode === 'cardio' ? '有氧用时' : rest ? '剩余休息' : phase?.completion === 'user' ? '当前计次' : '剩余时间');
+    view.text('clockKind', state.mode === 'cardio' ? '有氧用时' : rest ? '剩余休息' : phase?.completion === 'user' ? '目标次数' : '剩余时间');
+    const equipment = items[itemIndex]?.equipment || host.workoutEngine?.state?.activeAction?.equipment;
+    const set = phase?.totalSets ? '第 ' + (Number(phase.setIndex || 0) + 1) + ' / ' + phase.totalSets + ' 组' : '';
+    view.text('liveSubtitle', [set, typeof equipment === 'string' ? equipment : ''].filter(Boolean).join(' · '));
     const realPlan = session?.draftSnapshot?.title || session?.draftSnapshot?.name || view.model?.selectedPlanTitle;
     view.text('livePlan', realPlan && view.model?.source === 'plan' ? realPlan : '');
     const nextCard = old.timer.querySelector('[data-tw-next-card]');

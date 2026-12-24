@@ -211,7 +211,7 @@ test('food.vision carries the same in-memory image and routeOverride to ai.run',
     assert.deepEqual(runCalls[0].routeOverride, routeOverride);
     assert.equal(runCalls[0].imageFile, imageFile);
     assert.equal(runCalls[0].returnMeta, true);
-    assert.deepEqual(clearedFailures, [['backup-provider', 'backup-vision']]);
+    assert.deepEqual(clearedFailures, [['backup-provider', 'backup-vision', 'backup-profile']]);
     assert.deepEqual(data._aiFoodEvidence, [null]);
     assert.equal(setTaskRouteCalls, 0);
 });
@@ -371,7 +371,7 @@ test('food.vision records failures against the request-scoped model without reta
     };
     await data.handleDietPhoto(imageFile, { routeOverride });
 
-    assert.deepEqual(failureCalls, [['backup-provider', 'backup-vision', '模型不支持图片']]);
+    assert.deepEqual(failureCalls, [['backup-provider', 'backup-vision', '模型不支持图片', 'backup-profile']]);
     assert.equal(failureCalls.flat().includes(imageFile), false);
 });
 
