@@ -290,13 +290,15 @@ for (const [width, height, mode, seed, colorMode] of [
             if (width === 390) {
                 await page.evaluate(() => {
                     const id = 'other-offline';
-                    window.ai.cfg.profiles.push({ id, name: '离线备用连接', provider: 'openai', enabled: true, baseUrl: 'https://example.com' });
+                    const ids = [id, 'other-offline-two'];
+                    window.ai.cfg.profiles.push(...ids.map(profileId => ({ id: profileId, name: '离线备用连接', provider: 'openai',
+                        enabled: true, baseUrl: 'https://example.com' })));
                     const original = window.ai.listSelectableModels;
                     window.ai.listSelectableModels = (...args) => [...original(...args),
-                        { profileId: id, profileName: '离线备用连接', provider: 'openai', modelId: 'alt-local', displayName: '合成备用',
-                            capabilities: { reasoning: true } }];
+                        ...ids.map(profileId => ({ profileId, profileName: '离线备用连接', provider: 'openai', modelId: 'alt-local',
+                            displayName: '合成备用', capabilities: { reasoning: true } }))];
                     const check = window.ai.hasProfileCredentials?.bind(window.ai);
-                    window.ai.hasProfileCredentials = profile => profile?.id === id || check?.(profile);
+                    window.ai.hasProfileCredentials = profile => ids.includes(profile?.id) || check?.(profile);
                 });
             }
             await page.locator('.v7-coach-model-entry').tap();
@@ -327,13 +329,43 @@ for (const [width, height, mode, seed, colorMode] of [
                 await reference.close();
             }
             if (width === 390) {
-                await picker.getByRole('button', { name: '其他连接', exact: true }).tap();
+                const first = picker.getByRole('button', { name: '离线备用连接（1）', exact: true });
+                const second = picker.getByRole('button', { name: '离线备用连接（2）', exact: true });
+                const all = picker.getByRole('button', { name: '全部供应商', exact: true });
+                const favorite = picker.getByRole('button', { name: '仅收藏', exact: true });
+                assert.equal(await picker.getByRole('button', { name: '其他连接', exact: true }).count(), 0);
+                assert.equal(await picker.locator('.coPickerTabs').evaluate(node => {
+                    const rail = node.querySelector('.coProviderRail');
+                    const starButton = node.querySelector('.coPickerFavorite');
+                    if (!rail || !starButton) return false;
+                    const star = starButton.getBoundingClientRect();
+                    const panel = node.getBoundingClientRect();
+                    return getComputedStyle(node).flexWrap === 'nowrap' && rail.scrollWidth > rail.clientWidth
+                        && star.right <= panel.right + 1 && star.width >= 44;
+                }), true);
+                await first.tap();
                 await picker.getByRole('searchbox', { name: '搜索模型' }).fill('合成备用');
                 await picker.getByRole('button', { name: '收藏 合成备用' }).tap();
-                await picker.getByRole('button', { name: '仅收藏', exact: true }).tap();
+                await favorite.tap();
                 assert.equal(await picker.locator('.coModelRow').count(), 1);
+                await second.tap();
+                assert.equal(await favorite.getAttribute('aria-pressed'), 'true');
+                assert.equal(await picker.locator('.coModelRow').count(), 0);
+                await all.tap();
+                assert.equal(await picker.locator('.coModelRow').count(), 1);
+                await favorite.tap();
+                assert.equal(await picker.locator('.coModelRow').count(), 2);
+                await second.tap();
+                assert.equal(await picker.locator('.coModelRow').count(), 1);
+                await picker.getByRole('button', { name: '关闭', exact: true }).tap();
+                await picker.waitFor({ state: 'hidden' });
+                await page.locator('.v7-coach-model-entry').tap();
+                await picker.waitFor({ state: 'visible' });
+                assert.equal(await second.getAttribute('aria-pressed'), 'true');
+                await picker.getByRole('searchbox', { name: '搜索模型' }).fill('合成备用');
                 await picker.getByRole('button', { name: '选择 合成备用', exact: true }).tap();
-                await page.waitForFunction(() => window.ai.cfg.taskRoutes?.['advice.chat']?.primary?.modelId === 'alt-local');
+                await page.waitForFunction(() => window.ai.cfg.taskRoutes?.['advice.chat']?.primary?.modelId === 'alt-local'
+                    && window.ai.cfg.taskRoutes?.['advice.chat']?.primary?.profileId === 'other-offline-two');
                 assert.equal(await page.evaluate(() => window.ai.cfg.taskRoutes?.['advice.vision']?.primary?.modelId || ''), '');
             } else await picker.getByRole('button', { name: '关闭', exact: true }).tap();
             await picker.waitFor({ state: 'hidden' });
@@ -378,7 +410,8 @@ for (const [width, height, mode, seed, colorMode] of [
                 await reference.close();
             }
             await settings.getByRole('button', { name: '依据与模板', exact: true }).tap();
-            await settings.getByText('提示词模板与长期偏好', { exact: true }).waitFor();
+            await settings.getByText('选择提示词模板', { exact: true }).waitFor();
+            await settings.getByRole('button', { name: '在「我的」编辑模板与长期偏好', exact: true }).waitFor();
             await settings.getByRole('button', { name: '仅提问', exact: true }).tap();
             assert.equal(await settings.getByRole('button', { name: '训练与康复', exact: true }).isDisabled(), true);
             await settings.getByRole('button', { name: '自动', exact: true }).tap();
@@ -397,7 +430,8 @@ for (const [width, height, mode, seed, colorMode] of [
                 await settings.locator('[data-tune-value="high"][aria-pressed="true"]').waitFor();
                 await settings.getByRole('button', { name: '自动按需', exact: true }).tap();
                 await page.waitForFunction(() => window.ai.cfg.taskRoutes?.['advice.chat']?.network?.mode === 'auto');
-                await settings.locator('.coTunePanel [data-tune-value="auto"][aria-pressed="true"]').waitFor();
+                await settings.getByRole('group', { name: '联网模式' })
+                    .locator('[data-tune-value="network-mode:auto"][aria-pressed="true"]').waitFor();
                 assert.equal(await page.evaluate(() => window.ai.cfg.taskRoutes['advice.chat'].reasoningDepth), 'high');
             }
             await page.keyboard.press('Escape');

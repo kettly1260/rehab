@@ -1,3 +1,4 @@
 Artwork: Lobe Icons, @lobehub/icons-static-svg 1.107.0 (MIT), commit 979a584b5e04a0354532c3ec296092ce57d9a9c9.
 https://github.com/lobehub/lobe-icons/blob/979a584b5e04a0354532c3ec296092ce57d9a9c9/LICENSE
 Assets are unmodified; brand marks belong to their respective owners.
+XiaomiMiMo uses the same pinned package's xiaomimimo.svg, stored once at ../mimo.svg (no color variant in 1.107.0).

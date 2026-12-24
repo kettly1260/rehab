@@ -28,7 +28,7 @@
         return {full,compact,custom,id};
     }
     function compactModelName(model={}){ return modelLabelCandidates(model).compact; }
-    const MODEL_BADGES = {"gemini":["Gemini","light"],"gemma":["Gemma","light"],"deepseek":["DeepSeek",""],"glm":["GLM / 智谱","dark"],"kimi":["Kimi","dark"],"claude":["Claude","light"],"qwen":["Qwen","dark"],"mistral":["Mistral","light"],"llama":["Llama / Meta",""],"doubao":["豆包",""],"minimax":["MiniMax","light"],"cohere":["Cohere",""],"perplexity":["Perplexity","light"],"hunyuan":["腾讯混元",""],"stepfun":["阶跃星辰",""],"baichuan":["百川","light"],"wenxin":["文心 / ERNIE",""],"spark":["讯飞星火","light"],"nemotron":["Nemotron / NVIDIA","light"],"yi":["Yi / 零一万物","dark"],"openai":["GPT / OpenAI","mono"],"codex":["Codex","mono"],"grok":["Grok","mono"]};
+    const MODEL_BADGES = {"gemini":["Gemini","light"],"gemma":["Gemma","light"],"deepseek":["DeepSeek",""],"glm":["GLM / 智谱","dark"],"kimi":["Kimi","dark"],"claude":["Claude","light"],"qwen":["Qwen","dark"],"mistral":["Mistral","light"],"llama":["Llama / Meta",""],"doubao":["豆包",""],"minimax":["MiniMax","light"],"mimo":["Xiaomi MiMo","mono"],"cohere":["Cohere",""],"perplexity":["Perplexity","light"],"hunyuan":["腾讯混元",""],"stepfun":["阶跃星辰",""],"baichuan":["百川","light"],"wenxin":["文心 / ERNIE",""],"spark":["讯飞星火","light"],"nemotron":["Nemotron / NVIDIA","light"],"yi":["Yi / 零一万物","dark"],"openai":["GPT / OpenAI","mono"],"codex":["Codex","mono"],"grok":["Grok","mono"]};
     // Positions: light normal, light selected, dark normal, dark selected.
     // Chosen against the six built-in Tide palettes at the actual avatar size.
     const modelBadgePads = Object.freeze({
@@ -44,15 +44,17 @@
         ['openai',/^(?:gpt|chatgpt|o[134])(?:[-_.]|$)/,['openai']],
         ['grok',/^grok(?:[-_.\d]|$)/,['xai','x-ai','grok']],
         ['gemini',/^gemini(?:[-_.\d]|$)/, ['google','google-ai','gemini']],
-        ['gemma',/^gemma(?:[-_.\d]|$)/,['google','google-ai','gemma']],
+        ['gemma',/^(?:diffusion)?gemma(?:[-_.\d]|$)/,['google','google-ai','gemma']],
         ['deepseek',/^deepseek(?:[-_.\d]|$)/,['deepseek','deepseek-ai']],
-        ['glm',/^(?:glm|chatglm)(?:[-_.\d]|$)/,['zhipu','zhipuai','z.ai','z-ai','thudm']],
-        ['kimi',/^(?:kimi|moonshot)(?:[-_.\d]|$)/,['moonshot','moonshotai','moonshot-ai']],
+        ['glm',/^(?:glm|chatglm|autoglm)(?:[-_.\d]|$)/,['zhipu','zhipuai','z.ai','z-ai','thudm']],
+        ['kimi',/^(?:kimi|moonshot)(?:[-_.\d]|$)/,['moonshot','moonshotai','moonshot-ai','kimi']],
         ['claude',/^claude(?:[-_.\d]|$)/,['anthropic']],
         ['qwen',/^(?:qwen|qwq)(?:[-_.\d]|$)/,['qwen','alibaba','alibaba-cloud']],
+        ['nemotron',/^(?:nemotron|llama[-_.](?:[\w.-]+[-_.])?nemotron|mistral[-_.]nemotron)(?:[-_.\d]|$)/,['nvidia']],
         ['mistral',/^(?:mistral|mixtral|codestral|pixtral|ministral|magistral|devstral)(?:[-_.\d]|$)/,['mistral','mistralai']],
         ['llama',/^(?:meta[-_.])?llama(?:[-_.\d]|$)/,['meta','meta-llama','llama']],
-        ['doubao',/^doubao(?:[-_.\d]|$)/,['bytedance','byte-dance','volcengine','doubao']],
+        ['doubao',/^doubao(?:[-_.\d]|$)/,['bytedance','bytedance-seed','byte-dance','volcengine','doubao']],
+        ['mimo',/^(?:xiaomi[-_.]?)?mimo(?:[-_.\d]|$)/,['xiaomi','xiaomimimo','xiaomi-mimo','mimo']],
         ['minimax',/^minimax(?:[-_.\d]|$)/,['minimax','minimaxai']],
         ['cohere',/^command(?:[-_.](?:r|a|light|nightly)(?:[-_.\d]|$)|$)/,['cohere']],
         ['perplexity',/^sonar(?:[-_.\d]|$)/,['perplexity']],
@@ -61,17 +63,45 @@
         ['baichuan',/^baichuan(?:[-_.\d]|$)/,['baichuan','baichuan-inc']],
         ['wenxin',/^(?:ernie|wenxin)(?:[-_.\d]|$)/,['baidu','wenxin','ernie']],
         ['spark',/^spark(?:[-_.\d]|$)/,['iflytek']],
-        ['nemotron',/^(?:nemotron|llama[-_.]\S+[-_.]nemotron)(?:[-_.\d]|$)/,['nvidia']],
         ['yi',/^yi(?:[-_.\d]|$)/,['01-ai','01ai','lingyiwanwu']]
     ];
-    function familyForBadge(id, canonical) {
-        const parts=String(id||'').trim().toLowerCase().split('/');
-        if (parts.length === 2 && parts[0] === 'models') parts.shift();
-        if (parts.length>2 || parts.some(x=>!x)) return '';
-        const [scope]=parts;
-        const model=parts.at(-1);
-        return modelFamilies.find(([key,pattern,scopes])=>pattern.test(model)
-            && (parts.length===2 ? (canonical || scopes.includes(scope)) : !['cohere','perplexity','spark','stepfun','wenxin'].includes(key)))?.[0] || '';
+    // Normalize only the visual lookup; never rewrite the API model ID or
+    // infer a model brand from the gateway's protocol/provider configuration.
+    const badgeSpelling = value => String(value||'').normalize('NFKC').trim().toLowerCase()
+        .replace(/[‐‑‒–—−]/g,'-').replace(/\s*\/\s*/g,'/').replace(/\s+/g,'-');
+    const badgeWrappers = new Set(['models','model','openrouter','huggingface']);
+    const allBadgeScopes = new Set(modelFamilies.flatMap(([, , scopes])=>scopes));
+    const ambiguousBareBadgeFamilies = new Set(['cohere','perplexity','spark','stepfun','wenxin']);
+    function familyForBadge(id) {
+        const parts=badgeSpelling(id).split('/');
+        if (parts.some(x=>!x)) return '';
+        // Documented model-resource wrappers are not vendor identities.
+        while (parts.length>1 && badgeWrappers.has(parts[0])) parts.shift();
+        if ((parts.length===3 || parts.length===4) && parts[0]==='publishers' && allBadgeScopes.has(parts[1])) parts.shift();
+        if (parts.length===3 && parts[1]==='models' && allBadgeScopes.has(parts[0])) parts.splice(1,1);
+        if (parts.length>2) return '';
+        let model=parts.at(-1), scope=parts.length===2 ? parts[0] : '';
+        // The scope may also be serialized as vendor:model or vendor-model
+        // by a gateway. Require an exact known scope and brand-compatible leaf.
+        if (!scope) {
+            const colon=model.indexOf(':');
+            if (colon>0 && allBadgeScopes.has(model.slice(0,colon))) {
+                scope=model.slice(0,colon); model=model.slice(colon+1);
+            }
+        }
+        const match=(key,pattern,scopes,leaf,s)=>pattern.test(leaf)
+            && (s ? scopes.includes(s) : !ambiguousBareBadgeFamilies.has(key));
+        const direct=modelFamilies.find(([key,pattern,scopes])=>match(key,pattern,scopes,model,scope));
+        if (direct) return direct[0];
+        if (scope) return '';
+        // Delimited publisher prefixes only; never scan for a brand substring.
+        for (const [key,pattern,scopes] of modelFamilies) {
+            for (const prefix of scopes) {
+                const delimiter=model[prefix.length];
+                if (model.startsWith(prefix) && ['-','_','.'].includes(delimiter) && match(key,pattern,scopes,model.slice(prefix.length+1),prefix)) return key;
+            }
+        }
+        return '';
     }
     function iconChoiceKey(row={}) {
         if (!row.profileId || !row.provider || !row.endpointFingerprint || !row.modelId) return '';
@@ -96,9 +126,9 @@
         if (/^grok(?:[-_.\d]|$)/i.test(raw)) mark='GK';
         if (/^(?:codex|gpt[-_.][\w.-]*codex)(?:[-_.\d]|$)/i.test(raw)) mark='CX';
         const choice=override===undefined ? readModelIconChoice(row) : override;
-        const found=choice==='initials' ? '' : choice || (row.canonicalId ? familyForBadge(row.canonicalId,true) : familyForBadge(row.modelId,false));
+        const found=choice==='initials' ? '' : choice || (row.canonicalId ? familyForBadge(row.canonicalId) : familyForBadge(row.modelId));
         const icon=Object.hasOwn(MODEL_BADGES,found) ? MODEL_BADGES[found] : null;
-        return icon ? { mark, icon:'assets/model-icons/lobe-1.107.0/'+found+'.svg', pads:modelBadgePads[found]||'tttt', mono:icon[1]==='mono' } : { mark };
+        return icon ? { mark, icon:found==='mimo' ? ICONS.mimo : 'assets/model-icons/lobe-1.107.0/'+found+'.svg', pads:modelBadgePads[found]||'tttt', mono:icon[1]==='mono' } : { mark };
     }
     function mountModelBadge(el, badge) {
         const {mark,icon,pads,mono}=badge;

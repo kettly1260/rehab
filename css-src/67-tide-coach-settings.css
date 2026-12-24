@@ -125,7 +125,30 @@
     border: 1px solid var(--tide-line);
     background: var(--tide-inlay);
 }
-.coPickerTabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.coPickerTabs { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; }
+.coProviderRail {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-inline: contain;
+    padding: 4px;
+    scrollbar-width: thin;
+}
+.coProviderChip { flex: none; min-height: 44px; max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.coPickerFavorite {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 21px;
+    line-height: 1;
+    border-radius: 14px;
+}
 .coModelSearch { min-height: 42px; }
 .coModelList { display: grid; gap: 7px; max-height: 46dvh; overflow-y: auto; overscroll-behavior: contain; }
 .coModelRow {

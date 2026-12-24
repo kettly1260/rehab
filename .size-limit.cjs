@@ -153,7 +153,8 @@ module.exports = [
   { name: 'tide-coach-reasoning', path: 'src/features/coach/tide-reasoning.js', limit: '5.9 KB' },
   { name: 'tide-coach-history', path: 'src/features/coach/tide-history.js', limit: '3.2 KB' },
   { name: 'tide-coach-evidence', path: 'src/features/coach/tide-evidence.js', limit: '3.2 KB' },
-  { name: 'tide-coach-model-picker', path: 'src/features/coach/tide-model-picker.js', limit: '5.2 KB' },
+  // Lazy picker: per-provider identity, focus/scroll restoration and cached ACP selection (+842 B brotlied).
+  { name: 'tide-coach-model-picker', path: 'src/features/coach/tide-model-picker.js', limit: '6.0 KB' },
   { name: 'tide-coach-settings-css', path: 'css-src/67-tide-coach-settings.css', limit: '2 KB' },
   { name: 'tide-quick-record-dialog', path: 'src/ui/navigation/tide-quick-dialog.js', limit: '1.8 KB' },
   { name: 'tide-services-css', path: 'css-src/68-tide-services.css', limit: '2.5 KB' },

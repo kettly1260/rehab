@@ -1,7 +1,6 @@
 // Frozen Coach model picker; one-turn choices stay with the Advice draft.
 const id = 'tideCoachModels';
 const type = 'modal';
-const scopes = [['current', '当前连接'], ['others', '其他连接'], ['cached', '全部缓存']];
 const capabilityLabels = { text: '文字对话', vision: '图片输入', streaming: '流式输出', json: '原生 JSON' };
 const unavailableLabels = {
     connection: '连接已不可用',
@@ -11,6 +10,43 @@ const unavailableLabels = {
     'model-disabled': '模型已停用'
 };
 const labelCapabilities = values => (values || []).map(value => capabilityLabels[value] || value).join('、');
+
+// Profile IDs identify configured gateway instances, not protocol or model names.
+export function coachProviderFilters(profiles = [], rows = []) {
+    const options = new Map();
+    for (const profile of profiles) {
+        if (profile?.id && profile.enabled !== false && !profile.archived) {
+            options.set(profile.id, String(profile.name || profile.id));
+        }
+    }
+    for (const row of rows) {
+        if (row.profileId && !options.has(row.profileId)) {
+            const profile = profiles.find(item => item?.id === row.profileId);
+            options.set(row.profileId, String(profile?.name || row.profileName || row.profileId));
+        }
+    }
+    const counts = new Map();
+    for (const name of options.values()) counts.set(name, (counts.get(name) || 0) + 1);
+    const indexes = new Map();
+    return [...options].map(([profileId, name]) => {
+        const index = (indexes.get(name) || 0) + 1;
+        indexes.set(name, index);
+        return { profileId, name, label: counts.get(name) > 1 ? name + '（' + index + '）' : name };
+    });
+}
+
+export function coachProviderSelection(options, saved, effectiveProfileId) {
+    if (saved === null || options.some(option => option.profileId === saved)) return saved;
+    return options.some(option => option.profileId === effectiveProfileId) ? effectiveProfileId : null;
+}
+
+export function coachModelMatches(row, profileId, onlyStarred, isFavorite, query, profileLabel = '') {
+    if (profileId !== null && row.profileId !== profileId) return false;
+    if (onlyStarred && !isFavorite(row)) return false;
+    return !query || [row.displayName, row.modelId, row.profileName, profileLabel, row.provider,
+        row.capabilities?.vision ? 'vision 视觉' : '', row.capabilities?.reasoning ? 'reasoning 推理' : '']
+        .join(' ').toLowerCase().includes(query);
+}
 
 export function coachModelAvatar(row = {}, visual) {
     return visual?.modelBadge?.(row) || { mark: 'AI' };
@@ -65,12 +101,16 @@ export function openTideModels(root, data, trigger) {
     const sameTask = () => (data?.advicePickerTaskId?.() || 'advice.chat') === task;
     const queued = () => data?.adviceModelDraft?.get(task);
     let once = !!queued();
-    let pane = scopes.some(([value]) => value === data?.adviceModelPickerScope) ? data.adviceModelPickerScope : 'current';
+    let selectedProvider = data?.adviceModelProviderFilter;
+    let providerOptions = [];
+    let providerSignature = '';
+    const providerButtons = new Map();
     let onlyStarred = false;
     let pending = false;
     let maxRows = 60;
     let rows = [];
     let acp, remote, remoteProfile;
+    let acpLoad = null;
     /** @template {keyof HTMLElementTagNameMap} T @param {T} tag @param {string} [cls] @param {string} [text] */
     const make = (tag, cls = '', text = '') => {
         const el = doc.createElement(tag);
@@ -94,22 +134,22 @@ export function openTideModels(root, data, trigger) {
     const close = btn('×', () => dismiss(), 'coTuneClose');
     close.setAttribute('aria-label', '关闭');
     const tabs = make('div', 'coPickerTabs');
-    const filters = scopes.map(([value, text]) => btn(text, () => {
-        pane = value;
-        data.adviceModelPickerScope = value;
-        maxRows = 60;
-        draw();
-    }));
-    const starFilter = btn('仅收藏', () => {
+    const providerRail = make('div', 'coProviderRail');
+    providerRail.setAttribute('role', 'group');
+    providerRail.setAttribute('aria-label', '筛选供应商');
+    const starFilter = btn('☆', () => {
         onlyStarred = !onlyStarred;
         maxRows = 60;
+        list.scrollTop = 0;
         draw();
-    });
-    tabs.append(...filters, starFilter);
+    }, 'coTuneChip coPickerFavorite');
+    starFilter.setAttribute('aria-label', '仅收藏');
+    starFilter.title = '仅收藏';
+    tabs.append(providerRail, starFilter);
     const search = make('input', 'coTuneInput coModelSearch');
     Object.assign(search, { type: 'search', placeholder: '搜索模型名称、供应商或能力（如 vision）', autocomplete: 'off', maxLength: 160 });
     search.setAttribute('aria-label', '搜索模型');
-    search.addEventListener('input', () => { maxRows = 60; draw(); });
+    search.addEventListener('input', () => { maxRows = 60; list.scrollTop = 0; draw(); });
     const list = make('div', 'coModelList');
     const notify = make('small', 'coTuneHint');
     notify.setAttribute('role', 'status');
@@ -201,6 +241,36 @@ export function openTideModels(root, data, trigger) {
                 unavailableReason: effective.unavailableReason });
         }
         rows = [...cached.values()];
+        providerOptions = coachProviderFilters(ai?.cfg?.profiles || [], rows);
+        selectedProvider = coachProviderSelection(providerOptions, selectedProvider, effective.profileId);
+    }
+    function drawProviders() {
+        const options = [{ profileId: null, label: '全部供应商' }, ...providerOptions];
+        const signature = JSON.stringify(options);
+        if (signature !== providerSignature) {
+            const focused = [...providerButtons].find(([, button]) => button === doc.activeElement);
+            const position = providerRail.scrollLeft;
+            providerButtons.clear();
+            const buttons = options.map(option => {
+                const button = btn(option.label, () => {
+                    selectedProvider = option.profileId;
+                    if (data) data.adviceModelProviderFilter = selectedProvider;
+                    maxRows = 60;
+                    list.scrollTop = 0;
+                    draw();
+                }, 'coTuneChip coProviderChip');
+                button.title = option.label;
+                providerButtons.set(option.profileId, button);
+                return button;
+            });
+            providerRail.replaceChildren(...buttons);
+            providerRail.scrollLeft = position;
+            if (focused) (providerButtons.get(focused[0]) || providerButtons.get(selectedProvider))?.focus({ preventScroll: true });
+            providerSignature = signature;
+        }
+        for (const [profileId, button] of providerButtons) {
+            button.setAttribute('aria-pressed', String(profileId === selectedProvider));
+        }
     }
     function draw(focusKey = '') {
         const top = list.scrollTop;
@@ -209,7 +279,9 @@ export function openTideModels(root, data, trigger) {
         mode.lastElementChild.setAttribute('aria-pressed', String(once));
         pendingLabel.textContent = temporary ? '仅本次待用：' + temporary.modelId : '';
         cancelOnce.hidden = !temporary;
-        filters.forEach((b, i) => b.setAttribute('aria-pressed', String(pane === scopes[i][0])));
+        drawProviders();
+        if (dialog.open) syncAcpProfile();
+        starFilter.textContent = onlyStarred ? '★' : '☆';
         starFilter.setAttribute('aria-pressed', String(onlyStarred));
         const effective = current();
         const favorites = settings?.favoriteKeys?.() || new Set();
@@ -217,14 +289,9 @@ export function openTideModels(root, data, trigger) {
         const isFavorite = item => favorites.has(key(item)) || older.has(key(item)) || older.has(item.provider + '::' + item.modelId);
         const recent = new Map((settings?.recentKeysForTask?.(task) || []).map((entry, i) => [entry, i]));
         const query = search.value.trim().toLowerCase();
-        const hits = rows.filter(row => {
-            if (pane === 'current' && row.profileId !== effective.profileId) return false;
-            if (pane === 'others' && row.profileId === effective.profileId) return false;
-            if (onlyStarred && !isFavorite(row)) return false;
-            return !query || [row.displayName, row.modelId, row.profileName, row.provider,
-                row.capabilities?.vision ? 'vision 视觉' : '', row.capabilities?.reasoning ? 'reasoning 推理' : '']
-                .join(' ').toLowerCase().includes(query);
-        });
+        const profileLabels = new Map(providerOptions.map(option => [option.profileId, option.label]));
+        const hits = rows.filter(row => coachModelMatches(row, selectedProvider, onlyStarred, isFavorite,
+            query, profileLabels.get(row.profileId) || ''));
         const rank = item => isFavorite(item) ? -1 : (recent.get(key(item)) ?? 100);
         hits.sort((a, b) => rank(a) - rank(b));
         const painted = hits.slice(0, maxRows).map(row => {
@@ -261,7 +328,7 @@ export function openTideModels(root, data, trigger) {
                 statusLabel
             ];
             for (const label of badges.filter(Boolean)) labels.append(make('span', 'coModelBadge', label));
-            const metadata = [row.profileName || row.provider, row.modelId].filter(Boolean).join(' · ');
+            const metadata = [profileLabels.get(row.profileId) || row.profileName || row.provider, row.modelId].filter(Boolean).join(' · ');
             choose.append(mark, add(make('span', 'coModelMain'), labels, note(metadata)));
             if (selected) {
                 choose.append(make('span', 'coModelCheck', '✓'));
@@ -288,12 +355,44 @@ export function openTideModels(root, data, trigger) {
         list.scrollTop = top;
         if (focusKey) list.querySelector('[data-favorite-key="' + host.CSS.escape(focusKey) + '"]')?.focus({ preventScroll: true });
     }
+    function syncAcpProfile() {
+        if (!data?.isAcpPluginEnabled?.() || !dialog.open) return;
+        const profiles = (ai?.cfg?.profiles || []).filter(p => p.provider === 'acp' && p.enabled !== false && !p.archived);
+        const profile = selectedProvider === null
+            ? profiles.find(p => p.id === current().profileId) || profiles[0]
+            : profiles.find(p => p.id === selectedProvider);
+        if (!profile) {
+            remoteProfile = undefined;
+            remote = undefined;
+            acpSlot.hidden = true;
+            return;
+        }
+        if (remoteProfile?.id === profile.id) return;
+        remoteProfile = profile;
+        remote = undefined;
+        acpSlot.hidden = true;
+        if (!acpLoad) acpLoad = Promise.resolve(ai._acp?.());
+        const profileId = profile.id;
+        acpLoad.then(client => {
+            if (!dialog.open || remoteProfile?.id !== profileId) return;
+            acp = client;
+            remote = acp?.getCachedRemoteState?.(profileId);
+            renderAcp();
+        }).catch(() => {
+            acpLoad = null;
+            if (dialog.open && remoteProfile?.id === profileId) {
+                remoteProfile = undefined;
+                status('ACP 状态控件未能加载。');
+            }
+        });
+    }
     function renderAcp() {
         if (!acp || !remoteProfile || !dialog.open) return;
         const statusRow = note(remote ? '远端当前：' + (remote.currentModelName || remote.currentModelId || '未返回') : '可手动刷新远端能力。');
         const read = btn('刷新', () => perform(async () => {
-            const next = await acp.fetchRemoteState({ profileId: remoteProfile.id, taskId: task, signal: events.signal });
-            if (!dialog.open) return;
+            const profileId = remoteProfile.id;
+            const next = await acp.fetchRemoteState({ profileId, taskId: task, signal: events.signal });
+            if (!dialog.open || remoteProfile?.id !== profileId) return;
             remote = next;
             collect(); draw(); renderAcp();
             status('已实时同步远端状态');
@@ -330,15 +429,12 @@ export function openTideModels(root, data, trigger) {
     }
     nav?.open?.(type, id, teardown);
     close.focus({ preventScroll: true });
-    if (data?.isAcpPluginEnabled?.()) {
-        const profiles = (ai?.cfg?.profiles || []).filter(p => p.provider === 'acp' && p.enabled !== false && !p.archived);
-        remoteProfile = profiles.find(p => p.id === current().profileId) || profiles[0];
-        if (remoteProfile) Promise.resolve(ai._acp?.()).then(client => {
-            if (!dialog.open) return;
-            acp = client;
-            remote = acp?.getCachedRemoteState?.(remoteProfile.id);
-            renderAcp();
-        }).catch(() => { if (dialog.open) status('ACP 状态控件未能加载。'); });
+    const selectedButton = providerButtons.get(selectedProvider);
+    if (selectedButton) {
+        const bounds = providerRail.getBoundingClientRect();
+        const buttonBounds = selectedButton.getBoundingClientRect();
+        if (buttonBounds.right > bounds.right) providerRail.scrollLeft += buttonBounds.right - bounds.right + 4;
     }
+    syncAcpProfile();
     return () => dismiss(false);
 }
