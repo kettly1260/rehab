@@ -45,7 +45,6 @@ jobs:
         env:
           # Prefer Chromium on GHA; local default remains msedge when present.
           AUDIT_CHANNEL: chromium
-          PLAYWRIGHT_BROWSERS_PATH: 0
         run: npm run test:release
 
       - name: Upload browser evidence
