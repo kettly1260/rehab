@@ -182,8 +182,13 @@ async function tapFab(page, option) {
 }
 
 async function assertTrigger(locator) {
-    await locator.evaluate(async node => {
-        for (let i = 0; i < 7 && document.activeElement !== node; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+    // Saving may re-render the hero. Resolve the strict locator for each frame
+    // rather than comparing focus to a node detached after the first evaluate.
+    for (let i = 0; i < 12; i++) {
+        if (await locator.evaluate(node => document.activeElement === node)) return;
+        await locator.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    }
+    await locator.evaluate(node => {
         if (document.activeElement !== node) {
             const active = document.activeElement;
             throw new Error('Focus return expected ' + (node.id || node.dataset.rcAction || node.dataset.rcDetail) +
