@@ -105,8 +105,12 @@
         },
 
         async getBackupState(key) {
-            const [value, marker] = await this.get(key, key + ':backup-recovery-v1');
-            return { value, marker };
+            const [value, marker, revision] = await this.get(key, key + ':backup-recovery-v1', key + ':working-revision-v1');
+            return { value, marker, revision };
+        },
+
+        writeWorkingSnapshot(key, split, options) {
+            return restore().then(module => module.writeOrdinarySnapshot(this, key, split, options));
         },
 
         async set(key, value) {

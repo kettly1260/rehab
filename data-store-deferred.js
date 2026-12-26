@@ -2,47 +2,20 @@
 (function () {
     window.dataStoreDeferred = {
         async runStorageMigration(options) {
-            if (typeof window.loadAppScript === 'function') {
-                await Promise.all([
-                    window.loadAppScript('storage/idb-collections'),
-                    window.loadAppScript('storage/idb-advice-collections')
-                ]);
+            return (await import('./storage/migration-handoff.js')).runStorageMigration(this, options, window, localStorage);
+        },
+
+        async migrateLegacy() {
+            const legacy = ['rp_v31_db', 'rp_v28_db', 'rp_v21_main'];
+            const storage = this.resolveStorageAdapter();
+            for (let key of legacy) {
+                const old = await Promise.resolve(storage.read(key));
+                if (!old) continue;
+                this.db = old;
+                await storage.write(this.DB_KEY, this.db);
+                window.errorBus?.event?.('storage', 'legacy:migrated', { key, counts: this.storageDebugCounts?.() });
+                break;
             }
-            const localAdapter = window.storageMigrate.createLocalAdapter?.({ dbKey: options.dbKey })
-                || this.createLocalStorageAdapter();
-            window.errorBus?.event?.('storage.migration', 'start:deferred', {
-                targetVersion: Number(options.targetVersion || 2)
-            });
-            const run = () => window.storageMigrate.migrateLocalToIdb(options, localAdapter);
-            const migration = window.navigator?.locks?.request
-                ? await window.navigator.locks.request('rehab:storage-migrate:' + options.dbKey, run)
-                : await run();
-            window.errorBus?.event?.('storage.migration', migration.ok ? 'success:deferred' : 'failed:deferred', {
-                targetVersion: Number(options.targetVersion || 2),
-                reason: migration.reason || ''
-            });
-            if (!migration.ok) return migration;
-            if (typeof window.storageMigrate.createIdbAdapter === 'function') {
-                this._storage = window.storageMigrate.createIdbAdapter(options);
-                this._storageMode = 'idb';
-                // Migration already copied the shared snapshot. A clean tab must
-                // not replay its in-memory copy when another tab has finished first.
-                if (this._dbDirty) {
-                    const idb = await window.storageIdb?.get?.(this.DB_KEY);
-                    const local = JSON.parse(window.localStorage?.getItem?.(this.DB_KEY) || 'null');
-                    const newest = Math.max(Number(idb?.lastModified) || 0, Number(local?.lastModified) || 0);
-                    if (newest <= (Number(this.db.lastModified) || 0)) {
-                        await Promise.resolve(this._storage.write(this.DB_KEY, this.db));
-                    } else {
-                        const message = '另一标签页已保存较新的数据。为避免覆盖，请刷新后继续。';
-                        this._dbWriteBlocked = true;
-                        this._storage.flushSync = () => {};
-                        this._storage.write = async () => { throw new Error(message); };
-                        window.toast?.show?.(message, 'warning');
-                    }
-                }
-            }
-            return migration;
         },
 
         async loadRecentAdviceColdStart() {

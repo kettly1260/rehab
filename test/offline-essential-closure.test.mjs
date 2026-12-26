@@ -160,8 +160,11 @@ test('D-T3: the local Coach loader closure is precached without unrelated tools 
     for (const name of ['tide-conversations','coach-paged-list','session-data']) {
         assert.ok(assets.has('src/features/coach/' + name + '.js'), 'missing Coach ESM: ' + name);
     }
+    assert.ok(assets.has('storage/coach-index-read.js'), 'Coach read fence is a bare ESM import');
     assert.ok(assets.has('ai-model-catalog-pure.mjs'), 'bare ESM import is a separate cache key');
     assert.ok(assets.has('storage/local-ai-config-restore.js'), 'bare storage import is a separate key');
+    assert.ok(assets.has('storage/local-ai-config-export.js'), 'bare encrypted export import is precached');
+    assert.ok(assets.has('storage/local-ai-config-export.js?v=' + version), 'versioned encrypted export is precached');
     assert.ok(![...assets].some(asset => /(?:virtual-core|acp-client|debug-ai)/.test(asset)));
 });
 
@@ -184,4 +187,73 @@ test('D-T4: first-offline Workout loader closure is precached at the actual vers
         const exact = name + (moduleScripts.has(name) ? '.mjs' : '.js') + '?v=' + version;
         assert.ok(assets.has(exact), 'missing exact Workout loader URL: ' + exact);
     }
+});
+
+test('first-offline Profile loader closure and lazy model management are precached exactly', () => {
+    const html = read('index.html'), sw = read('sw.js');
+    const version = sw.match(/const CACHE = ['"]training-assistant-v(\d+)['"]/)?.[1];
+    const roots = html.match(/profile:\s*\[([^\]]+)\]/)?.[1];
+    const mjs = html.match(/const MJS_SCRIPTS = new Set\(\[([^\]]+)\]\)/)?.[1];
+    assert.ok(version && roots && mjs);
+    const names = list => list.split(',').map(item => item.replace(/['"\s]/g, '')).filter(Boolean);
+    const moduleScripts = new Set(names(mjs)), assets = new Set(extractAssets(sw));
+    for (const name of expandClosure(names(roots), extractScriptPrerequisites(html))) {
+        const exact = name + (moduleScripts.has(name) ? '.mjs' : '.js') + '?v=' + version;
+        assert.ok(assets.has(exact), 'missing exact Profile loader URL: ' + exact);
+    }
+    for (const name of ['provider-model-section','model-batch','catalog-mutation','provider-catalog-ops']) {
+        assert.ok(assets.has('src/features/profile/' + name + '.js'));
+    }
+});
+
+test('Goal runtime is lazy on both general pages but remains in the exact offline closure', () => {
+    const html = read('index.html'), sw = read('sw.js');
+    for (const page of ['profile', 'records']) {
+        const roots = html.match(new RegExp('\\b' + page + ':\\s*\\[([^\\]]+)\\]'))?.[1];
+        assert.ok(roots);
+        const closure = expandClosure(roots.split(',').map(x => x.replace(/['"\s]/g, '')), extractScriptPrerequisites(html));
+        assert.ok(!closure.includes('goal-plan'));
+        assert.ok(!closure.includes('src/features/profile/goal-draft-receipt'));
+    }
+    const v = sw.match(/const CACHE = ['"]training-assistant-v(\d+)['"]/)?.[1];
+    const assets = extractAssets(sw);
+    for (const name of ['goal-plan', 'src/features/profile/goal-draft-receipt']) assert.ok(assets.includes(name + '.js?v=' + v));
+});
+
+test('Food form and explicit verification module closures are cached but verification stays off generic routes', () => {
+    const html=read('index.html'),sw=read('sw.js'),prereqs=extractScriptPrerequisites(html);
+    const assets=new Set(extractAssets(sw));
+    const v=sw.match(/const CACHE = ['"]training-assistant-v(\d+)['"]/)?.[1];
+    const mjsNames=html.match(/const MJS_SCRIPTS = new Set\(\[([^\]]+)\]/)?.[1]?.match(/'[^']+'/g);
+    assert.ok(mjsNames);
+    const mjs=new Set(mjsNames.map(x=>x.slice(1,-1)));
+    for(const name of expandClosure(['fooddb','health-diet','food-log','food-evidence'],prereqs))
+        assert(assets.has(name+(mjs.has(name)?'.mjs':'.js')+'?v='+v),name);
+    for(const name of ['food-evidence.js','food-evidence-pure.mjs','search-policy-pure.mjs','src/features/records/tide-diet-form.js'])
+        assert(assets.has(name),name);
+    for (const view of ['today','records','profile']) {
+        const names=html.match(new RegExp('\\b'+view+':\\s*\\[([^\\]]+)\\]'))?.[1]?.match(/'[^']+'/g);
+        assert.ok(names);
+        const roots=names.map(x=>x.slice(1,-1));
+        const closure=expandClosure(roots,prereqs);
+        assert(!closure.includes('food-evidence'));assert(!closure.includes('food-evidence-pure'));
+    }
+});
+
+test('Cold Records overview and explicitly opened local insights/report closures are precached', () => {
+    const html=read('index.html'),sw=read('sw.js'),assets=new Set(extractAssets(sw));
+    const v=sw.match(/const CACHE = ['"]training-assistant-v(\d+)['"]/)?.[1];
+    const roots=html.match(/records:\s*\[([^\]]+)\]/)?.[1]?.match(/'[^']+'/g);
+    assert.ok(roots);
+    const mjs=html.match(/const MJS_SCRIPTS = new Set\(\[([^\]]+)\]/)?.[1]?.match(/'[^']+'/g);
+    assert.ok(mjs);
+    const modules=new Set(mjs.map(name=>name.slice(1,-1))),prereqs=extractScriptPrerequisites(html);
+    const closure=expandClosure(roots.map(name=>name.slice(1,-1)),prereqs);
+    assert(closure.includes('health-weight'));assert(closure.includes('pr-tracker'));
+    for(const name of ['volume-heatmap','report-metrics-pure','report-panel','weekly-summary'])assert(!closure.includes(name),name);
+    for(const name of expandClosure([...closure,'volume-heatmap','report-panel'],prereqs))
+        assert(assets.has(name+(modules.has(name)?'.mjs':'.js')+'?v='+v),name);
+    assert(!assets.has('weekly-summary.js?v='+v));
+    assert(assets.has('src/features/records/tide-report.js'));
+    assert(assets.has('src/features/records/subviews.js'));
 });

@@ -1,6 +1,6 @@
 import { recordsDate, shiftRecordsDay, shiftRecordsMonth, activeRecordRows, recordAmount } from './snapshot.js';
 import { feedbackLog } from './tide-journal.js';
-import { rehabSection, insightsSection } from './tide-training-lenses.js';
+import { rehabSection, createInsightsLoader } from './tide-training-lenses.js';
 import { resolveDayKey } from './index.js';
 
 export const calendarKinds = Object.freeze([
@@ -84,7 +84,7 @@ export function recordsHistoryDetails(record) {
 
 const detailId = 'tide-records-detail';
 
-export function createRecordSubviews({ outlet, host, data, scope, icon, empty, escape, meals, minutes, pretty, section }) {
+export function createRecordSubviews({ outlet, host, data, scope, icon, empty, escape, meals, minutes, pretty, section, onInsightsChange }) {
     let openDetail = /** @type {{element: HTMLDialogElement, dismiss: (restore?:boolean) => boolean}|null} */ (null);
 
     let monthCache = /** @type {{key: string, db: any, value: ReturnType<typeof recordsCalendarMonth>}|null} */ (null);
@@ -113,13 +113,15 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
         return section(isManual ? '当天手动运动' : '当天训练记录', rows || empty(isManual ? '当天没有补录运动。' : '当天没有训练记录。'), historyLink);
     }
 
+    const insights = createInsightsLoader(host, data, scope, onInsightsChange);
+
     function trainingParts(snapshot, lens, selectedWeek = '') {
+        if (lens === 'insights') return insights.render();
         const body = lens === 'rehab' ? rehabSection(data, snapshot, selectedWeek) :
-            lens === 'insights' ? insightsSection(host, data) :
-                trainingRecords(data, snapshot.current.training, 'history');
+            trainingRecords(data, snapshot.current.training, 'history');
         const extra = lens === 'history' ? trainingRecords(data, snapshot.current.exercises, 'exercise') :
             lens === 'rehab' ? feedbackLog(snapshot) : '';
-        return { main: body, extra };
+        return { main: body, extra, loading: false };
     }
 
     function calendarModel(month) {
@@ -273,5 +275,5 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
             openDetail.dismiss(false);
         }
     });
-    return { calendarModel, calendarGrid, calendarArchive, dateInMonth, trainingParts, recordActions, showRecordDialog };
+    return { calendarModel, calendarGrid, calendarArchive, dateInMonth, trainingParts, retryInsights: insights.retry, recordActions, showRecordDialog };
 }

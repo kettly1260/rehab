@@ -284,10 +284,10 @@ test('model picker stars models and sorts starred rows first', () => {
         getEffectiveConfig() { return { profileId: 'p-openai', provider: 'openai', model: 'openai-model' }; },
         apiKeyFor(id) { return id ? 'key' : ''; }
     };
-    const { api } = loadWindowModule('advice-panel.js', 'advicePanel', {
+    const { api, context } = loadWindowModule('advice-panel.js', 'advicePanel', {
         ai,
         document: { querySelector: () => null, getElementById: () => null },
-        localStorage: { getItem: () => null, setItem: (key, value) => { stored[key] = value; } },
+        localStorage: { getItem: key => stored[key] ?? null, setItem: (key, value) => { stored[key] = value; } },
         requestAnimationFrame: () => {},
         window: { haptics: { light() {} } }
     });
@@ -298,6 +298,10 @@ test('model picker stars models and sorts starred rows first', () => {
     api.adviceModelIconHtml = () => '';
     api.adviceModelPickerScope = 'cached';
     api.adviceStarredModels = ['claude::claude-model'];
+    context.window.ai = ai;
+    context.window.data = api;
+    context.queueMicrotask = () => {};
+    vm.runInContext(readFileSync(new URL('../ai-task-settings.js', import.meta.url), 'utf8'), context);
 
     const html = modelPickerPage(api.renderAdviceModelPicker(), 'cached');
     assert.ok(html.indexOf('claude-model') < html.indexOf('openai-model'));
@@ -306,8 +310,8 @@ test('model picker stars models and sorts starred rows first', () => {
 
     api.adviceStarredModels = [];
     api.toggleAdviceModelStar('openai', 'openai-model');
-    assert.equal(api.adviceStarredModels.includes('p-openai::openai-model'), true);
-    assert.equal(stored.rehab_advice_settings.includes('p-openai::openai-model'), true);
+    assert.equal(context.window.aiTaskSettings.favoriteKeys().has('p-openai::openai-model'), true);
+    assert.equal(JSON.parse(stored['rehab.ai.modelFavorites.v2']).includes('p-openai::openai-model'), true);
 
     const root = fakeRoot();
     let starred = null;

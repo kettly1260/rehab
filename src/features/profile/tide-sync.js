@@ -89,15 +89,27 @@ export function mountSync({ host, content, jump, retainedForm }) {
     const space = box('tideForm hidden', field('同步空间', spaceField), spaceNote);
     space.id = 'syncSpaceFields';
     let dirty = false;
-    const save = act('pfSyncSaveCfgBtn', '保存同步配置', () => {
-        const previous = data.cfg.s3;
-        sync?.saveConfig?.();
-        if (previous !== data.cfg.s3) {
-            dirty = false;
-            delete page.dataset.tideDirty;
-        }
-        showMode();
+    let editRevision = 0;
+    let saving = false;
+    const save = act('pfSyncSaveCfgBtn', '保存同步配置', async () => {
+        if (saving) return;
+        const revision = editRevision;
+        saving = true;
+        save.disabled = true;
         paint();
+        try {
+            const result = await sync?.saveConfig?.();
+            if (result?.ok && revision === editRevision) {
+                dirty = false;
+                delete page.dataset.tideDirty;
+                page.dispatchEvent(new host.Event('rehab:sync-config-saved', { bubbles: true }));
+            }
+        } finally {
+            saving = false;
+            save.disabled = false;
+            showMode();
+            paint();
+        }
     }, 'solid');
     save.dataset.syncSave = '';
     const dirtyStatus = state('pfSyncDraftStatus');
@@ -124,6 +136,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
     page.id = 'profileSettings';
     Object.assign(page.dataset, { profileService: 'sync', profileSync: '', tidePane: 'sync' });
     const markDraft = () => {
+        editRevision++;
         dirty = true;
         page.dataset.tideDirty = 'true';
         showMode();
@@ -158,9 +171,9 @@ export function mountSync({ host, content, jump, retainedForm }) {
         queue.textContent = pending || held || conflicts
             ? '待重试 ' + pending + ' 项 · 隔离保留 ' + held + ' 项 · 冲突 ' + conflicts + ' 项'
             : '当前没有待重试或冲突记录。';
-        dirtyStatus.textContent = dirty ? '设置尚未保存；保存之前不能执行云端操作。' : '';
-        for (const n of [push, pull, rebuild, inspect]) n.disabled = dirty || offline;
-        retry.disabled = dirty || offline || !pending;
+        dirtyStatus.textContent = saving ? '正在保存本机设置…' : dirty ? '设置尚未保存；保存之前不能执行云端操作。' : '';
+        for (const n of [push, pull, rebuild, inspect]) n.disabled = saving || dirty || offline;
+        retry.disabled = saving || dirty || offline || !pending;
         retry.setAttribute('aria-disabled', String(retry.disabled));
         diagnostic.textContent = JSON.stringify({ mode, status: stateValue, isIsolated, offline, pending, held, conflicts,
             lastAttemptAt: configured ? meta.lastAttemptAt || null : null,

@@ -59,3 +59,15 @@ test('room actions preserve exact host scopes and never fall back to an unscoped
     assert.deepEqual(calls, ['today', 'week', 'adjust-today', 'body-goal', 'only']);
     assert.equal(createPlanStudioRoomActions({}).generateWeek, undefined);
 });
+
+test('Plan Studio shows independently saved personal target without changing applied nutrition', () => {
+    const health = { goalType: 'loss', dietGoal: { goalType: 'loss', targetWeight: 66, targetDate: '2027-04-01', dailyCal: 1800 },
+        bodyGoalDrafts: [{ id: 'loss', targetWeight: 63, intent: { goalType: 'loss', targetWeight: 65, desiredDurationDays: 7,
+            desiredTargetDate: '2027-01-07', cycleMode: 'custom' } }] };
+    const result = readStudioGoals({ db: { health } });
+    assert.equal(result.targetWeight, 65);
+    assert.equal(result.targetDate, '2027-01-07');
+    assert.equal(result.independentlySaved, true);
+    assert.equal(health.dietGoal.dailyCal, 1800);
+    assert.equal(health.dietGoal.targetWeight, 66);
+});

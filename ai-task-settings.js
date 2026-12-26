@@ -128,24 +128,53 @@
     function preferredModelKeys(storageKey, taskId, limit) {
         const stored = readJson(storageKey, taskId ? {} : []);
         const values = taskId && stored && typeof stored === 'object' && !Array.isArray(stored) ? stored[taskId] : stored;
-        return [...new Set(Array.isArray(values) ? values.filter(value => typeof value === 'string' && /^[^:]+::[^:]+$/.test(value)) : [])].slice(0, limit);
+        return [...new Set(Array.isArray(values) ? values.filter(value => typeof value === 'string' && /^[^:]+::.+$/.test(value)) : [])].slice(0, limit);
     }
 
     function favoriteKeys() {
-        return new Set(preferredModelKeys(FAVORITES_KEY, '', 100));
+        const stored = preferredModelKeys(FAVORITES_KEY, '', 100);
+        try {
+            if (localStorage.getItem(FAVORITES_KEY) !== null) return new Set(stored);
+            const profiles = root.ai?.cfg?.profiles || [];
+            const legacy = readJson('rehab_advice_settings', {}).starredModels || root.data?.adviceStarredModels || [];
+            return new Set(legacy.flatMap(key => {
+                if (typeof key !== 'string') return [];
+                const i = key.indexOf('::'), owner = key.slice(0, i), id = key.slice(i + 2);
+                if (i < 1 || !id) return [];
+                const exact = profiles.find(p => p.id === owner);
+                const matches = profiles.filter(p => p.provider === owner);
+                return exact ? [key] : matches.length === 1 ? [matches[0].id + '::' + id] : [];
+            }).slice(0, 100));
+        } catch (_) { return new Set(stored); }
+    }
+
+    function setFavorites(tuples, enabled) {
+        const values = favoriteKeys(), changed = [], reasons = {};
+        for (const [profileId, id] of tuples) {
+            if (!profileId || profileId.includes(':') || !id) { reasons['连接待确认'] = (reasons['连接待确认'] || 0) + 1; continue; }
+            const key = profileId + '::' + id;
+            if (values.has(key) === enabled) { reasons['状态已符合'] = (reasons['状态已符合'] || 0) + 1; continue; }
+            if (enabled && values.size >= 100) { reasons['收藏已达100项'] = (reasons['收藏已达100项'] || 0) + 1; continue; }
+            if (enabled) values.add(key); else values.delete(key);
+            changed.push(JSON.stringify([profileId, id]));
+        }
+        if (changed.length) {
+            const payload = JSON.stringify([...values]);
+            localStorage.setItem(FAVORITES_KEY, payload);
+            if (localStorage.getItem(FAVORITES_KEY) !== payload) throw Error('收藏记录未确认，请刷新后重试');
+        }
+        return { changed, reasons };
     }
 
     function toggleFavorite(model) {
-        const values = favoriteKeys();
-        const key = modelKey(model);
-        if (values.has(key)) values.delete(key); else values.add(key);
-        try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(Array.from(values).slice(0, 100))); } catch (_) { /* storage may be unavailable */ }
+        try { return setFavorites([[modelProfileId(model), modelId(model)]], !favoriteKeys().has(modelKey(model))); }
+        catch (_) { return null; }
     }
 
     function rememberRecent(taskId, model) {
         const task = typeof taskId === 'string' ? taskId.trim() : '';
         const key = modelKey(model);
-        if (!task || !/^[^:]+::[^:]+$/.test(key)) return;
+        if (!task || !/^[^:]+::.+$/.test(key)) return;
         const stored = readJson(RECENTS_KEY, {});
         const all = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
         all[task] = [key, ...preferredModelKeys(RECENTS_KEY, task, 3).filter(item => item !== key)].slice(0, 3);
@@ -186,6 +215,8 @@
     function modelCapabilityMeta(model) {
         const state = text(model?.capabilityState?.status || model?.capabilityState).trim().toLowerCase();
         if (state === 'compatible') {
+            const status = model?.visionInputStatus;
+            if (['observed','verified'].includes(status?.status)) return { state, label: status.badge, description: status.label };
             return { state, label: '\u80fd\u529b\u517c\u5bb9', description: '\u5df2\u786e\u8ba4\u6ee1\u8db3\u6b64\u529f\u80fd\u6240\u9700\u80fd\u529b' };
         }
         if (state === 'incompatible') {
@@ -376,7 +407,7 @@
                 star.type = 'button';
                 star.setAttribute('aria-label', isFavorite ? '\u53d6\u6d88\u6536\u85cf' : '\u6536\u85cf');
                 star.append(icon(isFavorite ? 'star' : 'star_border'));
-                star.addEventListener('click', () => { toggleFavorite(model); star.classList.toggle('active'); star.firstChild.textContent = star.classList.contains('active') ? 'star' : 'star_border'; });
+                star.addEventListener('click', () => { toggleFavorite(model); star.classList.toggle('active', favoriteKeys().has(modelKey(model))); star.firstChild.textContent = star.classList.contains('active') ? 'star' : 'star_border'; });
                 row.append(choose, star);
                 body.append(row);
                 });
@@ -909,7 +940,7 @@
     async function runCacheAction(action, successMessage) {
         setStatus('\u6b63\u5728\u5904\u7406\u2026', false);
         try {
-            await action();
+            if (await action() === false) throw Error('模型缓存操作未完成，请刷新后重试');
             setStatus(successMessage, false);
             await render();
         } catch (error) {
@@ -953,6 +984,7 @@
         PARAM_STYLE_OPTIONS,
         toggleFavorite,
         favoriteKeys,
+        setFavorites,
         recentKeysForTask,
         rememberRecent,
         _test: { modelKey, modelOptionLabel, modelLabelCandidates, compactModelName, modelVisualNode, normalizeReasoningDepth, normalizeTaskDefinitions, shouldMountInlinePicker, resolveInsertionTarget }

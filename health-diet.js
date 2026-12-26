@@ -26,6 +26,28 @@
     }
 
     window.dataHealthDiet = {
+        foodCalUnitFactor(unit) {
+            return unit === 'kj' ? 4.184 : 1;
+        },
+
+        foodCalLabel(unit) {
+            return unit === 'kj' ? '千焦 kJ/100g' : '千卡 kcal/100g';
+        },
+
+        parseFoodCaloriesToKcal(value, unit) {
+            const raw = Number(value || 0);
+            if (!raw || raw <= 0) return 0;
+            return raw / this.foodCalUnitFactor(unit);
+        },
+
+        convertFoodCaloriesValue(value, fromUnit, toUnit) {
+            const raw = Number(value || 0);
+            if (!raw || raw <= 0 || fromUnit === toUnit) return raw ? Number(raw.toFixed(1)) : '';
+            const kcal = this.parseFoodCaloriesToKcal(raw, fromUnit);
+            const converted = kcal * this.foodCalUnitFactor(toUnit);
+            return Number(converted.toFixed(1));
+        },
+
         defaultDietMealForTime(date = new Date()) {
             return dietMealForClock(date);
         },
@@ -37,7 +59,10 @@
 
         getDietPhotoSupportInfo(routeOverride = null) {
             const ai = window.ai;
-            const cfg = ai?.resolveTaskConfig?.('food.vision', routeOverride) || ai?.getEffectiveConfig?.() || ai?.cfg || {};
+            const ready = ai?.getTaskReadiness?.('food.vision', routeOverride);
+            if (!ready) return { supported: false, reason: 'AI 模块尚未加载完成，请重试' };
+            if (!ready.ready) return { supported: false, reason: ai.taskUnavailableMessage?.(ready.primary) || '请先为拍照识别选择可用的供应商和模型' };
+            const cfg = ready.candidate;
             const provider = String(cfg.provider || '').toLowerCase();
             const model = String(cfg.modelId || cfg.model || '');
             if (cfg.capabilities?.vision === false || cfg.capabilityState?.status === 'incompatible') {
@@ -46,7 +71,7 @@
             if (!cfg.enabled) return { supported: false, reason: '请先为拍照识别选择可用的供应商和模型' };
             if (!cfg.apiKey && ai?.requiresApiKey?.(provider) !== false) return { supported: false, reason: '请先为拍照识别使用的连接填写 API Key' };
             const knownProvider = window.aiVisionPure?.isKnownDietPhotoProvider;
-            if (typeof knownProvider === 'function' && !knownProvider(provider) && provider !== 'acp') return { supported: false, reason: '当前接口协议暂不支持拍照识别' };
+            if (typeof knownProvider === 'function' && !knownProvider(['openai-chat','openai-compatible'].includes(provider) ? 'openai' : provider) && provider !== 'acp') return { supported: false, reason: '当前接口协议暂不支持拍照识别' };
             const failure = ai?.getVisionFailure?.(provider, model, cfg.profileId);
             if (failure) return { supported: true, warning: `上次识别失败：${failure.reason}，仍可重试`, failure };
             if (cfg.capabilities?.vision !== true) return { supported: true, warning: '此连接尚未证实支持图片输入，可以尝试识别' };
@@ -248,16 +273,29 @@
                 this.setDietPhotoStatus('busy', '上一张照片仍在识别中');
                 return;
             }
+            const request = this.beginAiFoodRequest?.();
+            const current = () => !request || this._aiFoodRequest === request;
             try {
                 await this.ensureAiRuntime?.({ vision: true });
+                if (!current()) return;
+                await this.ensureFoodEvidence?.('food.vision');
             } catch (e) {
+                if (!current()) return;
                 window.errorBus?.report?.('diet.photo.aiRuntime', e);
                 this.setDietPhotoStatus('failed', 'AI 识别模块加载失败，请稍后重试');
                 window.toast?.show?.('AI 识别模块加载失败，请稍后重试', 'error');
                 if (inputEl) inputEl.value = '';
                 return;
             }
-            const support = this.getDietPhotoSupportInfo(options?.routeOverride || null);
+            if (!current()) return;
+            const picked = window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
+            if (options?.routeOverride && !picked) {
+                this.setDietPhotoStatus('failed', '所选模型引用已无效，请重新选择');
+                if (inputEl) inputEl.value = '';
+                return;
+            }
+            const routeOverride = picked ? { primary: picked, fallbackMode: 'manual', fallbacks: [] } : null;
+            const support = this.getDietPhotoSupportInfo(routeOverride);
             if (!support.supported) {
                 this.setDietPhotoStatus('failed', support.reason || '当前 AI 配置不可用');
                 window.toast?.show?.(support.reason || '当前 AI 配置不可用', 'info');
@@ -271,11 +309,8 @@
                 return;
             }
             _aiPhotoBusy = true;
-            this._aiFoodEvidence = [];
-            const cfg = window.ai?.resolveTaskConfig?.('food.vision', options?.routeOverride || null)
-                || window.ai?.getEffectiveConfig?.()
-                || {};
-            let requestMeta = { provider: cfg.provider, modelId: cfg.modelId || cfg.model, profileId: cfg.profileId || options?.routeOverride?.profileId };
+            const cfg = window.ai?.getTaskReadiness?.('food.vision', routeOverride)?.candidate || {};
+            let requestMeta = { provider: cfg.provider, modelId: cfg.modelId || cfg.model, profileId: cfg.profileId || picked?.profileId };
             const isHeic = window.ai?._isHeicFile?.(file);
             const controller = new AbortController();
             this._dietPhotoAbortController = controller;
@@ -283,22 +318,30 @@
                 button.disabled = true;
                 setButtonContent(button, 'progress_activity', '识别中…', true);
             }
-            this.setDietPhotoStatus('selected', '已选择照片，准备处理', () => controller.abort());
+            const cancel = () => {
+                if (!current()) return;
+                controller.abort();
+                this.clearAiResults?.();
+                this.setDietPhotoStatus('cancelled', '已取消');
+            };
+            this.setDietPhotoStatus('selected', '已选择照片，准备处理', cancel);
             window.haptics?.light?.();
             window.toast?.show?.('正在识别照片…', 'info');
             try {
                 const rawItems = await window.ai.parseFoodFromImage(file, {
                     signal: controller.signal,
                     timeoutMs: isHeic ? 45000 : 30000,
-                    routeOverride: options?.routeOverride || null,
+                    routeOverride,
                     onResolvedMeta: (meta) => { requestMeta = { ...requestMeta, ...meta }; },
                     onProgress: ({ stage }) => {
-                        if (stage === 'heic') this.setDietPhotoStatus('decode', '正在处理 HEIC 照片…', () => controller.abort());
-                        else if (stage === 'resize') this.setDietPhotoStatus('resize', '正在压缩照片…', () => controller.abort());
-                        else if (stage === 'request') this.setDietPhotoStatus('request', '正在请求 AI 识别…', () => controller.abort());
+                        if (!current() || controller.signal.aborted) return;
+                        if (stage === 'heic') this.setDietPhotoStatus('decode', '正在处理 HEIC 照片…', cancel);
+                        else if (stage === 'resize') this.setDietPhotoStatus('resize', '正在压缩照片…', cancel);
+                        else if (stage === 'request') this.setDietPhotoStatus('request', '正在请求 AI 识别…', cancel);
                         else if (stage === 'parse') this.setDietPhotoStatus('parse', '正在解析识别结果…');
                     }
                 });
+                if (!current() || controller.signal.aborted) return;
                 const items = typeof this.normalizeAiFoodItems === 'function' ? this.normalizeAiFoodItems(rawItems) : rawItems;
                 if (!items || !items.length) throw new Error('未识别到食物');
                 this._aiFoodResults = items;
@@ -306,22 +349,25 @@
                 const format = typeof this.formatAiDraft === 'function' ? this.formatAiDraft.bind(this) : (v => v);
                 this._aiFoodDrafts = items.map(item => format(item));
                 this._aiFoodSourceTask = 'food.vision';
+                this._aiFoodSourceRoute = window.aiRoutingPure?.manualFallbackTarget?.(requestMeta) || null;
                 this._aiFoodEvidence = items.map(() => null);
                 const descriptions = items.map(item => [item.name, item.source, item.note, ...(item.ingredients || [])].filter(Boolean).join(' '));
                 const verifyIndexes = window.foodEvidence?.verificationIndexes?.(items, descriptions, 'food.vision', 2) || [];
-                const networkPolicy = window.ai?.getTaskNetworkPolicy?.('food.vision') || {};
+                const networkPolicy = this.getAiFoodPolicy?.('food.vision') || window.foodEvidence?.policyFor?.('food.vision') || window.ai?.getTaskNetworkPolicy?.('food.vision') || {};
                 this._aiFoodVerification = window.searchPolicyPure.createFoodVerificationStates(items.length, verifyIndexes, networkPolicy);
+                this.renderAiFoodResults?.();
                 if (verifyIndexes.length) {
-                    this.setDietPhotoStatus('request', '正在查询营养信息…', () => controller.abort());
+                    this.setDietPhotoStatus('request', '正在查询营养信息…', cancel);
                     const searchBudget = { limit: 2, remaining: 2, attempts: [] };
                     await Promise.all(verifyIndexes.map(index => this.verifyAiFood?.(index, { queryContext: descriptions[index], authorizationInput: '', sourceTask: 'food.vision', silent: true, searchBudget })));
                 }
-                this.renderAiFoodResults?.();
+                if (!current() || controller.signal.aborted || this._aiFoodResults !== items) return;
                 this.setDietPhotoStatus('done', `AI 已识别 ${items.length} 项，点击逐个添加或批量添加`);
                 window.ai?.clearVisionFailure?.(requestMeta?.provider || cfg.provider, requestMeta?.modelId || cfg.model, requestMeta?.profileId);
                 window.haptics?.success?.();
                 window.toast?.show?.(`识别到 ${items.length} 项食物`, 'success');
             } catch (e) {
+                if (!current()) return;
                 const classified = window.aiVisionPure?.classifyVisionError?.(e) || { type: 'unknown', message: sanitizeMessage(e), isErrorToast: true };
                 if (classified.cacheVisionFailure) {
                     const failed = e?.aiAttempt || requestMeta;
@@ -346,7 +392,7 @@
                         window.toast.show(`识别失败：${message}`, 'error', 8000, {
                             label: '使用备用模型重试',
                             onClick: () => {
-                                if (used || !retryFile) return Promise.resolve();
+                                if (used || !retryFile || !current()) return Promise.resolve();
                                 used = true;
                                 const nextFile = retryFile;
                                 retryFile = null;
@@ -360,7 +406,7 @@
                 }
             } finally {
                 _aiPhotoBusy = false;
-                this._dietPhotoAbortController = null;
+                if (this._dietPhotoAbortController === controller) this._dietPhotoAbortController = null;
                 if (button) {
                     button.disabled = false;
                     setButtonContent(button, 'visibility', '拍照识别');

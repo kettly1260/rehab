@@ -63,15 +63,19 @@ export function renderStudioRail(el, button, week, view) {
 export function readStudioGoals(data) {
     const health = data?.db?.health || {};
     const goal = health.dietGoal;
-    const days = positive(goal?.desiredDurationDays) ?? positive(goal?.days);
+    const intent = (Array.isArray(health.bodyGoalDrafts) ? health.bodyGoalDrafts : [])
+        .find(row => row?.id === (health.goalType || 'loss') && !row.deleted)?.intent;
+    const display = intent || goal;
+    const days = positive(display?.desiredDurationDays) ?? positive(display?.days);
     const perWeek = health.weeklyGoalSessions;
     return {
-        confirmed: Boolean(goal && (positive(goal.targetWeight) || days || positive(goal.dailyCal))),
-        direction: label(directions, goal?.goalType),
-        targetWeight: positive(goal?.targetWeight),
+        confirmed: Boolean(display && (positive(display.targetWeight) || days || positive(goal?.dailyCal))),
+        direction: label(directions, display?.goalType),
+        targetWeight: positive(display?.targetWeight),
         days: Number.isSafeInteger(days) ? days : null,
-        targetDate: validDateKey(goal?.targetDate),
-        custom: goal?.source === 'user_custom_cycle' || goal?.pace === 'custom',
+        targetDate: validDateKey(intent ? intent.desiredTargetDate : goal?.targetDate),
+        custom: intent ? intent.cycleMode === 'custom' : goal?.source === 'user_custom_cycle' || goal?.pace === 'custom',
+        ...(intent ? { independentlySaved: true } : {}),
         needsReeval: goal?.needsReeval === true,
         sessions: (typeof perWeek === 'number' || text(perWeek)) && Number.isSafeInteger(+perWeek) && +perWeek >= 0 ? +perWeek : null,
         prefs: records(data?.db?.planAdjustmentPrefs?.longTermPrefs).filter((row) => typeof row !== 'string' || text(row)).length
@@ -151,6 +155,7 @@ export function renderStudioRoom({ el, button, view, today, data, actions, pendi
                 strip(goals.custom ? '自定义体型周期' : '已保存体型周期', multiple(goals.days, '天'),
                     goals.targetDate ? '目标日期 ' + goals.targetDate : ''));
             node.append(pair);
+            if (goals.independentlySaved) node.append(el('p', 'hint', '个人期望目标与实际营养方案分别保存；不据此自动加量。'));
             if (goals.needsReeval) node.append(el('p', 'guard', '原饮食目标待重估，确认新方案前仍有效。'));
         } else node.append(el('p', 'hint', '还没有确认保存的体型目标。'));
         if (actions.editBodyGoal) node.append(button('编辑体型目标与周期', 'editBodyGoal', {}, 'tonal'));

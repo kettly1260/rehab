@@ -883,6 +883,7 @@
     function isFinalized(runId) {
         if (!runId) return false;
         if (lockApi()?.isFinalized?.(runId)) return true;
+        if (window.workoutState?.readPendingSettlement?.()?.runId === runId) return false;
         return (window.data?.db?.history || []).some((h) => h && !h.deleted && h.finalizeId === runId);
     }
 

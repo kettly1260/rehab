@@ -1,8 +1,9 @@
 // @ts-nocheck
 (function () {
     const field = key => document.getElementById('plan' + key);
+    const sameRoute = (a,b) => a.length === b.length && a.every((r,i) => r ? b[i]?.length === r.length && r.every((v,j)=>v===b[i][j]) : !b[i]);
     const paces = gain => gain ? ['conservative', 'moderate', 'aggressive'] : ['fast', 'moderate', 'slow'];
-    const label = (pace, gain) => ({ custom: '自定义', conservative: '精益', moderate: gain ? '稳定' : '中等', aggressive: '进取', fast: '快速', slow: '慢速' })[pace] || '原方案';
+    const label = (pace, gain) => ({ custom: '自定义', recommended: '推荐阶段', conservative: '精益', moderate: gain ? '稳定' : '中等', aggressive: '进取', fast: '快速', slow: '慢速' })[pace] || '原方案';
     const numeric = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : '';
     const bodyPane = () => field('Status')?.closest?.('[data-tide-goals], .weightloss-card');
     function refreshBodyPlan(data) {
@@ -13,8 +14,8 @@
     function trainingBudget(source) {
         const min = Number(source?.dailyTrainMin), times = Number(source?.weeklyFreq);
         return {
-            ...(Number.isInteger(min) && min > 0 && min <= 1440 ? { dailyTrainMin: min } : {}),
-            ...(Number.isInteger(times) && times >= 1 && times <= 7 ? { weeklyFreq: times } : {})
+            ...(source?.dailyTrainMin != null && source.dailyTrainMin !== '' && Number.isInteger(min) && min >= 0 && min <= 1440 ? { dailyTrainMin: min } : {}),
+            ...(source?.weeklyFreq != null && source.weeklyFreq !== '' && Number.isInteger(times) && times >= 0 && times <= 7 ? { weeklyFreq: times } : {})
         };
     }
     // Same protective floor as Tide. Reject incomplete AI output instead of inventing a diet.
@@ -30,6 +31,56 @@
         if (c.requiredWeeklyChangeKg == null) return '请填写与目标方向一致的当前和目标体重。';
         return `期望 ${c.desiredDurationDays} 天 · ${c.desiredTargetDate} · ${c.requiredWeeklyChangeKg} kg/周。` +
             (c.alternativeDays ? `周期过快${c.feasibility === 'conflict_rehab' ? '，与康复约束冲突' : ''}，建议改为 ${c.alternativeDays} 天。` : '仅为目标速度，不保证达成。');
+    }
+
+    const direction = data => data.db.health.goalType === 'gain' ? 'gain' : 'loss';
+    const draftRecord = data => (Array.isArray(data.db.health.bodyGoalDrafts) ? data.db.health.bodyGoalDrafts : [])
+        .find(record => record?.id === direction(data) && !record.deleted);
+    const latestMeasuredWeight = data => window.healthSummaryPure?.latestWeight?.(data.db.health.weights) || data.sortedWeights?.().slice(-1)[0];
+    const formDefaults = type => ({
+        height: '', activityLevel: 'sedentary', dailyTrainMin: 30, weeklyFreq: type === 'gain' ? 4 : 3,
+        intensity: type === 'gain' ? 'vigorous' : 'moderate', sportType: type === 'gain' ? 'strength' : 'mixed',
+        experience: 'beginner', notes: '', currentWeightOverride: ''
+    });
+    const formFields = { Height: 'height', Activity: 'activityLevel', TrainMin: 'dailyTrainMin',
+        WeeklyFreq: 'weeklyFreq', Intensity: 'intensity', SportType: 'sportType', Experience: 'experience', Notes: 'notes' };
+    const storeDraft = (data, patch, reeval) => window.goalDraftReceipt.stage(data, patch, reeval);
+    // Candidate IME text is not a goal draft, even if composition lasts longer than autosave.
+    const noteCompositions = new WeakMap();
+    const noteComposing = () => noteCompositions.has(field('Notes'));
+    function collectForm(data, changedId = '') {
+        const prior = draftRecord(data) || {};
+        const patch = {};
+        for (const [key, name] of Object.entries(formFields)) {
+            if (key === 'Notes' && noteComposing()) continue;
+            const value = field(key)?.value;
+            if (value != null) patch[name] = name === 'notes' ? String(value).slice(0, 2000) : value;
+        }
+        if (field('TargetWeight')?.value != null) patch.targetWeight = field('TargetWeight').value;
+        const shown = field('CurrentWeight')?.value;
+        const measured = latestMeasuredWeight(data)?.weight;
+        if (changedId === 'planCurrentWeight') patch.currentWeightOverride = shown || '';
+        else if (shown != null && (prior.currentWeightOverride || String(shown) !== String(measured ?? '')))
+            patch.currentWeightOverride = shown;
+        return patch;
+    }
+    function selectedCycle(data) {
+        const days = field('CycleDays')?.value;
+        const date = field('TargetDate')?.value;
+        if (!days && !date && !field('CycleWeeks')?.value) return { cycleMode: 'recommended' };
+        // The saved absolute date is authoritative once a cycle has been entered.
+        // Reject invalid edits instead of silently using the previous valid date.
+        const c = cycleFor(data, days, date || '', field('CurrentWeight')?.value, field('TargetWeight')?.value);
+        return c || null;
+    }
+    function intentFor(data, cycle, currentWeight, targetWeight) {
+        const intent = { goalType: direction(data), currentWeight, targetWeight, cycleMode: cycle.cycleMode };
+        if (cycle.cycleMode === 'custom') Object.assign(intent, {
+            desiredTargetDate: cycle.desiredTargetDate, desiredDurationDays: cycle.desiredDurationDays,
+            requiredWeeklyChangeKg: cycle.requiredWeeklyChangeKg, feasibility: cycle.feasibility,
+            alternativeDays: cycle.alternativeDays
+        });
+        return intent;
     }
 
     window.dataGoalPlan = {
@@ -50,26 +101,75 @@
             refreshBodyPlan(this);
         },
 
+        editBodyGoalNote({ target: n, type, isComposing }) {
+            if (type === 'compositionstart') {
+                noteCompositions.set(n, n.value);
+                this.closeBodyPreview();
+                return false;
+            }
+            if (type === 'compositionend') {
+                const before = noteCompositions.get(n);
+                noteCompositions.delete(n);
+                if (before === n.value) return false;
+            } else if (isComposing || noteCompositions.has(n)) {
+                if (!noteCompositions.has(n)) noteCompositions.set(n, draftRecord(this)?.notes || '');
+                return false;
+            }
+            if (n.value === (draftRecord(this)?.notes || '')) return false;
+            this.editBodyGoal(n.id, n.value);
+            return true;
+        },
+
         editBodyGoal(id, value) {
             this.closeBodyPreview();
             const currentWeight = field('CurrentWeight').value;
             const targetWeight = field('TargetWeight').value;
+            const prior = draftRecord(this);
+            const changedCycle = id.startsWith('planCycle') || id === 'planTargetDate';
             const days = id === 'planCycleWeeks' ? Number(value) * 7 : id === 'planTargetDate' ? '' :
                 id === 'planCycleDays' ? value : field('CycleDays').value;
-            const date = id === 'planTargetDate' ? value : '';
-            const custom = id.startsWith('planCycle') || id === 'planTargetDate' ? value !== '' : Boolean(days || field('TargetDate').value || field('CycleWeeks').value);
+            const date = id === 'planTargetDate' ? value : changedCycle ? '' : field('TargetDate').value;
+            const custom = changedCycle ? value !== '' : Boolean(days || date || field('CycleWeeks').value);
             const cycle = custom && cycleFor(this, days, date, currentWeight, targetWeight);
-            if (id !== 'planCycleDays') field('CycleDays').value = cycle?.desiredDurationDays ?? '';
-            if (id !== 'planCycleWeeks') field('CycleWeeks').value = cycle ? +(cycle.desiredDurationDays / 7).toFixed(3) : '';
-            if (id !== 'planTargetDate') field('TargetDate').value = cycle?.desiredTargetDate || '';
+            if (id !== 'planCycleDays' && (changedCycle || cycle)) field('CycleDays').value = cycle?.desiredDurationDays ?? '';
+            if (id !== 'planCycleWeeks' && (changedCycle || cycle)) field('CycleWeeks').value = cycle ? +(cycle.desiredDurationDays / 7).toFixed(3) : '';
+            if (id !== 'planTargetDate' && (changedCycle || cycle)) field('TargetDate').value = cycle?.desiredTargetDate || '';
+            // Keep invalid pending inputs (rather than silently resetting them) and
+            // preserve the original absolute target date when editing other fields.
+            const cyclePatch = changedCycle || !prior ? {
+                cycleMode: custom ? 'custom' : 'recommended',
+                desiredDurationDays: cycle?.desiredDurationDays ?? (id === 'planCycleDays' ? value : ''),
+                desiredTargetDate: cycle?.desiredTargetDate || (id === 'planTargetDate' ? value : ''),
+                cycleWeeksInput: cycle ? +(cycle.desiredDurationDays / 7).toFixed(3) : (id === 'planCycleWeeks' ? value : '')
+            } : {};
             this._bodyDraft = { currentWeight, targetWeight, ...cycle };
-            const goal = this.db.health.dietGoal;
-            if (goal && !goal.needsReeval && ['planTargetWeight', 'planCycleDays', 'planCycleWeeks', 'planTargetDate'].includes(id)) {
-                this.db.health.dietGoal = { source: 'legacy_recommended', ...goal, needsReeval: true };
-                this.save();
-            }
+            storeDraft(this, { ...collectForm(this, id), ...cyclePatch },
+                ['planTargetWeight', 'planCycleDays', 'planCycleWeeks', 'planTargetDate'].includes(id));
             field('CycleHint').textContent = custom && !cycle ? '请输入正整数天数或未来日期。' : cycleHint(cycle);
-            field('Status').textContent = this.db.health.dietGoal?.needsReeval ? '原饮食目标待重估，确认前仍有效。' : '';
+        },
+
+        async saveBodyGoalIntent({ quiet = false } = {}) {
+            if (noteComposing()) { if (!quiet) alert('请先确认中文输入。'); return null; }
+            const currentWeight = numeric(field('CurrentWeight')?.value ?? latestMeasuredWeight(this)?.weight);
+            const targetWeight = numeric(field('TargetWeight')?.value);
+            if (!currentWeight || !targetWeight || (direction(this) === 'gain' ? targetWeight <= currentWeight : targetWeight >= currentWeight)) {
+                if (!quiet) alert('请填写有效的当前体重及符合目标方向的目标体重');
+                return null;
+            }
+            const cycle = selectedCycle(this);
+            if (!cycle) {
+                if (!quiet) alert('请输入有效目标周期');
+                return null;
+            }
+            const intent = intentFor(this, cycle, currentWeight, targetWeight);
+            const revision = this._bodyEdit;
+            storeDraft(this, { ...collectForm(this), ...(cycle.cycleMode === 'recommended' ? { desiredDurationDays: '', desiredTargetDate: '', cycleWeeksInput: '' } : cycle), cycleMode: cycle.cycleMode, intent });
+            if (!await window.goalDraftReceipt.confirm(this) || revision !== this._bodyEdit) return null;
+            if (!quiet) {
+                this.closeBodyPreview();
+                if (field('Status')) field('Status').textContent = '期望目标已确认保存，营养目标未改变。';
+            }
+            return { cycle, intent };
         },
 
         closeBodyPreview() {
@@ -81,6 +181,8 @@
 
         async requestWeightLossPlan(options = {}) {
             if (this._bodyPending) return;
+            if (noteComposing()) return alert('请先确认中文输入。');
+            const photos = Array.isArray(options.bodyPhotos) ? options.bodyPhotos : [];
             const goalType = this.db.health.goalType || 'loss';
             const isGain = goalType === 'gain';
             const profile = this.db.health?.profile || {};
@@ -88,37 +190,50 @@
             const latest = window.healthSummaryPure?.latestWeight?.(this.db.health?.weights) || this.sortedWeights?.().slice(-1)[0];
             const currentWeight = numeric(field('CurrentWeight')?.value ?? latest?.weight);
             const targetWeight = numeric(field('TargetWeight')?.value);
-            const height = parseFloat(document.getElementById('planHeight')?.value);
-            const activityLevel = document.getElementById('planActivity')?.value || 'sedentary';
+            const height = parseFloat(field('Height')?.value);
+            const activityLevel = field('Activity')?.value || 'sedentary';
             const rawBudget = { dailyTrainMin: field('TrainMin')?.value, weeklyFreq: field('WeeklyFreq')?.value };
-            const dailyTrainMin = parseInt(rawBudget.dailyTrainMin) || 30;
-            const weeklyFreq = parseInt(rawBudget.weeklyFreq) || 3;
-            const intensity = document.getElementById('planIntensity')?.value || 'moderate';
-            const sportType = document.getElementById('planSportType')?.value || (isGain ? 'strength' : 'mixed');
-            const experience = document.getElementById('planExperience')?.value || 'beginner';
+            const dailyTrainMin = trainingBudget(rawBudget).dailyTrainMin ?? 30;
+            const weeklyFreq = trainingBudget(rawBudget).weeklyFreq ?? (isGain ? 4 : 3);
+            const intensity = field('Intensity')?.value || 'moderate';
+            const sportType = field('SportType')?.value || (isGain ? 'strength' : 'mixed');
+            const experience = field('Experience')?.value || 'beginner';
             if (!currentWeight || currentWeight <= 0) return alert('请先填写当前体重');
             if (!targetWeight || targetWeight <= 0) return alert('请输入目标体重');
             if (!isGain && targetWeight >= currentWeight) return alert('减重目标体重需低于当前体重');
             if (isGain && targetWeight <= currentWeight) return alert('增肌目标体重需高于当前体重');
-            const days = field('CycleDays')?.value;
-            const custom = Boolean(days || field('CycleWeeks')?.value || field('TargetDate')?.value);
-            const cycle = custom ? cycleFor(this, days, '', currentWeight, targetWeight) : { cycleMode: 'recommended' };
-            if (!cycle || (custom && cycle.feasibility !== 'feasible')) return alert(cycle ? cycleHint(cycle) : '请输入有效目标周期');
+            if (!selectedCycle(this)) return alert('请输入有效目标周期');
+            const notes = String(field('Notes')?.value || '').slice(0, 2000);
             const revision = this._bodyEdit;
             const origin = bodyPane();
+            const route = window.goalDraftReceipt.routeFence(ai, routeOverride);
             this._bodyBudgetPreview = null;
             const statusEl = field('Status');
-            if (statusEl) statusEl.textContent = 'AI 分析中...';
             this._bodyPending = true;
             try {
+                const saved = await this.saveBodyGoalIntent({ quiet: true });
+                if (!saved || revision !== this._bodyEdit || goalType !== (this.db.health.goalType || 'loss') || options.signal?.aborted || (origin && !origin.isConnected)) return;
+                if (!sameRoute(route, window.goalDraftReceipt.routeFence(ai, routeOverride))) {
+                    if (statusEl) statusEl.textContent = '模型已变化，请重新确认后生成。';
+                    return;
+                }
+                const cycle = saved.cycle;
+                if (statusEl) statusEl.textContent = 'AI 分析中...';
                 const result = await ai.bodyGoalPlan({
                     goalType, currentWeight, targetWeight, activityLevel, dailyTrainMin, height, weeklyFreq, intensity, sportType, experience,
-                    gender: profile.gender, age: profile.age, conditions: profile.conditions, examResults: profile.examResults, allergies: profile.allergies,
+                    notes, gender: profile.gender, age: profile.age, conditions: profile.conditions, examResults: profile.examResults, allergies: profile.allergies,
                     ...cycle
-                }, { routeOverride, returnMeta: true });
+                }, { routeOverride, returnMeta: true,
+                    ...(photos.length ? { bodyPhotos: photos, photoRoute: options.photoRoute, signal: options.signal } : {}) });
+                if (photos.length) {
+                    if (options.signal?.aborted || !origin?.isConnected) return;
+                    options.onPhotoSuccess?.();
+                }
                 if (revision !== this._bodyEdit || goalType !== (this.db.health.goalType || 'loss')) return;
                 const plan = result?.value || result;
                 const normalized = this.normalizeBodyPlan(plan, { currentWeight, targetWeight, ...cycle }, goalType);
+                normalized.draftBudget = trainingBudget(rawBudget);
+                normalized.draftUpdatedAt = draftRecord(this)?.updatedAt;
                 this._bodyDraft = normalized.meta;
                 this._bodyPreviewClosed = false;
                 normalized.searchEvidence = window.searchEvidenceUi?.summary?.(result?.meta?.searchEvidence || plan?.searchEvidence, 'goal.body') || [];
@@ -130,12 +245,20 @@
                 this.db.health.bodyPlan = normalized;
                 this.db.health.weightPlan = normalized;
                 this.save();
-                if (statusEl) statusEl.textContent = 'AI 方案已生成，请选择';
+                if (statusEl) statusEl.textContent = normalized.advisoryOnly ? '期望目标已保存，当前仅提供评估建议。' : 'AI 方案已生成，请选择';
                 refreshBodyPlan(this);
                 if (budget) budget.owner = bodyPane();
             } catch (e) {
+                if (photos.length) {
+                    if (options.signal?.aborted || !origin?.isConnected) return;
+                    if (statusEl) statusEl.textContent = '期望目标已保存，照片分析未完成；可移除照片后重试。';
+                    // No provider-supplied error bytes or prior conversation
+                    // are exposed for this private image request.
+                    alert('照片分析未完成，请确认模型支持图片后自行重试。');
+                    return;
+                }
                 const message = window.toast ? toast.sanitize(e) : e.message;
-                if (statusEl) statusEl.textContent = '生成失败: ' + message;
+                if (statusEl) statusEl.textContent = '期望目标已保存，AI 生成失败: ' + message;
                 const target = e?.aiFallback?.taskId === 'goal.body'
                     ? window.aiRoutingPure?.manualFallbackTarget?.(e.aiFallback.target)
                     : null;
@@ -159,18 +282,36 @@
             const rateKey = gain ? 'weeklyChange' : 'weeklyLoss';
             const defaults = gain ? [0.15, 0.3, 0.5] : [0.8, 0.5, 0.25];
             const fixed = { goalType, meta, cycleMode: meta.cycleMode || 'recommended', tips: Array.isArray(plan.tips) ? plan.tips : [] };
+            const conflict = custom && (meta.feasibility !== 'feasible' || plan.custom?.feasibility === 'conflict');
+            if (conflict) {
+                fixed.advisoryOnly = true;
+                const reason = String(plan.custom?.desc || plan.custom?.reason || '').slice(0, 1000);
+                fixed.tips = ['期望目标日期已保留。当前不应为达成日期而强行加大热量缺口或训练强度。', ...(reason ? [reason] : []), ...fixed.tips];
+                // Optional, independently validated recommendation with its own
+                // cycle. Never present the requested unsafe cycle as executable.
+                const p = plan.recommended;
+                const safe = p && usableCustom(p) && Number.isSafeInteger(Number(p.days)) &&
+                    cycleFor(this, Number(p.days), '', meta.currentWeight, meta.targetWeight);
+                if (safe?.feasibility === 'feasible' && p.feasibility !== 'conflict') {
+                    const item = { pace: 'recommended', days: safe.desiredDurationDays, targetDate: safe.desiredTargetDate,
+                        [rateKey]: Math.abs(safe.requiredWeeklyChangeKg), desc: String(p.desc || '') };
+                    for (const k of ['dailyCal', 'proteinGoal', 'carbGoal', 'fatGoal', gain ? 'calorieDelta' : 'deficit'])
+                        item[k] = Math.round(numeric(p[k]) || 0);
+                    fixed.recommended = item;
+                    fixed.advisoryOnly = false;
+                }
+                return fixed;
+            }
             const keys = custom ? ['custom'] : paces(gain);
             keys.forEach((pace, i) => {
                 const p = plan[pace];
                 if (custom && (!usableCustom(p) || (p.days != null && Number(p.days) !== meta.desiredDurationDays)
-                    || (p.feasibility && p.feasibility !== 'feasible'))) throw new Error('未获得符合指定周期的可行方案，请调整周期后再试。');
+                    || (p.feasibility && p.feasibility !== 'feasible'))) throw new Error('未获得完整的可执行营养方案，期望目标仍已保留。');
                 if (!p) return;
                 const rate = custom ? Math.abs(meta.requiredWeeklyChangeKg) : numeric(p[rateKey]) || defaults[i];
                 const days = custom ? meta.desiredDurationDays : Math.max(1, Math.round(Math.abs(meta.targetWeight - meta.currentWeight) * 7 / rate));
                 const item = { pace, days, [rateKey]: rate, desc: String(p.desc || '') };
-                for (const k of ['dailyCal', 'proteinGoal', 'carbGoal', 'fatGoal', gain ? 'calorieDelta' : 'deficit']) {
-                    item[k] = Math.round(numeric(p[k]) || 0);
-                }
+                for (const k of ['dailyCal', 'proteinGoal', 'carbGoal', 'fatGoal', gain ? 'calorieDelta' : 'deficit']) item[k] = Math.round(numeric(p[k]) || 0);
                 fixed[pace] = item;
             });
             return fixed;
@@ -180,14 +321,15 @@
             if (this._bodyPending) return;
             const goalType = this.db.health.goalType || 'loss';
             const plan = this.db.health.bodyPlan || this.db.health.weightPlan;
-            if (!plan || this._bodyPreviewClosed || (plan.goalType && plan.goalType !== goalType)
-                || !(plan.cycleMode === 'custom' ? ['custom'] : paces(goalType === 'gain')).includes(pace)) return alert('请重新生成方案');
+            if (!plan || this._bodyPreviewClosed || (plan.draftUpdatedAt && plan.draftUpdatedAt !== draftRecord(this)?.updatedAt) || (plan.goalType && plan.goalType !== goalType)
+                || !(plan.cycleMode === 'custom' ? ['custom', 'recommended'] : paces(goalType === 'gain')).includes(pace)) return alert('请重新生成方案');
             const p = plan[pace];
             if (!numeric(p?.dailyCal)) return alert('方案数据不完整，请重新生成');
             const meta = plan.meta || {};
-            if (pace === 'custom') {
-                const check = cycleFor(this, field('CycleDays')?.value, '', field('CurrentWeight')?.value, field('TargetWeight')?.value);
-                if (!usableCustom(p) || check?.feasibility !== 'feasible' || check.desiredDurationDays !== p.days || check.desiredTargetDate !== meta.desiredTargetDate
+            if (pace === 'custom' || pace === 'recommended') {
+                const check = selectedCycle(this);
+                const safe = pace === 'recommended' ? cycleFor(this, p.days, p.targetDate, meta.currentWeight, meta.targetWeight) : check;
+                if (!usableCustom(p) || safe?.feasibility !== 'feasible' || safe.desiredDurationDays !== p.days || check?.desiredTargetDate !== meta.desiredTargetDate
                     || Number(field('CurrentWeight').value) !== meta.currentWeight || Number(field('TargetWeight').value) !== meta.targetWeight)
                     return alert('目标或约束已变化，请重新生成方案');
             }
@@ -197,9 +339,9 @@
             const reviewed = review?.plan === plan && review.owner?.isConnected && review.owner === bodyPane();
             this.db.health.dietGoal = {
                 ...(previous?.goalType === goalType ? trainingBudget(previous) : {}),
-                ...(reviewed ? review.values : {}),
+                ...(reviewed ? review.values : trainingBudget(plan.draftBudget)),
                 goalType, pace, source: pace === 'custom' ? 'user_custom_cycle' : 'ai_recommended',
-                desiredDurationDays: p.days, targetDate: meta.desiredTargetDate, needsReeval: false,
+                desiredDurationDays: p.days, targetDate: p.targetDate || meta.desiredTargetDate, needsReeval: false,
                 dailyCal: p.dailyCal,
                 currentWeight: plan?.meta?.currentWeight,
                 targetWeight: plan?.meta?.targetWeight,
@@ -287,26 +429,31 @@
             const isGain = goalType === 'gain';
             const profile = this.db.health?.profile || {};
             const candidate = this.db.health.bodyPlan || this.db.health.weightPlan;
-            const plan = !this._bodyPreviewClosed && (!candidate?.goalType || candidate.goalType === goalType) ? candidate : null;
+            const plan = !this._bodyPreviewClosed && (!candidate?.draftUpdatedAt || candidate.draftUpdatedAt === draftRecord(this)?.updatedAt)
+                && (!candidate?.goalType || candidate.goalType === goalType) ? candidate : null;
             const goal = this.db.health.dietGoal;
             const review = this._bodyBudgetPreview;
-            const budget = {
-                ...(goal?.goalType === goalType ? trainingBudget(goal) : {}),
-                ...(review && review.plan === plan && (!review.owner || review.owner.isConnected) ? review.values : {})
-            };
-            const latest = window.healthSummaryPure?.latestWeight?.(this.db.health?.weights) || this.sortedWeights?.().slice(-1)[0];
-            const draft = this._bodyDraft || plan?.meta || {};
-            const currentWeight = numeric(this._bodyDraft?.currentWeight ?? latest?.weight ?? draft.currentWeight);
-            const targetWeight = numeric(draft.targetWeight);
-            const days = numeric(draft.desiredDurationDays);
-            const cycle = days && cycleFor(this, days, '', currentWeight, targetWeight);
-            return { goalType, isGain, profile, plan, goal, budget, currentWeight, targetWeight, days, cycle,
-                hint: cycleHint(cycle), options: (plan?.cycleMode === 'custom' ? ['custom'] : paces(isGain))
+            const record = draftRecord(this);
+            const defaults = formDefaults(goalType);
+            const draft = record || this._bodyDraft || plan?.meta || (goal?.goalType === goalType ? goal : {});
+            const params = { ...defaults, height: this.db.health.height || '', ...draft };
+            const budget = { ...(goal?.goalType === goalType ? trainingBudget(goal) : {}),
+                ...(record ? trainingBudget(record) : {}),
+                ...(review && review.plan === plan && (!review.owner || review.owner.isConnected) ? review.values : {}) };
+            const latest = latestMeasuredWeight(this);
+            const currentWeight = numeric(record?.currentWeightOverride || (record ? latest?.weight : this._bodyDraft?.currentWeight ?? latest?.weight ?? draft.currentWeight));
+            const targetWeight = draft.targetWeight ?? '';
+            const cycle = (draft.desiredTargetDate || draft.desiredDurationDays) &&
+                cycleFor(this, draft.desiredDurationDays, draft.desiredTargetDate || '', currentWeight, targetWeight);
+            const days = cycle?.desiredDurationDays ?? draft.desiredDurationDays ?? '';
+            return { goalType, isGain, profile, plan, goal, budget, currentWeight, targetWeight, days, cycle, params,
+                targetDate: cycle?.desiredTargetDate || draft.desiredTargetDate || '', cycleWeeksInput: cycle ? +(cycle.desiredDurationDays / 7).toFixed(3) : draft.cycleWeeksInput || '',
+                intent: record?.intent, draftStatus: window.goalDraftReceipt.status(this), intentLabel: window.goalDraftReceipt.intentLabel(this), hint: !cycle && (draft.desiredTargetDate || draft.desiredDurationDays || draft.cycleWeeksInput) ? '期望日期已过或周期无效，请重新选择；原目标仍保存。' : cycleHint(cycle), options: (plan?.cycleMode === 'custom' ? ['custom', 'recommended'] : paces(isGain))
                     .filter(pace => plan?.[pace]).map(pace => ({ pace, title: label(pace, isGain), item: plan[pace] })) };
         },
 
         renderWeightLossPanel() {
-            const { isGain, profile, plan, goal, budget, currentWeight, targetWeight, days, cycle } = this.bodyPlanFormState();
+            const { isGain, profile, plan, goal, budget, currentWeight, targetWeight, days, cycle, params, targetDate, cycleWeeksInput, intent, draftStatus, intentLabel } = this.bodyPlanFormState();
             const esc = this.escapeHtml?.bind(this) || window.renderSafe?.escapeHtml || (() => '');
             const paceLabel = goal ? label(goal.pace, goal.goalType === 'gain') : '';
             return `<div class="md-card weightloss-card ${isGain ? 'goal-gain' : 'goal-loss'}">
@@ -325,29 +472,32 @@
             <div class="weightloss-form">
                 <div class="md-grid weightloss-grid" oninput="data.editBodyGoal(event.target.id,event.target.value)">
                     <div class="md-field"><input type="number" id="planCurrentWeight" step="0.01" value="${currentWeight || ''}" placeholder=" "><label>当前体重 kg</label></div>
-                    <div class="md-field"><input type="number" id="planTargetWeight" step="0.01" value="${targetWeight}" placeholder=" "><label>目标体重 kg</label></div>
-                    <div class="md-field"><input type="number" id="planHeight" step="1" value="${numeric(this.db.health?.height)}" placeholder=" "><label>身高 cm</label></div>
-                    <div class="md-field"><select id="planActivity"><option value="sedentary">久坐</option><option value="light">轻度活动</option><option value="moderate">中等活动</option><option value="active">高强度活动</option></select><label>日常活动水平</label></div>
+                    <div class="md-field"><input type="number" id="planTargetWeight" step="0.01" value="${esc(targetWeight)}" placeholder=" "><label>目标体重 kg</label></div>
+                    <div class="md-field"><input type="number" id="planHeight" step="1" value="${numeric(params.height)}" placeholder=" "><label>身高 cm</label></div>
+                    <div class="md-field"><select id="planActivity"><option value="sedentary" ${params.activityLevel === 'sedentary' ? 'selected' : ''}>久坐</option><option value="light" ${params.activityLevel === 'light' ? 'selected' : ''}>轻度活动</option><option value="moderate" ${params.activityLevel === 'moderate' ? 'selected' : ''}>中等活动</option><option value="active" ${params.activityLevel === 'active' ? 'selected' : ''}>高强度活动</option></select><label>日常活动水平</label></div>
                     <div class="md-field"><input type="number" id="planTrainMin" value="${budget.dailyTrainMin ?? 30}" step="5" placeholder=" "><label>每次运动分钟</label></div>
                     <div class="md-field"><input type="number" id="planWeeklyFreq" value="${budget.weeklyFreq ?? (isGain ? 4 : 3)}" step="1" min="0" max="7" placeholder=" "><label>每周运动次数</label></div>
-                    <div class="md-field"><select id="planIntensity"><option value="light">低强度</option><option value="moderate" ${!isGain ? 'selected' : ''}>中等强度</option><option value="vigorous" ${isGain ? 'selected' : ''}>高强度</option></select><label>运动强度</label></div>
-                    <div class="md-field"><select id="planSportType"><option value="strength" ${isGain ? 'selected' : ''}>力量训练</option><option value="cardio">有氧运动</option><option value="mixed" ${!isGain ? 'selected' : ''}>力量+有氧混合</option><option value="flexibility">拉伸/瑜伽</option></select><label>主要运动项目</label></div>
-                    ${isGain ? `<div class="md-field span-full"><select id="planExperience"><option value="beginner">新手</option><option value="intermediate">中级</option><option value="advanced">高级</option></select><label>训练经验</label></div>` : ''}
+                    <div class="md-field"><select id="planIntensity"><option value="light" ${params.intensity === 'light' ? 'selected' : ''}>低强度</option><option value="moderate" ${params.intensity === 'moderate' ? 'selected' : ''}>中等强度</option><option value="vigorous" ${params.intensity === 'vigorous' ? 'selected' : ''}>高强度</option></select><label>运动强度</label></div>
+                    <div class="md-field"><select id="planSportType"><option value="strength" ${params.sportType === 'strength' ? 'selected' : ''}>力量训练</option><option value="cardio" ${params.sportType === 'cardio' ? 'selected' : ''}>有氧运动</option><option value="mixed" ${params.sportType === 'mixed' ? 'selected' : ''}>力量+有氧混合</option><option value="flexibility" ${params.sportType === 'flexibility' ? 'selected' : ''}>拉伸/瑜伽</option></select><label>主要运动项目</label></div>
+                    ${isGain ? `<div class="md-field span-full"><select id="planExperience"><option value="beginner" ${params.experience === 'beginner' ? 'selected' : ''}>新手</option><option value="intermediate" ${params.experience === 'intermediate' ? 'selected' : ''}>中级</option><option value="advanced" ${params.experience === 'advanced' ? 'selected' : ''}>高级</option></select><label>训练经验</label></div>` : ''}
                 </div>
                 <div class="goal-mode-tabs" aria-label="周期快捷选择">
                     ${[1, 2, 4, 8, 12].map(w => `<button type="button" class="goal-mode-tab" aria-label="${w}周" onclick="data.chooseBodyDays(${w * 7})"><span>${w}</span>周</button>`).join('')}
                     <button type="button" class="goal-mode-tab" aria-label="改用 AI 推荐周期" title="改用 AI 推荐周期" onclick="data.chooseBodyDays('')">AI</button>
                 </div>
                 <div class="md-grid weightloss-grid" oninput="data.editBodyGoal(event.target.id,event.target.value)">
-                    <div class="md-field"><input id="planCycleDays" type="number" min="1" step="1" value="${days}" placeholder=" "><label for="planCycleDays">目标天数</label></div>
-                    <div class="md-field"><input id="planCycleWeeks" type="number" min="0" step="any" value="${days ? +(days / 7).toFixed(3) : ''}" placeholder=" "><label for="planCycleWeeks">周数（约）</label></div>
-                    <div class="md-field span-full"><input id="planTargetDate" type="date" value="${cycle?.desiredTargetDate || ''}"><label for="planTargetDate">目标日期</label></div>
+                    <div class="md-field"><input id="planCycleDays" type="number" min="1" step="1" value="${esc(days)}" placeholder=" "><label for="planCycleDays">目标天数</label></div>
+                    <div class="md-field"><input id="planCycleWeeks" type="number" min="0" step="any" value="${esc(cycleWeeksInput)}" placeholder=" "><label for="planCycleWeeks">周数（约）</label></div>
+                    <div class="md-field span-full"><input id="planTargetDate" type="date" value="${esc(targetDate)}"><label for="planTargetDate">目标日期</label></div>
                 </div>
                 <small id="planCycleHint" aria-live="polite">${cycleHint(cycle)}</small>
+                <small id="planIntentSummary" ${intent ? '' : 'hidden'}>${intent ? esc(intentLabel) + '：' + esc(intent.targetWeight) + ' kg' + (intent.desiredTargetDate ? ' · ' + esc(intent.desiredTargetDate) : '') : ''}</small>
                 <div id="planProfileHint" class="food-ai-status">档案：${profile.gender === 'female' ? '女' : '男'} · ${numeric(profile.age) || '未填写'} 岁${profile.age ? '' : '，建议补充年龄'}</div>
+                <label class="md-field"><textarea id="planNotes" maxlength="2000" rows="3" oninput="data.editBodyGoalNote(event)" oncompositionstart="data.editBodyGoalNote(event)" oncompositionend="data.editBodyGoalNote(event)">${esc(params.notes || '')}</textarea>补充说明（可选）</label>
+                <button type="button" class="md-btn" onclick="data.saveBodyGoalIntent()">保存期望目标</button>
                 <div data-ai-task-picker="goal.body"></div>
                 <button class="md-btn md-btn-filled" onclick="data.requestWeightLossPlan()"><span class="material-symbols-rounded">psychology</span> AI 预览${isGain ? '增肌' : '减重'}方案</button>
-                <div id="planStatus" class="food-ai-status" role="status">${goal?.needsReeval ? '原饮食目标待重估，确认前仍有效。' : ''}</div>
+                <div id="planStatus" class="food-ai-status" role="status">${esc(draftStatus)}</div>
                 ${window.searchEvidenceUi?.trail(plan?.searchEvidence, esc) || ''}
             </div>
             <details class="goal-guide">
@@ -393,7 +543,7 @@
             ${this.renderGoalSafetyPanel()}
             ${plan ? `<div id="planPreview" class="weightloss-options">
                 <div class="weightloss-option-head"><b>方案预览 · 确认后生效</b><button class="md-btn" type="button" onclick="data.closeBodyPreview()">关闭预览</button></div>
-                ${(plan.cycleMode === 'custom' ? ['custom'] : paces(isGain)).map(pace => {
+                ${(plan.cycleMode === 'custom' ? ['custom', 'recommended'] : paces(isGain)).map(pace => {
                     const p = plan[pace];
                     if (!p) return '';
                     const isActive = goal?.pace === pace && goal.days === p.days && goal.dailyCal === p.dailyCal && !goal.needsReeval;

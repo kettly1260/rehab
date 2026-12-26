@@ -95,3 +95,38 @@ test('Tide Records empty state creates no metrics, reports, history rows or acti
     assert.equal(snapshot.goal.cal, 0);
     assert.ok(recordsTrend(snapshot, 'diet', 30).every(point => point.value === null));
 });
+
+test('Tide Records renders restored structured rehab doses with the same units as Profile, never mutates records', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { runInNewContext } = await import('node:vm');
+    const { rehabSection } = await import('../src/features/records/tide-training-lenses.js');
+    const window = {};
+    runInNewContext(await readFile(new URL('../health-profile.js', import.meta.url), 'utf8'), { window });
+    const source = {
+        db: { health: { rehabWeekly: [{ id: 'rx', weekStart: '2026-12-16', actions: [
+            { id: 'hold', name: '定时训练', status: 'continued', spec: { sets: 1, work: 10, reps: 0, mode: 'hold' } },
+            { id: 'reps', name: '计次训练', status: 'progressed', spec: { sets: 3, reps: 12, mode: 'alt-reps' } },
+            { id: 'stopped', name: '已停训练', status: 'dropped', spec: { sets: 9, reps: 99, mode: 'reps' } },
+            { id: 'contra', name: '禁忌训练', contraindicated: true, spec: { sets: 9, reps: 99, mode: 'reps' } },
+            { id: 'legacy', name: '旧版文本', spec: '2组 × 6次' },
+            { id: 'fallback', name: '旧版剂量', doseText: '4组 × 8次' },
+            { id: 'missing', name: '未录剂量' }
+        ] }] } },
+        rehabSpecLabel: window.dataHealthProfile.rehabSpecLabel,
+        logicalDateKey: () => '2026-12-16'
+    };
+    const before = JSON.stringify(source.db);
+    const html = rehabSection(source, { date: '2026-12-16' }, 'rx');
+    assert.match(html, /定时训练<\/strong><small>1组 × 10秒/);
+    assert.match(html, /计次训练<\/strong><small>3组 × 12次\/侧/);
+    assert.match(html, /已停训练<\/strong><small>停做\/不进入本周/);
+    assert.match(html, /禁忌训练<\/strong><small>停做\/不进入本周/);
+    assert.match(html, /旧版文本<\/strong><small>2组 × 6次/);
+    assert.match(html, /旧版剂量<\/strong><small>4组 × 8次/);
+    assert.match(html, /未录剂量<\/strong><small>剂量待补充/);
+    assert.doesNotMatch(html, /\[object Object\]|99次/);
+    assert.equal(JSON.stringify(source.db), before);
+    const noFormatter = rehabSection({ ...source, rehabSpecLabel: undefined }, { date: '2026-12-16' }, 'rx');
+    assert.match(noFormatter, /定时训练<\/strong><small>剂量待补充/);
+    assert.doesNotMatch(noFormatter, /\[object Object\]/);
+});

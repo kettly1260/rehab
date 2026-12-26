@@ -207,21 +207,6 @@
             this.updateAdviceSendState?.();
         },
 
-        updateAdviceSendState() {
-            const send = document.getElementById('adviceSendBtn');
-            if (!send) return;
-            const icon = send.querySelector('.material-symbols-rounded');
-            const prompt = String(document.getElementById('advicePrompt')?.value || '').trim();
-            const hasUsableAttachment = getAttachmentList(this).some(att => att.status !== 'failed' && (att.kind === 'image' || att.readable));
-            const sending = !!this._adviceSending;
-            send.disabled = sending ? false : (!prompt && !hasUsableAttachment);
-            send.classList.toggle('is-stopping', sending);
-            send.setAttribute('aria-label', sending ? '停止生成' : '发送问题');
-            send.title = sending ? '停止生成' : '发送问题';
-            send.setAttribute('onclick', sending ? 'data.cancelAiAdvice()' : 'data.sendAiAdvice()');
-            if (icon) icon.textContent = sending ? 'stop' : 'send';
-        },
-
         async handleAdviceSelectedFiles(fileList, pickerKind = 'file') {
             const files = Array.from(fileList || []);
             if (!files.length) return;
@@ -296,28 +281,92 @@
         },
 
         registerAdviceAttachmentPayload(id = '', attachments = []) {
-            const key = String(id || '').trim();
-            if (!key) return null;
-            const retained = (Array.isArray(attachments) ? attachments : [])
-                .filter(att => att?.kind === 'image' && att.file);
-            if (!retained.length) return null;
-            const payload = Object.freeze({ attachments: Object.freeze(retained.slice()) });
-            payloadRegistry(this).set(key, payload);
+            if (!id || !attachments.length) return null;
+            const registry = payloadRegistry(this);
+            const retained = attachments.map(att => Object.freeze({
+                ...this.adviceAttachmentMetadata([att])[0],
+                file: att.kind === 'image' ? att.file : undefined,
+                text: att.kind === 'text' ? att.text : undefined,
+                reason: att.reason, ext: att.ext
+            }));
+            const bytes = retained.reduce((n, att) => n + (att.file?.size || 0) + (att.text?.length || 0) * 2, 0);
+            // Keep bounded, page-local snapshots, never persist file or text bodies.
+            if (bytes > 64 * 1024 * 1024) return null;
+            const payload = Object.freeze({ sessionId: this._coachSessions?.currentSessionId?.() || '', bytes,
+                attachments: Object.freeze(retained) });
+            registry.delete(id);
+            registry.set(id, payload);
+            while (registry.size > 12 || (registry.size > 1 && [...registry.values()].reduce((n, item) => n + item.bytes, 0) > 64 * 1024 * 1024)) {
+                registry.delete(registry.keys().next().value);
+            }
             return payload;
         },
 
         getAdviceAttachmentPayload(id = '') {
-            const key = String(id || '').trim();
-            return key ? (payloadRegistry(this).get(key) || null) : null;
+            const registry = payloadRegistry(this);
+            const payload = registry.get(id);
+            if (payload?.sessionId !== (this._coachSessions?.currentSessionId?.() || '')) return null;
+            return payload || null;
         },
 
         releaseAdviceAttachmentPayload(id = '') {
-            const key = String(id || '').trim();
-            return key ? payloadRegistry(this).delete(key) : false;
+            return payloadRegistry(this).delete(id);
         },
 
         releaseAdviceAttachmentPayloads() {
             payloadRegistry(this).clear();
+        },
+
+        // Re-select originals explicitly, never take files from the composer.
+        reattachAdvicePayload(id, metadata, retry) {
+            const sessionId = this._coachSessions?.currentSessionId?.() || '';
+            if (!metadata?.length || metadata.length > MAX_ATTACHMENTS || typeof this._openModal !== 'function') {
+                window.toast?.show?.('原附件已不在本次会话，请重新添加附件后发送新问题。', 'info');
+                return;
+            }
+            return this._openModal({
+                title: '重新选择原附件',
+                bodyHtml: '<p>原附件仅暂存于本次页面会话。请按顺序选择原文件，确认后才会重新发送。不会使用输入框中的附件。</p>' +
+                    metadata.map((att, i) => '<label style="display:block;margin:12px 0">' + this.escapeHtml(att.name || '附件') + ' · ' + fmt(att.size) +
+                        '<input type="file" data-retry-file="' + i + '" style="display:block;max-width:100%;margin-top:4px"></label>').join(''),
+                actionsHtml: '<button type="button" class="md-btn" data-modal-close>取消</button><button type="button" class="md-btn md-btn-filled" data-reattach-confirm>确认并重试</button>',
+                onMount: (root, close) => {
+                    const button = root.querySelector('[data-reattach-confirm]');
+                    button?.addEventListener('click', async () => {
+                        if (button.disabled || sessionId !== (this._coachSessions?.currentSessionId?.() || '')) return;
+                        const files = metadata.map((_, i) => root.querySelector('[data-retry-file="' + i + '"]')?.files?.[0]);
+                        if (files.some((file, i) => !file || file.name.slice(0, 160) !== metadata[i].name ||
+                            file.size !== metadata[i].size || classify(file).kind !== metadata[i].kind)) {
+                            window.toast?.show?.('请为每个附件选择同名、同大小、同类型的原文件。', 'info');
+                            return;
+                        }
+                        button.disabled = true;
+                        try {
+                            const retained = [];
+                            for (const [i, file] of files.entries()) {
+                                const att = { ...classify(file), ...metadata[i], file, status: 'processing' };
+                                if (att.kind === 'text') {
+                                    const parsed = truncate(normalizeText(await readFileAsText(file), att), MAX_TEXT_CHARS);
+                                    Object.assign(att, parsed);
+                                }
+                                att.status = 'ready';
+                                retained.push(att);
+                            }
+                            if (!root.isConnected || this._activeModalEl !== root || sessionId !== (this._coachSessions?.currentSessionId?.() || '') || this._adviceSending) return;
+                            if (!this.registerAdviceAttachmentPayload(id, retained)) {
+                                window.toast?.show?.('原附件过大，无法暂存重试。请压缩后发送新问题。', 'info');
+                                return;
+                            }
+                            close();
+                            void retry();
+                        } catch {
+                            window.toast?.show?.('读取原附件失败，请重新选择。', 'error');
+                        } finally {
+                            button.disabled = false;
+                        }
+                    });
+                }
+            });
         },
 
         adviceAttachmentMetadata(attachments = getAttachmentList(this)) {

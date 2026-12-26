@@ -68,6 +68,10 @@ function createStoreContext(options = {}) {
     context.window.document = context.document;
     context.localStorage = context.window.localStorage;
     vm.createContext(context);
+    context.window.loadAppScript = async name => {
+        assert.ok(['data-store-deferred','storage/persist-drain','storage/ready-waiter'].includes(name));
+        vm.runInContext(read(name+'.js'), context);
+    };
 
     // Minimal stubs for modules data-store expects optionally.
     vm.runInContext(`
@@ -127,6 +131,7 @@ function createStoreContext(options = {}) {
     }, context.window.dataStore));
 
     context.window.data = data;
+    if (options.storageMigrate) context.window.storageMigrate = options.storageMigrate;
     return {
         data,
         toasts,
@@ -136,6 +141,7 @@ function createStoreContext(options = {}) {
             data._activePageId = id;
         },
         bumpNav() { navToken += 1; },
+        window: context.window,
         seedWriteCount: writes.length
     };
 }
@@ -270,4 +276,39 @@ test('R8-01 FIND-12: whenReady before init cancels and ends busy when init fails
     assert.equal(result, undefined);
     assert.equal(actionRuns, 0);
     assert.equal(h.data._readyWaiters['earlyFail'], undefined);
+});
+
+
+test('authoritative unreadable boot never permits a successful save or backup flush', async () => {
+    const unavailable = Object.assign(new Error('fixture unavailable'), { code: 'AUTHORITATIVE_IDB_UNAVAILABLE' });
+    for (const storageMigrate of [
+        { createAdapter: async () => { throw unavailable; } },
+        { createAdapter: async () => ({ mode: 'idb', migration: { ok: true }, adapter: { read() { throw new Error('native IDB denied'); } } }) }
+    ]) {
+        const { data, writes } = createStoreContext({ storageMigrate });
+        await assert.rejects(data.init());
+        assert.equal(data._readyState, 'failed');
+        assert.equal(data._dbWriteBlocked, true);
+        assert.equal(data._storage.blocked, true);
+        assert.equal(await data.ensureDataReady(), false);
+        await assert.rejects(data.flush());
+        await assert.rejects(data.saveAndBackup());
+        assert.deepEqual(writes, []);
+    }
+});
+
+test('pending waiter loader failure rejects both callers and releases busy key; no action runs',async()=>{
+    const h=createStoreContext();
+    let runs=0,loads=0,begins=0,ends=0;
+    h.data.beginActionBusy=()=>begins++;
+    h.data.endActionBusy=()=>ends++;
+    h.window.loadAppScript=()=>{loads++;throw Error('fixture offline loader');};
+    const a=h.data.whenReady(()=>runs++,{busyKey:'early'}),b=h.data.whenReady(()=>runs++,{busyKey:'early'});
+    assert.ok(h.data._readyWaiters.early);
+    assert.equal(loads,0);h.data.markDataReady();
+    const outcomes=await Promise.allSettled([a,b]);
+    assert.ok(outcomes.every(r=>r.status==='rejected'&&r.reason.message==='fixture offline loader'));
+    assert.equal(h.data._readyWaiters.early,undefined);assert.equal(runs,0);assert.equal(loads,1);
+    assert.equal(begins,1);assert.equal(ends,1);
+    h.data.markDataReady();
 });

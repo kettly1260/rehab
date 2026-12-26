@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
+import { bindSyncAuthority } from './fixtures/sync-authority.mjs';
 
 const code = readFileSync(new URL('../sync.js', import.meta.url), 'utf8');
 const rx = (status, updatedAt) => ({
@@ -56,7 +57,7 @@ function client(server, { mode = 's3', legacy = false, now = 900010, secure = tr
             s3Req: (sync, method, path, body, headers, options) =>
                 server.request(method, options.s3Root ? path : sync.s3ObjectKey(path), body, headers),
             davReq: (method, path, body, headers) =>
-                server.request(method, (cfg.solSyncSpace === 'isolated-v2' ? 'sol-v2/' : '') + path, body, headers),
+                server.request(method, (data.cfg.solSyncSpace === 'isolated-v2' ? 'sol-v2/' : '') + path, body, headers),
             s3PutBlob() { throw new Error('unexpected archive'); },
             webdavPutBlob() { throw new Error('unexpected archive'); }
         }
@@ -69,8 +70,9 @@ function client(server, { mode = 's3', legacy = false, now = 900010, secure = tr
         },
         normalizeDb() {}, render() {}, touchRecord() {},
         save(opts) { saves++; assert.equal(opts.sync, false); },
-        async flush() { window.sync.scheduleAutoPush(); }
+        async flush(options = {}) { if (options.sync !== false) window.sync.scheduleAutoPush(); }
     };
+    bindSyncAuthority(data, { onCommit: () => { saves++; } });
     const context = {
         window, data, TextEncoder, crypto: secure ? webcrypto : {}, console,
         Date: class extends Date { static now() { return now; } },
@@ -256,7 +258,7 @@ test('legacy payloads cannot migrate via a changed destination or an imported sn
     const server = remote(), c = client(server, { legacy: true });
     c.data.db.syncMeta.pendingQueue = [{ remotePath: 'manifest.json', payload: { bad: true } }];
     c.window.syncUi.readConfigForm = cfg => ({ ...cfg, solSyncSpace: 'isolated-v2' });
-    c.sync.saveConfig();
+    assert.equal((await c.sync.saveConfig()).ok,true);
     assert.equal(c.data.db.syncMeta.pendingQueue.length, 0);
     assert.equal(c.data.db.syncMeta.heldQueue.length, 1);
     await c.sync.processRetryQueue();
@@ -264,7 +266,7 @@ test('legacy payloads cannot migrate via a changed destination or an imported sn
     await c.sync.fullBackup();
     assert.equal(c.data.db.syncMeta.heldQueue.length, 1);
     const previous = structuredClone(c.data.db.syncMeta);
-    await c.sync.applySnapshot({ syncMeta: { pendingQueue: [{ remotePath: 'manifest.json' }] } });
+    c.data.db = await c.sync.applySnapshot({ syncMeta: { pendingQueue: [{ remotePath: 'manifest.json' }] } }, structuredClone(c.data.db));
     assert.deepEqual(JSON.parse(JSON.stringify(c.data.db.syncMeta)), previous);
     assert.ok(!JSON.stringify(c.sync.remoteSnapshotDb()).includes('heldQueue'));
 });
@@ -306,7 +308,7 @@ test('saving settings cannot implicitly seed an empty remote, including on a lat
     assert.equal(server.get('rehab/sol-v2/manifest.json').entities.history.windows.length, 1);
     const before = server.calls.length;
     c.window.syncUi.readConfigForm = cfg => ({ ...cfg, s3: { ...cfg.s3, bucket: 'another' } });
-    c.sync.saveConfig();
+    assert.equal((await c.sync.saveConfig()).ok,true);
     await c.sync.autoBackup();
     assert.equal(server.calls.length, before);
 });

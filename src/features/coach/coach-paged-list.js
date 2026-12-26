@@ -4,11 +4,11 @@
  * anchors so loading history and growing a streamed message do not fight CSS
  * scroll anchoring. Data outside the mounted chunks stays searchable by ID.
  * @param {{viewport: HTMLElement, container?: HTMLElement, renderRow: (item: CoachItem) => HTMLElement,
- * patchRow?: (row: HTMLElement, item: CoachItem, previous: CoachItem) => void,
+ * patchRow?: (row: HTMLElement, item: CoachItem, previous: CoachItem) => boolean|void, shouldFollow?: () => boolean|undefined,
  * batchSize?: number, estimatedHeight?: number, maxChunks?: number, nearBottom?: number}} options
  */
 export function createCoachPagedList({
-  viewport, container = viewport, renderRow, patchRow, batchSize = 30, estimatedHeight = 72, maxChunks = 6,
+  viewport, container = viewport, renderRow, patchRow, shouldFollow, batchSize = 30, estimatedHeight = 72, maxChunks = 6,
   nearBottom = 48
 }) {
   batchSize = Math.max(1, Math.trunc(batchSize) || 30);
@@ -30,8 +30,8 @@ export function createCoachPagedList({
   const mounted = new Map();
   const key = id => String(id);
   const stick = () => { viewport.scrollTop = viewport.scrollHeight; };
-  const follows = () => ((chunks.at(-1)?.end ?? 0) === items.length) &&
-    viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= nearBottom;
+  const follows = () => ((chunks.at(-1)?.end ?? 0) === items.length) && shouldFollow?.() !== false &&
+    (shouldFollow?.() === true || viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= nearBottom);
   function addRow(chunk, index) {
     const row = renderRow(items[index]);
     const id = key(items[index].id);
@@ -81,13 +81,17 @@ export function createCoachPagedList({
     }
     syncVisibility();
   }
-  /** @param {Iterable<CoachItem>} next */
-  function setItems(next) {
+  /** @param {Iterable<CoachItem>} next @param {{follow?:boolean}} [options] */
+  function setItems(next, options = {}) {
+    const a = options.follow === false ? anchor() : null;
+    const previousTop = viewport.scrollTop;
     items = Array.from(next);
     indices.clear();
     items.forEach((item, i) => indices.set(key(item.id), i));
     reset(Math.max(0, items.length - batchSize), items.length);
-    stick();
+    if (options.follow !== false) stick();
+    else if (a && a.id !== null && mounted.has(a.id)) restore(a);
+    else viewport.scrollTop = previousTop;
   }
   function loadOlder() {
     const edge = chunks[0]?.start ?? 0;
@@ -178,8 +182,7 @@ export function createCoachPagedList({
     const oldNode = mounted.get(id);
     if (!oldNode) return true;
     const follow = follows(), a = follow ? null : anchor();
-    if (patchRow) patchRow(oldNode, item, prev);
-    else {
+    if (!patchRow || patchRow(oldNode, item, prev) === false) {
       const node = renderRow(item);
       oldNode.replaceWith(node);
       node.setAttribute('data-coach-paged-id', id);

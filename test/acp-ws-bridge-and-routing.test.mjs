@@ -339,6 +339,7 @@ function loadBrowserAcpStack({ WebSocketImpl, fetchImpl, acpPluginEnabled = true
     const aiApiSrc = readFileSync(new URL('../ai-api.js', import.meta.url), 'utf8');
 
     const sandbox = {
+        document: { getElementById: () => null },
         console,
         setTimeout,
         clearTimeout,

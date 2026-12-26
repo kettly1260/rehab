@@ -1,5 +1,13 @@
 // @ts-nocheck
 (function () {
+    let nextIntent = 0;
+    const state = data => data._syncIntentState ||= {};
+    // Pending merges only occur in chronological order.
+    function merge(a, b) {
+        if (!b) return a;
+        if (a?.target === b.target && a.adapter === b.adapter && a.generation === b.generation) b.immediate ||= a.immediate;
+        return b;
+    }
     window.dataStore = {
         STORAGE_VERSION_KEY: 'storageVersion',
         STORAGE_TARGET_VERSION: 4,
@@ -14,7 +22,6 @@
         _resolvePersist: null,
         _rejectPersist: null,
         _dbDirty: false,
-        _quotaWarned: false,
         _storageMigrationScheduled: false,
         // FIND-12: first-paint write barrier until data.init settles.
         _readyState: 'pending',
@@ -23,64 +30,29 @@
         _rejectReady: null,
         _readyWaiters: null,
 
-        safeLocalStorageSet(key, serialized) {
-            try {
-                localStorage.setItem(key, serialized);
-                return true;
-            } catch (e) {
-                const isQuota = e && (e.name === 'QuotaExceededError' || e.code === 22 || /quota/i.test(e.message || ''));
-                if (!isQuota) throw e;
-                this._evictAiChatForQuota();
-                try {
-                    localStorage.setItem(key, serialized);
-                    return true;
-                } catch (_) {
-                    window.errorBus?.report?.('storage', e, { op: 'setItem', key });
-                    return false;
-                }
-            }
-        },
-
-        _evictAiChatForQuota() {
-            try {
-                const chat = this.db?.health?.aiAdviceChat;
-                if (Array.isArray(chat) && chat.length > 100) {
-                    this.db.health.aiAdviceChat = chat.slice(-100);
-                }
-                if (!this._quotaWarned) {
-                    this._quotaWarned = true;
-                    if (window.toast && typeof toast.show === 'function') {
-                        toast.show('存储空间已满，已自动清理部分 AI 对话记录', 'warn');
-                    }
-                }
-            } catch (_) {}
-        },
-
         createLocalStorageAdapter() {
-            const store = this;
+            const failures = new Map();
+            const write = (key, value, sync) => {
+                const json = JSON.stringify(value), failed = failures.get(key);
+                failures.delete(key);
+                if (!sync && failed?.json === json) throw failed.error;
+                try { localStorage.setItem(key, json); }
+                catch (error) { if (sync) failures.set(key, { json, error }); throw error; }
+            };
             return {
                 mode: 'localStorage',
                 read(key) {
                     const raw = localStorage.getItem(key);
-                    if (!raw) return null;
-                    return JSON.parse(raw);
+                    return raw ? JSON.parse(raw) : null;
                 },
-                write(key, value) {
-                    store.safeLocalStorageSet(key, JSON.stringify(value));
-                },
-                flushSync(key, value) {
-                    store.safeLocalStorageSet(key, JSON.stringify(value));
-                },
-                remove(key) {
-                    localStorage.removeItem(key);
-                }
+                async write(key, value) { write(key, value, false); },
+                flushSync(key, value) { write(key, value, true); },
+                remove(key) { localStorage.removeItem(key); }
             };
         },
 
         resolveStorageAdapter() {
-            if (this._storage) return this._storage;
-            this._storage = this.createLocalStorageAdapter();
-            return this._storage;
+            return this._storage ||= this.createLocalStorageAdapter();
         },
 
         _bootPerf(label) {
@@ -139,10 +111,10 @@
         },
 
         _ensureReadyDeferred() {
-            return this._readyPromise || (this._readyPromise = new Promise((res, rej) => {
+            return this._readyPromise ||= new Promise((res, rej) => {
                 this._resolveReady = res;
                 this._rejectReady = rej;
-            }));
+            });
         },
 
         async ensureDataReady() {
@@ -181,7 +153,7 @@
             }
 
             // Single-flight queue per busyKey so rapid double-clicks share one run.
-            this._readyWaiters = this._readyWaiters || Object.create(null);
+            this._readyWaiters ||= Object.create(null);
             if (this._readyWaiters[busyKey]) {
                 return this._readyWaiters[busyKey];
             }
@@ -192,21 +164,12 @@
 
             const run = (async () => {
                 try {
-                    const ok = await this.ensureDataReady();
-                    if (!ok) {
+                    if (!await this.ensureDataReady()) {
                         window.toast?.show?.('数据初始化失败，请刷新页面后重试。已阻止写入，避免覆盖已有数据。', 'error');
                         return undefined;
                     }
-                    const active = this._activePageId
-                        || document.querySelector?.('.page.active')?.id
-                        || '';
-                    const stillSameRoute = !routeAtClick || !active || active === routeAtClick;
-                    const gen = Number.isFinite(window.ui?._navigationToken) ? window.ui._navigationToken : 0;
-                    const generationOk = !navAtClick || navAtClick === 0 || gen === 0 || gen === navAtClick;
-                    if (options.requireRoute !== false && (!stillSameRoute || !generationOk)) {
-                        return undefined;
-                    }
-                    return await action.call(this);
+                    if (!window.dataReadyWaiter) await window.loadAppScript('storage/ready-waiter');
+                    return await window.dataReadyWaiter.call(this, action, options, routeAtClick, navAtClick);
                 } finally {
                     if (this._readyWaiters && this._readyWaiters[busyKey] === run) {
                         delete this._readyWaiters[busyKey];
@@ -241,11 +204,12 @@
                 this._readyWaiters = Object.create(null);
             }
             this._readyState = 'pending';
-            this._readyWaiters = this._readyWaiters || Object.create(null);
+            this._readyWaiters ||= Object.create(null);
             this._ensureReadyDeferred();
 
             const started = Date.now();
             window.errorBus?.event?.('storage', 'init:start');
+            let readingAuthoritative = false;
             try {
                 let done = this._bootPerf('storage-adapter');
                 let migrationResult = null;
@@ -263,19 +227,28 @@
                         migrationReason: migrationResult.migration?.reason || ''
                     });
                     if (migrationResult.migration && !migrationResult.migration.ok && migrationResult.migration.reason) {
-                        if (window.toast) toast.show(`迁移失败，继续使用本地存储：${migrationResult.migration.reason}`, 'error');
+                        if (window.toast) toast.show(`本机迁移提示：${migrationResult.migration.reason}`, 'error');
                     }
                 } else {
+                    if (Number(localStorage.getItem(this.STORAGE_VERSION_KEY) || 0) >= this.STORAGE_TARGET_VERSION
+                        || localStorage.getItem('rehab:local-restore-generation')) {
+                        throw Object.assign(new Error('本机数据库暂不可用'), { code: 'AUTHORITATIVE_IDB_UNAVAILABLE' });
+                    }
                     this._storage = this.createLocalStorageAdapter();
                     this._storageMode = this._storage.mode;
                 }
                 done();
 
                 done = this._bootPerf('storage-read');
+                readingAuthoritative = this._storageMode === 'idb';
                 const storage = this.resolveStorageAdapter();
                 const localDb = await Promise.resolve(storage.read(this.DB_KEY));
                 const localCfg = await Promise.resolve(storage.read(this.CFG_KEY));
+                this._bootHadRoot = readingAuthoritative && !!localDb && !storage.blocked;
+                readingAuthoritative = false;
+                if (storage.blocked) this._dbWriteBlocked = true;
                 done();
+                const before = JSON.stringify(localDb);
                 if (localDb) this.db = localDb;
                 else {
                     done = this._bootPerf('legacy-migrate');
@@ -284,12 +257,13 @@
                 }
                 if (window.storageMigrate?.migrateAdviceToVersioned) {
                     done = this._bootPerf('advice-migrate');
-                    this.db = window.storageMigrate.migrateAdviceToVersioned(this.db);
+                    this.db = await window.storageMigrate.migrateAdviceToVersioned(this.db);
                     done();
                 }
                 if (localCfg) this.cfg = localCfg;
                 done = this._bootPerf('normalize');
                 this.normalizeDb();
+                this._bootDirty = before !== JSON.stringify(this.db);
                 done();
                 done = this._bootPerf('api-init');
                 this._initHistoryApi();
@@ -331,6 +305,15 @@
                     }
                 }, 3000);
             } catch (error) {
+                if (readingAuthoritative || error?.code === 'AUTHORITATIVE_IDB_UNAVAILABLE') {
+                    // Gate even if the rarely-used recovery UI cannot load offline.
+                    const fail = () => { throw error; };
+                    this._storage = { blocked: true, read: fail, write: fail, flushSync: fail, remove: fail };
+                    this._storageMode = 'unavailable';
+                    this._dbWriteBlocked = true;
+                    await import('./storage/authority-unavailable.js').then(m => m.showAuthorityUnavailable(this)).catch(() => {});
+                    void this._readyPromise?.catch(() => {});
+                }
                 this.markDataFailed(error);
                 window.errorBus?.event?.('storage', 'init:failed', {
                     mode: this._storageMode,
@@ -375,7 +358,7 @@
                     if (!record.updatedAt) record.updatedAt = Date.now();
                     if (typeof record.deleted !== 'boolean') record.deleted = false;
                     self.db.history.unshift(record);
-                    if (this.store) {
+                    if (this.store && !self._storage?.snapshotCas) {
                         this.store.append(record).catch(function (e) {
                             console.warn('history.append store write failed', e);
                         });
@@ -383,20 +366,20 @@
                 },
                 update(record) {
                     if (!record || !record.id) return;
-                    const idx = self.db.history.findIndex(function (r) { return r && r.id === record.id; });
+                    const idx = self.db.history.findIndex(r => r && r.id === record.id);
                     if (idx >= 0) self.db.history[idx] = record;
-                    if (this.store) {
+                    if (this.store && !self._storage?.snapshotCas) {
                         this.store.update(record).catch(function (e) {
                             console.warn('history.update store write failed', e);
                         });
                     }
                 },
                 deleteById(id) {
-                    const record = self.db.history.find(function (r) { return r && r.id === id; });
+                    const record = self.db.history.find(r => r && r.id === id);
                     if (!record || record.deleted) return false;
                     record.deleted = true;
                     record.updatedAt = Date.now();
-                    if (this.store) {
+                    if (this.store && !self._storage?.snapshotCas) {
                         this.store.update(record).catch(function (e) {
                             console.warn('history.deleteById store write failed', e);
                         });
@@ -462,8 +445,8 @@
                 if (!term) return [];
                 return self.activeRecords(records || []).filter(function (record) {
                     return [record.content, record.model, record.provider, record.role, record.id, record.at]
-                        .some(function (value) { return String(value || '').toLowerCase().includes(term); });
-                }).sort(function (a, b) { return adviceTimestamp(b) - adviceTimestamp(a); }).slice(0, max);
+                        .some(value => String(value || '').toLowerCase().includes(term));
+                }).sort((a, b) => adviceTimestamp(b) - adviceTimestamp(a)).slice(0, max);
             }
 
             let adviceApi = null;
@@ -472,7 +455,7 @@
                 segmentSize: 100,
                 missThreshold: 3,
                 cooldownMs: 700,
-                fetchByIds: function (ids) { return adviceApi.getByIds(ids); }
+                fetchByIds: ids => adviceApi.getByIds(ids)
             }) || null;
             // Tide session search uses the local advice collection directly. Do not
             // eagerly build the legacy all-history worker index for this shell.
@@ -512,13 +495,13 @@
                 },
                 setActiveRecords(records, mode) {
                     const clean = self.activeRecords(records || []);
-                    if (!this.virtualStore) return this.setActiveIds(clean.map(function (record) { return record.id; }), mode, clean);
+                    if (!this.virtualStore) return this.setActiveIds(clean.map(record => record.id), mode, clean);
                     return this._syncVirtualSnapshot(this.virtualStore.setActiveRecords(clean, mode));
                 },
                 getItem(index, renderVersion) {
                     if (this.virtualStore) return this.virtualStore.getItem(index, renderVersion);
                     const id = this.activeIdsRef[Math.max(0, Number(index) || 0)];
-                    return self.activeRecords(this.workingSet || []).find(function (record) { return record.id === id; }) || { skeleton: true, id: 'skel-' + index };
+                    return self.activeRecords(this.workingSet || []).find(record => record.id === id) || { skeleton: true, id: 'skel-' + index };
                 },
                 prefetchAround(rangeOrIndex, radius, reason) {
                     return this.virtualStore?.prefetchAround?.(rangeOrIndex, radius, reason) || Promise.resolve([]);
@@ -532,7 +515,7 @@
                     self.db.health.aiAdviceChat = this.workingSet;
                     this._syncVirtualSnapshot(this.virtualStore?.upsertRecord?.(record));
                     this.searchClient?.add?.(record);
-                    if (this.store) {
+                    if (this.store && !self._storage?.snapshotCas) {
                         this.store.append(record).catch(function (e) {
                             console.warn('advice.append store write failed', e);
                         });
@@ -540,26 +523,26 @@
                 },
                 update(record) {
                     if (!record || !record.id) return;
-                    const idx = this.workingSet.findIndex(function (r) { return r && r.id === record.id; });
+                    const idx = this.workingSet.findIndex(r => r && r.id === record.id);
                     if (idx >= 0) this.workingSet[idx] = record;
                     else if (!record.deleted) this.workingSet.push(record);
                     self.db.health.aiAdviceChat = this.workingSet;
                     this._syncVirtualSnapshot(this.virtualStore?.upsertRecord?.(record));
                     this.searchClient?.update?.(record);
-                    if (this.store) {
+                    if (this.store && !self._storage?.snapshotCas) {
                         this.store.update(record).catch(function (e) {
                             console.warn('advice.update store write failed', e);
                         });
                     }
                 },
                 deleteById(id) {
-                    const record = this.workingSet.find(function (r) { return r && r.id === id; });
+                    const record = this.workingSet.find(r => r && r.id === id);
                     if (!record || record.deleted) return false;
                     record.deleted = true;
                     record.updatedAt = Date.now();
                     this._syncVirtualSnapshot(this.virtualStore?.deleteId?.(id));
                     this.searchClient?.remove?.(id);
-                    if (this.store) {
+                    if (this.store && !self._storage?.snapshotCas) {
                         this.store.update(record).catch(function (e) {
                             console.warn('advice.deleteById store write failed', e);
                         });
@@ -582,18 +565,18 @@
                 getAllIds() {
                     if (this.store?.getAllIds) {
                         return this.store.getAllIds().catch(function () {
-                            return self.activeRecords(adviceApi.workingSet).sort(function (a, b) { return adviceTimestamp(a) - adviceTimestamp(b); }).map(function (record) { return record.id; });
+                            return self.activeRecords(adviceApi.workingSet).sort((a, b) => adviceTimestamp(a) - adviceTimestamp(b)).map(record => record.id);
                         });
                     }
-                    return Promise.resolve(self.activeRecords(this.workingSet).sort(function (a, b) { return adviceTimestamp(a) - adviceTimestamp(b); }).map(function (record) { return record.id; }));
+                    return Promise.resolve(self.activeRecords(this.workingSet).sort((a, b) => adviceTimestamp(a) - adviceTimestamp(b)).map(record => record.id));
                 },
                 getByIds(ids) {
-                    const requested = (Array.isArray(ids) ? ids : []).map(function (id) { return String(id || '').trim(); }).filter(Boolean);
+                    const requested = (Array.isArray(ids) ? ids : []).map(id => String(id || '').trim()).filter(Boolean);
                     if (!requested.length) return Promise.resolve([]);
                     const byId = new Map();
                     self.activeRecords(this.workingSet || []).forEach(function (record) { byId.set(record.id, record); });
-                    const missing = requested.filter(function (id) { return !byId.has(id); });
-                    const finish = function () { return requested.map(function (id) { return byId.get(id); }).filter(Boolean); };
+                    const missing = requested.filter(id => !byId.has(id));
+                    const finish = function () { return requested.map(id => byId.get(id)).filter(Boolean); };
                     if (!missing.length || !this.store?.getByIds) return Promise.resolve(finish());
                     return this.store.getByIds(missing).then(function (records) {
                         self.activeRecords(records || []).forEach(function (record) { byId.set(record.id, record); });
@@ -627,7 +610,7 @@
                         console.warn('advice.searchIds worker fallback', e);
                     }
                     const records = await this.search(term, limit || 20);
-                    return records.map(function (record) { return record.id; });
+                    return records.map(record => record.id);
                 },
                 search(keyword, limit) {
                     if (this.store) {
@@ -638,7 +621,7 @@
                     return Promise.resolve(localSearch(this.workingSet, keyword, limit));
                 },
                 flush() {
-                    if (!this.store || !this.workingSet?.length) return Promise.resolve();
+                    if (self._storage?.snapshotCas || !this.store || !this.workingSet?.length) return Promise.resolve();
                     return this.store.putMany(this.workingSet).catch(function (e) {
                         console.warn('advice.flush store write failed', e);
                     });
@@ -658,59 +641,7 @@
             }, { timeout: 5000 });
         },
 
-        purgeBefore(ts, retentionMs = 30 * 24 * 60 * 60 * 1000) {
-            const lastSyncAt = Number((window.syncStatus && (syncStatus.lastSyncAt || syncStatus.meta?.lastSuccessAt))
-                ? new Date(syncStatus.lastSyncAt || syncStatus.meta.lastSuccessAt).getTime()
-                : 0);
-            if (!lastSyncAt) return { purged: 0, skipped: 'unsynced' };
-            const cutoff = Date.now() - retentionMs;
-            if (Number(ts) > cutoff) return { purged: 0, skipped: 'retention' };
-
-            const entities = [
-                this.db.actions,
-                this.db.routines,
-                this.db.history,
-                this.db.health.weights,
-                this.db.health.foodLogs,
-                this.db.health.exerciseLogs,
-                this.db.health.reports,
-                this.db.health.rehabWeekly,
-                this.db.health.aiAdviceChat
-            ];
-            let purged = 0;
-            entities.forEach((list, idx) => {
-                if (!Array.isArray(list)) return;
-                const next = list.filter(item => !(item?.deleted && Number(item.updatedAt || 0) <= Number(ts)));
-                purged += list.length - next.length;
-                entities[idx] = next;
-            });
-            [
-                this.db.actions,
-                this.db.routines,
-                this.db.history,
-                this.db.health.weights,
-                this.db.health.foodLogs,
-                this.db.health.exerciseLogs,
-                this.db.health.reports,
-                this.db.health.rehabWeekly,
-                this.db.health.aiAdviceChat
-            ] = entities;
-            if (purged > 0) this.save({ render: false });
-            return { purged };
-        },
-
-        async migrateLegacy() {
-            const legacy = ['rp_v31_db', 'rp_v28_db', 'rp_v21_main'];
-            const storage = this.resolveStorageAdapter();
-            for (let key of legacy) {
-                const old = await Promise.resolve(storage.read(key));
-                if (!old) continue;
-                this.db = old;
-                this.flushSync();
-                window.errorBus?.event?.('storage', 'legacy:migrated', { key, counts: this.storageDebugCounts?.() });
-                break;
-            }
-        },
+        migrateLegacy() { return this.runDeferredStoreTask('migrateLegacy'); },
 
         bindFlushHooks() {
             if (this._flushHooksBound || typeof window === 'undefined') return;
@@ -751,6 +682,28 @@
             }, this.FLUSH_DEBOUNCE_MS);
         },
 
+        captureSyncIntent(immediate = false) {
+            if (this._readyState !== 'ready' || this._dbWriteBlocked || this._storage?.blocked || this._storage?.isolated || !this._storage?.snapshotCas) return null;
+            try {
+                const { mode, solSyncSpace, s3 = {}, dav = {} } = this.cfg || {};
+                if (solSyncSpace !== 'isolated-v2' || !['s3', 'webdav'].includes(mode)) return null;
+                const target = JSON.stringify([mode, solSyncSpace, ...(mode === 's3'
+                    ? [s3.endpoint, s3.region, s3.bucket, s3.key] : [dav.url, dav.path, dav.user])]);
+                return { seq: ++nextIntent, target, adapter: this._storage, generation: window.localStorage?.getItem('rehab:local-restore-generation') || '', immediate };
+            } catch {}
+            return null;
+        },
+
+        async acknowledgeSyncIntent(intent) {
+            if (!intent) return;
+            const current = state(this);
+            if (!current.direct || current.direct.seq < intent.seq) current.direct = intent;
+            try {
+                if (!window.dataPersistDrain) await window.loadAppScript('storage/persist-drain');
+                window.dataSyncDebt?.arm(this);
+            } catch {}
+        },
+
         save(options = {}) {
             if (this._dbWriteBlocked) return;
             // Block empty-default writes while init is still pending or has failed (FIND-12).
@@ -769,27 +722,21 @@
             }
             const shouldRender = options.render !== false;
             this.db.lastModified = Math.max(Date.now(), Number(this.db.lastModified || 0) + 1);
-            this.db.deviceId = this.db.deviceId || `dev-${Math.random().toString(36).slice(2,10)}`;
+            this.db.deviceId ||= `dev-${Math.random().toString(36).slice(2,10)}`;
+            const current = state(this);
+            current.goal = options.goalScope && window.goalDraftScope?.queue(this, current, options.goalScope) || null;
             this._dbDirty = true;
-            this.flushSync();
+            if (options.sync !== false) current.pending = merge(current.pending, this.captureSyncIntent(options.immediateSync === true));
+            this.flushSync(options.goalScope);
             this.schedulePersist();
             if (shouldRender) this.render();
-            if (options.sync !== false && !this._storage?.isolated && window.sync && typeof sync.scheduleAutoPush === 'function') {
-                try { sync.scheduleAutoPush(); } catch (e) { console.warn('scheduleAutoPush failed', e); }
-            }
+
         },
 
-        persistCfg() {
-            Promise.resolve(this.resolveStorageAdapter().write(this.CFG_KEY, this.cfg)).catch((e) => {
-                if (window.toast) toast.show(`配置保存失败：${toast.sanitize(e)}`, 'error');
-                else console.error('persistCfg failed', e);
-            });
-        },
-
-        flushSync() {
+        flushSync(goalEvent) {
             const storage = this.resolveStorageAdapter();
             try {
-                storage.flushSync(this.DB_KEY, this.db);
+                if (!window.goalDraftScope?.mirror(this, this._syncIntentState, goalEvent)) storage.flushSync(this.DB_KEY, this.db);
                 if (this.cfg) storage.flushSync(this.CFG_KEY, this.cfg);
             } catch (e) {
                 window.errorBus?.event?.('storage', 'flushSync:failed', { mode: this._storageMode, error: e });
@@ -798,44 +745,34 @@
             }
         },
 
-        async flush() {
-            if (this._persisting) return this._pendingPersistPromise;
+        async flush(options = {}) {
+            if (this._storageMigrationPromise) await this._storageMigrationPromise;
+            if (this._storage?.blocked) throw new Error('本机草稿待核对，未保存');
+            const current = state(this);
+            if (this._persisting) {
+                if (options.sync === false) current.suppress = true;
+                return this._pendingPersistPromise;
+            }
             if (!this._dbDirty && !this._pendingPersistPromise) return;
-            const started = Date.now();
             this.ensurePersistPromise();
             this._persisting = true;
+            current.suppress = options.sync === false;
             try {
-                do {
-                    clearTimeout(this._persistTimer);
-                    this._persistTimer = null;
-                    if (this._dbDirty) {
-                        // Take this pass's dirty bit before waiting on storage.
-                        this._dbDirty = false;
-                        try { await this.resolveStorageAdapter().write(this.DB_KEY, this.db); }
-                        catch (error) { this._dbDirty = true; throw error; }
-                        window.errorBus?.event?.('storage', 'flush:success', { mode: this._storageMode, elapsedMs: Date.now() - started, counts: this.storageDebugCounts?.() });
-                    }
-                    await this.advice?.flush?.();
-                } while (this._dbDirty);
-                if (!this._storage?.isolated) {
-                    try { window.sync?.scheduleAutoPush?.(); } catch {}
-                }
-                this._resolvePersist?.();
-            } catch (e) {
-                window.errorBus?.event?.('storage', 'flush:failed', { mode: this._storageMode, elapsedMs: Date.now() - started, error: e });
-                this._rejectPersist?.(e);
-                throw e;
-            } finally {
+                if (!window.dataPersistDrain) await window.loadAppScript('storage/persist-drain');
+                if (!window.dataPersistDrain) throw Error('存储模块尚未就绪');
+            } catch (error) {
+                clearTimeout(this._persistTimer);
+                this._persistTimer = null;
+                this._rejectPersist?.(error);
                 this.clearPersistState();
+                throw error;
             }
+            return window.dataPersistDrain.call(this, current, merge);
         },
 
         async saveAndBackup() {
-            this.save();
+            this.save({ immediateSync: true });
             await this.flush();
-            if (!this._storage?.isolated && window.sync && typeof sync.scheduleAutoPush === 'function') {
-                try { sync.scheduleAutoPush({ debounceMs: 0 }); } catch (e) { console.warn('scheduleAutoPush skipped', e); }
-            }
         }
     };
 
@@ -850,8 +787,9 @@
             '_resolvePersist',
             '_rejectPersist',
             '_dbDirty',
-            '_quotaWarned',
+            '_syncIntentState',
             '_storageMigrationScheduled',
+        '_storageMigrationPromise',
             '_adviceColdStartScheduled',
             '_readyState',
             '_readyPromise',

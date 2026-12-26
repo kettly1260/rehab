@@ -30,6 +30,7 @@ export function createLegacyDataAdapter(host = globalThis) {
                 dailyPlans: liveArray(db.dailyPlans),
                 planDraft: db.planDraft || null,
                 bodyPlan: db.health?.bodyPlan || null,
+                bodyGoalDrafts: db.health?.bodyGoalDrafts || [],
                 weightPlan: db.health?.weightPlan || null,
                 dietGoal: db.health?.dietGoal || null
             });

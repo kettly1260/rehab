@@ -8,7 +8,63 @@
         return (dose && window.trainingUi?.formatDoseSummary?.({ dose })) || '剂量暂未加载';
     }
 
+    // Pure browsing is local to this origin, not a business DB mutation.
+    // Legacy DB fields remain read-only fallbacks for existing/restored data.
+    const browsePrefs = new WeakMap();
+    const browseKeys = ['libraryView', 'libraryFilterTag', 'prescriptionActionSearch'];
+    const browseKey = key => 'rehab.ui.library.v1.' + key;
+
+    function browseGeneration() {
+        try { return window.localStorage?.getItem('rehab:local-restore-generation') || ''; }
+        catch { return ''; }
+    }
+
+    function browseState(ctx) {
+        const generation = browseGeneration();
+        let state = browsePrefs.get(ctx);
+        if (!state || state.generation !== generation) {
+            state = { generation, values: Object.create(null) };
+            browsePrefs.set(ctx, state);
+        }
+        return state;
+    }
+
+    function browseValue(key, value) {
+        if (typeof value !== 'string') return undefined;
+        if (key === 'libraryView') return ['actions', 'prescriptionActions', 'routines'].includes(value) ? value : undefined;
+        return value;
+    }
+
     window.dataRoutineLibrary = {
+        getLibraryPreference(key) {
+            if (!browseKeys.includes(key)) return undefined;
+            const state = browseState(this);
+            const remembered = state.values[key];
+            if (remembered !== undefined) return remembered;
+            try {
+                const entry = JSON.parse(window.localStorage?.getItem(browseKey(key)) || 'null');
+                const saved = entry?.generation === state.generation ? browseValue(key, entry.value) : undefined;
+                if (saved !== undefined) return saved;
+            } catch {}
+            return browseValue(key, this.db?.[key]) ?? (key === 'libraryView' ? 'actions' : '');
+        },
+
+        rememberLibraryPreference(key, value, persist = true) {
+            if (!browseKeys.includes(key)) return;
+            const next = browseValue(key, value);
+            if (next === undefined) return;
+            const state = browseState(this);
+            state.values[key] = next;
+            if (persist && !this._dbWriteBlocked) {
+                try {
+                    const storage = window.localStorage;
+                    const serialized = JSON.stringify({ generation: state.generation, value: next });
+                    if (storage?.getItem(browseKey(key)) !== serialized) storage?.setItem(browseKey(key), serialized);
+                } catch { /* Current page still retains the preference. */ }
+            }
+            return next;
+        },
+
         _textPromptModal({
             title,
             icon,
@@ -222,7 +278,7 @@
             copy.updatedAt = Date.now();
             copy.deleted = false;
             this.db.actions.push(copy);
-            this.db.libraryView = 'actions';
+            this.rememberLibraryPreference('libraryView', 'actions');
             this.saveAndBackup?.() || this.save();
             if (window.toast?.show)
                 toast.show(`"${copy.name || '未命名动作'}" 已存入动作库`, 'success');
@@ -243,7 +299,7 @@
             const routines = this.activeRecords(this.db.routines || []);
             const actions = this.activeRecords(this.db.actions || []);
             const prescriptionActions = this.prescriptionActionCatalog?.() || [];
-            const libraryView = this.normalizeLibraryView?.(this.db.libraryView) || 'actions';
+            const libraryView = this.getLibraryPreference('libraryView');
             const segment = `<div class="library-segment-wrap" style="margin:0 0 8px">
                 <div class="library-segment" role="tablist" aria-label="训练页导入视图">
                     <button class="library-segment-btn ${libraryView === 'actions' ? 'active' : ''}" onclick="data.showWorkoutLibraryPane('actions')" type="button"><span class="material-symbols-rounded">inventory_2</span><span class="library-segment-label">动作库</span></button>
@@ -375,10 +431,8 @@
         },
 
         showWorkoutLibraryPane(view) {
-            if (!this.db) this.db = {};
-            this.db.libraryView = ['actions', 'prescriptionActions', 'routines'].includes(view)
-                ? view
-                : 'actions';
+            this.rememberLibraryPreference('libraryView',
+                ['actions', 'prescriptionActions', 'routines'].includes(view) ? view : 'actions');
             this.showWorkoutLibrary();
         },
 
@@ -453,7 +507,7 @@
             copy.updatedAt = Date.now();
             if (!Array.isArray(copy.tags)) copy.tags = [];
             this.db.actions.push(copy);
-            this.db.libraryView = 'actions';
+            this.rememberLibraryPreference('libraryView', 'actions');
             this.saveAndBackup?.() || this.save();
             if (window.toast?.show)
                 toast.show(`已保存动作：${copy.name || '未命名动作'}`, 'success');
@@ -728,7 +782,7 @@
         },
 
         filterPrescriptionActions(query = '') {
-            const needle = String(query || this.db.prescriptionActionSearch || '')
+            const needle = String(query || this.getLibraryPreference('prescriptionActionSearch'))
                 .trim()
                 .toLowerCase();
             const normalized =
@@ -743,16 +797,16 @@
         },
 
         setPrescriptionActionSearch(value = '') {
-            this.db.prescriptionActionSearch = String(value || '').trim();
-            this.save?.({ render: false });
+            this.rememberLibraryPreference('prescriptionActionSearch', String(value || '').trim());
             this.renderRoutines();
         },
 
         filterPrescriptionActionLibraryInput(value = '') {
-            this.db.prescriptionActionSearch = String(value || '').trim();
+            const query = String(value || '').trim();
+            this.rememberLibraryPreference('prescriptionActionSearch', query, false);
             const list = document.querySelector('.prescription-action-list');
             if (!list) return;
-            const needle = this.db.prescriptionActionSearch.toLowerCase();
+            const needle = query.toLowerCase();
             const normalized =
                 window.actionIdentity?.normalizePrescriptionActionName?.(needle) || needle;
             list.querySelectorAll('[data-prescription-search-text]').forEach((card) => {
@@ -772,7 +826,7 @@
 
         renderPrescriptionActionLibrary() {
             const actions = this.prescriptionActionCatalog();
-            const query = String(this.db.prescriptionActionSearch || '');
+            const query = this.getLibraryPreference('prescriptionActionSearch');
             const filtered = this.filterPrescriptionActions(query);
             if (!actions.length) {
                 return `<div class="empty-state"><span class="material-symbols-rounded">clinical_notes</span><p>暂无处方动作</p><small>录入康复周处方后会自动生成标准动作</small></div>`;
@@ -1465,7 +1519,7 @@
                 (a) => a.libOnly === true,
             );
             const tags = this.collectLibraryTags();
-            const activeTag = this.normalizeTagText(this.db.libraryFilterTag || '');
+            const activeTag = this.normalizeTagText(this.getLibraryPreference('libraryFilterTag'));
             const filtered = activeTag
                 ? actions.filter((a) => (a.tags || []).includes(activeTag))
                 : actions;
@@ -1702,7 +1756,7 @@
         renderRoutineLibraryPane() {
             const routines = this.activeRecords(this.db.routines || []);
             const tags = this.collectLibraryTags();
-            const activeTag = this.normalizeTagText(this.db.libraryFilterTag || '');
+            const activeTag = this.normalizeTagText(this.getLibraryPreference('libraryFilterTag'));
             const filtered = activeTag
                 ? routines.filter((r) => (r.tags || []).includes(activeTag))
                 : routines;

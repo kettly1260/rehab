@@ -1,6 +1,19 @@
 // @ts-nocheck
 (function () {
     const DAY_MS = 86400000;
+    function weightSlice(all, start, end, query) {
+        if (!query?.ordered) return all.filter(w => w.date >= start && w.date <= end);
+        const bound = (key, upper) => {
+            let lo = 0, hi = all.length;
+            while (lo < hi) {
+                const mid = (lo + hi) >>> 1;
+                if (upper ? all[mid].date <= key : all[mid].date < key) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        };
+        return all.slice(bound(start), bound(end, true));
+    }
 
     window.dataHealthWeight = {
         _miScaleReading: null,
@@ -657,8 +670,8 @@
             return [...this.activeRecords(this.db.health?.weights || [])].sort((a, b) => this.dateFromKey(a.date) - this.dateFromKey(b.date));
         },
 
-        latestWeightDateKey() {
-            return this.sortedWeights().slice(-1)[0]?.date || '';
+        latestWeightDateKey(query) {
+            return (query?.rows || this.sortedWeights()).at(-1)?.date || '';
         },
 
         normalizeWeightTrendRange() {
@@ -683,27 +696,23 @@
             return { week: '最近7天', month: '最近30天', quarter: '最近90天', year: '最近1年', all: '全部记录' }[range] || '最近30天';
         },
 
-        weightTrendPointsForRange(range = this.normalizeWeightTrendRange()) {
-            const all = this.sortedWeights();
-            if (range === 'all') return all;
-            this.ensureWeightTrendAnchor();
-            this.weightTrendAnchorKey = this.resolveWeightTrendAnchor(range, this.weightTrendAnchorKey || this.latestWeightDateKey() || this.logicalDateKey());
-            return this.weightTrendPointsForAnchor(range, this.weightTrendAnchorKey);
+        weightTrendPointsForRange(range = this.normalizeWeightTrendRange(), query) {
+            if (range === 'all') return query?.rows || this.sortedWeights();
+            this.ensureWeightTrendAnchor(query);
+            this.weightTrendAnchorKey = this.resolveWeightTrendAnchor(range, this.weightTrendAnchorKey, query);
+            return this.weightTrendPointsForAnchor(range, this.weightTrendAnchorKey, query);
         },
 
         weightPointsForRange() {
             return this.weightTrendPointsForRange();
         },
 
-        ensureWeightTrendAnchor() {
-            if (this.weightTrendAnchorKey) return;
-            this.weightTrendAnchorKey = this.latestWeightDateKey() || this.logicalDateKey();
+        ensureWeightTrendAnchor(query) {
+            this.weightTrendAnchorKey ||= this.latestWeightDateKey(query) || this.logicalDateKey();
         },
 
-        ensureWeightRecordAnchor() {
-            if (this.weightRecordAnchorKey) return;
-            const weights = this.sortedWeights();
-            this.weightRecordAnchorKey = weights[weights.length - 1]?.date || this.logicalDateKey();
+        ensureWeightRecordAnchor(query) {
+            this.weightRecordAnchorKey ||= this.latestWeightDateKey(query) || this.logicalDateKey();
         },
 
         shiftWeightRecordAnchor(delta) {
@@ -717,11 +726,11 @@
             this.weightRecordAnchorKey = this.dateKey(d);
         },
 
-        weightRecordPeriod(range = this.normalizeWeightRecordRange()) {
-            const weights = this.sortedWeights();
+        weightRecordPeriod(range = this.normalizeWeightRecordRange(), query) {
             if (range === 'all') {
+                const weights = query?.rows || this.sortedWeights();
                 const first = weights[0]?.date || '';
-                const last = weights[weights.length - 1]?.date || '';
+                const last = weights.at(-1)?.date || '';
                 return {
                     title: '全部记录',
                     sub: first && last ? `${first} 至 ${last}` : '暂无记录',
@@ -729,7 +738,7 @@
                     end: last ? this.dateFromKey(last) : null
                 };
             }
-            this.ensureWeightRecordAnchor();
+            this.ensureWeightRecordAnchor(query);
             const anchor = this.dateFromKey(this.weightRecordAnchorKey);
             if (range === 'week') {
                 const start = new Date(anchor);
@@ -759,12 +768,12 @@
             return 1 + Math.round((d - firstThursday) / (7 * DAY_MS));
         },
 
-        weightRecordPointsForRange(range = this.normalizeWeightRecordRange(), period = this.weightRecordPeriod(range)) {
-            const all = this.sortedWeights();
+        weightRecordPointsForRange(range = this.normalizeWeightRecordRange(), period = this.weightRecordPeriod(range), query) {
+            const all = query?.rows || this.sortedWeights();
             if (range === 'all' || !period.start || !period.end) return all;
             const startKey = this.dateKey(period.start);
             const endKey = this.dateKey(period.end);
-            return all.filter(w => w.date >= startKey && w.date <= endKey);
+            return weightSlice(all, startKey, endKey, query);
         },
 
         weightRecordFocusDateFromClientX(wrap, clientX) {
@@ -780,25 +789,25 @@
             return this.dateKey(new Date(ms));
         },
 
-        weightTrendPointsForAnchor(range, anchorKey) {
-            const all = this.sortedWeights();
+        weightTrendPointsForAnchor(range, anchorKey, query) {
+            const all = query?.rows || this.sortedWeights();
             if (range === 'all') return all;
             const days = { week: 7, month: 30, quarter: 90, year: 365 }[range] || 30;
-            const anchorDate = this.dateFromKey(anchorKey || this.latestWeightDateKey() || this.logicalDateKey());
+            const anchorDate = this.dateFromKey(anchorKey || this.latestWeightDateKey(query) || this.logicalDateKey());
             const endKey = this.dateKey(anchorDate);
             const cutoffKey = this.dateKey(new Date(anchorDate.getTime() - days * DAY_MS));
-            return all.filter(w => w.date >= cutoffKey && w.date <= endKey);
+            return weightSlice(all, cutoffKey, endKey, query);
         },
 
-        resolveWeightTrendAnchor(range, preferredKey) {
-            const latest = this.latestWeightDateKey() || this.logicalDateKey();
+        resolveWeightTrendAnchor(range, preferredKey, query) {
+            const latest = this.latestWeightDateKey(query) || this.logicalDateKey();
             if (range === 'all') return latest;
-            if (preferredKey && this.weightTrendPointsForAnchor(range, preferredKey).length >= 2) return preferredKey;
-            if (this.weightTrendPointsForAnchor(range, latest).length >= 2) return latest;
-            const dates = this.sortedWeights().map(w => w.date).reverse();
+            if (preferredKey && this.weightTrendPointsForAnchor(range, preferredKey, query).length >= 2) return preferredKey;
+            if (this.weightTrendPointsForAnchor(range, latest, query).length >= 2) return latest;
+            const dates = (query?.rows || this.sortedWeights()).map(w => w.date).reverse();
             const preferredTime = this.dateFromKey(preferredKey || latest).getTime();
             dates.sort((a, b) => Math.abs(this.dateFromKey(a) - preferredTime) - Math.abs(this.dateFromKey(b) - preferredTime));
-            return dates.find(date => this.weightTrendPointsForAnchor(range, date).length >= 2) || latest;
+            return dates.find(date => this.weightTrendPointsForAnchor(range, date, query).length >= 2) || latest;
         },
 
         weightChartZoomStep(scale) {

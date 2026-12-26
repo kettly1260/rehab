@@ -9,7 +9,7 @@ export async function mountProfileRestorePilot() {
     status.setAttribute('role', 'status');
     status.className = 'food-ai-status';
     input.after(status);
-    input.removeAttribute('onchange');
+    input.onchange = null;
     let generation = 0;
     const bind = () => openActiveRecoveryAdapter(indexedDB);
     const read = async () => {

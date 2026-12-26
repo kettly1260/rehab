@@ -1,3 +1,5 @@
+import { revisionKey, assertWorkingRevision } from './working-revision.js';
+import { latestAdvice } from './working-row-commit.js';
 import { LOCAL_BACKUP_AI_KEY, normalizeBackupAiCipher } from './local-backup-ai.js';
 
 const DB_NAME = 'rehab_pro_storage';
@@ -40,6 +42,14 @@ function txDone(tx) {
         tx.oncomplete = () => resolve(undefined);
         tx.onabort = () => reject(tx.error || new Error('事务已回滚，原数据未覆盖'));
     });
+}
+
+// A native request may already have aborted the transaction before a
+// subsequent synchronous operation throws. Do not mask that failure with
+// a second InvalidStateError; txDone still reports the actual rollback.
+function abortIfActive(tx) {
+    try { tx.abort(); }
+    catch (error) { if (error?.name !== 'InvalidStateError') throw error; }
 }
 
 function openNamed(storage, name, mode) {
@@ -119,6 +129,7 @@ function restoreReads(tx, dbKey, cfgKey) {
     const kv = tx.objectStore(STORE_NAME);
     return {
         next: kv.get(RESTORE_NEXT),
+        workingRevision: kv.get(revisionKey(dbKey)),
         metadata: kv.get(dbKey),
         cfg: cfgKey ? kv.get(cfgKey) : null,
         backupAi: kv.get(LOCAL_BACKUP_AI_KEY),
@@ -175,7 +186,7 @@ async function stageRestore(db, dbKey, cfgKey, snapshot, cfg, backupAi, from) {
         for (const row of advice) adviceStore.add(row);
         kv.add(ready, RESTORE_READY);
     } catch (error) {
-        tx.abort();
+        abortIfActive(tx);
         await done.catch(() => {});
         throw error;
     }
@@ -198,30 +209,32 @@ async function publishRestorePointer(db, dbKey, cfgKey, fence, databaseName) {
     const done = txDone(tx);
     const reads = restoreReads(tx, dbKey, cfgKey);
     let wrote = false;
-    let stale = false;
+    let stale = false, failure;
     const check = () => {
-        if (wrote || stale || Object.values(reads).some(req => req?.readyState === 'pending')) return;
+        if (wrote || stale || failure || Object.values(reads).some(req => req?.readyState === 'pending')) return;
         try {
             const current = restoreValues(reads);
             if (current.next !== undefined || freezeSource(current) !== fence.signature) {
                 stale = true;
-                tx.abort();
+                abortIfActive(tx);
                 return;
             }
             tx.objectStore(STORE_NAME).add({ version: 1, databaseName }, RESTORE_NEXT);
             wrote = true;
         } catch (error) {
-            tx.abort();
+            failure = error;
+            abortIfActive(tx);
         }
     };
     for (const req of Object.values(reads)) if (req) req.onsuccess = check;
     try {
         await done;
+        if (failure) throw failure;
         if (!wrote) throw new Error('恢复指针未提交');
         return { ok: true, databaseName };
     } catch (error) {
         if (stale) return { ok: false, reason: 'stale_source' };
-        throw error;
+        throw failure || error;
     }
 }
 
@@ -244,6 +257,7 @@ export async function captureLocalRestoreFence(storage, dbKey, cfgKey = '') {
     if (values.next !== undefined) throw new Error('另一页面已经完成恢复，请刷新后继续');
     const fence = {
         metadata: values.metadata,
+        workingRevision: values.workingRevision ?? null,
         cfg: values.cfg,
         backupAi: values.backupAi,
         history: fullCollection(values.history, values.kvHistory, values.metadata?.history),
@@ -276,22 +290,70 @@ export async function publishLocalRestore(storage, { dbKey, cfgKey = '', snapsho
     }
 }
 
-function latestAdvice(saved, incoming) {
-    if (!saved) return incoming;
-    if (saved.deleted && !incoming.deleted) return null;
-    const oldTime = Number(saved.updatedAt) || 0;
-    const nextTime = Number(incoming.updatedAt) || 0;
-    if (nextTime < oldTime || nextTime === oldTime && saved.deleted && !incoming.deleted) return null;
-    if (!Array.isArray(saved.versions)) return incoming;
-    const merged = new Map(saved.versions.map(version => [version.id, version]));
-    for (const version of incoming.versions || []) {
-        const previous = merged.get(version.id);
-        if (!previous || Number(version.createdAt || 0) >= Number(previous.createdAt || 0)) merged.set(version.id, version);
+// Ordinary writes share the generation and recovery fences with restored
+// writes, but keep their existing history replacement/advice-upsert semantics.
+// Load this transactional writer only when persistence is needed, not at boot.
+let warnedEmergencyRecovery = false;
+/** @param {any} storage @param {string} key @param {any} split @param {{replaceAdvice?: boolean, expectedLastModified?: number, expectedRevision?: any, nextRevision?: string, mirror?: any}} [options] @param {any} [host] */
+export async function writeOrdinarySnapshot(storage, key, { meta, history, advice }, { replaceAdvice = false, expectedLastModified, expectedRevision, nextRevision, mirror } = {}, host = window) {
+    if (!expectedRevision || !nextRevision) throw new Error('缺少本机保存版本，未写入');
+    const db = await storage.open();
+    if (storage.isLocalRestoreGeneration || db.name !== DB_NAME) throw new Error('本机数据已在另一页面恢复，请刷新后再保存');
+    if (!Array.isArray(history) || !Array.isArray(advice) || !meta) throw new Error('本机快照不完整');
+    const tx = db.transaction(RESTORE_STORES, 'readwrite');
+    const done = txDone(tx);
+    const kv = tx.objectStore(STORE_NAME);
+    const root = kv.get(key);
+    const marker = kv.get(key + ':backup-recovery-v1');
+    const next = kv.get(RESTORE_NEXT), revision = kv.get(revisionKey(key));
+    let failure, wrote = false;
+    const check = () => {
+        if (wrote || failure || [root, marker, next, revision].some(request => request.readyState !== 'done')) return;
+        try {
+            if (next.result !== undefined || marker.result != null || root.result?.__backupRecoveryRevision !== undefined) {
+                throw new Error('已确认的恢复快照暂不能由旧保存路径覆盖');
+            }
+            if (expectedLastModified !== undefined && Number(root.result?.lastModified || 0) !== expectedLastModified) {
+                throw new Error('本机数据已在另一页面更新，请刷新后再保存');
+            }
+            assertWorkingRevision(expectedRevision, revision.result, root.result);
+            if (nextRevision) kv.put(nextRevision, revisionKey(key));
+            kv.put(meta, key);
+            const historyStore = tx.objectStore(HISTORY_STORE_NAME);
+            const adviceStore = tx.objectStore(AI_MESSAGES_STORE_NAME);
+            historyStore.clear();
+            for (const row of history) historyStore.put(row);
+            if (replaceAdvice) adviceStore.clear();
+            for (const row of advice) adviceStore.put(row);
+            // Preserve the fallback keys when the optional collection
+            // module has not loaded. Usual native writes do not duplicate
+            // these large collections; no prior fallback is deleted.
+            if (!host.storageCollections) kv.put(history, key + ':history');
+            if (!host.adviceCollections) kv.put(advice, key + ':advice');
+            wrote = true;
+        } catch (error) {
+            failure = error;
+            abortIfActive(tx);
+        }
+    };
+    root.onsuccess = marker.onsuccess = next.onsuccess = revision.onsuccess = check;
+    try { await done; }
+    catch (error) { throw failure || error; }
+    if (failure) throw failure;
+    if (!wrote) throw new Error('本机快照未提交');
+    if (replaceAdvice || advice.length) host.adviceCollections?.notifySnapshotCommitted?.();
+    if (mirror && !mirror.history?.length && !mirror.health?.aiAdviceChat?.length) {
+        host.errorBus?.event?.('storage', 'emergency-metadata-recovered', { historyCount: history.length, adviceCount: advice.length });
+        if (!warnedEmergencyRecovery) {
+            warnedEmergencyRecovery = true;
+            host.toast?.show?.('已恢复较新的应急设置快照；训练历史和 AI 对话仍以数据库上次完整保存为准。上次未保存的新增记录无法保证恢复。', 'warn');
+        }
     }
-    return { ...incoming, versions: [...merged.values()] };
 }
 
-export async function writeRestoredWorking(storage, dbKey, { meta, history, advice }) {
+/** @param {any} storage @param {string} dbKey @param {any} split @param {{expectedRevision?: any, nextRevision?: string}} [options] */
+export async function writeRestoredWorking(storage, dbKey, { meta, history, advice }, { expectedRevision, nextRevision } = {}) {
+    if (!expectedRevision || !nextRevision) throw new Error('缺少本机保存版本，未写入');
     const db = await storage.open();
     if (!RESTORE_NAME.test(db.name) || !Array.isArray(history) || !Array.isArray(advice)) {
         throw new Error('恢复后的本地存储尚未就绪');
@@ -299,35 +361,42 @@ export async function writeRestoredWorking(storage, dbKey, { meta, history, advi
     const tx = db.transaction(RESTORE_STORES, 'readwrite');
     const done = txDone(tx);
     const kv = tx.objectStore(STORE_NAME);
-    const next = kv.get(RESTORE_NEXT);
-    let stale = false;
-    next.onsuccess = () => {
+    const next = kv.get(RESTORE_NEXT), revision = kv.get(revisionKey(dbKey)), root = kv.get(dbKey);
+    let stale = false, failure, wrote = false;
+    const fail = error => { failure ||= error; abortIfActive(tx); };
+    const check = () => {
+        if (wrote || failure || stale || [next, revision, root].some(req => req.readyState !== 'done')) return;
         if (next.result !== undefined) {
             stale = true;
-            tx.abort();
+            abortIfActive(tx);
             return;
         }
         try {
             const historyStore = tx.objectStore(HISTORY_STORE_NAME);
             const adviceStore = tx.objectStore(AI_MESSAGES_STORE_NAME);
+            assertWorkingRevision(expectedRevision, revision.result, root.result);
+            if (nextRevision) kv.put(nextRevision, revisionKey(dbKey));
             kv.put(meta, dbKey);
+            wrote = true;
             historyStore.clear();
             for (const row of history) historyStore.add(row);
             for (const row of advice) {
                 const previous = adviceStore.get(row.id);
                 previous.onsuccess = () => {
-                    const candidate = latestAdvice(previous.result, row);
-                    if (candidate) adviceStore.put(candidate);
+                    try {
+                        const candidate = latestAdvice(previous.result, row);
+                        if (candidate) adviceStore.put(candidate);
+                    } catch (error) { fail(error); }
                 };
             }
-        } catch (error) {
-            tx.abort();
-        }
+        } catch (error) { fail(error); }
     };
+    next.onsuccess = revision.onsuccess = root.onsuccess = check;
     try {
         await done;
     } catch (error) {
         if (stale) throw new Error('本机数据已在另一页面恢复，请刷新后再保存');
-        throw error;
+        throw failure || error;
     }
+    if (failure) throw failure;
 }

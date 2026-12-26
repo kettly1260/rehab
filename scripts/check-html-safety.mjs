@@ -15,7 +15,7 @@ const REVIEWED_HTML_SINK_FILES = new Map([
   ['data-ui-core.js', { sinks: 1, review: 'boot-shared modal shell escapes title/icon; caller-provided modal bodies remain separately reviewed.' }],
   ['data-ui-state.js', { sinks: 1, review: 'shared modal shell escapes title and icon; callers provide independently reviewed bodies. Diet and Exercise fields use DOM text.' }],
   ['data-views.js', { sinks: 4, review: 'Today and Records delegate to their single feature owners without building legacy HTML shells.' }],
-  ['food-log.js', { sinks: 9, review: 'food search and modal renderers escape names before HTML insertion.' }],
+  ['food-log.js', { sinks: 10, review: 'food search/modal names are escaped; isolated evidence-row repaint uses the same escaped foodDetails renderer and static verification controls.' }],
   ['health-diet.js', { sinks: 1, review: 'diet modal renderer owns escaping for food log fields.' }],
   ['health-profile.js', { sinks: 8, review: 'profile editors escape profile, condition, exam, and action fields.' }],
   ['health-weight.js', { sinks: 3, review: 'weight chart/list renderers escape record labels before template use.' }],
@@ -32,7 +32,7 @@ const REVIEWED_HTML_SINK_FILES = new Map([
   ['sync-ui.js', { sinks: 1, review: 'sync settings panel uses reviewed credential renderers.' }],
   ['toast.js', { sinks: 1, review: 'toast text is escaped before innerHTML assignment.' }],
   ['training-ui.js', { sinks: 4, review: 'The shared shell uses fixed HTML; Tide workbench, batch, action picker, dose editor and import preview use DOM text.' }],
-  ['weekly-summary.js', { sinks: 10, review: 'weekly and monthly summary renderers escape metadata and render AI content through the reviewed markdown renderer.' }],
+  ['weekly-summary.js', { sinks: 9, review: 'weekly and monthly summary renderers escape metadata and AI content through the reviewed markdown renderer; removed unscoped legacy raw-call result sink.' }],
 ]);
 
 const SINK_PATTERN = /\b(?:innerHTML|insertAdjacentHTML)\b/g;

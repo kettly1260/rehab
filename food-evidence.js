@@ -21,18 +21,33 @@
                 : { assumptions: ['未联网核实；保留初步估算'] })
         }, { required: unavailable }) || null;
     }
-    function routeOverride(sourceTask) {
-        const route = root.ai?.cfg?.taskRoutes?.['food.verify'] || root.ai?.getTaskRoute?.(sourceTask) || {};
-        return root.aiRoutingPure?.manualFallbackTarget?.(route.primary) || null;
+    function verificationRoute(sourceTask, sourceRoute) {
+        const ai = root.ai;
+        const explicit = ai?.cfg?.taskRoutes?.['food.verify'];
+        const safeTarget = value => root.aiRoutingPure?.manualFallbackTarget?.(value) || null;
+        // An explicit target, even if removed or disabled, belongs to the
+        // verification task. Let canonical routing enforce its own fallback
+        // policy; never silently switch to the food parser/default gateway.
+        if (explicit?.primary != null || explicit?.profileId || explicit?.modelId) {
+            return { available: !!safeTarget(explicit.primary || explicit), override: null };
+        }
+        // A policy/reasoning-only verify entry must not erase source identity.
+        // Prefer the actual successful parser request (including an accepted
+        // fallback); legacy callers may inherit the source task's route.
+        const inherited = safeTarget(sourceRoute) || safeTarget(ai?.getTaskRoute?.(sourceTask)?.primary);
+        return { available: !!inherited, override: inherited };
     }
     async function verifyWithAi(options = {}) {
         const ai = root.ai;
+        if (options.isCurrent?.() === false) return null;
         const candidate = options.candidate && typeof options.candidate === 'object' ? options.candidate : {};
         const sourceTask = options.sourceTask === 'food.vision' ? 'food.vision' : 'food.text';
         const policy = options.policy || policyFor(sourceTask) || { mode: 'off', fallback: 'local-estimate' };
         const unavailable = policy.mode === 'required' || policy.fallback === 'ask-user' || policy.fallback === 'fail';
         if (policy.mode === 'off') return fallback(candidate);
-        const override = routeOverride(sourceTask);
+        const route = verificationRoute(sourceTask, options.sourceRoute);
+        if (!route.available) return fallback(candidate, unavailable);
+        const override = route.override;
         const queryContext = String(options.queryContext ?? options.input ?? '').slice(0, 1200);
         const authorizationInput = options.authorizationInput ?? options.input;
         const userProvidedUrls = root.searchToolLoop?.urlsFromText?.(authorizationInput) || Object.freeze([]);
@@ -49,6 +64,7 @@
             });
             evidence = Array.isArray(lookup?.meta?.searchEvidence) ? lookup.meta.searchEvidence : [];
         } catch {}
+        if (options.isCurrent?.() === false) return null;
         if (!evidence.length) return fallback(candidate, unavailable);
         try {
             const result = await ai.runJson({
@@ -63,7 +79,7 @@
         } catch { return fallback(candidate, unavailable); }
     }
     const api = {
-        shouldVerify, verificationIndexes, verifyWithAi,
+        policyFor, shouldVerify, verificationIndexes, verifyWithAi,
         async verify(item, options = {}) {
             const policy = policyFor(options.sourceTask);
             const queryContext = Object.hasOwn(options, 'queryContext') ? options.queryContext : options.input;

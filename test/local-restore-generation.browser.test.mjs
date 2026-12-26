@@ -19,7 +19,7 @@ test('local recovery on plain HTTP fences three collections, follows verified ge
                     window.storageIdb[name] = (...args) => restore[name](window.storageIdb, ...args);
                   }
                 </script>` });
-            if (!['/storage/idb.js', '/storage/local-restore-generation.js'].includes(pathname)) return route.abort();
+            if (!['/storage/idb.js', '/storage/local-restore-generation.js', '/storage/local-backup-ai.js', '/storage/working-revision.js','/storage/emergency-recovery-selection.js','/storage/goal-emergency-codec.js','/storage/goal-emergency-journal.js', '/storage/working-row-commit.js'].includes(pathname)) return route.abort();
             return route.fulfill({
                 contentType: 'text/javascript',
                 body: await readFile(new URL('..' + pathname, import.meta.url), 'utf8')
@@ -100,12 +100,14 @@ test('local recovery on plain HTTP fences three collections, follows verified ge
         const after = await restored.evaluate(async () => {
             const idb = window.storageIdb;
             const first = await idb.captureLocalRestoreFence('db', 'cfg');
+            const revisions = await import('/storage/working-revision.js');
+            const expectedRevision = revisions.revisionState(first.workingRevision, first.metadata);
             await idb.writeRestoredWorking('db', {
                 meta: { ...first.metadata, shown: 'edited after restore' },
                 history: [{ id: 'written-session', updatedAt: 4 }],
                 advice: [{ id: 'new-chat', updatedAt: 9, deleted: false },
                     { id: 'versioned-chat', updatedAt: 8, versions: [{ id: 'v2', createdAt: 6 }] }]
-            });
+            }, { expectedRevision, nextRevision: revisions.newRevision() });
             const current = await idb.captureLocalRestoreFence('db', 'cfg');
             const second = await idb.publishLocalRestore({
                 dbKey: 'db', cfgKey: 'cfg', cfg: { mode: 'none' }, fence: current,
@@ -113,7 +115,7 @@ test('local recovery on plain HTTP fences three collections, follows verified ge
             });
             let blocked = false;
             try {
-                await idb.writeRestoredWorking('db', { meta: { shown: 'stale' }, history: [], advice: [] });
+                await idb.writeRestoredWorking('db', { meta: { shown: 'stale' }, history: [], advice: [] }, { expectedRevision: revisions.revisionState(current.workingRevision, current.metadata), nextRevision: revisions.newRevision() });
             } catch { blocked = true; }
             return { blocked, second, shown: current.metadata.shown,
                 sessions: current.history.map(row => row.id),

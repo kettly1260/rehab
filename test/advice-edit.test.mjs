@@ -27,12 +27,16 @@ function loadAdvicePanelHarness() {
             getEffectiveConfig() {
                 return { enabled: true, model: 'test-model', provider: 'test-provider' };
             },
-            async callStream() {
+            getTaskReadiness() { const primary = this.getEffectiveConfig(); return {ready: true, primary, candidate: primary}; },
+            taskUnavailableMessage() { return 'route unavailable'; },
+            runStream(_task, messages, maxTokens, onToken, options) { return this.callStream(messages, maxTokens, onToken, options); },
+            async callStream(..._args) {
                 return 'new answer';
             }
         }
     };
     context.window = {
+        ai: context.ai,
         matchMedia: () => ({ matches: false, addEventListener: () => {} }),
         addEventListener: () => {},
         AbortController,
@@ -42,7 +46,7 @@ function loadAdvicePanelHarness() {
     context.globalThis = context;
     vm.createContext(context);
     const code = fs.readFileSync(new URL('../advice-panel.js', import.meta.url), 'utf8');
-    vm.runInContext(`${code}\nthis.__advicePanel = advicePanel;`, context);
+    vm.runInContext(`${code}\nthis.__advicePanel = advicePanel;`, context, { filename: new URL('../advice-panel.js', import.meta.url).pathname, importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
     const escapeHtml = (value) => String(value ?? '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -401,7 +405,7 @@ test('AI advice auto context keeps plain weight questions focused', () => {
     const userContent = messages.find(message => message.role === 'user')?.content || '';
 
     assert.match(systemContent, /问题重点：体重、目标/);
-    assert.match(userContent, /【最近30天体重记录】/);
+    assert.match(userContent, /【全部记录体重记录】/);
     assert.match(userContent, /72\.30 kg/);
     assert.match(userContent, /71\.80 kg/);
     assert.match(userContent, /【目标与计划】/);
@@ -409,7 +413,7 @@ test('AI advice auto context keeps plain weight questions focused', () => {
     assert.doesNotMatch(userContent, /肩袖损伤|推举/);
 });
 
-test('AI advice weight context includes measured time and morning default', () => {
+test('AI advice weight context includes measured time and does not invent a morning measurement time', () => {
     const { data } = loadCoachContextHarness({
         adviceRange: 'month',
         adviceContexts: { diet: false, training: false, weight: true, goal: false },
@@ -425,7 +429,7 @@ test('AI advice weight context includes measured time and morning default', () =
     const userContent = messages.find(message => message.role === 'user')?.content || '';
 
     assert.match(userContent, /2026-05-29 06:35｜72\.30 kg｜时间:实测时间/);
-    assert.match(userContent, /2026-05-30 07:00｜71\.80 kg｜时间:默认晨起空腹（未记录具体时刻）/);
+    assert.match(userContent, /2026-05-30｜71\.80 kg｜时间:未记录具体时刻/);
 });
 
 test('AI advice auto context includes training and diet only when weight question asks for them', () => {
@@ -440,10 +444,10 @@ test('AI advice auto context includes training and diet only when weight questio
     const userContent = messages.find(message => message.role === 'user')?.content || '';
 
     assert.match(systemContent, /问题重点：饮食、训练、体重、目标/);
-    assert.match(userContent, /【最近30天饮食记录】/);
-    assert.match(userContent, /【最近30天训练记录】/);
-    assert.match(userContent, /【最近30天体重记录】/);
-    assert.match(userContent, /【近6个版本康复中心处方】/);
+    assert.match(userContent, /【全部记录饮食记录】/);
+    assert.match(userContent, /【全部记录训练记录】/);
+    assert.match(userContent, /【全部记录体重记录】/);
+    assert.match(userContent, /【康复中心历史处方（覆盖\d+个版本）】/);
 });
 
 test('AI advice prompt includes plans goals libraries and reports', () => {
@@ -467,8 +471,9 @@ test('AI advice prompt includes plans goals libraries and reports', () => {
     assert.match(userContent, /【目标与计划】/);
     assert.match(userContent, /每周训练目标:4次/);
     assert.match(userContent, /targetWeight/);
-    assert.match(userContent, /【近期报告摘要】/);
-    assert.match(userContent, /本周训练稳定/);
+    // A historical all-domain report is not valid for a today's-only,
+    // focused training/goal question. Explicit all-domain requests can include it.
+    assert.doesNotMatch(userContent, /【近期报告摘要】|本周训练稳定/);
 });
 
 test('custom advice template can access manual exercise variables', () => {
@@ -1221,8 +1226,11 @@ test('cancelAiAdvice immediately freezes UI and preserves partial assistant repl
         if (id !== 'adviceSendBtn') return null;
         return button;
     };
+    let began;
+    const ready = new Promise(resolve => { began = resolve; });
     data.__context.ai.callStream = async (_messages, _maxTokens, onToken, opts) => {
         onToken('partial', 'partial answer');
+        began();
         await new Promise((resolve, reject) => {
             opts.signal.addEventListener('abort', () => {
                 onToken(' late', 'partial answer late');
@@ -1234,6 +1242,7 @@ test('cancelAiAdvice immediately freezes UI and preserves partial assistant repl
     data.save = () => { saveCount += 1; };
 
     const sendPromise = data.sendAiAdvice('stop this');
+    await ready; // Streaming cancellation, after the required initial durable acknowledgement.
     assert.equal(data._adviceSending, true);
     assert.equal(data.cancelAiAdvice(), true);
     assert.equal(data._adviceSending, false);
@@ -1356,4 +1365,103 @@ test('attachment updateAdviceSendState keeps stop button while advice is sending
     assert.equal(button.classList['is-stopping'], true);
     assert.equal(button.attrs.onclick, 'data.cancelAiAdvice()');
     assert.equal(button.attrs['aria-label'], '停止生成');
+});
+
+test('layout scroll before the first follow frame is not mistaken for native reading intent', () => {
+    const data = loadAdvicePanelHarness();
+    data._adviceSending = true;
+    data._adviceFollowStream = true;
+    data._adviceUserScrollPaused = false;
+    data._adviceUserScrollIntent = false;
+    data.showAdviceNewMessageButton = () => {};
+    data.hideAdviceNewMessageButton = () => {};
+    // Initial rendered content is already distant; a browser layout correction
+    // moves the scrollport backwards before the scheduled follow frame.
+    data._adviceLastScrollY = 2508;
+    data._adviceLastScrollMax = 5045;
+    data._handleAdviceStreamScroll({ scrollHeight: 5645, clientHeight: 600, scrollTop: 2380 });
+    assert.equal(data._adviceFollowStream, true);
+    assert.equal(data._adviceUserScrollPaused, false);
+    // A real native scrollbar drag away from a settled bottom remains valid.
+    data._adviceLastScrollY = 5045;
+    data._adviceLastScrollMax = 5045;
+    data._handleAdviceStreamScroll({ scrollHeight: 5645, clientHeight: 600, scrollTop: 4800 });
+    assert.equal(data._adviceFollowStream, false);
+    assert.equal(data._adviceUserScrollPaused, true);
+});
+
+test('a queued stream bottom correction tracks the new pending-row height, not the old bottom', () => {
+    const data = loadAdvicePanelHarness();
+    const frames = [];
+    data.__context.requestAnimationFrame = callback => frames.push(callback);
+    data._coachSessions = {};
+    data._adviceSending = true;
+    data._adviceFollowStream = true;
+    data._adviceUserScrollPaused = false;
+    data._adviceUserScrollIntent = false;
+    const scroller = { isConnected: true, scrollHeight: 3108, clientHeight: 600, scrollTop: 2508 };
+    data._adviceSetScrollY(scroller, 2508, false, true);
+    // Pending turn is appended and the paged list sticks to its new bottom.
+    scroller.scrollHeight = 3420;
+    scroller.scrollTop = 2820;
+    frames.shift()();
+    assert.equal(scroller.scrollTop, 2820, 'do not snap back to the pre-append bottom');
+    // Keep explicit non-bottom jump targets unchanged if height grows.
+    data._adviceSetScrollY(scroller, 600, false);
+    scroller.scrollHeight = 3600;
+    scroller.scrollTop = 700;
+    frames.shift()();
+    assert.equal(scroller.scrollTop, 600);
+    // An actual physical gesture invalidates the queued follow frame.
+    data._adviceSetScrollY(scroller, 3000, false, true);
+    data._adviceScrollWriteEpoch++;
+    scroller.scrollTop = 2600;
+    frames.shift()();
+    assert.equal(scroller.scrollTop, 2600);
+});
+
+test('managed Coach initial row must acknowledge before provider; failure keeps composer and attachments and sends nothing', async () => {
+    const data=loadAdvicePanelHarness();
+    data.db.health.aiAdviceChat=[];
+    data._storageMode='idb';
+    const composer={value:'unsent question'};
+    const attachment={id:'image-1',kind:'image',status:'ready',file:{name:'synthetic.png'}};
+    data._adviceAttachments=[attachment];
+    data.__context.document.getElementById=id=>id==='advicePrompt'?composer:null;
+    data.__context.window.ai=Object.assign(data.__context.ai,{analyzeVisionModel:()=>({vision:true}),run:async()=>{throw new Error('provider must never run before initial ACK');}});
+    let provider=0, cleared=0, rejectWrite=()=>{}, started=()=>{};
+    const initialStarted=new Promise(resolve=>{started=()=>resolve(undefined);});
+    data.__context.ai.callStream=async()=>{provider++;return 'answer';};
+    data.clearAdviceAttachments=()=>{cleared++;data._adviceAttachments=[];};
+    data.__context.window.adviceCollections={putCoachTurn:async(_key,rows,before)=>{
+        assert.equal(rows.length,2);assert.deepEqual(Array.from(before),[null,null]);started();
+        return new Promise((_resolve,reject)=>{rejectWrite=()=>reject(new Error('native transaction rejected'));});
+    }};
+    const sending=data.sendAiAdvice();await initialStarted;
+    assert.equal(provider,0);assert.equal(composer.value,'unsent question');assert.equal(data._adviceAttachments[0],attachment);
+    rejectWrite();await sending;
+    assert.equal(provider,0);assert.equal(cleared,0);assert.equal(composer.value,'unsent question');assert.equal(data._adviceAttachments[0],attachment);
+    assert.equal(data.db.health.aiAdviceChat.length,0);assert.equal(data._adviceSending,false);
+});
+
+test('managed Coach waits for initial ACK then final write uses exact pending proof; final failed retry never requests provider again', async () => {
+    const data=loadAdvicePanelHarness();data.db.health.aiAdviceChat=[];data._storageMode='idb';
+    const composer={value:'question'};data.__context.document.getElementById=id=>id==='advicePrompt'?composer:null;
+    let provider=0, writes=0, release=()=>{}, started=()=>{};
+    const initialStarted=new Promise(resolve=>{started=()=>resolve(undefined);});
+    let pendingProof;
+    data.__context.ai.callStream=async()=>{provider++;return 'durable answer';};
+    data.__context.window.adviceCollections={putCoachTurn:async(_key,rows,before)=>{
+        writes++;
+        if(writes===1){assert.equal(rows.length,2);assert.equal(provider,0);pendingProof=JSON.parse(JSON.stringify(rows.find(row=>row.pending)));started();await new Promise(resolve=>{release=()=>resolve(undefined);});return {rows:JSON.parse(JSON.stringify(rows)),reconciled:true};}
+        assert.equal(rows.length,1);assert.deepEqual(JSON.parse(JSON.stringify(before[0])),pendingProof);assert.equal(rows[0].content,'durable answer');
+        if(writes===2)throw new Error('quota');
+        return {rows:JSON.parse(JSON.stringify(rows)),reconciled:true};
+    }};
+    const sending=data.sendAiAdvice();await initialStarted;assert.equal(provider,0);assert.equal(composer.value,'question');release();await sending;
+    assert.equal(provider,1);assert.equal(composer.value,'');assert.equal(writes,2);
+    const answer=data.db.health.aiAdviceChat.find(row=>row.role==='assistant');assert.equal(answer.content,'durable answer');
+    assert.equal(data._adviceUnsavedReplies.has(answer.id),true);
+    await data.retryAdviceFrom(1,answer.id);
+    assert.equal(writes,3);assert.equal(provider,1);assert.equal(data._adviceUnsavedReplies.has(answer.id),false);
 });

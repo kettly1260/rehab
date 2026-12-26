@@ -147,7 +147,6 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     let shownQuery = null;
     let searchOpen = false;
     let syncDirty = false;
-    let syncSaveMarker;
     let leaveApproved = false;
     const guardedBack = new WeakSet();
     let savedSignature = '';
@@ -183,7 +182,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
                 current.setRoutineView?.('home');
             }
             nav?.open?.('subtab', NATIVE_SETTINGS, closeHomeLocal);
-        } else if (library && current.db?.libraryView !== library) {
+        } else if (library && (current.getLibraryPreference?.('libraryView') ?? current.db?.libraryView) !== library) {
             current.setLibraryView?.(library);
         } else if (route !== item.route) {
             current.setRoutineView?.(item.route);
@@ -380,7 +379,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         const current = data();
         if (!current?.db) return;
         const route = resolveProfileView(current);
-        const routeKey = route === 'library' ? route + '/' + (current.db.libraryView || 'actions') : route;
+        const routeKey = route === 'library' ? route + '/' + (current.getLibraryPreference?.('libraryView') ?? current.db.libraryView ?? 'actions') : route;
         const next = target || (routeKey !== previousRouteKey ? sectionForLegacy(current) : section) || 'home';
         target = '';
         previousRouteKey = routeKey;
@@ -479,14 +478,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     });
     const markSyncDirty = () => { if (section === 'sync') syncDirty = true; };
     for (const type of ['input', 'change']) scope.listen(body, type, markSyncDirty);
-    const isSave = event => section === 'sync' && event.target?.closest?.('[data-sync-save], [onclick="sync.saveConfig()"]');
-    scope.listen(body, 'click', event => {
-        if (isSave(event)) syncSaveMarker = data()?.cfg?.s3;
-    }, true);
-    scope.listen(body, 'click', event => {
-        // A blocked save leaves the config object intact.
-        if (isSave(event) && data()?.cfg?.s3 !== syncSaveMarker) syncDirty = false;
-    });
+    scope.listen(body, 'rehab:sync-config-saved', () => { if (section === 'sync') syncDirty = false; });
     for (const size of [medium, wide]) scope.listen(size, 'change', scheduleRender);
     for (const type of ['rehab:subroute', 'ai:ready', 'profile:updated', 'online', 'offline']) {
         scope.listen(host, type, scheduleRender);

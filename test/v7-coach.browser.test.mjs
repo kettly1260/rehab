@@ -35,7 +35,7 @@ async function startServer() {
             if (!resolved.startsWith(root) || !info.isFile()) throw new Error('not found');
             const type = resolved.endsWith('.html') ? 'text/html; charset=utf-8'
                 : resolved.endsWith('.js') || resolved.endsWith('.mjs') ? 'text/javascript; charset=utf-8'
-                    : resolved.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/octet-stream';
+                    : resolved.endsWith('.css') ? 'text/css; charset=utf-8' : resolved.endsWith('.svg') ? 'image/svg+xml' : 'application/octet-stream';
             res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
             createReadStream(resolved).pipe(res);
         } catch {
@@ -62,7 +62,15 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
         await page.goto(`${http.url}#/ai-coach`, { waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForFunction(() => document.querySelector('#ai-coach.v7-feature-coach') && window.rehabV7?.lifecycle?.activeId === 'ai-coach', null, { timeout: 45000 });
 
-        await page.evaluate(() => {
+        await page.evaluate(async () => {
+            await window.data.ensureAiRuntime();
+            const profileId = 'v7-test-deepseek';
+            window.ai.cfg.enabled = true;
+            window.ai.cfg.profiles = [{ id: profileId, name: 'Fixture', provider: 'deepseek', baseUrl: 'https://mock.invalid/v1', model: 'deepseek-chat' }];
+            window.ai.cfg.activeProfileId = profileId;
+            window.ai.keyMap = { [profileId]: 'fake-test-only' };
+            window.ai.models = [{ id: 'deepseek-chat', profileId, provider: 'deepseek', capabilities: { text: true } }];
+            window.ai.cfg.taskRoutes = { 'advice.chat': { primary: { profileId, modelId: 'deepseek-chat' }, fallbackMode: 'manual' } };
             const day = window.data.logicalDateKey();
             window.data.db.health.aiAdviceChat = [
                 { id: 'v7-user', role: 'user', content: '今天肩部有一点紧，训练要调整吗？', at: `${day}T08:00:00.000Z`, updatedAt: 1 },
@@ -72,7 +80,8 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
             window.data.renderAiCoachPage();
         });
         await page.waitForSelector('#ai-coach .advice-bubble');
-        await page.waitForFunction(() => document.querySelectorAll('#ai-coach .v7-coach-action-toggle').length >= 2);
+        await page.waitForFunction(() => document.querySelectorAll('#ai-coach .advice-bubble-actions').length >= 2);
+        await page.waitForFunction(() => { const image = document.querySelector('#ai-coach .v7-coach-model-entry .v7-coach-model-mark[data-model-art] img'); return image?.complete && image.naturalWidth > 0; }).catch(async error => { throw new Error(await page.locator('.v7-coach-model-entry').evaluate(el=>el.outerHTML), { cause:error }); });
         const initial = await page.evaluate(() => ({
             bubbles: document.querySelectorAll('#ai-coach .advice-bubble').length,
             root: document.querySelector('#ai-coach')?.dataset.v7Feature,
@@ -81,7 +90,7 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
             legacyRail: document.querySelectorAll('#ai-coach .advice-scroll-rail').length,
             legacyModelChip: document.querySelectorAll('#ai-coach .advice-composer-stack .advice-model-chip').length,
             modelVisible: document.querySelector('#ai-coach .v7-coach-model-entry')?.getClientRects().length > 0,
-            modelHasIcon: !!document.querySelector('#ai-coach .v7-coach-model-entry .advice-model-icon'),
+            modelHasIcon: !!document.querySelector('#ai-coach .v7-coach-model-entry .v7-coach-model-mark[data-model-art] img'),
             modelText: document.querySelector('#ai-coach .v7-coach-model-entry .v7-coach-model-name')?.textContent?.trim() || '',
             composerReasoning: document.querySelectorAll('#ai-coach .advice-composer-stack .advice-reasoning-chip').length,
             promptLabels: [...document.querySelectorAll('#ai-coach #tc-more .v7-coach-suggestion-controls > button')].map((button) => button.textContent.trim()),
@@ -113,37 +122,40 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
         });
         await page.waitForFunction(() => document.querySelector('#ai-coach .v7-coach-model-entry .v7-coach-model-name')?.textContent?.includes('deepseek-chat'));
         assert.equal(await page.evaluate(() => document.querySelector('#ai-coach .v7-coach-model-entry .v7-coach-model-name')?.textContent?.trim()), 'deepseek-chat');
-        assert.match(await page.evaluate(() => document.querySelector('#ai-coach .v7-coach-model-entry .advice-model-icon')?.getAttribute('src') || ''), /deepseek/i);
+        assert.match(await page.evaluate(() => document.querySelector('#ai-coach .v7-coach-model-entry .v7-coach-model-mark[data-model-art] img')?.getAttribute('src') || ''), /deepseek/i);
 
-        // The theme hook updates the real header chip, not an invisible composer duplicate.
+        // Model badges now use local SVGs with theme-specific contrast
+        // metadata, not the removed provider-colored inline style.
         const modelEntry = page.locator('#ai-coach .v7-coach-model-entry');
-        await page.evaluate(() => theme.setMode('dark'));
-        await page.waitForFunction(() => {
-            const chip = document.querySelector('#ai-coach .v7-coach-model-entry');
-            return chip?.style.getPropertyValue('--advice-model-color') === window.aiModelVisual.themeFor('deepseek', true).color;
-        });
         const mark = modelEntry.locator('.v7-coach-model-mark');
-        const backgroundBefore = await mark.evaluate(node => getComputedStyle(node).backgroundColor);
+        const icon = mark.locator('img');
+        const assertBadge = async () => {
+            await icon.waitFor();
+            assert.match(await icon.getAttribute('src'), /deepseek\.svg$/i);
+            assert.equal(await icon.evaluate(img => img.complete && img.naturalWidth > 0), true);
+            assert.equal(await mark.evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
+            assert.equal(await modelEntry.isVisible(), true);
+            assert.match(await modelEntry.getAttribute('aria-label'), /deepseek-chat/);
+        };
+        await page.evaluate(() => theme.setMode('dark'));
+        await page.waitForFunction(() => document.documentElement.dataset.themeMode === 'dark');
+        await assertBadge();
+        assert.equal(await mark.evaluate(node => getComputedStyle(node).getPropertyValue('--badge-edge-normal').trim()), '#f9fafb');
         await page.evaluate(() => theme.setPreset('teal'));
         await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--theme-seed') === theme.presets.teal);
-        await page.waitForFunction(before => getComputedStyle(document.querySelector('#ai-coach .v7-coach-model-mark')).backgroundColor !== before, backgroundBefore);
-        assert.equal(await modelEntry.isVisible(), true);
-        assert.match(await modelEntry.getAttribute('aria-label'), /deepseek-chat/);
+        await assertBadge();
         await page.evaluate(() => { theme.setPreset('blue'); theme.setMode('light'); });
-        await page.waitForFunction(() => {
-            const chip = document.querySelector('#ai-coach .v7-coach-model-entry');
-            return chip?.style.getPropertyValue('--advice-model-color') === window.aiModelVisual.themeFor('deepseek', false).color;
-        });
+        await page.waitForFunction(() => document.documentElement.dataset.themeMode === 'light');
+        await assertBadge();
         assert.equal(initial.promptLabels.length, 4);
         assert.ok(initial.promptLabels.every(label => label.length > 0));
-        assert.ok(initial.actionToggles >= 2);
-        assert.equal(initial.actionsDisplay, 'none');
+        assert.equal(initial.actionToggles, 0);
+        assert.equal(initial.actionsDisplay, 'flex');
         assert.ok(initial.composerClearance >= 3.5, `Coach composer/nav clearance below the 4px target: ${initial.composerClearance}`);
 
-        await page.locator('#ai-coach .v7-coach-action-toggle').first().click();
-        assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#ai-coach .advice-bubble.v7-actions-open .advice-bubble-actions')).display), 'flex');
-        await page.locator('#ai-coach .v7-coach-action-toggle').first().click();
-        assert.equal(await page.evaluate(() => document.querySelectorAll('#ai-coach .advice-bubble.v7-actions-open').length), 0);
+        const directActions = page.locator('#ai-coach .advice-bubble-actions').first();
+        assert.equal(await directActions.getByRole('button', { name: '复制', exact: true }).isVisible(), true);
+        assert.equal(await directActions.getByRole('button', { name: '删除', exact: true }).isVisible(), true);
 
         const themeBefore = await page.evaluate(() => {
             const send = document.querySelector('#ai-coach .ai-send');
@@ -225,11 +237,13 @@ test('V7 Coach renders a stable chat surface and survives active-stream route ch
         await attachments.getByRole('button', { name: '关闭附件' }).click();
         await attachments.waitFor({ state: 'hidden' });
 
-        await page.evaluate(() => window.data.toggleAdviceSearch());
-        await page.waitForSelector('#ai-coach #adviceSearchInput');
-        await page.locator('#adviceSearchInput').fill('训练');
+        await page.getByRole('button', { name: '搜历史' }).click();
+        const search = page.getByRole('dialog', { name: '搜索聊天记录' });
+        await search.waitFor();
+        await search.getByRole('searchbox', { name: '搜索聊天记录' }).fill('训练');
         await page.waitForTimeout(350);
-        await page.evaluate(() => window.data.clearAdviceSearch());
+        await search.getByRole('button', { name: '关闭搜索' }).click();
+        await search.waitFor({ state: 'hidden' });
 
         await page.evaluate(async () => {
             const file = new File(['coach attachment'], 'coach.txt', { type: 'text/plain' });

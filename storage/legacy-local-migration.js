@@ -1,94 +1,52 @@
 // @ts-nocheck
-// Migration payload, loaded only when this device still has a legacy store.
+// One-time localStorage -> native migration. A per-attempt intent marker
+// survives marker-write failure/crash and prevents stale local writes.
 (function () {
-    function collectFields(value, prefix, set) {
-        if (value == null) return;
-        if (Array.isArray(value)) {
-            const arrayPath = prefix ? prefix + '[]' : '[]';
-            set.add(arrayPath);
-            for (let i = 0; i < value.length; i++) collectFields(value[i], arrayPath, set);
-            return;
-        }
-        if (Object.prototype.toString.call(value) !== '[object Object]') return;
-        const keys = Object.keys(value).sort();
-        for (let i = 0; i < keys.length; i++) {
-            const key = keys[i];
-            const path = prefix ? prefix + '.' + key : key;
-            set.add(path);
-            collectFields(value[key], path, set);
-        }
-    }
-
-    function diffFieldSet(source, target) {
-        const sourceSet = new Set();
-        const targetSet = new Set();
-        collectFields(source, '', sourceSet);
-        collectFields(target, '', targetSet);
-        const missing = [];
-        const extra = [];
-        sourceSet.forEach(function (item) { if (!targetSet.has(item)) missing.push(item); });
-        targetSet.forEach(function (item) { if (!sourceSet.has(item)) extra.push(item); });
-        return { missing: missing.sort(), extra: extra.sort() };
-    }
-
     window.migrateLegacyLocalRecords = async function (options, localAdapter, helpers) {
         const { dbKey, cfgKey, storageVersionKey, migrationFailedKey } = options;
         const targetVersion = Number(options.targetVersion || 2);
-        const { safeSet, largeKeys, stripInternalStorageFields, splitLargeCollections, hydrateLargeCollections,
-            readBackupState, hasBackupAuthority } = helpers;
-        // Another tab can migrate or seal storage while the script loads.
-        if (Number(localStorage.getItem(storageVersionKey) || 0) >= targetVersion ||
-            hasBackupAuthority(await readBackupState(dbKey))) return { ok: true, reason: '' };
-        const sourceDbRaw = localStorage.getItem(dbKey);
-        const sourceDb = stripInternalStorageFields(localAdapter.read(dbKey));
-        const sourceCfg = localAdapter.read(cfgKey);
-
+        const { safeSet, stripInternalStorageFields, splitLargeCollections, readBackupState, hasBackupAuthority } = helpers;
+        if (Number(localStorage.getItem(storageVersionKey) || 0) >= targetVersion) return { ok: true, reason: '' };
+        const existing = await readBackupState(dbKey);
+        if (hasBackupAuthority(existing)) return { ok: true, reason: '' };
+        // Recovery after the native commit but before final local marker. Do
+        // not parse/replay the potentially stale legacy source again.
+        if (existing.revision != null) {
+            if (!existing.value || !safeSet(storageVersionKey, String(targetVersion))) return { ok: false, authority: true, reason: '本机迁移版本标记未保存，请刷新核对' };
+            return { ok: true, authority: true, reason: '' };
+        }
+        let slot = '', authority = false, committed;
         try {
-            await window.storageIdb.open();
-            if (sourceDb != null) {
-                const split = splitLargeCollections(sourceDb);
-                window.errorBus?.event?.('storage.migration', 'split', {
-                    historyCount: split.history.length,
-                    adviceCount: split.advice.length,
-                    schemaVersion: Number(sourceDb.schemaVersion || 0)
-                });
-                const keys = largeKeys(dbKey);
-                if (sourceDbRaw != null && !localStorage.getItem(dbKey + ':legacy-full')) {
-                    safeSet(dbKey + ':legacy-full', sourceDbRaw);
-                    safeSet(dbKey + ':legacy-full:createdAt', String(Date.now()));
-                }
-                await window.storageIdb.set(dbKey, split.meta);
-                await window.storageIdb.set(keys.history, split.history);
-                await window.storageIdb.set(keys.advice, split.advice);
+            const sourceRaw = localStorage.getItem(dbKey), cfgRaw = localStorage.getItem(cfgKey);
+            const sourceDb = stripInternalStorageFields(localAdapter.read(dbKey)), sourceCfg = localAdapter.read(cfgKey);
+            let legacyRaw = localStorage.getItem(dbKey + ':legacy-full');
+            const verify = () => localStorage.getItem(dbKey) === sourceRaw && localStorage.getItem(cfgKey) === cfgRaw && localStorage.getItem(dbKey + ':legacy-full') === legacyRaw &&
+                (!options.verifyLocalSource || options.verifyLocalSource(sourceRaw));
+            if (!verify()) throw Object.assign(new Error('本机迁移源已变化，未覆盖'), { noCommit: true });
+            slot = storageVersionKey + ':migration-pending:' + Date.now() + '-' + Math.random().toString(36).slice(2);
+            if (!safeSet(slot, '1')) { slot = ''; throw Object.assign(new Error('本机迁移预标记未保存，原始本地数据已保留'), { noCommit: true }); }
+            if (sourceRaw != null && !localStorage.getItem(dbKey + ':legacy-full')) {
+                if (safeSet(dbKey + ':legacy-full', sourceRaw)) safeSet(dbKey + ':legacy-full:createdAt', String(Date.now()));
             }
-            if (sourceCfg != null) await window.storageIdb.set(cfgKey, sourceCfg);
-
-            const keys = largeKeys(dbKey);
-            const targetDbMeta = await window.storageIdb.get(dbKey);
-            const targetDb = targetDbMeta == null ? null : hydrateLargeCollections(targetDbMeta, {
-                history: await window.storageIdb.get(keys.history),
-                advice: await window.storageIdb.get(keys.advice)
-            });
-            const targetCfg = await window.storageIdb.get(cfgKey);
-            const dbDiff = diffFieldSet(sourceDb, targetDb);
-            const cfgDiff = diffFieldSet(sourceCfg, targetCfg);
-            const hasDbDiff = dbDiff.missing.length || dbDiff.extra.length;
-            const hasCfgDiff = cfgDiff.missing.length || cfgDiff.extra.length;
-            if (hasDbDiff || hasCfgDiff) {
-                throw new Error(
-                    '迁移校验字段不一致'
-                    + (hasDbDiff ? ' [db missing:' + dbDiff.missing.length + ', extra:' + dbDiff.extra.length + ']' : '')
-                    + (hasCfgDiff ? ' [cfg missing:' + cfgDiff.missing.length + ', extra:' + cfgDiff.extra.length + ']' : '')
-                );
-            }
-
-            try { safeSet(storageVersionKey, String(targetVersion)); } catch {}
-            localStorage.removeItem(migrationFailedKey);
-            return { ok: true, reason: '' };
+            legacyRaw = localStorage.getItem(dbKey + ':legacy-full');
+            const split = sourceDb == null ? null : splitLargeCollections(sourceDb);
+            const payload = { key: dbKey, cfgKey, split, cfg: sourceCfg, verifySource: verify, rawBackup: sourceRaw != null && legacyRaw !== sourceRaw ? sourceRaw : null };
+            committed = window.storageIdb.commitLegacyMigration ? await window.storageIdb.commitLegacyMigration(payload)
+                : await (await import('./legacy-migration-native.js')).commitLegacyMigration(window.storageIdb, payload);
+            authority = committed.authority;
+            if (committed.unverified) throw new Error('本机迁移已提交但读回核对失败，请刷新核对。');
+            if (!safeSet(storageVersionKey, String(targetVersion))) throw new Error('本机迁移版本标记未保存，原始本地数据已保留');
+            try { localStorage.removeItem(slot); localStorage.removeItem(migrationFailedKey); } catch {}
+            return { ok: true, reason: '', authority, proof: committed.own ? committed.proof : undefined };
         } catch (e) {
-            const reason = e && e.message ? e.message : '未知迁移错误';
+            if (!authority && e?.noCommit && slot) {
+                const blocked = storageVersionKey + ':migration-pending:blocked';
+                const safeToRemove = !e.unknownAuthority || (safeSet(blocked, '1') && localStorage.getItem(blocked) === '1');
+                if (safeToRemove) try { localStorage.removeItem(slot); } catch {}
+            }
+            const reason = e?.message || '未知迁移错误';
             if (Number(localStorage.getItem(storageVersionKey) || 0) < targetVersion) safeSet(migrationFailedKey, reason);
-            return { ok: false, reason: reason };
+            return { ok: false, reason, authority, proof: committed?.own ? committed.proof : undefined };
         }
     };
 })();

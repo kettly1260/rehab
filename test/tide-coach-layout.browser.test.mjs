@@ -93,6 +93,9 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                 assert.ok(layout.app.w >= width - 2 && layout.overflow <= 1, label);
                 const aligned = width >= 1024 ? layout.top.y >= layout.nav.bottom && layout.top.y <= layout.nav.bottom + 30 : layout.top.y <= 35;
                 assert.ok(aligned && layout.top.h <= 62 && layout.prompt.w >= 140, label);
+                const controls = await page.locator('.tc-bar button:visible').evaluateAll(rows => rows.map(row => ({...row.getBoundingClientRect().toJSON(), label:row.getAttribute('aria-label')})));
+                const navControls = controls.filter(row => !row.label?.includes('更多操作') || row.width > 0);
+                assert.ok(navControls.every(row=>row.left>=layout.top.x-1 && row.right<=layout.top.right+1 && row.height>=44), JSON.stringify(navControls));
                 assert.ok(layout.send.w >= 44 && layout.model.y >= layout.prompt.bottom - 1, label);
                 if (width < 1024) {
                     assert.ok(layout.composer.h <= 108 && layout.composer.h >= 90, label);
@@ -104,7 +107,7 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                 if (width >= 1024) {
                     assert.ok(layout.history.w >= 150 && layout.history.right < layout.timeline.x
                         && layout.timeline.right < layout.evidence.x, label);
-                    const left = page.getByRole('button', { name: '对话历史边栏' });
+                    const left = page.getByRole('button', { name: '会话管理' });
                     const right = page.getByRole('button', { name: '依据检查边栏' });
                     const stable = await page.locator('#advicePrompt').elementHandle();
                     await page.locator('#advicePrompt').fill('侧栏切换不会丢失草稿');
@@ -120,14 +123,22 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                     assert.equal(await page.locator('#advicePrompt').inputValue(), '侧栏切换不会丢失草稿');
                     await page.locator('#advicePrompt').fill('');
                     await page.getByRole('button', { name: '搜历史', exact: true }).tap();
+                    const independentSearch = page.getByRole('dialog', { name: '搜索聊天记录' });
+                    await independentSearch.waitFor();
+                    assert.equal(await left.getAttribute('aria-expanded'), 'false', 'search must not expand management rail');
+                    assert.equal(await independentSearch.locator('.tc-session-entry').count(), 0);
+                    await independentSearch.getByRole('button', { name: '关闭搜索' }).tap();
+                    await independentSearch.waitFor({ state: 'hidden' });
+                    await left.tap();
                     assert.equal(await left.getAttribute('aria-expanded'), 'true');
+                    assert.equal(await page.locator('#tc-history').getByRole('searchbox').count(), 0);
                     await page.getByRole('button', { name: '上下文与分析依据', exact: true }).tap();
                     assert.equal(await right.getAttribute('aria-expanded'), 'true');
                     await page.getByRole('button', { name: '回答证据', exact: true }).tap();
                     await page.getByText(/获得回答后，可检查这条回答/).waitFor();
                     await page.getByRole('button', { name: '发送前依据', exact: true }).tap();
                 } else {
-                    assert.equal(await page.getByRole('button', { name: '对话历史边栏' }).count(), 0, label);
+                    assert.equal(await page.getByRole('button', { name: '会话管理' }).count(), 1, label);
                     assert.equal(await page.getByRole('button', { name: '依据检查边栏' }).count(), 0, label);
                     assert.equal(layout.history.display, 'none', label);
                     assert.equal(layout.evidence.display, 'none', label);
@@ -154,11 +165,12 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                 await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                 assert.equal(await page.evaluate(() => document.activeElement?.id), 'adviceSearchInput', label);
                 await searchInput.fill('未匹配的合成查询');
-                await page.getByText('没有匹配的聊天记录', { exact: true }).waitFor();
-                if (width < 1024) {
-                    await search.tap();
-                    assert.equal(await search.evaluate(button => document.activeElement === button), true, label);
-                } else await searchInput.fill('');
+                const searchDialog = page.getByRole('dialog', { name: '搜索聊天记录' });
+                await searchDialog.getByText('没有匹配的消息。', { exact: true }).waitFor();
+                assert.equal(await searchDialog.locator('.tc-session-entry').count(), 0);
+                await searchDialog.getByRole('button', { name: '关闭搜索', exact:true }).tap();
+                await searchDialog.waitFor({state:'hidden'});
+                assert.equal(await search.evaluate(button => document.activeElement === button), true, label);
                 await page.getByRole('heading', { name: 'Rehab 个人健康教练' }).waitFor();
 
                 await page.locator('#adviceAttachButton').tap();
@@ -281,15 +293,33 @@ test('Tide Coach jumps stay above the composer and operate on real saved turns',
                 await page.getByText('离线定位锚点 8', { exact: true }).waitFor({ state: 'attached' });
                 const scroll = () => page.evaluate(() => window.data._adviceScrollContainer().scrollTop);
                 await page.waitForFunction(() => {
-                    const data = window.data;
+                    const data = window.data, root = document.querySelector('#ai-coach[data-tide-coach="true"].active');
+                    const timeline = root?.querySelector('.tc-session-timeline');
                     return data?._readyState === 'ready' && data._storageMode === 'idb' && !data._adviceResetOnNextRender
-                        && data._adviceScrollEl === data._adviceScrollContainer()
-                        && document.querySelectorAll('.advice-bubble').length === 16;
+                        && window.rehabV7?.lifecycle?.activeId === 'ai-coach' && data._coachSessions && timeline?.isConnected
+                        && data._adviceScrollEl === root && data._adviceScrollContainer() === root
+                        && timeline.querySelectorAll('.advice-bubble').length === 16;
                 });
-                // Scroll as a user after a cold load. Writing scrollTop concurrently
-                // with a synthetic range change can race the saved scroll restoration.
-                await page.mouse.move(width / 2, Math.min(height / 2, 440));
-                await page.mouse.wheel(0, 860);
+                // Legacy bubbles can already exist while Tide is still mounting.
+                // Target the actual visible transcript after its layout has settled;
+                // physically wheel towards the middle from its actual starting edge.
+                await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+                const point = await page.evaluate(() => {
+                    const root=window.data._adviceScrollContainer(), timeline=root.querySelector('.tc-session-timeline');
+                    const r=timeline.getBoundingClientRect(),v=root.getBoundingClientRect();
+                    const top=Math.max(r.top,v.top,root.querySelector('.tc-bar').getBoundingClientRect().bottom+12);
+                    const bottom=Math.min(r.bottom,v.bottom,root.querySelector('.advice-composer-stack').getBoundingClientRect().top-12);
+                    const x=(Math.max(r.left,v.left)+Math.min(r.right,v.right))/2,y=(top+bottom)/2;
+                    return {x,y,scroll:root.scrollTop,max:root.scrollHeight-root.clientHeight,valid:bottom>top&&timeline.contains(document.elementFromPoint(x,y))};
+                });
+                assert.ok(point.valid&&point.max>900,JSON.stringify(point));
+                const delta=point.scroll>point.max/2?-860:860;
+                await page.mouse.move(point.x,point.y);
+                await page.mouse.wheel(0,delta);
+                await page.waitForFunction(({from,delta})=>{
+                    const y=window.data._adviceScrollContainer().scrollTop;
+                    return delta>0?y>from+90:y<from-90;
+                },{from:point.scroll,delta});
                 await jump.waitFor().catch(async error => {
                     const details = await page.evaluate(() => {
                         const s = window.data._adviceScrollContainer();
@@ -321,5 +351,23 @@ test('Tide Coach jumps stay above the composer and operate on real saved turns',
                 assert.deepEqual(requests, []);
             } finally { await context.close(); }
         }
+    } finally { await browser.close(); }
+});
+
+// Preserve existing legacy read only on entire bridge failure; stylesheet/layout failure above stays readable/fail-closed.
+test('whole Tide bootstrap failure retains the existing legacy Coach read', { timeout: 30000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+        await serve(context, []);
+        await context.route('**/src/app/bootstrap.js*', route => route.abort());
+        const page = await context.newPage(), errors = [];
+        page.on('pageerror', e => errors.push(e.message));
+        await page.addInitScript(() => {const now=Date.now();localStorage.setItem('rehab_pro_universal_db',JSON.stringify({schemaVersion:1,actions:[],history:[],dailyPlans:[],routines:[],health:{rehabWeekly:[],aiAdviceChat:[{id:'legacy-bootstrap-u',role:'user',content:'独立合成旧界面验证',createdAt:now,updatedAt:now,at:new Date(now).toISOString()}]}}));});
+        await page.goto(origin + '/index.html#/ai-coach');
+        await page.waitForFunction(() => document.documentElement.dataset.rehabV7BootstrapFailed === 'true' && window.data?._readyState === 'ready' && window.data._adviceSearchRequestId > 0 && !window.data._coachSessions);
+        await page.getByText('独立合成旧界面验证',{exact:true}).waitFor();
+        assert.equal(await page.locator('#ai-coach .tc-bar').count(),0,'not a second canonical tree');
+        assert.equal(await page.locator('#advicePrompt').count(),1);assert.deepEqual(errors,[]);await context.close();
     } finally { await browser.close(); }
 });

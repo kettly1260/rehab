@@ -30,7 +30,6 @@ test('Workout settlement edits only its finalized record, and never writes on ca
             catch { await route.fulfill({ status: 404 }); }
         });
         const page = await context.newPage();
-        const other = await context.newPage();
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         await page.goto(url);
@@ -44,6 +43,7 @@ test('Workout settlement edits only its finalized record, and never writes on ca
             data.history.append(old);
             data.history.append({ id: 'target-receipt', finalizeId: 'target-run', sessionId: 'target-session', duration: 43,
                 dayKey: '2024-02-11', actions: [{ name: '本次合成训练' }], actualSets: [], updatedAt: Date.now(), deleted: false });
+            data.normalizeDb(); // production normalization assigns nested action identity once, before either tab edits.
             await data.saveAndBackup();
         });
         const run = 'target-run';
@@ -70,6 +70,7 @@ test('Workout settlement edits only its finalized record, and never writes on ca
         await sheet.getByRole('button', { name: '0 分', exact: true }).tap();
         const note = '训练反馈第一行\n训练反馈第二行';
         await sheet.getByLabel('备注（可选）').fill(note);
+        const other = await context.newPage();
         await other.goto(url);
         await ready(other);
         await Promise.all([page, other].map(tab => tab.evaluate(async () => { await window.data._pendingPersistPromise; })));
@@ -86,6 +87,10 @@ test('Workout settlement edits only its finalized record, and never writes on ca
         const readOther = () => page.evaluate(async () => (await window.storageCollections.getAll())
             .find(h => h.id === 'other-receipt')?.duration);
         assert.equal(await readOther(), 321, 'main tab reads the other tab edit durably');
+        // A normalized receipt has stable nested action identity. Booting B
+        // must change only the explicitly modified other row, not normalize A's
+        // target record as a side effect of an incomplete synthetic fixture.
+        assert.equal(await page.evaluate(async()=>JSON.stringify(window.data.db.history.find(r=>r.id==='target-receipt'))===JSON.stringify((await window.storageCollections.getAll()).find(r=>r.id==='target-receipt'))),true);
         await sheet.getByRole('button', { name: '保存反馈', exact: true }).tap();
         await sheet.waitFor({ state: 'detached' });
         assert.equal(await readOther(), 321, 'saving feedback did not overwrite the other tab edit');
@@ -105,6 +110,7 @@ test('Workout settlement edits only its finalized record, and never writes on ca
         await sheet.getByRole('button', { name: '围绕本次训练问 AI 教练', exact: true }).tap();
         const draft = page.locator('#advicePrompt');
         await draft.waitFor();
+        await page.waitForFunction(()=>/本次合成训练.*RPE 8.*疼痛 0/.test(document.querySelector('#advicePrompt')?.value||''));
         assert.match(await draft.inputValue(), /本次合成训练.*RPE 8.*疼痛 0/);
         assert.doesNotMatch(await draft.inputValue(), /训练反馈第二行/);
         assert.deepEqual(writes, []);

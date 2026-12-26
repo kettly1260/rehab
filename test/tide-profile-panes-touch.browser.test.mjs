@@ -502,21 +502,25 @@ test('Profile body goal ' + width + ': uses compact real time and frequency fiel
         await form.locator('#planCurrentWeight').fill('70');
         await form.locator('#planTargetWeight').fill('69.8');
         await form.locator('#planCycleDays').fill('5');
+        await form.locator('#planNotes').fill('合成测试补充说明');
+        await form.locator('#planActivity').selectOption('light');
         const requests = outside.length;
         await form.getByRole('button', { name: /AI 预览减重方案/ }).tap();
         await form.locator('#planPreview').waitFor();
         const input = await page.evaluate(() => window.__tideBodyInput);
-        assert.deepEqual([input.desiredDurationDays, input.dailyTrainMin, input.weeklyFreq], [5, 20, 2]);
+        assert.deepEqual([input.desiredDurationDays, input.dailyTrainMin, input.weeklyFreq, input.notes, input.activityLevel], [5, 20, 2, '合成测试补充说明', 'light']);
         assert.equal(await page.evaluate(() => !!window.data.db.health.dietGoal), false);
         assert.deepEqual(await page.evaluate(() => {
             const draft = window.data.db.health.bodyPlan.meta;
             return [draft.dailyTrainMin, draft.weeklyFreq];
         }), [undefined, undefined], 'Successful preview preserves its old DB shape, without unconfirmed time/frequency');
-        // Returning to the saved recipe preview must not restore an abandoned input transaction.
+        // Draft survives navigation separately from the unconfirmed nutrition target.
         await home(page);
         await go(page, 'goals');
-        assert.equal(await time.inputValue(), '30');
-        assert.equal(await frequency.inputValue(), '3');
+        assert.equal(await time.inputValue(), '20');
+        assert.equal(await frequency.inputValue(), '2');
+        assert.equal(await form.locator('#planNotes').inputValue(), '合成测试补充说明');
+        assert.equal(await form.locator('#planActivity').inputValue(), 'light');
         await form.getByRole('button', { name: '关闭预览' }).tap();
         assert.equal(await page.evaluate(() => window.data._bodyBudgetPreview), null);
         await time.fill('25');

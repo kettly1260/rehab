@@ -37,22 +37,20 @@ export async function enrichModels(models, profile, strict = false) {
 }
 
 export async function enrichProvider(ai, profile, sameEndpoint) {
-    const originals = ai.models.filter(m => m.profileId === profile.id);
+    profile = { ...profile };
+    const originals = ai.models.filter(m => m.profileId === profile.id), base = ai._catalogBase, key = ai.apiKeyFor?.(profile.id);
     const snapshot = ai.modelCandidates?.[profile.id];
     const [models, candidates] = await Promise.all([
         enrichModels(originals, profile, true), enrichModels(snapshot?.models || [], profile, true)
     ]);
-    if (!sameEndpoint(profile, ai.findProfile(profile.id))) throw new Error('连接已变更，请重新读取。');
+    if (!sameEndpoint(profile, ai.findProfile(profile.id)) || key !== ai.apiKeyFor?.(profile.id) || base !== ai._catalogBase) throw new Error('连接或目录已变更，请重新读取。');
     const refs = new Map(models.map(m => [m.id, m]));
-    ai.models = ai.models.map(m => {
+    const next = ai.models.map(m => {
         const ref = m.profileId === profile.id && refs.get(m.id);
         return ref && ref.referenceChoice === m.referenceChoice ? { ...m, referenceModel: ref.referenceModel } : m;
     });
-    if (snapshot && ai.modelCandidates[profile.id] === snapshot) {
-        ai.modelCandidates[profile.id] = { ...snapshot, models: candidates };
-        await ai.persistModelCandidates();
-    }
-    await ai.persistModelCache();
+    const aux = snapshot && ai.modelCandidates[profile.id] === snapshot ? { candidates: { ...ai.modelCandidates, [profile.id]: { ...snapshot, models: candidates } } } : {};
+    await ai.commitModelCatalog(next, { strict: true, aux });
     return models.filter(m => m.referenceModel).length;
 }
 
@@ -77,9 +75,10 @@ export function openCapabilityEditor({ root, profile, id, row, opener, sameEndpo
     const ai = root.ai;
     profile = { ...profile };
     const openingKey = ai.apiKeyFor(profile.id);
+    let openingBase = ai._catalogBase;
     const scopedIdentity = () => ({ provider: profile.provider,
         endpointFingerprint: root.aiModelCatalogPure?.endpointFingerprint?.(profile.baseUrl) });
-    const current = () => sameEndpoint(profile, ai.findProfile(profile.id)) && openingKey === ai.apiKeyFor(profile.id)
+    const current = () => sameEndpoint(profile, ai.findProfile(profile.id)) && openingKey === ai.apiKeyFor(profile.id) && openingBase === ai._catalogBase
         ? ai.models.find(m => m.profileId === profile.id && m.id === id) : null;
     const model = current();
     if (!model) return;
@@ -107,7 +106,9 @@ export function openCapabilityEditor({ root, profile, id, row, opener, sameEndpo
             const a = node('a', reference.source.label || '目录来源'); a.href = reference.source.url;
             a.target = '_blank'; a.rel = 'noreferrer noopener'; summary.append(a);
         }
+        const imageStatus = root.aiModelCatalogPure?.visionInputStatusForEndpoint?.(item, profile);
         summary.append(node('p', '网关声明：图片输入' + state(caps.vision) + '；思考' + state(caps.reasoning)),
+            imageStatus?.status === 'observed' || imageStatus?.status === 'probe-failed' ? node('p', imageStatus.label) : node('span'),
             node('p', '本连接实测：读图 ' + resultText(checks.image)
                 + (checks.imageVerifiedAt && checks.image?.status !== 'verified' ? '（此前曾通过）' : '') + '；思考 '
                 + (checks.reasoning?.depth ? '(' + checks.reasoning.depth + ') ' : '') + resultText(checks.reasoning)));
@@ -156,17 +157,18 @@ export function openCapabilityEditor({ root, profile, id, row, opener, sameEndpo
             current()?.manualCapabilities || {},
             reasoning?.readModelReasoningOverride?.(null, profile.id, id)
         ]);
-        const stamp = settingsStamp();
+        const stamp = settingsStamp(), base = ai._catalogBase, key = ai.apiKeyFor?.(profile.id);
         const opts = { ai, profileId: profile.id, modelId: id };
         const result = kind === 'image' ? await probeImageInput(opts) : await probeReasoningEffort({ ...opts, depth });
         const latest = current();
-        if (!latest || stamp !== settingsStamp()) { info.textContent = '连接或能力设置已变更，已丢弃本次结果。'; return; }
+        if (!latest || stamp !== settingsStamp() || base !== ai._catalogBase || key !== ai.apiKeyFor?.(profile.id)) { info.textContent = '连接或能力设置已变更，已丢弃本次结果。'; return; }
         const check = { status: result.status, parameterSent: result.parameterSent === true,
             accepted: result.accepted === true, acknowledged: result.acknowledged === true,
             code: result.code, httpStatus: Number(result.httpStatus) || null, at: new Date().toISOString(), ...(depth ? { depth } : {}) };
-        ai.models = ai.models.map(m => m === latest ? { ...m, ...scopedIdentity(), connectionChecks: { ...m.connectionChecks, [kind]: check,
+        const next = ai.models.map(m => m === latest ? { ...m, ...scopedIdentity(), connectionChecks: { ...m.connectionChecks, [kind]: check,
             ...(kind === 'image' && check.status === 'verified' ? { imageVerifiedAt: check.at } : {}) } } : m);
-        await ai.persistModelCache();
+        await ai.commitModelCatalog(next, { strict: true });
+        openingBase = ai._catalogBase;
         if (current()) renderSummary(current());
         info.textContent = resultText(check);
     });
@@ -203,10 +205,10 @@ export function openCapabilityEditor({ root, profile, id, row, opener, sameEndpo
     actions.append(testSlot);
     paintReasoningTests();
     actions.append(button('保存能力设置', guarded(async () => {
-        const requested = alias.value.trim();
+        const requested = alias.value.trim(), base = ai._catalogBase, key = ai.apiKeyFor?.(profile.id);
         const [item] = await enrichModels([{ ...current(), referenceChoice: requested }], profile, Boolean(requested));
         if (requested && !item.referenceModel) throw new Error('没有找到这个标准模型 ID，未保存。');
-        if (!reasoning || !current()) throw new Error('连接已变更或推理设置尚未就绪。');
+        if (!reasoning || !current() || base !== ai._catalogBase || key !== ai.apiKeyFor?.(profile.id)) throw new Error('连接已变更或推理设置尚未就绪。');
         const parsed = reasoning.parseConnectionReasoningInput(levels.value, style.value);
         if (parsed.error) throw new Error(parsed.error);
         if (parsed.override) {
@@ -219,10 +221,10 @@ export function openCapabilityEditor({ root, profile, id, row, opener, sameEndpo
         const checks = { ...latest.connectionChecks };
         if (JSON.stringify(parsed.override) !== JSON.stringify(override)) delete checks.reasoning;
         if (manualVision !== latest.manualCapabilities?.vision) { delete checks.image; delete checks.imageVerifiedAt; }
-        ai.models = ai.models.map(m => m === latest ? { ...m, ...scopedIdentity(), referenceChoice: requested || undefined,
+        const next = ai.models.map(m => m === latest ? { ...m, ...scopedIdentity(), referenceChoice: requested || undefined,
             referenceModel: item.referenceModel, manualCapabilities: { vision: manualVision }, connectionChecks: checks } : m);
+        await ai.commitModelCatalog(next, { strict: true });
         reasoning.writeModelReasoningOverride(null, profile.id, id, parsed.override);
-        await ai.persistModelCache();
         root.aiTaskSettings?.render?.();
         onSave?.();
     })), button('关闭', () => { section.remove(); opener.setAttribute('aria-expanded', 'false'); opener.focus(); }));

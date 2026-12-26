@@ -112,6 +112,8 @@ function createHarness({
         },
         clearInterval(id) { intervalCallbacks.delete(id); },
         localStorage: {
+            get length() { return store.size; },
+            key(index) { return [...store.keys()][index] ?? null; },
             getItem(key) { return store.has(key) ? store.get(key) : null; },
             setItem(key, value) { store.set(key, String(value)); },
             removeItem(key) { store.delete(key); }
@@ -584,4 +586,31 @@ test('E-T22: active blocker alone saves journal and compatibility wrappers use g
     harness.runWatcherCallbacks();
     assert.equal(messagesOfType(harness.swControllerMessages, 'UPDATE_CLIENT_CLEAR').length, 1);
     assert.equal(messagesOfType(harness.postMessages, 'UPDATE_CLIENT_CLEAR').length, 1);
+});
+
+test('Stopped settlement blocks update on a cold route and on memory-only journal failure', async () => {
+    for (const raw of ['{"version":1,"kind":"strength","runId":"settlement-test"}', '{invalid-json']) {
+        const h = createHarness({ workoutStatePresent: false });
+        h.store.set('rehab_pending_settlement_v1', raw);
+        assert.equal(h.appUpdate.getUpdateBlockReason(), 'pending-write');
+        assert.equal((await h.appUpdate.apply()).reason, 'pending-write');
+        assert.equal(h.store.get('rehab_pending_settlement_v1'), raw);
+        assert.ok(!h.postMessages.some(message=>message.type==='SKIP_WAITING'));
+    }
+    const h = createHarness({});
+    h.windowObj.workoutState.readPendingSettlement = () => ({ runId: 'memory-only' });
+    assert.equal(h.appUpdate.getUpdateBlockReason(), 'pending-write');
+    assert.equal((await h.appUpdate.apply()).reason, 'pending-write');
+});
+
+
+test('Cold manual completion pending journal blocks update even if malformed', async () => {
+    for (const value of ['{"version":1,"record":{"id":"m"}}', '{bad-json']) {
+        const h = createHarness({ workoutStatePresent: false });
+        h.store.set('rehab:manual-plan-pending:v1:m',value);
+        assert.equal(h.appUpdate.getUpdateBlockReason(),'pending-write');
+        assert.equal((await h.appUpdate.apply()).reason,'pending-write');
+        assert.equal(h.store.get('rehab:manual-plan-pending:v1:m'),value);
+        assert.ok(!h.postMessages.some(m=>m.type==='SKIP_WAITING'));
+    }
 });

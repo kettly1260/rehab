@@ -299,7 +299,7 @@
         },
 
         renderWeeklyAiInsightCard() {
-            const hasAi = !!(this.db?.aiProfiles?.length && (this.db.aiActiveId || this.db.aiProfiles[0]?.id)) || !!(window.ai && ai.cfg?.enabled);
+            const hasAi = !!(this.db?.aiProfiles?.some(p=>p?.id) || window.ai?.cfg?.profiles?.some(p=>p?.id));
             const insight = this.weeklyFatigueInsight();
             const safe = this.escapeHtml.bind(this);
             const sessionTotal = insight.cur.sessionCount != null ? insight.cur.sessionCount : insight.cur.total;
@@ -372,7 +372,7 @@
         renderWeeklySummarySheetBody(weekKey = '') {
             const safe = this.escapeHtml.bind(this);
             const insight = this.weeklyFatigueInsight(weekKey);
-            const hasAi = !!(this.db?.aiProfiles?.length && (this.db.aiActiveId || this.db.aiProfiles[0]?.id)) || !!(window.ai && ai.cfg?.enabled);
+            const hasAi = !!(this.db?.aiProfiles?.some(p=>p?.id) || window.ai?.cfg?.profiles?.some(p=>p?.id));
             const dt = (a, b) => a - b > 0 ? `+${a-b}` : `${a-b}`;
             return `<div class="summary-month-controls">
                 <label class="summary-month-field" for="summaryWeekInput"><span class="material-symbols-rounded">event</span><input id="summaryWeekInput" type="week" value="${safe(insight.weekKey)}" onchange="data.applyWeeklySummaryWeek()" aria-label="选择总结周"></label>
@@ -425,8 +425,6 @@
         },
 
         async _inlineSummaryAi(kind, periodKey, prompt, label, resultType = 'summary', routeOverride = null) {
-            const hasAi = !!(this.db?.aiProfiles?.length && (this.db.aiActiveId || this.db.aiProfiles[0]?.id)) || !!(window.ai && ai.cfg?.enabled);
-            if (!hasAi) return alert('请先在设置中配置 AI');
             const body = document.getElementById('summarySheetBody');
             if (!body) return;
             const safe = this.escapeHtml ? this.escapeHtml.bind(this) : (v) => String(v ?? '');
@@ -440,6 +438,14 @@
             responseEl.innerHTML = `<div class="summary-ai-loading"><span class="material-symbols-rounded progress-icon">progress_activity</span> 正在生成${safe(label)}…</div>`;
             responseEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             try {
+                const taskId = kind === 'monthly' ? 'summary.monthly' : 'summary.weekly';
+                const client = await this.ensureAiRuntime?.() || window.ai;
+                const picked = window.aiRoutingPure?.manualFallbackTarget?.(routeOverride) || null;
+                if (routeOverride && !picked) throw new Error('所选模型引用已无效，请重新选择');
+                const actualOverride = picked ? { primary: picked, fallbackMode: 'manual', fallbacks: [] } : null;
+                const ready = client?.getTaskReadiness?.(taskId, actualOverride);
+                if (!ready || typeof client?.run !== 'function') throw new Error('AI 模块尚未加载完成，请重试');
+                if (!ready.ready) throw new Error(client.taskUnavailableMessage?.(ready.primary) || '请先为此功能选择可用的供应商和模型');
                 const systemMsg = kind === 'monthly'
                     ? '你是严谨的训练与体重数据复盘助手。禁止编造数据，只能引用输入字段。输出：summary ≤80字，highlights ≤3条，suggestions ≤3条。'
                     : '你是严谨的训练与体重数据复盘助手。禁止编造数据，只能引用输入字段。输出：summary ≤80字，highlights ≤3条，suggestions ≤3条，deload判断（如适用）。';
@@ -448,11 +454,10 @@
                     { role: 'user', content: prompt }
                 ];
                 const renderMd = this.renderAdviceMarkdown ? (t) => this.renderAdviceMarkdown(t) : (t) => `<p>${safe(t)}</p>`;
-                const taskId = kind === 'monthly' ? 'summary.monthly' : 'summary.weekly';
-                if (window.ai?.run) {
+                {
                     let accumulated = '';
                     let _lastRender = 0;
-                    const result = await ai.run({ taskId, messages, maxTokens: 1800, stream: true, returnMeta: true, routeOverride, onToken: (delta, acc) => {
+                    const result = await client.run({ taskId, messages, maxTokens: 1800, stream: true, returnMeta: true, routeOverride: actualOverride, onToken: (delta, acc) => {
                         accumulated = acc;
                         const now = Date.now();
                         if (now - _lastRender > 60) {
@@ -460,15 +465,10 @@
                             responseEl.innerHTML = `<div class="summary-ai-result">${renderMd(accumulated)}</div>`;
                         }
                     } });
-                    const meta = window.reportVersionPure.metaFromResult(result, window.ai?.resolveTaskConfig?.(taskId) || window.ai?.getEffectiveConfig?.() || {});
+                    const meta = window.reportVersionPure.metaFromResult(result, ready.candidate);
                     const finalText = meta.text || accumulated;
                     responseEl.innerHTML = `<div class="summary-ai-result">${renderMd(finalText)}</div>`;
                     this._saveSummaryReport(kind, periodKey, resultType, finalText, meta);
-                } else {
-                    const result = await ai.call(messages, 1800);
-                    const text = typeof result === 'string' ? result : (result?.choices?.[0]?.message?.content || JSON.stringify(result));
-                    responseEl.innerHTML = `<div class="summary-ai-result">${renderMd(text)}</div>`;
-                    this._saveSummaryReport(kind, periodKey, resultType, text, window.reportVersionPure.metaFromResult(result));
                 }
             } catch (err) {
                 const message = String(err?.message || err || '请求失败');
@@ -657,7 +657,7 @@
         renderMonthlySummarySheetBody(monthKey) {
             const safe = this.escapeHtml.bind(this);
             const m = this.monthlyTrainingSummary(monthKey);
-            const hasAi = !!(this.db?.aiProfiles?.length && (this.db.aiActiveId || this.db.aiProfiles[0]?.id)) || !!(window.ai && ai.cfg?.enabled);
+            const hasAi = !!(this.db?.aiProfiles?.some(p=>p?.id) || window.ai?.cfg?.profiles?.some(p=>p?.id));
             return `<div class="summary-month-controls">
                 <label class="summary-month-field" for="summaryMonthInput"><span class="material-symbols-rounded">calendar_month</span><input id="summaryMonthInput" type="month" value="${safe(m.monthKey)}" onchange="data.applyMonthlySummaryMonth()" aria-label="选择总结月份"></label>
                 <button class="summary-month-apply" onclick="data.applyMonthlySummaryMonth()" type="button">查看</button>

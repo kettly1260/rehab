@@ -13,6 +13,8 @@ function json(value) {
     return JSON.parse(JSON.stringify(value));
 }
 
+function requestedTarget(value) { if (value == null) return value; assert.equal(value.fallbackMode, 'manual'); assert.deepEqual(json(value.fallbacks), []); return json(value.primary); }
+
 function containsAttachmentPayload(value, file) {
     if (value === file) return true;
     try {
@@ -51,6 +53,7 @@ function loadAdviceHarness() {
             taskRoutes: {}
         },
         resolveTaskConfig(_taskId, routeOverride) {
+            routeOverride = routeOverride?.primary || routeOverride;
             return {
                 enabled: true,
                 profileId: routeOverride?.profileId || 'primary-profile',
@@ -58,6 +61,8 @@ function loadAdviceHarness() {
                 provider: routeOverride?.profileId || 'primary-provider'
             };
         },
+        getTaskReadiness(task, override) { const primary = this.resolveTaskConfig(task, override); return {ready: true, primary, candidate: primary}; },
+        taskUnavailableMessage: () => 'route unavailable',
         analyzeVisionModel: () => ({ vision: true, isImageGen: false }),
         setTaskRoute(...args) {
             state.setTaskRouteCalls.push(args);
@@ -135,7 +140,7 @@ function loadAdviceHarness() {
     context.globalThis = context;
     vm.createContext(context);
     const panelCode = fs.readFileSync(new URL('../advice-panel.js', import.meta.url), 'utf8');
-    vm.runInContext(`${panelCode}\nthis.__advicePanel = advicePanel;`, context);
+    vm.runInContext(`${panelCode}\nthis.__advicePanel = advicePanel;`, context, { filename: new URL('../advice-panel.js', import.meta.url).pathname, importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
     const attachmentCode = fs.readFileSync(new URL('../advice-attachments.js', import.meta.url), 'utf8');
     vm.runInContext(attachmentCode, context);
 
@@ -187,6 +192,8 @@ function loadAdviceHarness() {
         cancelAiAdvice: context.__advicePanel.cancelAiAdvice,
         stopActiveAdviceReply: context.__advicePanel.stopActiveAdviceReply,
         retryAdviceFrom: context.__advicePanel.retryAdviceFrom,
+        regenerateAdviceFromEditedUser: context.__advicePanel.regenerateAdviceFromEditedUser,
+        findAssistantReplyForUser: context.__advicePanel.findAssistantReplyForUser,
         findAdviceMessage: context.__advicePanel.findAdviceMessage,
         isEmptyAdviceAssistantMessage: context.__advicePanel.isEmptyAdviceAssistantMessage,
         _isVersionActive: context.__advicePanel._isVersionActive,
@@ -215,7 +222,7 @@ test('advice.chat forwards request override to runStream without saving the task
     assert.equal(data.__state.calls.length, 1);
     assert.equal(data.__state.calls[0].api, 'runStream');
     assert.equal(data.__state.calls[0].taskId, 'advice.chat');
-    assert.deepEqual(json(data.__state.calls[0].routeOverride), routeOverride);
+    assert.deepEqual(requestedTarget(data.__state.calls[0].routeOverride), routeOverride);
     const answer = data.db.health.aiAdviceChat.find(message => message.role === 'assistant');
     assert.equal(answer.model, 'temporary-model');
     assert.equal(answer.provider, 'temporary-profile');
@@ -235,7 +242,7 @@ test('advice.chat strips credentials and unrelated fields from a request overrid
         }
     });
 
-    assert.deepEqual(json(data.__state.calls[0].routeOverride), {
+    assert.deepEqual(requestedTarget(data.__state.calls[0].routeOverride), {
         profileId: 'temporary-profile', modelId: 'temporary-model'
     });
     assert.doesNotMatch(JSON.stringify(data.__state.calls[0].routeOverride), /apiKey|reasoningDepth|must-not-forward/);
@@ -264,7 +271,7 @@ test('zero-output chat fallback retries the safe target without duplicating the 
     const retriedAnswer = activeAnswers.find(message => message.id !== failed.id);
     assert.equal(userMessages.length, 1);
     assert.deepEqual(json(failed.aiFallback?.target), target);
-    assert.deepEqual(json(retriedCall.routeOverride), target);
+    assert.deepEqual(requestedTarget(retriedCall.routeOverride), target);
     assert.equal(proof.enumerable, false);
     assert.equal(Object.isFrozen(proof.value), true);
     assert.equal(retriedCall.userProvidedUrls, proof.value);
@@ -303,7 +310,7 @@ test('chat fallback persists only a safe target and refresh retry keeps the orig
     await restored.retryAdviceFrom(restored.db.health.aiAdviceChat.indexOf(restoredFailure), restoredFailure.id);
 
     assert.equal(restored.__state.calls.length, 1);
-    assert.deepEqual(json(restored.__state.calls[0].routeOverride), {
+    assert.deepEqual(requestedTarget(restored.__state.calls[0].routeOverride), {
         profileId: 'fallback-profile', modelId: 'fallback-model'
     });
     assert.deepEqual(json(restored.__state.calls[0].messages), [
@@ -371,11 +378,13 @@ test('failure retry remains accessible and a double trigger starts only one requ
             deleted: false
         }
     ];
-    let release;
-    data.__state.onInvoke = () => new Promise(resolve => { release = resolve; });
+    let release, began;
+    const started = new Promise(resolve => { began = resolve; });
+    data.__state.onInvoke = () => new Promise(resolve => { release = resolve; began(); });
 
     const first = data.retryAdviceFrom(1, 'failed-1');
     const second = data.retryAdviceFrom(1, 'failed-1');
+    await started;
     assert.equal(data.__state.calls.length, 1);
     release('answer');
     await Promise.all([first, second]);
@@ -410,11 +419,12 @@ test('advice.vision fallback reuses the same in-memory File object', async () =>
     data._adviceAttachments = [attachment];
     data.__context.document.getElementById = (id) => id === 'advicePrompt' ? { value: 'inspect image' } : null;
     let attempt = 0;
-    let releaseRetry;
+    let releaseRetry, retryStarted;
+    const started = new Promise(resolve => { retryStarted = resolve; });
     data.__state.onInvoke = async () => {
         attempt += 1;
         if (attempt === 1) throw fallbackError(fallbackTarget, 'advice.vision');
-        return new Promise(resolve => { releaseRetry = resolve; });
+        return new Promise(resolve => { releaseRetry = resolve; retryStarted(); });
     };
 
     await data.sendAiAdvice('', { routeOverride: initialOverride });
@@ -422,6 +432,7 @@ test('advice.vision fallback reuses the same in-memory File object', async () =>
     assert.equal(data.getAdviceAttachmentPayload(failed.id).attachments[0].file, file);
     const firstRetry = data.retryAdviceFrom(data.db.health.aiAdviceChat.indexOf(failed), failed.id);
     const secondRetry = data.retryAdviceFrom(data.db.health.aiAdviceChat.indexOf(failed), failed.id);
+    await started;
 
     assert.equal(data.__state.calls[0].taskId, 'advice.vision');
     assert.equal(data.__state.calls[1].taskId, 'advice.vision');
@@ -430,12 +441,14 @@ test('advice.vision fallback reuses the same in-memory File object', async () =>
     assert.equal(data.__state.calls[1].timeoutMs, undefined);
     assert.equal(data.__state.calls[0].attachments[0].file, file);
     assert.equal(data.__state.calls[1].attachments[0].file, file);
-    assert.deepEqual(json(data.__state.calls[0].routeOverride), initialOverride);
-    assert.deepEqual(json(data.__state.calls[1].routeOverride), fallbackTarget);
+    assert.deepEqual(requestedTarget(data.__state.calls[0].routeOverride), initialOverride);
+    assert.deepEqual(requestedTarget(data.__state.calls[1].routeOverride), fallbackTarget);
     assert.equal(data.db.health.aiAdviceChat.filter(message => message.role === 'user' && !message.deleted).length, 1);
     assert.equal(data.__state.setTaskRouteCalls.length, 0);
     releaseRetry('vision recovered');
     await Promise.all([firstRetry, secondRetry]);
+    assert.equal(data.getAdviceAttachmentPayload(failed.id).attachments[0].file, file);
+    data.releaseAdviceAttachmentPayloads();
     assert.equal(data.getAdviceAttachmentPayload(failed.id), null);
 });
 
@@ -495,7 +508,7 @@ test('automatic continuation keeps the initial task and immutable route override
 
     assert.equal(data.__state.calls.length, 2);
     assert.deepEqual(data.__state.calls.map(call => call.taskId), ['advice.chat', 'advice.chat']);
-    assert.deepEqual(data.__state.calls.map(call => json(call.routeOverride)), [
+    assert.deepEqual(data.__state.calls.map(call => requestedTarget(call.routeOverride)), [
         { profileId: 'temporary-profile', modelId: 'temporary-model' },
         { profileId: 'temporary-profile', modelId: 'temporary-model' }
     ]);
@@ -548,7 +561,7 @@ test('continuation failure preserves the first segment and finish reason without
     assert.equal(data.db.health.aiAdviceChat.filter(message => message.role === 'assistant').length, 1);
 });
 
-test('cancelling vision generation releases composer attachments and stores no fallback payload', async () => {
+test('cancelling vision generation releases composer but retains bounded local retry snapshot', async () => {
     const data = loadAdviceHarness();
     const file = fileFixture();
     data._adviceAttachments = [{
@@ -556,11 +569,15 @@ test('cancelling vision generation releases composer attachments and stores no f
         mime: file.type, size: file.size, file, readable: true, status: 'ready', persisted: false
     }];
     data.__context.document.getElementById = (id) => id === 'advicePrompt' ? { value: 'inspect image' } : null;
+    let began;
+    const started = new Promise(resolve => { began = resolve; });
     data.__state.onInvoke = (call) => new Promise((resolve, reject) => {
+        began();
         call.signal.addEventListener('abort', () => reject(Object.assign(new Error('cancelled'), { code: 'AI_CANCELLED' })), { once: true });
     });
 
     const sending = data.sendAiAdvice();
+    await started;
     assert.equal(data.cancelAiAdvice(), true);
     await sending;
 
@@ -568,12 +585,12 @@ test('cancelling vision generation releases composer attachments and stores no f
     assert.equal(stopped.stopped, true);
     assert.equal(stopped.aiFallback, undefined);
     assert.equal(data._adviceAttachments.length, 0);
-    assert.equal(data._adviceAttachmentPayloads.size, 0);
+    assert.equal(data._adviceAttachmentPayloads.size, 1);
     assert.doesNotMatch(JSON.stringify(data.db), new RegExp(FILE_SENTINEL));
     assert.deepEqual(data.__state.unsafeWrites, []);
 });
 
-test('successful vision generation releases its session-only attachment payload', async () => {
+test('successful vision generation retains session-only attachment payload for version retries', async () => {
     const data = loadAdviceHarness();
     const file = fileFixture();
     data._adviceAttachments = [{
@@ -585,6 +602,68 @@ test('successful vision generation releases its session-only attachment payload'
     await data.sendAiAdvice();
 
     assert.equal(data.__state.calls[0].attachments[0].file, file);
-    assert.equal(data._adviceAttachmentPayloads.size, 0);
+    assert.equal(data._adviceAttachmentPayloads.size, 1);
     assert.doesNotMatch(JSON.stringify(data.db), new RegExp(FILE_SENTINEL));
+});
+
+test('successful and failed mixed attachment replies reuse exact original file and parsed text, not new composer input', async () => {
+    const data = loadAdviceHarness(), file = fileFixture();
+    const image = { id: 'img-original', kind: 'image', name: file.name, mime: file.type, size: file.size, file, status: 'ready', readable: true };
+    const text = { id: 'txt-original', kind: 'text', name: 'example.txt', text: 'EXACT_SYNTHETIC_CONTENT', status: 'ready', readable: true };
+    data._adviceAttachments = [image, text];
+    await data.sendAiAdvice('original question');
+    const first = data.db.health.aiAdviceChat.find(m => m.role === 'assistant');
+    data._adviceAttachments = [{ ...text, id: 'new-text', text: 'UNRELATED_DRAFT' }];
+    data.__state.onInvoke = async () => { throw new Error('ordinary error'); };
+    await data.retryAdviceFrom(-1, first.id);
+    const failed = data.db.health.aiAdviceChat.find(m => m.error);
+    data.__state.onInvoke = async () => 'new reply';
+    await data.retryAdviceFrom(-1, failed.id);
+    for (const call of data.__state.calls) {
+        assert.equal(call.taskId, 'advice.vision');
+        assert.equal(call.attachments[0].file, file);
+        assert.equal(call.attachments[1].text, text.text);
+        assert.match(call.messages.at(-1).content, /EXACT_SYNTHETIC_CONTENT/);
+        assert.doesNotMatch(call.messages.at(-1).content, /UNRELATED_DRAFT/);
+    }
+    assert.equal(data.__state.calls.length, 3);
+    assert.equal(data._adviceAttachments[0].id, 'new-text');
+    assert.doesNotMatch(JSON.stringify(data.db), /EXACT_SYNTHETIC_CONTENT|UNRELATED_DRAFT|raw-file-bytes/);
+    const restored = loadAdviceHarness();
+    restored.db = json(data.db);
+    restored._adviceAttachments = [image];
+    await restored.retryAdviceFrom(-1, first.id);
+    assert.equal(restored.__state.calls.length, 0);
+    assert.match(restored.__state.toastCalls.flat().join(' '), /重新/);
+});
+
+test('editing a historical attached question preserves attachments and prior answer version original prompt', async()=>{
+    const data=loadAdviceHarness(),file=fileFixture();
+    data._adviceAttachments=[{id:'img',kind:'image',name:file.name,mime:file.type,size:file.size,file,status:'ready'}];
+    await data.sendAiAdvice('original prompt');
+    const [user, first]=data.db.health.aiAdviceChat;
+    await data.regenerateAdviceFromEditedUser(user.id,'edited prompt');
+    assert.equal(data.__state.calls[1].attachments[0].file,file);
+    assert.match(data.__state.calls[1].messages.at(-1).content,/edited prompt/);
+    await data.retryAdviceFrom(-1,first.id);
+    assert.equal(data.__state.calls[2].attachments[0].file,file);
+    assert.match(data.__state.calls[2].messages.at(-1).content,/original prompt/);
+    assert.doesNotMatch(data.__state.calls[2].messages.at(-1).content,/edited prompt/);
+});
+
+test('text only retry preserves original parsed file and unrelated input; historic plain user retry never uses draft attachments', async()=>{
+    const data=loadAdviceHarness();
+    await data.sendAiAdvice('plain turn');
+    const plainUser=data.db.health.aiAdviceChat[0];
+    data._adviceAttachments=[{id:'txt',name:'original.txt',kind:'text',text:'FILE_ORIGINAL',status:'ready',readable:true}];
+    await data.sendAiAdvice('text attached');
+    const reply=data.db.health.aiAdviceChat.at(-1);
+    data._adviceAttachments=[{id:'draft',name:'draft.txt',kind:'text',text:'FILE_DRAFT',status:'ready',readable:true}];
+    await data.retryAdviceFrom(-1,reply.id);
+    assert.equal(data.__state.calls[2].taskId,'advice.chat');
+    assert.match(data.__state.calls[2].messages.at(-1).content,/FILE_ORIGINAL/);
+    assert.doesNotMatch(data.__state.calls[2].messages.at(-1).content,/FILE_DRAFT/);
+    await data.retryAdviceFrom(-1,plainUser.id);
+    assert.doesNotMatch(data.__state.calls[3].messages.at(-1).content,/FILE_DRAFT|FILE_ORIGINAL/);
+    assert.equal(data._adviceAttachments[0].id,'draft');
 });

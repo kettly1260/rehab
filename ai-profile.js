@@ -56,23 +56,13 @@ Object.assign(ai, {
             archived: previous?.archived === true,
             sortOrder: Number.isFinite(previous?.sortOrder) ? previous.sortOrder : this.cfg.profiles.length
         };
-        if (idx >= 0) this.cfg.profiles[idx] = meta;
-        else this.cfg.profiles.push(meta);
-
-        this.cfg.activeProfileId = profile.id;
-        this.cfg.provider = profile.provider;
-        this.cfg.baseUrl = profile.baseUrl;
-        this.cfg.model = profile.model;
-        this.cfg.extraVisionKeywords = profile.extraVisionKeywords;
-        this.cfg.enabled = true;
-
-        this.keyMap[profile.id] = profile.apiKey;
-        if ((this.models || []).some(model => model.profileId === 'temp')) {
-            this.models = this.models.map(model => model.profileId === 'temp' ? { ...model, profileId: profile.id } : model);
-            await this.persistModelCache?.();
-        }
-        await this.persistKeyMap();
-        await this.persist();
+        const profiles = this.cfg.profiles.slice();
+        if (idx >= 0) profiles[idx] = meta; else profiles.push(meta);
+        const next = (this.models || []).map(m => m.profileId === 'temp' ? { ...m, profileId: profile.id } : m);
+        try {
+            await this.commitModelCatalog(next, { strict: true,
+                aux: { cfg: { ...this.cfg, profiles, activeProfileId: profile.id }, keys: { ...this.keyMap, [profile.id]: profile.apiKey } } });
+        } catch(e) { alert(e.message); return; }
         this.persistDataDb(false);
         this.syncUI();
         alert(forceNew ? '已添加供应商' : '供应商已保存');
@@ -84,22 +74,17 @@ Object.assign(ai, {
     async deleteCurrentProfile() {
         const id = this.cfg.activeProfileId;
         if (!id) return;
-        this.cfg.profiles = this.cfg.profiles.filter(p => p.id !== id);
-        this.cfg.taskRoutes = Object.fromEntries(Object.entries(this.cfg.taskRoutes || {}).flatMap(([taskId, route]) => {
+        const profiles = this.cfg.profiles.filter(p => p.id !== id);
+        const taskRoutes = Object.fromEntries(Object.entries(this.cfg.taskRoutes || {}).flatMap(([taskId, route]) => {
             if (route?.primary?.profileId === id) return [];
-            return [[taskId, {
-                ...route,
-                fallbacks: (route?.fallbacks || []).filter(item => item?.profileId !== id)
-            }]];
+            return [[taskId, { ...route, fallbacks: (route?.fallbacks || []).filter(item => item?.profileId !== id) }]];
         }));
-        delete this.keyMap[id];
-        await this.persistKeyMap();
-        await this.idbDelete(this.apiKeyKey(id));
-        try { localStorage.removeItem(this.apiKeyKey(id)); } catch {}
-        await this.clearModelCache?.(id, true);
-        this.cfg.activeProfileId = this.cfg.profiles[0]?.id || '';
-        this.loadActiveProfileToForm();
-        await this.persist();
+        const keys = { ...this.keyMap }, candidates = { ...this.modelCandidates };
+        delete keys[id]; delete candidates[id];
+        try {
+            await this.commitModelCatalog(this.models.filter(m => m.profileId !== id), { strict: true,
+                aux: { cfg: { ...this.cfg, profiles, taskRoutes, activeProfileId: profiles[0]?.id || '' }, keys, candidates, deleteKeys: [this.apiKeyKey(id)] } });
+        } catch(e) { alert(e.message); return; }
         this.persistDataDb(false);
         this.syncUI();
     },
@@ -119,7 +104,7 @@ Object.assign(ai, {
             this.cfg.baseUrl = profile.baseUrl || '';
             this.cfg.model = profile.model || '';
             this.cfg.extraVisionKeywords = profile.extraVisionKeywords || '';
-            this.cfg.enabled = !!(profile.baseUrl && profile.model && (this.isProviderPluginEnabled ? this.isProviderPluginEnabled(this.cfg.provider) : true));
+            this.refreshDefaultReady();
         } else {
             this.cfg.provider = 'openai';
             this.cfg.baseUrl = '';
@@ -129,21 +114,39 @@ Object.assign(ai, {
         }
     },
 
-    async persist() {
-        const payload = JSON.stringify({
-            activeProfileId: this.cfg.activeProfileId,
-            profiles: this.cfg.profiles,
-            provider: this.cfg.provider,
-            model: this.cfg.model,
-            baseUrl: this.cfg.baseUrl,
-            extraVisionKeywords: this.cfg.extraVisionKeywords || '',
-            requestTimeoutMs: this.normalizeRequestTimeoutMs(this.cfg.requestTimeoutMs),
-            taskRoutes: this.cfg.taskRoutes || {},
+    refreshDefaultReady() {
+        const p = this.findProfile(this.cfg.activeProfileId);
+        const m = (this.models || []).find(row => row.profileId === p?.id && row.id === p?.model);
+        this.cfg.enabled = !!(p?.baseUrl && p.model && p.enabled !== false && !p.archived
+            && (this.hasProfileCredentials?.(p) ?? !!this.apiKeyFor(p.id)) && this.isProviderPluginEnabled?.(p.provider) !== false
+            && m && m.enabled !== false && window.aiModelCatalogPure?.modelMatchesEndpoint(m, p) !== false);
+        const status = document.getElementById('aiStatus');
+        if (status) {
+            status.textContent = this.cfg.enabled ? '已配置' : '未配置';
+            status.className = 'ai-status ' + (this.cfg.enabled ? 'ai-ready' : 'ai-off');
+        }
+    },
+
+    configPayload(cfg = this.cfg) {
+        return JSON.stringify({
+            activeProfileId: cfg.activeProfileId,
+            profiles: cfg.profiles,
+            provider: cfg.provider,
+            model: cfg.model,
+            baseUrl: cfg.baseUrl,
+            extraVisionKeywords: cfg.extraVisionKeywords || '',
+            requestTimeoutMs: this.normalizeRequestTimeoutMs(cfg.requestTimeoutMs),
+            taskRoutes: cfg.taskRoutes || {},
             searchSchemaVersion: 1,
-            searchProviders: this.cfg.searchProviders || [],
-            networkDefaults: this.cfg.networkDefaults || {},
-            enabled: this.cfg.enabled
+            searchProviders: cfg.searchProviders || [],
+            networkDefaults: cfg.networkDefaults || {},
+            enabled: cfg.enabled
         });
+    },
+
+    async persist() {
+        this.refreshDefaultReady();
+        const payload = this.configPayload();
         await this.idbSet(this.KEY, payload);
         try { localStorage.setItem(this.KEY, payload); } catch {}
     },
@@ -257,34 +260,8 @@ Object.assign(ai, {
                 },
                 supplierSchemaVersion: 2
             });
-            const cipher = await this.encryptData(payload, password);
-            if (data._dbWriteBlocked || data.db !== db) return { ok: false, reason: 'stale' };
-            if (data._readyState !== 'ready') return { ok: false, reason: 'storage' };
-            data.db.encryptedAi = cipher;
-            data.db.aiCipher = {
-                id: 'ai-cipher',
-                payload: cipher,
-                updatedAt: Date.now(),
-                deleted: false
-            };
-            data.save();
-            try {
-                const meta = window.sync?.getSyncMeta?.();
-                if (meta) {
-                    meta.pendingQueue = Array.isArray(meta.pendingQueue) ? meta.pendingQueue : [];
-                    meta.pendingQueue.push({
-                        remotePath: `${sync.REMOTE_INCREMENTAL_DIR}/aiCipher/${sync.incrementalWindowTs(Date.now())}.json`,
-                        payload: { ts: sync.incrementalWindowTs(Date.now()), entity: 'aiCipher', records: [data.db.aiCipher] },
-                        etagKey: `${sync.REMOTE_INCREMENTAL_DIR}/aiCipher/${sync.incrementalWindowTs(Date.now())}.json`,
-                        queuedAt: Date.now(),
-                        reason: 'ai_cipher_local_change',
-                        attempts: 0
-                    });
-                    sync.saveSyncMeta?.();
-                }
-            } catch {}
-            await data.flush();
-            return { ok: true, profiles: profiles.length };
+            const { commitEncryptedAiExport } = await import('./storage/local-ai-config-export.js');
+            return await commitEncryptedAiExport(this, password, payload, data, db, profiles.length, window);
         } catch {
             return { ok: false, reason: 'storage' };
         } finally {

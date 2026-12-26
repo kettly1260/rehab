@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { installSettlementFixture } from './workout-settlement-fixture.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
@@ -88,7 +89,7 @@ test('R2: incomplete tasks (status: in-progress or completedSets < plannedSets o
     assert.match(res.reason, /未达标完成|维持原参数/, 'Reason explains incomplete sets');
 });
 
-test('R5: workout finish idempotence preserves single history record and manualStop', () => {
+test('R5: workout finish idempotence preserves single history record and manualStop', async () => {
     let sequence = 0;
     const engine = { state: { phase: 'completed' } };
     const workoutData = {
@@ -114,9 +115,12 @@ test('R5: workout finish idempotence preserves single history record and manualS
         window: { data: workoutData, workoutEngine: engine, dispatchEvent() {}, speechSynthesis: { cancel() {} }, haptics: { success() {} } }
     };
     const coreCode = readFileSync(path.join(root, 'workout-core.js'), 'utf8');
-    vm.runInNewContext(coreCode, coreCtx);
-    coreCtx.workout.finish();
-    coreCtx.workout.finish();
+    installSettlementFixture(coreCtx, workoutData);
+    vm.createContext(coreCtx);
+    vm.runInContext(readFileSync(path.join(root, 'workout-state.js'), 'utf8'), coreCtx);
+    vm.runInContext(coreCode, coreCtx);
+    await coreCtx.workout.finish();
+    await coreCtx.workout.finish();
     assert.equal(workoutData.db.history.length, 1, 'Double finish should record exactly 1 history entry');
     assert.equal(workoutData.db.history[0].manualStop, true, 'manualStop should be preserved as true');
 });
@@ -356,7 +360,7 @@ test('R10: plan-ai prompt generator aligns range label with parsePromptAnalysisR
     assert.match(planAiCode, /\$\{rangeLabel\}对应类型计划摘要/, 'prompt label matches actual extracted range');
 });
 
-test('N05: buildHistoryRecord uses workoutEngine.currentActions to match intent filter rather than dumping all actions', () => {
+test('N05: buildHistoryRecord uses workoutEngine.currentActions to match intent filter rather than dumping all actions', async () => {
     const workoutCoreCode = readFileSync(path.join(root, 'workout-core.js'), 'utf8');
     assert.match(workoutCoreCode, /getWorkoutActions/, 'workout-core defines getWorkoutActions');
     assert.match(workoutCoreCode, /workoutEngine\.currentActions/, 'getWorkoutActions delegates to workoutEngine.currentActions');
@@ -417,7 +421,10 @@ test('N05: buildHistoryRecord uses workoutEngine.currentActions to match intent 
     };
     workout.isPlaying = true;
     workout.totalSec = 60;
-    workout.finish();
+    installSettlementFixture(ctx, ctx.data);
+    vm.runInContext(readFileSync(path.join(root, 'workout-state.js'), 'utf8'), ctx);
+    await workout.finish();
+    historySaved.push(...JSON.parse(ctx.localStorage.getItem(ctx.data.DB_KEY)).history);
     assert.equal(historySaved.length, 1, 'Should save exactly one history record');
     assert.equal(historySaved[0].actions.length, 2, 'History actions length must match workoutEngine.currentActions (2), not all db.actions (4)');
 });
@@ -922,7 +929,7 @@ test('R3-11: plan-ai planHistoryWithFeedback applies calendar lower bound', () =
 test('R3-12: coach-context and plan-ai use version notation for prescriptions', () => {
     const ccCode = readFileSync(path.join(root, 'coach-context.js'), 'utf8');
     const aiCode = readFileSync(path.join(root, 'plan-ai.js'), 'utf8');
-    assert.match(ccCode, /近.*个版本康复中心处方/, 'coach-context uses version notation');
+    assert.match(ccCode, /康复中心历史处方.*个版本/, 'coach-context uses version notation');
     assert.match(aiCode, /近.*个版本康复中心处方/, 'plan-ai uses version notation');
 });
 
@@ -1176,7 +1183,9 @@ test('R5-02: getAdviceContextEvidence resolves effectiveModel and uses consisten
     // Small model (ollama-7b)
     const evSmall = host.getAdviceContextEvidence({ prompt: '分析计划', model: 'ollama-7b' });
     assert.equal(evSmall.mode, 'light', 'Small model budget must resolve to light mode');
-    assert.equal(evSmall.counts.dailyPlans, 10, 'Small model budget caps plans at 10');
+    assert.equal(evSmall.counts.dailyPlans, 15, 'Small model retains coverage of all plans');
+    assert.ok(evSmall.coverage.dailyPlans.detailed <= 7);
+    assert.equal(evSmall.coverage.dailyPlans.detailed + evSmall.coverage.dailyPlans.summarized, 15);
 });
 
 
@@ -1261,12 +1270,15 @@ test('R6-02: preview and sendAiAdvice share effective route resolution across de
     let inputValue = prompt;
     const promptEl = {
         get value() { return inputValue; },
-        set value(v) { inputValue = v; }
+        set value(v) { inputValue = v; },
+        // Actual composer ACK also resets textarea geometry; the VM supplies the DOM contract.
+        style: {}, scrollHeight: 44, classList: { toggle() {} }, addEventListener() {}
     };
     const box = vm.createContext({
         window: {},
         advicePanel: {},
         Date,
+        performance,
         console,
         document: { getElementById: id => id === 'advicePrompt' ? promptEl : null, querySelector: () => null },
         AbortController,
@@ -1276,8 +1288,8 @@ test('R6-02: preview and sendAiAdvice share effective route resolution across de
         clearInterval,
         requestAnimationFrame: () => 1
     });
-    for (const file of ['data-utils.js', 'advice-panel.js', 'coach-context.js']) {
-        vm.runInContext(readFileSync(path.join(root, file), 'utf8'), box, { filename: file });
+    for (const file of ['data-utils.js', 'advice-panel.js', 'coach-context.js', 'advice-attachments.js']) {
+        vm.runInContext(readFileSync(path.join(root, file), 'utf8'), box, { filename: path.join(root, file), importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
     }
     const api = vm.runInContext('advicePanel', box);
     box.window.advicePanel = api;
@@ -1285,6 +1297,7 @@ test('R6-02: preview and sendAiAdvice share effective route resolution across de
     const make = () => ({
         ...box.window.dataUtils,
         ...api,
+        ...box.window.adviceAttachments,
         db: { history: [], dailyPlans: [], actions: [], routines: [], health: { aiAdviceChat: [], foodLogs: [], exerciseLogs: [], weights: [], reports: [], profile: {}, rehabWeekly: [] } },
         activeRecords: rows => (rows || []).filter(r => r && !r.deleted),
         logicalDateKey: () => today,
@@ -1335,6 +1348,10 @@ test('R6-02: preview and sendAiAdvice share effective route resolution across de
             routeCalls.push({ taskId, override: override || null });
             return { enabled: true, model: taskId === 'advice.vision' ? 'vision-model' : 'ollama-7b', provider: 'test', profileId: 'test' };
         },
+        getTaskReadiness(taskId, override) {
+            const effective = this.resolveTaskConfig(taskId, override);
+            return { ready: effective.enabled, primary: effective, candidate: effective };
+        },
         analyzeVisionModel: () => ({ vision: true, isImageGen: false }),
         runStream: async (taskId, messages, maxTokens, callback, options) => {
             captured = {
@@ -1360,10 +1377,11 @@ test('R6-02: preview and sendAiAdvice share effective route resolution across de
 
     const preview = ctx.getAdviceContextEvidence(prompt);
     assert.equal(preview.mode, 'light', 'Default __current__ sentinel must resolve task route and use light mode');
-    assert.equal(preview.counts.dailyPlans, 10, 'Preview must cap plans at 10 for small model');
+    assert.equal(preview.counts.dailyPlans, 12, 'Preview covers all 12 plans for small model');
+    assert.equal(preview.coverage.dailyPlans.detailed + preview.coverage.dailyPlans.summarized, 12);
 
     const html = ctx.renderAdviceFilterControls();
-    assert.match(html, /计划:\s*10/, 'UI preview must show 10 plans');
+    assert.match(html, /计划:\s*12/, 'UI preview must show total covered 12 plans');
 
     // Actually invoke sendAiAdvice to verify preview and send share same route & context
     await ctx.sendAiAdvice();
@@ -1377,7 +1395,7 @@ test('R6-02: preview and sendAiAdvice share effective route resolution across de
     assert.equal(ctx._adviceAbortController, null, 'adviceAbortController cleans up after send');
 
     // Test vision attachment routes to advice.vision and vision-model
-    ctx._adviceAttachments = [{ id: 'img-1', kind: 'image', status: 'ready' }];
+    ctx._adviceAttachments = [{ id: 'img-1', kind: 'image', name: 'fixture.png', mime: 'image/png', size: 68, status: 'ready', file: new File([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC9sAAAAASUVORK5CYII=', 'base64')], 'fixture.png', {type: 'image/png'}) }];
     inputValue = '结合图片分析训练表现';
     captured = null;
     const visionModelResolved = ctx.resolveAdviceTaskModel();
@@ -1416,6 +1434,10 @@ test('R8-01: data.init preserves pre-init deferred promise and ready waiters acr
         window.dataSchema = { normalizeDb() {}, generateRecordId: p => p + '-1', activeRecords: l => l || [] };
         window.dataUtils = { normalizeDb() {}, generateRecordId: p => p + '-1', activeRecords: l => l || [], render() {}, migrateLegacy: () => Promise.resolve() };
     `, box);
+    box.window.loadAppScript = async name => {
+        assert.ok(['data-store-deferred','storage/persist-drain','storage/ready-waiter'].includes(name));
+        vm.runInContext(readFileSync(path.join(root, name + '.js'), 'utf8'), box);
+    };
     vm.runInContext(readFileSync(path.join(root, 'data-store.js'), 'utf8'), box);
 
     const data = Object.assign({
@@ -1697,6 +1719,8 @@ test('R9-01-INTEGRATION: real core stop -> new training start -> delayed wake lo
         logicalDateKey: () => '2026-11-07'
     };
 
+    installSettlementFixture(box, box.data);
+    vm.runInContext(readFileSync(path.join(root, 'workout-state.js'), 'utf8'), box);
     vm.runInContext(readFileSync(path.join(root, 'workout-wakelock.js'), 'utf8'), box);
     vm.runInContext(readFileSync(path.join(root, 'workout-system.js'), 'utf8'), box);
     vm.runInContext(readFileSync(path.join(root, 'workout-pip.js'), 'utf8'), box);
@@ -1715,7 +1739,7 @@ test('R9-01-INTEGRATION: real core stop -> new training start -> delayed wake lo
     assert.notEqual(workout.sessionInt, null, 'A pending optional wake lock must not delay the session timer');
 
     // 2. User stops Workout 1 while acquireWakeLock is still pending
-    workout.stop('用户终止');
+    await workout.stop('用户终止');
     assert.equal(workout.isPlaying, false);
     assert.ok(workout._runToken > 1, 'RunToken must increment on stop');
     assert.equal(box.window.workoutWakeLock.isActive(), false, 'Wake lock inactive after stop');
@@ -1744,7 +1768,7 @@ test('R9-01-INTEGRATION: real core stop -> new training start -> delayed wake lo
     assert.ok(workout.sessionInt !== null, 'Workout 2 active sessionInt remains unpolluted');
 
     // 6. Finish Workout 2 - releases lock2 cleanly
-    workout.finish();
+    await workout.finish();
     assert.equal(lock2Released, true, 'Lock 2 must be released on finish');
     assert.equal(box.window.workoutWakeLock.isActive(), false, 'Wake lock cleared in service after finish');
     assert.equal(workout.isPlaying, false);

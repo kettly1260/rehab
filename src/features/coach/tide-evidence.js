@@ -43,10 +43,14 @@ export function createTideEvidence(root, data) {
         for (const [group, key, label, unit] of names) {
             const count = Number(ev?.counts?.[key] || 0);
             if (ev?.mode !== 'none' && ev?.contexts?.[group] !== false && count > 0) {
-                pills.append(make('span', 'coCtxBadge', `${label} ${count} ${unit}`));
+                const cover = ev?.coverage?.[key];
+                const displayUnit = key === 'rehabWeekly' && cover ? '版本' : unit;
+                const amount = cover ? `${cover.total} ${displayUnit}（明细 ${cover.detailed} · 摘要 ${cover.summarized}）` : `${count} ${unit}`;
+                pills.append(make('span', 'coCtxBadge', `${label} ${amount}`));
             }
         }
         content.append(pills.childElementCount ? pills : hint('本次未自动附带个人健康记录。'));
+        if (ev?.conversation?.related) content.append(hint(`同一会话相关旧对话引用 ${ev.conversation.related} 条（非健康记录）`));
         if (Array.isArray(ev?.truncations) && ev.mode !== 'none') {
             for (const entry of ev.truncations) content.append(hint('裁剪说明：' + entry));
         }
@@ -125,7 +129,7 @@ export function createTideEvidence(root, data) {
         };
         const body = [
             card('上下文模式', options(modes, key => key === mode, key => set('setAdviceContextMode', key), 'coCtxMode'),
-                hint(paused ? '仅发送提问和你主动添加的内容，不会附带自动选取的个人记录。' : '自动按问题重点和模型预算裁剪；数据维度是允许使用的上限。')),
+                hint(paused ? '仅发送提问和你主动添加的内容，不会附带自动选取的个人记录。' : '按问题选择历史范围，轻量模式减少明细而不缩短覆盖范围；关闭维度不发送数据。')),
             card('允许发送的数据维度', options(dimensions, key => data?.adviceContexts?.[key] !== false,
                 key => set('toggleAdviceContext', key), 'coCtxDimensions', paused)),
             card('本次分析依据预览（发送前预估）',

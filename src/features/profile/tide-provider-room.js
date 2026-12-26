@@ -168,11 +168,11 @@ export function mountProviderRoom({ host, content, managerList = false, openProv
             management = wrap('pfSectionGroup', wrap('tideForm', wrap('tpr-search', svgIcon('search'), search)),
                 wrap('tideActions', refresh), actionStatus);
         }
-        area.replaceChildren(card('AI 供应商管理', '每个供应商有独立标识与模型缓存；凭据默认遮蔽，只有主动选择连接操作才会联网。',
+        area.replaceChildren(card('AI 供应商管理', '供应商独立缓存；凭据默认遮蔽，主动连接才会联网。',
             [management, list, controls, archived && older], add));
     };
     const modelsView = () => {
-        const search = input('pfModelSearchInp', query, 'search', { placeholder: '按模型名称、modelId、别名或供应商搜索…' });
+        const search = input('pfModelSearchInp', query, 'search', { placeholder: '搜索模型名称、ID、别名或供应商' });
         search.setAttribute('aria-label', '搜索模型');
         const source = select('pfModelProviderFilter', provider, [['all', '全部供应商'], ...profiles().map(p => [p.id, p.name])]);
         const cap = select('pfModelCapFilter', capability, [['all', '全部能力'], ['vision', '仅视觉识图'], ['reasoning', '仅支持推理'], ['starred', '仅收藏模型']]);
@@ -191,7 +191,7 @@ export function mountProviderRoom({ host, content, managerList = false, openProv
                     try { await host.aiProviderManager.discover(id); ok++; }
                     catch { /* keep other cached providers unchanged */ }
                 }
-                if (page.isConnected && tab === 'models') host.toast?.show?.(ids.length ? '已刷新已添加模型的目录信息；新模型仍需确认添加。成功 ' +
+                if (page.isConnected && tab === 'models') host.toast?.show?.(ids.length ? '目录已刷新；新模型仍需确认添加。成功 ' +
                     ok + ' / ' + ids.length : '没有已配置的供应商。');
             } finally {
                 refreshing = false;
@@ -207,6 +207,7 @@ export function mountProviderRoom({ host, content, managerList = false, openProv
             else host.toast?.show?.('请先新增供应商。');
         }, 'solid', 'pfManualAddModelBtn');
         const results = wrap('pfSectionGroup');
+        let batch = null;
         const update = () => {
             const owners = new Map(profiles().map(p => [p.id, p]));
             const caps = (model, owner) => host.aiModelCatalogPure?.capabilitiesForEndpoint?.(model, owner) || {};
@@ -218,11 +219,18 @@ export function mountProviderRoom({ host, content, managerList = false, openProv
                     && (capability === 'all' || (capability === 'starred' ? isStarred(m) : caps(m, p)[capability] === true))
                     && (!query || [m.id, m.alias, m.displayName, p?.name, m.profileId].map(s => s || '').join(' ').toLowerCase().includes(query));
             });
+            refresh.disabled = manual.disabled = !!batch || refreshing;
+            if (batch) { batch.mountBatch({host, target: results, models: filtered, close: () => { batch = null; update(); }}); return; }
             const list = wrap('pfList');
+            const manage = btn('批量管理', async () => { batch = await import('./model-batch.js'); update(); });
             for (const m of filtered.slice(0, count)) {
                 const p = owners.get(m.profileId);
                 const evidence = caps(m, p);
-                const marks = wrap('tpr-badges', badge(p?.name || '未确认供应商'), evidence.vision === true && badge('视觉', 'ok'),
+                const imageStatus = host.aiModelCatalogPure?.visionInputStatusForEndpoint?.(m, p);
+                const imageLabel = imageStatus?.badge || (evidence.vision === true ? '视觉' : '');
+                const imageBadge = imageLabel && badge(imageLabel, imageStatus?.status === 'probe-failed' ? 'warn' : 'ok');
+                if (imageBadge && imageStatus?.label) imageBadge.title = imageStatus.label;
+                const marks = wrap('tpr-badges', badge(p?.name || '未确认供应商'), imageBadge,
                     evidence.reasoning === true && badge('推理', 'rehab'), isStarred(m) && badge('已收藏', 'warn'));
                 const matches = host.aiModelCatalogPure?.modelMatchesEndpoint?.(m, p) !== false;
                 const availability = !p ? '待确认' : p.archived ? '供应商已归档'
@@ -238,8 +246,8 @@ export function mountProviderRoom({ host, content, managerList = false, openProv
                 count += 24;
                 update();
             });
-            results.replaceChildren(...[note('匹配 ' + filtered.length + ' 个模型（按供应商和 modelId 独立匹配）'),
-                filtered.length ? list : note('没有匹配的缓存模型。'), more].filter(Boolean));
+            results.replaceChildren(...[note('匹配 ' + filtered.length + ' 个模型'),
+                filtered.length ? manage : null, filtered.length ? list : note('无匹配模型。'), more].filter(Boolean));
         };
         const filter = () => {
             provider = source.value;
@@ -251,7 +259,7 @@ export function mountProviderRoom({ host, content, managerList = false, openProv
         search.addEventListener('input', filter);
         source.addEventListener('change', filter);
         cap.addEventListener('change', filter);
-        area.replaceChildren(card('模型发现与缓存管理', '同名模型按连接隔离。能力标记来自目录，不代表已实测。', [
+        area.replaceChildren(card('模型发现与缓存管理', '同名模型按连接隔离，能力标记不代表实测。', [
             wrap('tideForm', wrap('tpr-search', svgIcon('search'), search), wrap('pfGrid2', source, cap), wrap('tideActions', refresh, manual))
         ]), results);
         update();
@@ -261,7 +269,7 @@ export function mountProviderRoom({ host, content, managerList = false, openProv
         if (tab === 'models') modelsView(); else providersView();
     };
     const changed = () => {
-        if (!page.isConnected) return;
+        if (!page.isConnected || page.querySelector('[data-model-batch]')) return;
         const old = host.document.activeElement;
         const rowId = old?.closest('.tpr-provider-managed-row')?.querySelector('.pfListRow')?.id;
         render();

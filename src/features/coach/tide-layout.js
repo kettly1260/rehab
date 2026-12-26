@@ -1,3 +1,4 @@
+import { mountComposerViewport } from './composer-viewport.js';
 import { createTideConversations } from './tide-conversations.js';
 import { createTideHistory } from './tide-history.js';
 import { createTideEvidence } from './tide-evidence.js';
@@ -18,7 +19,7 @@ export function createTideCoachLayout(root, data, scope, host) {
     const bar = make('header', 'tc-bar', `
         <strong id="aiCoachPageTitle" role="heading" aria-level="1">AI 教练</strong>
         <div class="tc-bar-actions">
-            <button class="tc-pill" data-tc-action="search" type="button" aria-label="搜历史" aria-controls="tc-history" aria-expanded="false">${icon('search')}<span>搜历史</span></button>
+            <button class="tc-pill" data-tc-action="search" type="button" aria-label="搜历史" aria-controls="tc-search-drawer" aria-haspopup="dialog" aria-expanded="false">${icon('search')}<span>搜索</span></button>
             <button class="tc-pill" data-tc-action="context" type="button" aria-label="上下文与分析依据">${icon('tune')}<span>自动</span></button>
             <button class="tc-pill tc-more-trigger" data-tc-action="more" type="button" aria-label="更多操作" aria-controls="tc-more" aria-expanded="false">${icon('more_vert')}</button>
         </div>
@@ -30,29 +31,41 @@ export function createTideCoachLayout(root, data, scope, host) {
     const wide = host.matchMedia?.('(min-width: 1024px)') || { matches: false };
     const conversations = createTideConversations(root, data, host);
     data._coachSessions = conversations;
+    mountComposerViewport(root, data, scope, host);
     data.adviceRange = 'all';
     const historyView = createTideHistory(doc, data, wide, conversations);
     const historyDrawer = make('dialog', 'tc-conversations-drawer',
         '<header><strong id="tc-conversations-label">历史会话</strong><button class="tc-pill" type="button" data-tc-action="close-history">关闭</button></header>');
     historyDrawer.id = 'tc-conversations-drawer';
     historyDrawer.setAttribute('aria-labelledby', 'tc-conversations-label');
-    root.append(historyDrawer);
+    const searchDrawer = make('dialog', 'tc-conversations-drawer tc-search-drawer',
+        '<header><strong id="tc-search-label">搜索聊天记录</strong><button class="tc-pill" type="button" data-tc-action="close-search" aria-label="关闭搜索">关闭</button></header>');
+    searchDrawer.id = 'tc-search-drawer';
+    searchDrawer.setAttribute('aria-labelledby', 'tc-search-label');
+    searchDrawer.append(historyView.searchSection);
+    root.append(historyDrawer, searchDrawer);
+    let searchFocus = null;
     const closeHistory = (restore = true) => {
-        if (historyDrawer.open) historyDrawer.close();
-        data.adviceSearchOpen = false;
-        if (restore) focus(searchButton);
-    };
-    historyView.onMobileDone(focusedMessage => {
-        if (!wide.matches) {
-            const target = focusedMessage ? conversations.focusTarget?.() : null;
-            closeHistory(!focusedMessage);
-            target?.focus({ preventScroll: true });
-        }
-    });
-    historyDrawer.addEventListener('close', () => {
-        data.adviceSearchOpen = false;
+        if (!historyDrawer.open) return true;
+        historyDrawer.close();
+        if (restore && !scope.disposed) focus(bar.querySelector('[data-tc-action="sessions"]'));
         if (!scope.disposed) refresh();
-    });
+        return true;
+    };
+    const closeSearch = () => {
+        if (!searchDrawer.open) return true;
+        searchDrawer.close();
+        historyView.clearSearch();
+        if (!scope.disposed) { focus(searchFocus?.isConnected ? searchFocus : searchButton); refresh(); }
+        searchFocus = null;
+        return true;
+    };
+    const requestHistoryClose = () => { if (!host.navStack?.requestClose?.('modal', historyDrawer.id)) closeHistory(); };
+    const requestSearchClose = () => { if (!host.navStack?.requestClose?.('modal', searchDrawer.id)) closeSearch(); };
+    historyView.onSessionDone(() => { if (!wide.matches) requestHistoryClose(); });
+    historyView.onSearchDone(() => { searchFocus = conversations.focusTarget?.(); requestSearchClose(); });
+    scope.listen(historyDrawer, 'cancel', event => { event.preventDefault(); requestHistoryClose(); });
+    scope.listen(searchDrawer, 'cancel', event => { event.preventDefault(); requestSearchClose(); });
     const history = historyView.section;
     const evidence = make('aside', 'tc-evidence', `
         <div class="tc-evidence-tabs" role="group" aria-label="依据类型">
@@ -92,7 +105,6 @@ export function createTideCoachLayout(root, data, scope, host) {
     let previewTimer;
     let drawerTrigger;
     if (wide?.matches && data) {
-        data.adviceSearchOpen = true;
         data.adviceContextOpen = true;
     }
     inactiveTitle?.remove();
@@ -162,6 +174,7 @@ export function createTideCoachLayout(root, data, scope, host) {
         if (list) {
             list.setAttribute('role', 'region');
             list.setAttribute('aria-label', '对话时间线');
+            list.setAttribute('tabindex', '0');
         }
         tools = make('div', 'tc-composer-controls');
         if (composer) {
@@ -206,16 +219,15 @@ export function createTideCoachLayout(root, data, scope, host) {
         setText(contextButton.lastElementChild, mode === '自动' && enabled < 4 ? `${enabled}/4` : mode);
         if (!wide.matches && history.parentElement !== historyDrawer) historyDrawer.append(history);
         if (wide.matches && page && history.parentElement !== page) {
-            if (historyDrawer.open) closeHistory(false);
+            if (historyDrawer.open) requestHistoryClose();
             bar.after(history);
         }
-        searchButton.setAttribute('aria-label', '历史会话');
-        setText(searchButton.querySelector('span:last-child'), '会话');
-        searchButton.setAttribute('aria-controls', wide.matches ? history.id : historyDrawer.id);
-        searchButton.setAttribute('aria-haspopup', wide.matches ? 'false' : 'dialog');
-        const hasSearch = historyView.refresh();
-        root.classList.toggle('tc-has-search', hasSearch);
-        searchButton.setAttribute('aria-expanded', String(hasSearch && !(wide.matches && root.classList.contains('tc-left-folded'))));
+        const sessionsButton = bar.querySelector('[data-tc-action="sessions"]');
+        sessionsButton?.setAttribute('aria-controls', wide.matches ? history.id : historyDrawer.id);
+        sessionsButton?.setAttribute('aria-haspopup', wide.matches ? 'false' : 'dialog');
+        root.classList.toggle('tc-has-session', wide.matches || historyDrawer.open);
+        sessionsButton?.setAttribute('aria-expanded', String(historyDrawer.open || wide.matches && !root.classList.contains('tc-left-folded')));
+        searchButton.setAttribute('aria-expanded', String(searchDrawer.open));
         contextButton.setAttribute('aria-expanded', String(drawer.open || wide.matches && !root.classList.contains('tc-right-folded')));
         contextButton.setAttribute('aria-controls', wide?.matches ? evidence.id : drawer.id);
         contextButton.setAttribute('aria-haspopup', wide?.matches ? 'false' : 'dialog');
@@ -277,6 +289,12 @@ export function createTideCoachLayout(root, data, scope, host) {
     if (wide) scope.listen(wide, 'change', () => {
         if (wide.matches) {
             if (drawer.open) requestContextClose();
+            // History is still in its narrow drawer until the first wide
+            // refresh. Move it into the page before placing the inspector.
+            if (page && history.parentElement !== page) {
+                if (historyDrawer.open) requestHistoryClose();
+                bar.after(history);
+            }
             history.after(evidence);
             showPreview();
         } else {
@@ -311,15 +329,23 @@ export function createTideCoachLayout(root, data, scope, host) {
             if (!more.hidden) focus(more.querySelector('button'));
             return;
         }
-        if (action === 'close-history') return closeHistory();
-        if (action === 'search') {
-            if (wide.matches) {
-                if (root.classList.contains('tc-left-folded')) rails.left();
-            } else {
-                if (historyDrawer.open) return closeHistory();
-                data.adviceSearchOpen = true;
+        if (action === 'close-history') return requestHistoryClose();
+        if (action === 'close-search') return requestSearchClose();
+        if (action === 'sessions') {
+            if (wide.matches) rails.toggleLeft();
+            else {
+                if (historyDrawer.open) return requestHistoryClose();
                 historyDrawer.showModal();
+                host.navStack?.open?.('modal', historyDrawer.id, closeHistory);
+                historyView.focusSession();
             }
+            refresh();
+            return;
+        }
+        if (action === 'search') {
+            if (searchDrawer.open) return requestSearchClose();
+            searchDrawer.showModal();
+            host.navStack?.open?.('modal', searchDrawer.id, closeSearch);
             refresh();
             focus(historyView.input);
             return;
@@ -343,9 +369,10 @@ export function createTideCoachLayout(root, data, scope, host) {
         if (event.key === 'Escape' && !event.isComposing && !more.hidden) {
             event.preventDefault();
             closeMore(true);
+        } else if (event.key === 'Escape' && !event.isComposing && searchDrawer.open) {
+            event.preventDefault(); requestSearchClose();
         } else if (event.key === 'Escape' && !event.isComposing && historyDrawer.open) {
-            event.preventDefault();
-            closeHistory();
+            event.preventDefault(); requestHistoryClose();
         }
     });
 
@@ -355,15 +382,18 @@ export function createTideCoachLayout(root, data, scope, host) {
             host.navStack?.popType?.('modal', drawer.id);
             host.clearTimeout(previewTimer);
             drawer.remove();
+            host.navStack?.popType?.('modal', historyDrawer.id);
+            host.navStack?.popType?.('modal', searchDrawer.id);
             if (historyDrawer.open) historyDrawer.close();
-            historyDrawer.remove();
+            if (searchDrawer.open) searchDrawer.close();
+            historyDrawer.remove(); searchDrawer.remove();
             historyView.dispose();
             conversations.dispose();
             if (data._coachSessions === conversations) delete data._coachSessions;
             observer?.disconnect();
             root.style.removeProperty('--tc-compose-size');
             delete root.dataset.tideCoach;
-            root.classList.remove('tc-has-search');
+            root.classList.remove('tc-has-session');
             content?.replaceChildren();
             if (inactiveTitle && content) content.before(inactiveTitle);
         }

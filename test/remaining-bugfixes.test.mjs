@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { bindSyncAuthority } from './fixtures/sync-authority.mjs';
 
 function loadSync(dataOverrides = {}) {
     const code = readFileSync(new URL('../sync.js', import.meta.url), 'utf8');
@@ -16,6 +17,7 @@ function loadSync(dataOverrides = {}) {
         render() {},
         ...dataOverrides
     };
+    bindSyncAuthority(data);
     const context = {
         window: { syncPure: {}, syncUi: { setStatus() {} }, syncAdapters: {}, backup: null },
         data,
@@ -68,13 +70,13 @@ test('applySnapshot preserves local encrypted AI config when remote omits it', a
         }
     });
 
-    await sync.applySnapshot({
+    data.db = await sync.applySnapshot({
         schemaVersion: 3,
         actions: [{ id: 'remote-action', updatedAt: 20 }],
         routines: [],
         history: [],
         health: { weights: [], foodLogs: [], exerciseLogs: [], reports: [], rehabWeekly: [], aiAdviceChat: [] }
-    });
+    }, structuredClone(data.db));
 
     assert.equal(data.db.aiCipher.id, localCipher.id);
     assert.equal(data.db.aiCipher.payload.secret, localCipher.payload.secret);
@@ -92,12 +94,12 @@ test('older snapshots preserve omitted goal settings without overriding explicit
         weightPlan: { days: 14 },
         dietGoal: { dailyCal: 1970 }
     };
-    await sync.applySnapshot({ schemaVersion: 3, health: { weightPlan: null } });
+    data.db = await sync.applySnapshot({ schemaVersion: 3, health: { weightPlan: null } }, structuredClone(data.db));
     assert.equal(data.db.health.weeklyGoalSessions, 2);
     assert.equal(data.db.health.bodyPlan.desiredDurationDays, 5);
     assert.equal(data.db.health.weightPlan, null);
     assert.equal(data.db.health.dietGoal.dailyCal, 1970);
-    await sync.applySnapshot({ schemaVersion: 3, health: { weeklyGoalSessions: 0, bodyPlan: null, dietGoal: { dailyCal: 1800 } } });
+    data.db = await sync.applySnapshot({ schemaVersion: 3, health: { weeklyGoalSessions: 0, bodyPlan: null, dietGoal: { dailyCal: 1800 } } }, structuredClone(data.db));
     assert.equal(data.db.health.weeklyGoalSessions, 0);
     assert.equal(data.db.health.bodyPlan, null);
     assert.equal(data.db.health.dietGoal.dailyCal, 1800);
@@ -302,4 +304,26 @@ test('quiet fullBackup blocks unsafe full snapshot overwrite', async () => {
     );
 
     assert.deepEqual(writes, []);
+});
+
+test('goal drafts survive cloud snapshot from old writer and merge independently through incremental entity', async () => {
+    const { sync, data } = loadSync();
+    const loss = { id: 'loss', updatedAt: 100, targetWeight: '65', notes: 'keep loss', intent: { desiredTargetDate: '2027-01-01' } };
+    const gain = { id: 'gain', updatedAt: 200, targetWeight: '73', notes: 'keep gain' };
+    data.db.health.bodyGoalDrafts = [loss, gain];
+    const archive = sync.remoteSnapshotDb(data.db);
+    assert.equal(archive.health.bodyGoalDrafts[0].notes, 'keep loss');
+    data.db = await sync.applySnapshot({ health: {} }, structuredClone(data.db));
+    assert.equal(data.db.health.bodyGoalDrafts.length, 2);
+    const first = await sync.collectChanges({});
+    assert.equal(first.changes.bodyGoalDrafts.length, 2);
+    const newer = { ...loss, updatedAt: 300, targetWeight: '64', notes: 'latest', intent: { desiredTargetDate: '2027-02-01' } };
+    await sync.mergeEntityRecords('bodyGoalDrafts', [newer], data.db);
+    const second = await sync.collectChanges(first.versions);
+    assert.deepEqual(Array.from(second.changes.bodyGoalDrafts, row => row.id), ['loss']);
+    assert.equal(data.db.health.bodyGoalDrafts.find(row => row.id === 'gain').notes, 'keep gain');
+    data.db = await sync.applySnapshot({ health: { bodyGoalDrafts: [loss] } }, structuredClone(data.db));
+    assert.equal(data.db.health.bodyGoalDrafts.find(row => row.id === 'loss').notes, 'latest');
+    assert.equal(data.db.health.bodyGoalDrafts.find(row => row.id === 'gain').notes, 'keep gain');
+    assert.equal(data.db.health.bodyGoalDrafts.find(row => row.id === 'loss').intent.desiredTargetDate, '2027-02-01');
 });

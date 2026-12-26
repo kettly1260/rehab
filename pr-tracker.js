@@ -1,5 +1,7 @@
 // @ts-check
 (function () {
+    const own = (obj, key) => obj && Object.prototype.hasOwnProperty.call(obj, key);
+
     function estimateOneRm(weightKg, reps) {
         const weight = Number(weightKg || 0);
         const r = Number(reps || 0);
@@ -8,7 +10,7 @@
     }
 
     function computePrByAction(logs) {
-        const out = {};
+        const out = new Map();
         for (const raw of logs || []) {
             if (!raw || raw.deleted || raw.type !== 'strength') continue;
             const name = String(raw.customName || '').trim();
@@ -16,7 +18,7 @@
             const weightKg = Number(raw.weightKg || 0);
             const repsPerSet = Number(raw.repsPerSet || 0);
             const oneRm = estimateOneRm(weightKg, repsPerSet);
-            const current = out[name] || {
+            const current = out.get(name) || {
                 action: name,
                 maxWeight: 0,
                 maxWeightDate: '',
@@ -39,18 +41,18 @@
                 current.oneRmDate = String(raw.date || '');
             }
             current.history.push({ date: String(raw.date || ''), weightKg, repsPerSet, oneRm });
-            out[name] = current;
+            out.set(name, current);
         }
-        Object.values(out).forEach(item => item.history.sort((a, b) => a.date.localeCompare(b.date)));
-        return out;
+        out.forEach(item => item.history.sort((a, b) => a.date.localeCompare(b.date)));
+        return Object.fromEntries(out);
     }
 
     function diffPrEntries(prev, next) {
         const changes = [];
         const keys = new Set([...Object.keys(prev || {}), ...Object.keys(next || {})]);
         for (const key of keys) {
-            const before = prev?.[key] || null;
-            const after = next?.[key] || null;
+            const before = own(prev, key) ? prev[key] : null;
+            const after = own(next, key) ? next[key] : null;
             if (!after) continue;
             const improvedWeight = Number(after.maxWeight || 0) > Number(before?.maxWeight || 0);
             const improvedReps = Number(after.maxReps || 0) > Number(before?.maxReps || 0);
@@ -84,9 +86,9 @@
             return { next, diff };
         },
 
-        topEntries(db, limit = 8) {
+        topEntries(db, limit = 8, live = false) {
             const target = db && typeof db === 'object' ? db : (window.data?.db || {});
-            const map = target.cache?.prByAction || {};
+            const map = live ? computePrByAction(target.health?.exerciseLogs || []) : target.cache?.prByAction || {};
             return Object.values(map)
                 .sort((a, b) => Number(b.oneRm || 0) - Number(a.oneRm || 0) || Number(b.maxWeight || 0) - Number(a.maxWeight || 0))
                 .slice(0, limit);

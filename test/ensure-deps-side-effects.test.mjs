@@ -94,3 +94,18 @@ test('C-T1 unit: cancelled navigation loads modules but skips workout side effec
     assert.equal(state.mode, 'strength');
     assert.equal(state.workoutStateInit, true);
 });
+
+
+test('cold deep-link AI initialization waits for authoritative main-data hydration', () => {
+    const source = readIndex();
+    const ensureBody = source.slice(source.indexOf('async function ensureDeps'), source.indexOf('function activatePageSideEffects'));
+    assert.match(ensureBody, /if \(data\._readyState === 'ready' && [^\n]+window\.ai[^\n]+\) \{/);
+    assert.match(ensureBody, /await ai\.init\(\{ saveData: true, renderData: false \}\)/);
+    const startup = source.slice(source.indexOf('window.__rehabStartApplication = async'));
+    const hydrate = startup.indexOf('await data.init();');
+    const mark = startup.indexOf('data._aiRuntimeReady = true;', hydrate);
+    assert.ok(hydrate > startup.indexOf('await ensureDeps(initialPage)') && mark > hydrate);
+    assert.match(startup.slice(hydrate, mark), /data\._readyState === 'ready' && window\.ai/);
+    const store = readFileSync(path.join(root, 'data-store.js'), 'utf8');
+    assert.ok(store.indexOf('this.normalizeDb();') < store.indexOf('await ai.init({ saveData: true, renderData: false })'));
+});

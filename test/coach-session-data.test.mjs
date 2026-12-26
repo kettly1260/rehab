@@ -222,3 +222,23 @@ test('cold visible reply includes version metadata only; explicit per-turn hydra
 });
 
 function rowCopy(row) { return JSON.parse(JSON.stringify(row)); }
+test('cold Coach context matches only the authorized session and excludes recent/deleted/invalid answers', async () => {
+    const rows = [
+        msg('old-local',1,{coachSessionId:'mine',content:'康复训练旧记录'}),
+        msg('recent',100,{coachSessionId:'mine',content:'康复训练最新记录'}),
+        msg('other-secret',999,{coachSessionId:'other',content:'康复训练OTHER_PRIVATE'}),
+        msg('deleted',30,{coachSessionId:'mine',content:'康复训练DELETED',deleted:true}),
+        msg('pending',20,{coachSessionId:'mine',content:'康复训练PENDING',pending:true,role:'assistant'}),
+        msg('inactive',15,{coachSessionId:'mine',content:'康复训练INACTIVE',versionActive:false,role:'assistant'})
+    ];
+    const {repo,store,reads}=fixture(rows);
+    store.searchContextSessionRows=async (sid,terms,limit,excluded)=>{
+        assert.equal(sid,'mine'); assert.ok(terms.includes('康复')); assert.equal(limit,24); assert.deepEqual(excluded,['recent']);
+        // Deliberately return an erroneous broad result: repository still
+        // checks session, record validity, recent IDs and current tombstones.
+        return rows;
+    };
+    const found=await repo.getContextMatches('mine','分析康复训练',{excludeIds:['recent']});
+    assert.deepEqual(found.map(r=>r.id),['old-local']);
+    assert.equal(reads.full,0);
+});

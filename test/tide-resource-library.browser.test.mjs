@@ -157,3 +157,86 @@ test('Resource library uses original Tide card and rows through real Profile act
         }
     } finally { await browser.close(); }
 });
+
+test('Profile library browsing keeps business DB and sync untouched and remembers tab after reload', { timeout: 60000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        for (const [width,height] of widths) {
+            const {context,page,errors}=await setup(browser,width,height);
+            try {
+                const baseline=await page.evaluate(async()=>{
+                    const data=window['data'];
+                    await data.flush();
+                    const audit={save:0,push:0};
+                    window['__libraryBrowseAudit']=audit;
+                    const save=data.save;
+                    data.save=function(...args){audit.save++;return save.apply(this,args);};
+                    if(window.sync?.scheduleAutoPush){
+                        const push=window.sync.scheduleAutoPush;
+                        window.sync.scheduleAutoPush=function(...args){audit.push++;return push.apply(this,args);};
+                    }
+                    return {lastModified:data.db.lastModified,view:data.db.libraryView,tag:data.db.libraryFilterTag,search:data.db.prescriptionActionSearch};
+                });
+                await page.locator('[data-profile-entry="actions"]').tap();
+                const actions=page.locator(section('actions'));
+                await actions.locator('#pfActRow_audit-a').waitFor();
+                await actions.locator('#pfActionSearchInp').fill('audit-a');
+                assert.equal(await actions.locator('.pfListRow').count(),1);
+                await page.locator('.tide-profile-library-tabs').getByRole('button',{name:'康复处方动作',exact:true}).tap();
+                const rx=page.locator(section('prescription-actions'));
+                await rx.locator('#pfActRow_rx-action-audit-a').waitFor();
+                await rx.locator('#pfPrescriptionActionSearchInp').fill('另一个处方动作');
+                assert.equal(await rx.locator('.pfListRow').count(),1);
+                await page.locator('.tide-profile-library-tabs').getByRole('button',{name:'训练方案',exact:true}).tap();
+                await page.locator(section('routines')).waitFor();
+                await page.waitForTimeout(400);
+                assert.deepEqual(await page.evaluate(()=>{
+                    const {db}=window['data'];
+                    return {lastModified:db.lastModified,view:db.libraryView,tag:db.libraryFilterTag,search:db.prescriptionActionSearch};
+                }),baseline);
+                assert.deepEqual(await page.evaluate(()=>window['__libraryBrowseAudit']),{save:0,push:0});
+                assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('rehab.ui.library.v1.libraryView')||'{}').value),'routines');
+                await page.reload();
+                await page.locator(section('routines')).waitFor();
+                assert.equal(await page.evaluate(()=>window['data'].getLibraryPreference('libraryView')),'routines');
+                assert.deepEqual(errors,[]);
+            } finally {await context.close();}
+        }
+    } finally {await browser.close();}
+});
+
+test('Existing restore-generation storage event invalidates old local preferences and fences stale writes', { timeout: 30000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const { context, page, errors } = await setup(browser, 390, 844);
+        try {
+            const prior=await page.evaluate(()=>{
+                const d=window['data'];d.setLibraryView('routines');
+                return {legacy:d.db.libraryView,stamp:d.db.lastModified,
+                    stored:localStorage.getItem('rehab.ui.library.v1.libraryView')};
+            });
+            assert.equal(JSON.parse(prior.stored||'{}').value,'routines');
+            // Use a second same-origin page to emulate only the existing generation
+            // marker publication. The real app storage listener must fence this page.
+            const publisher=await reference(context,'actions');
+            const generation='synthetic-confirmed-restore-generation';
+            await publisher.evaluate(g=>localStorage.setItem('rehab:local-restore-generation',g),generation);
+            await page.waitForFunction(()=>window['data']._dbWriteBlocked===true);
+            const observed=await page.evaluate(()=>{
+                const d=window['data'], fallback=d.getLibraryPreference('libraryView');
+                d.rememberLibraryPreference('libraryView','prescriptionActions');
+                return {fallback,stamp:d.db.lastModified,legacy:d.db.libraryView,
+                    stored:localStorage.getItem('rehab.ui.library.v1.libraryView'),
+                    generation:localStorage.getItem('rehab:local-restore-generation')};
+            });
+            assert.equal(observed.generation,generation);
+            assert.equal(observed.fallback,prior.legacy);
+            assert.notEqual(observed.fallback,'routines');
+            assert.equal(observed.legacy,prior.legacy);
+            assert.equal(observed.stamp,prior.stamp);
+            assert.equal(observed.stored,prior.stored);
+            assert.deepEqual(errors,[]);
+            await publisher.close();
+        } finally { await context.close(); }
+    } finally { await browser.close(); }
+});

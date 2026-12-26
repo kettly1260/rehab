@@ -8,7 +8,7 @@ const pureCode = readFileSync(new URL('../ai-routing-pure.mjs', import.meta.url)
   .replace(/export\s+(const|function)\s+/g, '$1 ');
 const runtimeCode = readFileSync(new URL('../ai-routing.js', import.meta.url), 'utf8');
 
-function loadRuntime({ withCapabilityHelper = true } = {}) {
+function loadRuntime({ withCapabilityHelper = true, catalog = null } = {}) {
   const ai = {
     cfg: {
       activeProfileId: 'p1',
@@ -32,7 +32,7 @@ function loadRuntime({ withCapabilityHelper = true } = {}) {
   };
   const sandbox = {
     ai,
-    window: { aiRoutingPure: {} },
+    window: { aiRoutingPure: {}, aiModelCatalogPure: catalog },
     CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } }
   };
   sandbox.window.window = sandbox.window;
@@ -191,4 +191,22 @@ test('task fallback mode is persisted and controls the request sequence', async 
   assert.equal(ai.getTaskRequestSequence('advice.chat').length, 1);
   await ai.setTaskRoute('advice.chat', { ...ai.getTaskRoute('advice.chat'), fallbackMode: 'automatic' });
   assert.deepEqual(Array.from(ai.getTaskRequestSequence('advice.chat'), item => item.profileId), ['p1', 'p2']);
+});
+
+test('runtime passive image observation updates only actual model route and is persisted without a probe flag', async () => {
+    const catalog = await import('../ai-model-catalog-pure.mjs');
+    const ai = loadRuntime({ catalog });
+    ai.models[1].capabilities = { text: true };
+    ai.commitModelCatalog = async next => { ai.models = ai.savedModels = JSON.parse(JSON.stringify(next)); };
+    const route = ai.resolveTaskConfig('advice.vision', { primary:{ profileId:'p2',modelId:'shared-model' } });
+    assert.equal(route.visionInputStatus.status,'unknown');
+    assert.equal(await ai.rememberModelTransport(route,{vision:true,text:true}),true);
+    assert.equal(ai.savedModels[0].transportEvidence,undefined);
+    assert.equal(ai.savedModels[1].transportEvidence.observed.vision != null,true);
+    assert.equal(ai.savedModels[1].connectionChecks,undefined);
+    ai.models = ai.savedModels;
+    assert.equal(ai.resolveTaskConfig('advice.vision', {primary:{profileId:'p2',modelId:'shared-model'}}).visionInputStatus.status,'observed');
+    assert.equal(ai.resolveTaskConfig('advice.vision', {primary:{profileId:'p1',modelId:'shared-model'}}).visionInputStatus.status,'unknown');
+    assert.equal(await ai.rememberModelTransport({...route,profileId:'p1'},{vision:true}),false);
+    assert.equal(await ai.rememberModelTransport({...route,apiKey:'stale'},{vision:true}),false);
 });

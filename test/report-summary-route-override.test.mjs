@@ -37,6 +37,8 @@ test('weight report fallback retries with routeOverride and never saves it as th
         },
         setTaskRoute: () => { setTaskRouteCalls += 1; }
     };
+    ai.getTaskReadiness = (_task, override) => { const primary = {enabled:true, ...(override?.primary || {})}; return {ready:true,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,
@@ -71,7 +73,7 @@ test('weight report fallback retries with routeOverride and never saves it as th
     assert.equal(typeof retry, 'function');
     assert.equal(runCalls.length, 2);
     assert.equal(runCalls[1].taskId, 'report.weight.weekly');
-    assert.deepEqual(runCalls[1].routeOverride, target);
+    assert.deepEqual(JSON.parse(JSON.stringify(runCalls[1].routeOverride)), {primary:target,fallbackMode:"manual",fallbacks:[]});
     assert.match(runCalls[1].messages[1].content, /ORIGINAL_REPORT_CONTEXT/);
     assert.equal(setTaskRouteCalls, 0);
     assert.deepEqual(data.db.health.reports, []);
@@ -94,6 +96,8 @@ test('weekly summary fallback retries with routeOverride and preserves the promp
         },
         setTaskRoute: () => { setTaskRouteCalls += 1; }
     };
+    ai.getTaskReadiness = (_task, override) => { const primary = {enabled:true, ...(override?.primary || {})}; return {ready:true,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,
@@ -127,7 +131,7 @@ test('weekly summary fallback retries with routeOverride and preserves the promp
     assert.equal(typeof retry, 'function');
     assert.equal(runCalls.length, 2);
     assert.equal(runCalls[1].taskId, 'summary.weekly');
-    assert.deepEqual(runCalls[1].routeOverride, target);
+    assert.deepEqual(JSON.parse(JSON.stringify(runCalls[1].routeOverride)), {primary:target,fallbackMode:"manual",fallbacks:[]});
     assert.equal(runCalls[1].messages[1].content, prompt);
     assert.equal(setTaskRouteCalls, 0);
     assert.deepEqual(data.db.health.reports, []);
@@ -143,6 +147,8 @@ test('weight report ignores malformed fallback targets without exposing an actio
             throw error;
         }
     };
+    ai.getTaskReadiness = (_task, override) => { const primary = {enabled:true, ...(override?.primary || {})}; return {ready:true,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,
@@ -194,6 +200,8 @@ test('weight report fallback action is single-use and appends only one active ve
         },
         setTaskRoute: () => { setTaskRouteCalls += 1; }
     };
+    ai.getTaskReadiness = (_task, override) => { const primary = {enabled:true, ...(override?.primary || {})}; return {ready:true,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,
@@ -230,7 +238,7 @@ test('weight report fallback action is single-use and appends only one active ve
     await Promise.all([retry(), retry()]);
 
     assert.equal(runCalls.length, 2);
-    assert.deepEqual(runCalls[1].routeOverride, target);
+    assert.deepEqual(JSON.parse(JSON.stringify(runCalls[1].routeOverride)), {primary:target,fallbackMode:"manual",fallbacks:[]});
     assert.equal(setTaskRouteCalls, 0);
     assert.equal(data.db.health.reports.length, 1);
     assert.equal(data.db.health.reports[0].versions.length, 1);
@@ -250,6 +258,8 @@ test('weekly summary ignores malformed fallback targets without exposing an acti
             throw error;
         }
     };
+    ai.getTaskReadiness = (_task, override) => { const primary = {enabled:true, ...(override?.primary || {})}; return {ready:true,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,
@@ -301,6 +311,8 @@ test('weekly summary fallback action is single-use and appends only one active v
         },
         setTaskRoute: () => { setTaskRouteCalls += 1; }
     };
+    ai.getTaskReadiness = (_task, override) => { const primary = {enabled:true, ...(override?.primary || {})}; return {ready:true,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,
@@ -337,7 +349,7 @@ test('weekly summary fallback action is single-use and appends only one active v
 
     assert.equal(runCalls.length, 2);
     assert.equal(runCalls[1].messages[1].content, prompt);
-    assert.deepEqual(runCalls[1].routeOverride, target);
+    assert.deepEqual(JSON.parse(JSON.stringify(runCalls[1].routeOverride)), {primary:target,fallbackMode:"manual",fallbacks:[]});
     assert.equal(setTaskRouteCalls, 0);
     assert.equal(data.db.health.reports.length, 1);
     assert.equal(data.db.health.reports[0].versions.length, 1);
@@ -375,6 +387,8 @@ test('weight report runJson retry succeeds and stores AI model metadata', async 
             };
         }
     };
+    ai.getTaskReadiness = (_task, override) => { const primary = {enabled:true, ...(override?.primary || {})}; return {ready:true,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,
@@ -426,6 +440,8 @@ test('weight report final AI failure keeps empty reports and does not save offli
             throw err;
         }
     };
+    ai.getTaskReadiness = (_task, override) => { const primary = {enabled:true, ...(override?.primary || {})}; return {ready:true,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,
@@ -463,6 +479,8 @@ test('weight report without runJson reports unavailable and does not save', asyn
         cfg: { enabled: true },
         run: async () => ({ text: '{"summary":"should-not-save","highlights":[],"suggestions":[]}', meta: { modelId: 'm1' } })
     };
+    ai.getTaskReadiness = (_task, override) => { const primary = {enabled:true, ...(override?.primary || {})}; return {ready:true,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,
@@ -498,6 +516,8 @@ test('weight report without runJson reports unavailable and does not save', asyn
 
 test('weight report offline path still saves when useAi is false', async () => {
     const ai = { cfg: { enabled: false } };
+    ai.getTaskReadiness = (_task, override) => { const primary = {enabled:true, ...(override?.primary || {})}; return {ready:true,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,

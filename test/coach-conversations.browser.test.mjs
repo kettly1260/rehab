@@ -48,13 +48,34 @@ for (const width of [390, 1100]) {
             await page.goto(preview.url('ai-coach'));
             await page.waitForFunction(() => window.data?._readyState === 'ready' && window.data?._coachSessions);
             const list = page.locator('.tc-session-timeline');
-            const chat = page.getByRole('button', { name: '历史会话', exact: true });
+            const chat = page.getByRole('button', { name: '会话管理', exact: true });
             const sidebar = page.locator('#tc-history');
             const open = async () => {
                 if (width < 1024 && !(await sidebar.isVisible())) await chat.click();
                 await sidebar.waitFor();
+                assert.equal(await sidebar.getByRole('searchbox').count(), 0, 'session manager must not contain search');
             };
-            await list.getByText('legacy note 111', { exact: true }).waitFor();
+            page.on('console', m => { if(m.text().includes('[coach-conversations]')) console.log('Coach read warning',m.text()); });
+            try { await list.getByText('legacy note 111', { exact: true }).waitFor(); }
+            catch (error) {
+                console.log('INITIAL COACH DIAGNOSTIC', JSON.stringify(await page.evaluate(async () => {
+                    const d=window.data, db=await window.storageIdb.open(), tx=db.transaction('kv','readonly'), kv=tx.objectStore('kv');
+                    const get=key=>new Promise((resolve,reject)=>{const r=kv.get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+                    const [stamp,restore,recovery,marker]=await Promise.all([get(d.DB_KEY+':working-revision-v1'),get('__rehabLocalRestoreNext'),get(d.DB_KEY+':backup-recovery-v1'),get('__rehabLocalRestoreReady')]);
+                    return {mode:d._storageMode,bootDirty:d._bootDirty,dirty:d._dbDirty,persisting:d._persisting,session:d._coachSessions?.currentSessionId(),ids:[...document.querySelectorAll('.tc-session-timeline [data-message-id]')].map(x=>x.dataset.messageId),failure:document.querySelector('.tc-session-failure')?.textContent,old: await window.adviceCollections.getByIds(['legacy-111']),stamp,restore:!!restore,recovery:!!recovery,marker:!!marker,localRevision:window.adviceCollections.sessionIndexRevision,db:db.name};
+                })));
+                throw error;
+            }
+            const initialSearch = page.getByRole('button',{name:'搜历史',exact:true});
+            const toolbar = page.locator('.tc-bar');
+            assert.equal(await toolbar.getByRole('button',{name:'会话管理',exact:true}).count(),1);
+            await initialSearch.click();
+            const searchPanel=page.getByRole('dialog',{name:'搜索聊天记录'});
+            await searchPanel.waitFor();
+            assert.equal(await searchPanel.getByRole('button',{name:'＋ 新建对话'}).count(),0);
+            await searchPanel.getByRole('searchbox').press('Escape');
+            await searchPanel.waitFor({state:'hidden'});
+            assert.equal(await initialSearch.evaluate(el=>el===document.activeElement),true);
             assert.equal(await list.locator('[data-message-id]').count(), 30);
             const dock = page.locator('.tc-jump-dock');
             const scrollY = () => page.evaluate(() => window.data._adviceCurrentScrollY(window.data._adviceScrollContainer()));
@@ -164,10 +185,17 @@ for (const width of [390, 1100]) {
             await page.waitForFunction(() => !window.data._adviceSending);
             const exceptional = await page.evaluate(() => window.data.db.health.aiAdviceChat.filter(r => r.stopped || (r.error && r.retryPrompt === 'failure fixture')).map(r => r.coachSessionId));
             assert.deepEqual(exceptional, [newSession,newSession]);
-            await open();
-            const query = sidebar.getByRole('searchbox', { name: '搜索聊天记录' });
+            const searchTrigger = page.getByRole('button', { name: '搜历史', exact:true });
+            await searchTrigger.click();
+            const searchDialog = page.getByRole('dialog', { name: '搜索聊天记录' });
+            await searchDialog.waitFor();
+            assert.equal(await searchDialog.getByRole('button', {name:'＋ 新建对话'}).count(),0);
+            assert.equal(await searchDialog.locator('.tc-session-entry').count(),0);
+            const query = searchDialog.getByRole('searchbox', { name: '搜索聊天记录' });
+            assert.equal(await query.evaluate(el=>el===document.activeElement),true);
             await query.fill('needle sapphire');
-            await sidebar.getByRole('button').filter({ hasText: 'older needle sapphire' }).click();
+            await searchDialog.getByRole('button').filter({ hasText: 'older needle sapphire' }).click();
+            await searchDialog.waitFor({state:'hidden'});
             await list.getByText('older needle sapphire', { exact: true }).waitFor();
             assert.equal(await page.evaluate(() => window.data._coachSessions.currentSessionId()), 'legacy');
             assert.equal(await prompt.inputValue(), 'legacy unsent draft');

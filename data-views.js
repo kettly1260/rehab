@@ -74,7 +74,8 @@
                     this.updateAdviceSendState?.();
                 });
                 requestAnimationFrame(() => {
-                    this.refreshAdviceSearchResults?.();
+                    // The Tide mount owns its session read; do not launch the legacy full-ID scan against its temporary scaffold.
+                    if (!document.documentElement.hasAttribute('data-tide-shell') || document.documentElement.dataset.rehabV7BootstrapFailed === 'true' || this._coachSessions) this.refreshAdviceSearchResults?.();
                     this.bindAdviceScrollListener?.();
                     this.restoreAdviceScroll?.();
                     requestAnimationFrame(() => this.syncAdviceTopChromeToScroll?.());

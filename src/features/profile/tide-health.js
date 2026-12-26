@@ -21,7 +21,9 @@ export function healthPage(model, props, kit) {
     page.dataset.tideHealth = '';
     const gender = profile.gender;
     const measured = model.weightLabel ? model.weightLabel + '（' + [model.weightDate, 'Records'].filter(Boolean).join(' · ') + '）' : '暂无体重测量记录（不编造）';
-    const goal = health.dietGoal?.targetWeight;
+    const intent = (Array.isArray(health.bodyGoalDrafts) ? health.bodyGoalDrafts : [])
+        .find(row => row?.id === (health.goalType || 'loss') && !row.deleted)?.intent;
+    const goal = intent?.targetWeight ?? health.dietGoal?.targetWeight;
     const cm = health.height || model.height;
     const summary = kv([
         ['个人档案（静态资料）', [model.name, gender === 'male' ? '男' : gender === 'female' ? '女' : '性别未填',

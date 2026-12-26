@@ -16,7 +16,7 @@ async function loadFoodLog() {
 async function loadAiApi(raw) {
     const source = await readFile(new URL('../ai-api.js', import.meta.url), 'utf8');
     const sandbox = {
-        ai: {},
+        ai: { resolveTaskConfig: () => ({ enabled: true, profileId: 'fixture', modelId: 'fixture-model', provider: 'openai', route: { fallbackMode: 'manual', fallbacks: [] } }) },
         window: {
             dataAiTemplates: null,
             data: { db: {} },

@@ -5,25 +5,51 @@
         return safe(String(text || '')).replace(/\n/g, '<br>');
     }
 
+    const maxLiveChunk = 96;
+    const smallBacklog = 64;
     function createScheduler() {
-        let mode = 'live';
-        let chunkPerFrame = 8;
-        let scheduled = false;
+        let mode = 'live', chunkPerFrame = 8, scheduled = false, lastFrame = null;
         return {
-            setMode(next) { mode = next; },
+            setMode(next) { mode = next; lastFrame = null; },
             getMode() { return mode; },
-            setChunkPerFrame(n) { chunkPerFrame = Math.max(1, Number(n) || 8); },
-            tick(bufferLen) {
+            setChunkPerFrame(n) { chunkPerFrame = Math.max(1, Math.min(maxLiveChunk, Math.floor(Number(n) || 8))); },
+            tick(bufferLen, now) {
                 if (mode === 'paused') return 0;
                 if (mode === 'fast') return bufferLen;
-                return Math.min(bufferLen, chunkPerFrame);
+                const elapsed = lastFrame === null || !Number.isFinite(now) ? 1000 / 60 : Math.max(8, Math.min(33, now - lastFrame));
+                lastFrame = Number.isFinite(now) ? now : null;
+                const budget = bufferLen <= smallBacklog ? chunkPerFrame : Math.max(chunkPerFrame, Math.ceil(bufferLen * elapsed / 250));
+                return Math.min(bufferLen, maxLiveChunk, budget);
             },
             schedule(fn) {
                 if (scheduled) return;
                 scheduled = true;
-                requestAnimationFrame(() => { scheduled = false; fn(); });
+                requestAnimationFrame(now => { scheduled = false; fn(now); });
             }
         };
+    }
+
+    const highSurrogate = code => code >= 0xD800 && code <= 0xDBFF;
+    const lowSurrogate = code => code >= 0xDC00 && code <= 0xDFFF;
+    const completePrefix = text => text.length - Number(highSurrogate(text.charCodeAt(text.length - 1)));
+    const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+    // Examine only the small reveal window plus known look-ahead, never the
+    // entire growing answer. Exceptionally long clusters make code-point
+    // progress under the cap. A future chunk may extend the last grapheme.
+    function liveChunkSize(buffer, budget) {
+        const available = completePrefix(buffer);
+        let n = Math.min(available, budget);
+        if (n > 0 && highSurrogate(buffer.charCodeAt(n - 1)) && lowSurrogate(buffer.charCodeAt(n))) n = n === 1 ? 2 : n - 1;
+        if (n > 0 && n < available && graphemes) {
+            const look = buffer.slice(0, Math.min(available, n + 32));
+            const cluster = graphemes.segment(look).containing(n - 1);
+            const end = cluster && cluster.index + cluster.segment.length;
+            if (end > n) {
+                if (cluster.index > 0) n = cluster.index;
+                else if (end <= maxLiveChunk && (end < look.length || look.length === available)) n = end;
+            }
+        }
+        return n;
     }
 
     function pendingAccumulatedSuffix(state, accumulated) {
@@ -124,17 +150,25 @@
             try { window.dispatchEvent(new CustomEvent('advice:render-state', { detail })); } catch {}
         }
 
-        function renderFrame() {
+        function renderFrame(now) {
             if (state.destroyed) return;
-            const n = scheduler.tick(state.buffer.length);
-            if (n <= 0) return;
+            const fast = scheduler.getMode() === 'fast';
+            const budget = scheduler.tick(state.buffer.length, now);
+            const n = fast ? budget : liveChunkSize(state.buffer, budget);
+            if (n <= 0) {
+                if (fast) finishFast();
+                return;
+            }
             const chunk = state.buffer.slice(0, n);
             state.buffer = state.buffer.slice(n);
             state.shown += chunk;
+            const anchor = opts.beforeRender?.();
             ensureNodes();
             commitStable();
             state.tail = state.shown.slice(state.committedText.length);
             renderTail();
+            opts.afterRender?.(anchor);
+            if (fast) finishFast();
             if (state.buffer.length) scheduler.schedule(renderFrame);
         }
 
@@ -146,16 +180,19 @@
 
         function seed(text) {
             if (state.destroyed) return;
-            state.shown = String(text || '');
-            state.buffer = '';
+            const incoming = String(text || ''), boundary = completePrefix(incoming);
+            state.shown = incoming.slice(0, boundary);
+            state.buffer = incoming.slice(boundary);
             state.committedText = '';
             state.committedHtml = '';
             state.tail = state.shown;
             state.tailRendered = '';
+            const anchor = opts.beforeRender?.();
             stableEl = null;
             tailEl = null;
             ensureNodes();
             renderTail();
+            opts.afterRender?.(anchor);
         }
 
         function pause(reason = 'manual') {
@@ -169,14 +206,15 @@
             scheduler.schedule(renderFrame);
         }
 
+        function finishFast() {
+            scheduler.setMode('live');
+            emit({ mode: 'live', bufferedChars: state.buffer.length });
+        }
+
         function flushAll() {
             scheduler.setMode('fast');
             emit({ mode: 'fast', bufferedChars: state.buffer.length });
-            scheduler.schedule(() => {
-                renderFrame();
-                scheduler.setMode('live');
-                emit({ mode: 'live', bufferedChars: state.buffer.length });
-            });
+            scheduler.schedule(renderFrame);
         }
 
         function destroy() {

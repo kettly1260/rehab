@@ -346,10 +346,8 @@
 
         setLibraryView(view, opts = {}) {
             const next = this.normalizeLibraryView(view);
-            const prev = this.normalizeLibraryView(this.db?.libraryView);
-            if (!this.db) this.db = {};
-            this.db.libraryView = next;
-            this.save?.();
+            const prev = this.normalizeLibraryView(this.getLibraryPreference?.('libraryView') ?? this.db?.libraryView);
+            this.rememberLibraryPreference?.('libraryView', next);
             if (this.routineView !== 'library') {
                 this.setRoutineView('library');
                 return;
@@ -363,15 +361,15 @@
         },
 
         setLibraryFilterTag(tag) {
-            if (!this.db) this.db = {};
-            this.db.libraryFilterTag = String(tag || '');
-            this.save?.();
-            if (this.routineView === 'library') this.renderRoutines();
+            const previous = this.getLibraryPreference?.('libraryFilterTag') ?? this.db?.libraryFilterTag ?? '';
+            const next = String(tag || '');
+            this.rememberLibraryPreference?.('libraryFilterTag', next);
+            if (next !== previous && this.routineView === 'library') this.renderRoutines();
         },
 
         shiftLibraryView(delta) {
             const order = this.libraryViewOrder();
-            const current = this.normalizeLibraryView(this.db?.libraryView);
+            const current = this.normalizeLibraryView(this.getLibraryPreference?.('libraryView') ?? this.db?.libraryView);
             const idx = Math.max(0, order.indexOf(current));
             const next = Math.max(0, Math.min(order.length - 1, idx + delta));
             if (next === idx) return;
@@ -382,7 +380,7 @@
             const deck = document.getElementById('librarySwipeDeck');
             if (!deck) return;
             const order = this.libraryViewOrder();
-            const index = Math.max(0, order.indexOf(this.normalizeLibraryView(this.db?.libraryView)));
+            const index = Math.max(0, order.indexOf(this.normalizeLibraryView(this.getLibraryPreference?.('libraryView') ?? this.db?.libraryView)));
             const left = index * deck.clientWidth;
             if (smooth) deck.scrollTo({ left, behavior: 'smooth' });
             else deck.scrollLeft = left;
@@ -397,8 +395,7 @@
                 const index = Math.max(0, Math.min(order.length - 1, Math.round(deck.scrollLeft / deck.clientWidth)));
                 const nextView = order[index];
                 if (!nextView) return;
-                if (!this.db) this.db = {};
-                if (this.db.libraryView !== nextView) this.db.libraryView = nextView;
+                if (this.getLibraryPreference?.('libraryView') !== nextView) this.rememberLibraryPreference?.('libraryView', nextView);
                 this.updateLibraryTabActive?.();
             }, 80);
         },
@@ -424,7 +421,7 @@
         },
 
         updateLibraryTabActive() {
-            const current = this.normalizeLibraryView(this.db?.libraryView);
+            const current = this.normalizeLibraryView(this.getLibraryPreference?.('libraryView') ?? this.db?.libraryView);
             document.querySelectorAll('[data-library-view]').forEach(btn => {
                 btn.classList.toggle('active', btn.dataset.libraryView === current);
             });

@@ -102,7 +102,7 @@ export function dietRecords(data, host, items) {
 }
 
 export function contextAdvice(data, host, context) {
-    if (!host.ai?.cfg?.enabled && !(data.db?.aiProfiles?.length && (data.db.aiActiveId || data.db.aiProfiles[0]?.id))) return '';
+    if (!host.ai?.cfg?.profiles?.some(p=>p?.id) && !data.db?.aiProfiles?.some(p=>p?.id)) return '';
     const prompts = data.contextAiPrompts?.(context) || [];
     if (!prompts.length) return '';
     return section(escape(data.contextAiTitle?.(context) || 'AI 分析'), '<div class="tr-review" data-ai-card="' + context + '">' +

@@ -18,6 +18,8 @@ function createInsightHarness(run, overrides = {}) {
         setTaskRoute: () => { setTaskRouteCalls += 1; },
         ...overrides.ai
     };
+    ai.getTaskReadiness = (task, override) => { const primary = override?.primary ? {enabled:true,...override.primary} : ai.resolveTaskConfig?.(task, override) || ai.getEffectiveConfig(); return {ready:!!primary.enabled,primary,candidate:primary}; };
+    ai.taskUnavailableMessage = () => 'route unavailable';
     const sandbox = {
         ai,
         console,
@@ -75,7 +77,7 @@ test('insight.quick carries routeOverride to ai.run without changing the primary
 
     assert.equal(runCalls.length, 1);
     assert.equal(runCalls[0].taskId, 'insight.quick');
-    assert.deepEqual(runCalls[0].routeOverride, routeOverride);
+    assert.deepEqual(JSON.parse(JSON.stringify(runCalls[0].routeOverride)), {primary:routeOverride,fallbackMode:"manual",fallbacks:[]});
     assert.match(runCalls[0].messages[1].content, /原计划/);
     assert.equal(harness.data._lastInsightCtx.planTitle, harness.originalContext.planTitle);
     assert.equal(harness.setTaskRouteCalls(), 0);

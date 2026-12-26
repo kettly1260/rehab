@@ -109,7 +109,21 @@
         ]
     });
 
+    async function openSummary(owner, method) {
+        if (!owner.beginActionBusy('summary-sheet', '加载中')) return;
+        try {
+            await window.loadAppScript('weekly-summary');
+            owner.refreshModules();
+            return window.dataWeeklySummary[method].call(owner);
+        } catch (error) {
+            window.errorBus?.report?.('profile.summary', error);
+            window.toast?.show?.('训练总结加载失败，请联网后重试。', 'error');
+        } finally { owner.endActionBusy('summary-sheet'); }
+    }
+
     window.dataHealthProfile = {
+        openWeeklySummarySheet() { return openSummary(this, 'openWeeklySummarySheet'); },
+        openMonthlySummarySheet() { return openSummary(this, 'openMonthlySummarySheet'); },
         rehabWeekStart(date = new Date()) {
             const d = new Date(date);
             const day = d.getDay() || 7;

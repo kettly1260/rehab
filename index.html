@@ -53,7 +53,7 @@
         (function installNonBlockingStartup() {
             'use strict';
 
-            const releaseVersion = '546';
+            const releaseVersion = '547';
             window.rehabReleaseVersion = releaseVersion;
             let applicationLaunchStarted = false;
 
@@ -421,8 +421,8 @@
         })();
         /* APP_STARTUP_NON_BLOCKING_BOOT_END */
     </script>
-    <link rel="preload" data-rehab-font-preload="primary" data-href="assets/material-symbols-rounded.woff2?v=546" as="font" type="font/woff2" crossorigin>
-    <link data-rehab-stylesheet="primary" data-href="build/generated.css?v=546">
+    <link rel="preload" data-rehab-font-preload="primary" data-href="assets/material-symbols-rounded.woff2?v=547" as="font" type="font/woff2" crossorigin>
+    <link data-rehab-stylesheet="primary" data-href="build/generated.css?v=547">
 </head>
 <body>
     <script>
@@ -714,7 +714,7 @@
         (function earlyUpgradeOverlay() {
             try {
                 const url = new URL(window.location.href);
-                if (url.searchParams.get('__rehab_upgrade') !== '546') return;
+                if (url.searchParams.get('__rehab_upgrade') !== '547') return;
                 const el = document.createElement('div');
                 el.id = 'rehabUpgradeOverlay';
                 el.setAttribute('role', 'alertdialog');
@@ -734,27 +734,27 @@
         })();
     </script>
 
-    <script data-rehab-entry data-kind="classic" data-src="m3e-ripple.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="toast.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="error-bus.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="i18n.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="theme.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="render-safe.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="nav-stack.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="app-route.js?v=546"></script>
-    <script data-rehab-entry data-kind="module" data-src="data-utils-pure.js?v=546"></script>
-    <script data-rehab-entry data-kind="module" data-src="action-taxonomy-pure.js?v=546"></script>
-    <script data-rehab-entry data-kind="module" data-src="action-identity.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-utils.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="storage/idb.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="storage/migrate.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-records.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-schema.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-store.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-ui-core.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="data.js?v=546"></script>
-    <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=546"></script>
+    <script data-rehab-entry data-kind="classic" data-src="m3e-ripple.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="toast.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="error-bus.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="i18n.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="theme.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="render-safe.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="nav-stack.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="app-route.js?v=547"></script>
+    <script data-rehab-entry data-kind="module" data-src="data-utils-pure.js?v=547"></script>
+    <script data-rehab-entry data-kind="module" data-src="action-taxonomy-pure.js?v=547"></script>
+    <script data-rehab-entry data-kind="module" data-src="action-identity.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-utils.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="storage/idb.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="storage/migrate.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-records.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-schema.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-store.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-ui-core.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data-views.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="data.js?v=547"></script>
+    <script data-rehab-entry data-kind="classic" data-src="sync-status.js?v=547"></script>
     <dialog id="weightModal" class="tide-weight-sheet hidden" aria-labelledby="weightModalTitle" aria-hidden="true">
         <div class="tide-weight-handle" aria-hidden="true"></div>
         <header class="tide-weight-head">
@@ -868,7 +868,7 @@
                 </div>
             </details>
             <button type="submit">保存有氧记录</button>
-            <button type="button" class="tw-discard" onclick="cardio.closeEditModal()">放弃本次有氧</button>
+            <button type="button" class="tw-discard" onclick="cardio.discardCardioEdit()">放弃本次有氧</button>
         </form>
     </dialog>
     <div id="setReviewModal" class="md-modal tw-review hidden" role="dialog" aria-modal="true" aria-labelledby="setReviewTitle" aria-hidden="true">
@@ -1037,8 +1037,8 @@
         const PAGE_DEPS = {
             workout: ['voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','workout-readiness','strength-form','weekly-plan','action-history','plan-chains','plan-progression','plan-store','plan-feedback','plan-cooldown','plan-auto-adjust','plan-equipment','plan-ui','workout-system','workout-pip','workout-core','workout-cardio-pure','workout-cardio','workout-engine','workout-tab-lock','workout-state','swipe-actions','training-dose-pure','training-catalog-pure','training-migration-pure','training-compiler-pure','training-ui','training-runtime','routine-plan','routine-library','workout-wakelock','workout-media-session','ai-store','ai-profile','ai-reasoning-pure','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
             'ai-coach': ['ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-evidence-ui','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings','search-settings','ai-pricing','ai-templates','advice-template-manager','advice-rules','plan-analytics','advice-panel','coach-context','advice-attachments','advice-render','advice-prompt','advice-stream-renderer','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','plan-chains','plan-progression','plan-store'],
-            profile: ['data-ui-state','voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','credential-fields','weekly-plan','backup','sync-ui','sync-adapters','sync','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','health-profile','goal-plan','report-version-pure','weekly-summary','plan-chains','plan-progression','plan-store','plan-equipment','plan-ui','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-evidence-ui','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings','search-settings','ai-provider-manager'],
-            records: ['data-ui-state','history-view','report-version-pure','weekly-summary','search-evidence-ui','health-diet','health-weight','health-profile','health-exercise','goal-plan','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','food-ai-normalizer-pure','food-evidence-pure','food-evidence','food-log','pr-tracker','volume-heatmap','action-history','report-metrics-pure','report-panel','plan-chains','plan-progression','plan-store','plan-ui','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
+            profile: ['data-ui-state','voice-engine','voice-cache','voice-webspeech-adapter','voice-legado-adapter','workout-voice','credential-fields','weekly-plan','backup','sync-ui','sync-adapters','sync','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','health-profile','report-version-pure','plan-chains','plan-progression','plan-store','plan-equipment','plan-ui','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-evidence-ui','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings','search-settings','ai-provider-manager'],
+            records: ['data-ui-state','history-view','report-version-pure','search-evidence-ui','health-diet','health-weight','health-profile','health-exercise','training-dose-pure','training-catalog-pure','training-migration-pure','training-ui','routine-library','food-ai-normalizer-pure','food-log','pr-tracker','action-history','plan-chains','plan-progression','plan-store','plan-ui','ai-store','ai-profile','ai-reasoning-pure','ai-model-catalog-pure','ai-model-cache','ai-models','search-policy-pure','search-store','search-registry','search-adapters','search-tool-loop','ai-routing-pure','ai-routing','ai-json-pure','ai-api','search-settings','ai-task-settings'],
             today: ['history-view', 'today-view-core']
         };
         const CSS_DEPS = {
@@ -1055,12 +1055,14 @@
             'history-view': ['health-summary-pure'],
             'today-view-core': ['health-summary-pure'],
             'report-version-pure': ['search-policy-pure'],
-            'food-log': ['food-ai-normalizer-pure', 'fooddb', 'search-evidence-ui', 'search-policy-pure'],
+            'food-log': ['food-ai-normalizer-pure', 'fooddb', 'search-evidence-ui', 'search-policy-pure', 'health-diet'],
             'health-diet': ['search-evidence-ui', 'search-policy-pure'],
             'health-profile': ['search-evidence-ui'],
             'advice-render': ['search-evidence-ui'],
             'food-evidence': ['food-evidence-pure','search-tool-loop','ai-routing'],
-            'goal-plan': ['health-summary-pure','search-evidence-ui'],
+            'goal-plan': ['health-summary-pure','search-evidence-ui','src/features/profile/goal-draft-receipt'],
+            'src/features/profile/goal-draft-receipt': ['src/features/profile/goal-draft-scope'],
+            'src/features/profile/goal-draft-scope': ['src/features/profile/goal-draft-mirror'],
             'ai-model-visual': [],
             'ai-reasoning-pure': [],
             'ai-routing-pure': ['ai-reasoning-pure'],
@@ -1243,7 +1245,7 @@
             return true;
         }
         window.claimServiceWorkerReload = claimServiceWorkerReload;
-        const SERVICE_WORKER_CONTROLLER_RELOAD_KEY = 'rehab-sw-controller-reload-v546';
+        const SERVICE_WORKER_CONTROLLER_RELOAD_KEY = 'rehab-sw-controller-reload-v547';
         void SERVICE_WORKER_CONTROLLER_RELOAD_KEY;
         function scheduleServiceWorkerRegistration() {
             if (scheduleServiceWorkerRegistration._scheduled) return;
@@ -1270,7 +1272,7 @@
                     return;
                 }
                 const script = document.createElement('script');
-                script.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl('app-update.js?v=546') : 'app-update.js?v=546');
+                script.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl('app-update.js?v=547') : 'app-update.js?v=547');
                 script.async = true;
                 script.dataset.rehabAppUpdate = '1';
                 script.onload = () => resolve(window.appUpdate);
@@ -1283,11 +1285,11 @@
                 try {
                     // Do not re-register / normalize while an intentional SW navigate is in flight.
                     try {
-                        if (new URL(window.location.href).searchParams.get('__rehab_upgrade') === '546') {
+                        if (new URL(window.location.href).searchParams.get('__rehab_upgrade') === '547') {
                             return;
                         }
                     } catch {}
-                    const registration = await navigator.serviceWorker.register('./sw.js?v=546', { updateViaCache: 'none' });
+                    const registration = await navigator.serviceWorker.register('./sw.js?v=547', { updateViaCache: 'none' });
                     if (!registration) return;
                     await registration.update?.();
                     // Never auto-activate a waiting worker here. Quiet registration only discovers
@@ -1304,7 +1306,7 @@
                                 return null;
                             }
                         })();
-                        const alreadyCurrent = controllerUrl && controllerUrl.searchParams.get('v') === '546';
+                        const alreadyCurrent = controllerUrl && controllerUrl.searchParams.get('v') === '547';
                         // Bare controllers are normal for legacy installs until the user applies.
                         // Only suppress the banner when the controller scriptURL is already versioned.
                         if (!alreadyCurrent) {
@@ -1376,7 +1378,7 @@
             const p = new Promise((res, rej) => {
                 const link = document.createElement('link');
                 link.rel = 'stylesheet';
-                link.href = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(`css-src/${name}.css?v=546`) : `css-src/${name}.css?v=546`);
+                link.href = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(`css-src/${name}.css?v=547`) : `css-src/${name}.css?v=547`);
                 link.dataset.appCss = name;
                 link.onload = () => {
                     link.dataset.loaded = 'true';
@@ -1459,7 +1461,7 @@
                 };
                 if (MODULE_SCRIPTS.has(name)) s.type = 'module';
                 const ext = MJS_SCRIPTS.has(name) ? '.mjs' : '.js';
-                let href = `${name}${ext}?v=546`;
+                let href = `${name}${ext}?v=547`;
                 if (forceReload) href += `&_rl=${Date.now()}`;
                 s.src = (typeof window.resolveAssetUrl === 'function' ? window.resolveAssetUrl(href) : href);
                 s.onload = () => settle();
@@ -1489,7 +1491,7 @@
             if (pending.length) await Promise.all(pending.map(loadScript));
             data.refreshModules?.();
             // AI client bootstrap is shared readiness, not page-only UI — still no render.
-            if (['ai-coach', 'profile', 'records', 'workout'].includes(page) && window.ai && typeof ai.init === 'function' && !data._aiRuntimeReady && !_loaded.has('_aiInit')) {
+            if (data._readyState === 'ready' && ['ai-coach', 'profile', 'records', 'workout'].includes(page) && window.ai && typeof ai.init === 'function' && !data._aiRuntimeReady && !_loaded.has('_aiInit')) {
                 await ai.init({ saveData: true, renderData: false });
                 data._aiRuntimeReady = true;
                 _loaded.add('_aiInit');
@@ -1656,6 +1658,10 @@
                 bootMeasure('boot:deps', 'boot:deps:start', 'boot:deps:end');
                 bootMark('boot:data-init:start');
                 await data.init();
+                if (data._readyState === 'ready' && window.ai && typeof ai.init === 'function') {
+                    data._aiRuntimeReady = true;
+                    _loaded.add('_aiInit');
+                }
                 bootMark('boot:data-init:end');
                 bootMeasure('boot:data-init', 'boot:data-init:start', 'boot:data-init:end');
                 bootMark('boot:first-render:end');
@@ -1686,15 +1692,17 @@
             ui.syncSwitchAria(document.getElementById('isAlt'));
             try {
                 const resolvedEntry = typeof window.resolveAssetUrl === 'function'
-                    ? window.resolveAssetUrl('src/app/bootstrap.js?v=546')
-                    : 'src/app/bootstrap.js?v=546';
+                    ? window.resolveAssetUrl('src/app/bootstrap.js?v=547')
+                    : 'src/app/bootstrap.js?v=547';
                 const entry = new URL(resolvedEntry, document.baseURI).href;
                 const v7 = await import(entry);
                 await v7.bootstrapV7?.({ host: window, documentRef: document });
             } catch (e) {
                 errorBus?.report?.('v7.bootstrap', e);
                 console.error('[v7] app shell bootstrap failed', e);
+                document.documentElement.dataset.rehabV7BootstrapFailed = 'true';
                 window.dataViews?.showTodayLoadFailure?.();
+                if (document.querySelector('.page.active')?.id === 'ai-coach') data.refreshAdviceSearchResults?.();
             }
             window.addEventListener('scroll', () => {
                 document.querySelector('.md-top-app-bar')?.classList.toggle('scrolled', window.scrollY > 8);

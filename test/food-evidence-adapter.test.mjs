@@ -5,6 +5,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { normalizeFoodEvidence } from '../food-evidence-pure.mjs';
 import { safeFetchUrl, shouldVerifyFoodEvidence } from '../search-policy-pure.mjs';
+import { manualFallbackTarget } from '../ai-routing-pure.mjs';
 
 const source = readFileSync(new URL('../food-evidence.js', import.meta.url), 'utf8');
 
@@ -27,7 +28,7 @@ function load({ policy, evidence = [] } = {}) {
   };
   const window = {
     ai,
-    aiRoutingPure: { manualFallbackTarget: value => value },
+    aiRoutingPure: { manualFallbackTarget },
     searchPolicyPure: { shouldVerifyFoodEvidence },
     searchToolLoop: {
       urlsFromText(value) {
@@ -80,4 +81,57 @@ test('food verification never authorizes URLs found only in candidate or importe
   assert.deepEqual(Array.from(lookup.userProvidedUrls), []);
   assert.match(lookup.messages[1].content, /history\.example\/imported/);
   assert.doesNotMatch(JSON.stringify(lookup.userProvidedUrls), /history\.example/);
+});
+
+test('policy-only verify route inherits successful source profile exactly, not same-ID default or secrets', async () => {
+  const evidence = [{ id: 'ev', url: 'https://example.test/menu', official: true, sourceType: 'official-nutrition' }];
+  for (const sourceTask of ['food.text','food.vision']) {
+    const { api, ai, calls } = load({ policy: { mode: 'required', fallback: 'fail', execution: 'native-only' }, evidence });
+    ai.cfg.taskRoutes['food.verify'] = { network: { mode: 'required', fallback: 'fail' } };
+    ai.getTaskRoute = () => ({ primary: { profileId: 'different-default', modelId: 'same-id' } });
+    const result = await api.verify({ name: '合成食物', grams: 100 }, {
+      input: '核实合成食物', sourceTask, sourceRoute: { profileId: 'actual-source-'+sourceTask, modelId: 'same-id', apiKey: 'secret', baseUrl: 'https://private.test' }
+    });
+    assert.equal(result.total.nutrients.cal, 420);// unlinked synthetic evidence is still normalized by existing policy
+    assert.equal(calls.length, 2);
+    for (const [, options] of calls) {
+      assert.deepEqual(JSON.parse(JSON.stringify(options.routeOverride)), { profileId: 'actual-source-'+sourceTask, modelId: 'same-id' });
+      assert.equal(options.taskId,'food.verify');assert.doesNotMatch(JSON.stringify(options.routeOverride),/secret|private/);
+      assert.equal(options.imageFile,undefined);assert.equal(options.attachments,undefined);
+    }
+    assert.equal(calls[0][1].networkPolicy.taskId, 'food.verify');
+  }
+});
+test('explicit verify primary preserves independently configured fallback rather than overriding with source', async () => {
+  const evidence = [{ id:'ev',url:'https://example.test/menu',official:true,sourceType:'official-nutrition' }];
+  const { api, ai, calls } = load({ policy:{mode:'required',fallback:'fail'},evidence });
+  const separate = { primary:{profileId:'verify-primary',modelId:'same-id'},fallbackMode:'automatic',fallbacks:[{profileId:'verify-fallback',modelId:'same-id'}] };
+  ai.cfg.taskRoutes['food.verify']=separate;
+  await api.verifyWithAi({candidate:{name:'合成食物'},sourceRoute:{profileId:'food-source',modelId:'same-id'}});
+  assert.equal(calls.length,2);assert.equal(calls[0][1].routeOverride,null);assert.equal(calls[1][1].routeOverride,null);
+  assert.equal(ai.cfg.taskRoutes['food.verify'],separate);
+});
+test('deleted explicit verify primary cannot silently inherit successful source or global model', async () => {
+  const { api, ai, calls } = load({policy:{mode:'required',fallback:'fail'}});
+  ai.cfg.taskRoutes['food.verify']={primary:{profileId:'deleted-profile',modelId:'same-id'},fallbackMode:'manual'};
+  ai.run=async options=>{calls.push(['run',options]);throw Object.assign(Error('selected route unavailable'),{code:'AI_ROUTE_UNAVAILABLE'});};
+  const result=await api.verifyWithAi({candidate:{name:'合成食物'},sourceRoute:{profileId:'source',modelId:'same-id'}});
+  assert.equal(result.status,'unavailable');assert.equal(calls.length,1);assert.equal(calls[0][1].routeOverride,null);
+});
+test('no usable source identity and policy-only verify does not fall through to default',async()=>{
+  const { api, ai, calls }=load({policy:{mode:'required',fallback:'fail'}});
+  ai.cfg.taskRoutes['food.verify']={network:{mode:'required'}};ai.getTaskRoute=()=>({primary:null});
+  const result=await api.verifyWithAi({candidate:{name:'合成食物'},sourceTask:'food.vision'});
+  assert.equal(result.status,'unavailable');assert.equal(calls.length,0);
+});
+
+test('cancelled verification does not start second AI synthesis after lookup returns', async()=>{
+    const {api,ai,calls}=load({policy:{mode:'required',fallback:'fail'}});
+    let finish,current=true;
+    ai.run=options=>{calls.push(['run',options]);return new Promise(resolve=>{finish=resolve;});};
+    const pending=api.verify({name:'合成食物'},{sourceTask:'food.text',isCurrent:()=>current});
+    current=false;
+    finish({meta:{searchEvidence:[{id:'e',url:'https://example.test/menu'}]}});
+    assert.equal(await pending,null);
+    assert.deepEqual(calls.map(([name])=>name),['run']);
 });

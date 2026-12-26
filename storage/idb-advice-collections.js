@@ -20,8 +20,8 @@
     var sessionIndexRevision = 0;
     function noteSessionWrite() { sessionIndexRevision++; }
 
-    function scanCoachRows(project, stopAfter) {
-        return window.storageIdb.open().then(function (db) {
+    function scanCoachRows(project, stopAfter, database) {
+        return (database ? Promise.resolve(database) : window.storageIdb.open()).then(function (db) {
             var tx = db.transaction(STORE_NAME, 'readonly');
             var done = txDone(tx);
             // The primary cursor includes imported rows missing byUpdatedAt.
@@ -60,8 +60,9 @@
 
     var adviceCollections = {
         get sessionIndexRevision() { return sessionIndexRevision; },
+        notifySnapshotCommitted: noteSessionWrite,
 
-        getSessionIndexRows: function () {
+        getSessionIndexRows: function (database) {
             return scanCoachRows(function (row) {
                 if (!validCoachRow(row)) return null;
                 // Tombstones and hidden versions are intentional: they need to
@@ -74,7 +75,7 @@
                     titleSnippet: visibleCoachRow(row) && row.role === 'user' && typeof row.content === 'string'
                         ? row.content.replace(/\s+/g, ' ').trim().slice(0, 80) : ''
                 };
-            });
+            }, null, database);
         },
 
         searchSessionRows: function (term, limit) {
@@ -95,38 +96,44 @@
             }).then(function (rows) { return rows.sort(coachSearchOrder).slice(0,limit); });
         },
 
+        // One bounded local scan, restricted before matching to the active
+        // session. Unlike all-session UI search, this cannot return another
+        // conversation's body to the Coach request builder.
+        searchContextSessionRows: function (sessionId, terms, limit, excludeIds) {
+            if (!sessionId || !Array.isArray(terms) || !terms.length) return Promise.resolve([]);
+            var words = terms.map(function (term) { return String(term).normalize('NFKC').toLowerCase(); }).filter(Boolean).slice(0, 16);
+            limit = Math.max(1, Math.min(24, Math.trunc(Number(limit) || 12)));
+            var excluded = new Set((Array.isArray(excludeIds) ? excludeIds : []).map(String));
+            function score(row) {
+                var body = String(row.content || '').normalize('NFKC').toLowerCase();
+                return words.reduce(function (sum, word) { return sum + (body.includes(word) ? Math.min(8, word.length) : 0); }, 0);
+            }
+            function order(a,b) { return score(b)-score(a) || coachSearchOrder(a,b); }
+            return scanCoachRows(function (row) {
+                var sid = (typeof row?.coachSessionId === 'string' ? row.coachSessionId.trim() : '') || 'legacy';
+                if (sid !== sessionId || excluded.has(String(row.id)) || !visibleCoachRow(row) || row.pending || row.error || row.prescriptionStale || !row.content) return null;
+                return score(row) >= 2 ? row : null;
+            }, function (rows) {
+                if (rows.length > 2 * limit) { rows.sort(order); rows.length = limit; }
+            }).then(function (rows) { return rows.sort(order).slice(0,limit); });
+        },
+
         // Stream finalization must not write a tab's older Rx or history.
         // Read the recovery fence in the same transaction as these row writes.
-        putCoachTurn: async function (key, records) {
-            if (!key || !Array.isArray(records) || !records.length) return;
-            var db = await window.storageIdb.open();
-            var tx = db.transaction(['kv', STORE_NAME], 'readwrite');
-            var done = txDone(tx);
-            var metadata = tx.objectStore('kv');
-            var advice = tx.objectStore(STORE_NAME);
-            var root = metadata.get(key);
-            var marker = metadata.get(key + ':backup-recovery-v1');
-            var handled = false;
-            function writeWhenRead() {
-                if (handled || root.readyState !== 'done' || marker.readyState !== 'done') return;
-                handled = true;
-                if (marker.result != null || root.result?.__backupRecoveryRevision !== undefined) {
-                    tx.abort();
-                    return;
-                }
-                records.forEach(function (row) {
-                    var lookup = advice.get(row.id);
-                    lookup.onsuccess = function () {
-                        var previous = lookup.result;
-                        // Neither a stale render nor a stream can resurrect a deleted message.
-                        if (previous?.deleted && !row.deleted) return;
-                        if (!previous || Number(previous.updatedAt || 0) <= Number(row.updatedAt || 0)) advice.put(row);
-                    };
-                });
+        putCoachTurn: async function (key, records, before) {
+            const app = window.data, working = app?.db;
+            const adapter = app?._storage;
+            if (!adapter?.commitRows || !Array.isArray(records) || !records.length || !Array.isArray(before)) {
+                throw new Error('本机对话保存版本尚未核对，未写入');
             }
-            root.onsuccess = marker.onsuccess = writeWhenRead;
-            await done;
-            noteSessionWrite();
+            const rows = JSON.parse(JSON.stringify(records));
+            const proofs = JSON.parse(JSON.stringify(before));
+            const { prepareCoachRows, sameWorkingRow } = await import('./working-row-commit.js');
+            const result = await adapter.commitRows(key, STORE_NAME, rows.map(row => row.id),
+                current => prepareCoachRows(rows, proofs, current),
+                committed => app.db === working && committed.every(row => sameWorkingRow(working.health.aiAdviceChat.find(item => item.id === row.id), row)));
+            if (result.changed) noteSessionWrite();
+            return result;
         },
 
         putMany: function (records) {

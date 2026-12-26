@@ -8,6 +8,7 @@ import { chromium } from 'playwright';
 import { launchAuditBrowser } from './helpers/browser-launch.mjs';
 
 const origin = 'http://127.0.0.1:38517';
+const gateway = 'https://sol-coach-fixture.invalid';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const mime = {
     '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
@@ -33,9 +34,16 @@ function archive() {
     };
 }
 
-async function serverless(context, requests) {
+async function serverless(context, requests, wire) {
     await context.route('**/*', async route => {
         const url = new URL(route.request().url());
+        if (url.origin === gateway && url.pathname === '/v1/chat/completions') {
+            const headers = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'POST, OPTIONS'};
+            if (route.request().method() === 'OPTIONS') return route.fulfill({status:204,headers});
+            wire.calls.push(route.request().postDataJSON());
+            await wire.modelGate;
+            return route.fulfill({headers,contentType:'text/event-stream',body:'data: '+JSON.stringify({choices:[{index:0,delta:{content:answer},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n'});
+        }
         const pathname = url.pathname === '/' ? '/index.html' : url.pathname;
         const absolute = path.resolve(root, '.' + pathname);
         if (url.origin !== origin || path.relative(root, absolute).startsWith('..')) {
@@ -138,22 +146,32 @@ async function updateRecoveryFromAnotherTab(context, newGeneration) {
     } finally { await tab.close(); }
 }
 
-async function staleCoachSend(page, reason) {
-    const marker = '不会写回的' + reason + '回复';
-    await page.bringToFront();
-    await page.evaluate(marker => {
-        window.ai.resolveTaskConfig = () => ({ enabled: true, provider: 'openai', model: 'synthetic-offline' });
-        window.ai.runStream = async (_task, _messages, _budget, onToken) => {
-            onToken?.(marker, marker);
-            return { text: marker, meta: { finishReason: 'stop' } };
-        };
-    }, marker);
-    await page.locator('#advicePrompt').fill(marker + '对应问题');
-    await page.locator('#adviceSendBtn').tap();
-    await page.getByText(marker, { exact: true }).waitFor();
-    await page.waitForFunction(reason => !window.data._pendingPersistPromise
-        && window.__solRecoveredBoot().lastResult?.reason === reason, reason);
-    assert.equal(await page.evaluate(() => window.data._dbDirty), true);
+async function configureGateway(page) {
+    await page.evaluate(async gateway => {
+        const {data,ai}=window;await data.ensureAiRuntime();
+        const profileId='sol-qa',modelId='synthetic-offline',provider='openai';
+        ai.cfg.enabled=true;ai.cfg.profiles=[{id:profileId,name:'Synthetic isolated QA',provider,baseUrl:gateway+'/v1',model:modelId}];
+        ai.cfg.activeProfileId=profileId;ai.keyMap={[profileId]:'synthetic'};
+        const catalog=await ai.loadModelCatalogPure();ai.models=[catalog.normalizeCatalogModel({id:modelId,capabilities:{text:true}},{profileId,baseUrl:gateway+'/v1',provider})];
+        ai.cfg.taskRoutes={'advice.chat':{primary:{profileId,modelId},fallbackMode:'manual',network:{mode:'off'}}};
+        data.adviceContextMode='none';
+    }, gateway);
+}
+
+async function waitForWire(wire, expected, page) {
+    const end=Date.now()+8000;
+    while(wire.calls.length<expected&&Date.now()<end)await page.waitForTimeout(50);
+    assert.equal(wire.calls.length,expected,'expected one canonical wire request only after receipt');
+}
+
+async function staleCoachSend(page, reason, wire) {
+    const prompt='不会写回的'+reason+'问题',calls=wire.calls.length;
+    await page.bringToFront();await configureGateway(page);
+    await page.locator('#advicePrompt').fill(prompt);await page.locator('#adviceSendBtn').tap();
+    await page.waitForFunction(reason=>!window.data._adviceSending&&!window.data._pendingPersistPromise&&window.__solRecoveredBoot().lastResult?.reason===reason,reason);
+    assert.equal(wire.calls.length,calls,'stale initial ACK must not request AI');
+    assert.equal(await page.locator('#advicePrompt').inputValue(),prompt,'stale draft remains available');
+    assert.equal(await page.evaluate(()=>window.data._dbDirty),true);
 }
 
 test('Coach sends one synthetic turn that naturally survives ordinary IDB and isolated recovery on touch UI', { timeout: 95000 }, async () => {
@@ -166,21 +184,15 @@ test('Coach sends one synthetic turn that naturally survives ordinary IDB and is
                 try {
                     const outside = [], errors = [];
                     const label = `${recovered ? 'recovery' : 'ordinary'} ${size.width}×${size.height}`;
-                    await serverless(context, outside);
+                    let releaseModel;const wire={calls:[],modelGate:new Promise(resolve=>releaseModel=resolve)};
+                    await serverless(context, outside, wire);
                     await seed(context, snapshot, recovered);
                     let page = await openCoach(context, recovered, errors);
+                    await configureGateway(page);
                     await page.evaluate(({ answer, recovered, question }) => {
-                        let releaseModel, releaseFirstWrite;
-                        const modelGate = new Promise(resolve => { releaseModel = resolve; });
+                        let releaseFirstWrite;
                         const writeGate = new Promise(resolve => { releaseFirstWrite = resolve; });
-                        const probe = window.__coachPersist = { modelCalls: 0, snapshots: [], releaseModel, releaseFirstWrite };
-                        window.ai.resolveTaskConfig = () => ({ enabled: true, provider: 'openai', model: 'synthetic-offline' });
-                        window.ai.runStream = async (_task, _messages, _budget, onToken) => {
-                            probe.modelCalls++;
-                            await modelGate;
-                            onToken?.(answer, answer);
-                            return { text: answer, meta: { finishReason: 'stop' } };
-                        };
+                        const probe = window.__coachPersist = { snapshots: [], releaseFirstWrite };
                         if (!recovered) return;
                         const innerWrite = window.data._storage.write.bind(window.data._storage);
                         window.data._storage.write = async (key, value) => {
@@ -199,17 +211,23 @@ test('Coach sends one synthetic turn that naturally survives ordinary IDB and is
                     }, { recovered, answer, question });
                     await page.locator('#advicePrompt').fill(question);
                     await page.locator('#adviceSendBtn').tap();
-                    await page.waitForFunction(() => window.__coachPersist.modelCalls === 1);
                     if (recovered) {
                         await page.waitForFunction(() => window.__coachPersist.firstWriteCommitted);
                         const first = await authoritative(page, true);
                         assert.ok(first.rows.some(row => row.content === question));
                         assert.ok(!first.rows.some(row => row.content === answer));
+                        assert.equal(wire.calls.length,0,'durable snapshot alone is not an acknowledged adapter result');
+                        await page.evaluate(()=>window.__coachPersist.releaseFirstWrite());
                     }
-                    await page.evaluate(() => window.__coachPersist.releaseModel());
+                    await waitForWire(wire,1,page);
+                    const first=await authoritative(page,recovered);
+                    assert.ok(first.rows.some(row=>row.content===question&&row.role==='user'));
+                    assert.ok(first.rows.some(row=>row.pending&&row.role==='assistant'));
+                    assert.ok(!first.rows.some(row=>row.content===answer));
+                    assert.equal(wire.calls[0].model,'synthetic-offline');
+                    releaseModel();
                     await page.getByText(answer, { exact: true }).waitFor();
                     await page.waitForFunction(() => !window.data._adviceSending);
-                    if (recovered) await page.evaluate(() => window.__coachPersist.releaseFirstWrite());
                     // Deliberately never call data.flush(): acceptance depends on normal UI writeback.
                     await page.waitForFunction(() => !window.data._dbDirty && !window.data._pendingPersistPromise);
                     const stored = await authoritative(page, recovered);
@@ -231,12 +249,12 @@ test('Coach sends one synthetic turn that naturally survives ordinary IDB and is
                         // The already-open coach stays bound to its old snapshot.
                         assert.ok((await updateRecoveryFromAnotherTab(context, false)).ok);
                         const newer = await authoritative(page, true);
-                        await staleCoachSend(page, 'stale_revision');
+                        await staleCoachSend(page, 'stale_revision', wire);
                         assert.deepEqual(await authoritative(page, true), newer);
                         assert.equal(newer.rehabWeekly[0].actions[0].status, 'stopped');
                         assert.ok((await updateRecoveryFromAnotherTab(context, true)).ok);
                         const next = await authoritative(page, true);
-                        await staleCoachSend(page, 'stale_domain');
+                        await staleCoachSend(page, 'stale_domain', wire);
                         assert.deepEqual(await authoritative(page, true), next);
                         assert.equal(next.rehabWeekly[0].actions[0].status, 'stopped');
                         const fixedAfterRejection = await page.evaluate(async () => (await window.adviceCollections.getAll()).map(row => row.id));

@@ -1,4 +1,86 @@
 // @ts-nocheck
+const foodDraftFields = ['name', 'grams', 'cal', 'pro', 'carb', 'fat'];
+const foodCompositions = new WeakMap();
+const foodProofs = new WeakMap();
+const foodPendingText = new WeakMap();
+const foodResultOwners = new WeakMap();
+function foodPolicy(task) {
+    const ai = window.ai, explicit = ai?.cfg?.taskRoutes?.['food.verify'];
+    return window.foodEvidence?.policyFor?.(task) || (explicit?.network
+        ? ai.getTaskNetworkPolicy?.('food.verify', explicit) : ai?.getTaskNetworkPolicy?.(task)) || {};
+}
+const foodTarget = value => value && [value.profileId, value.modelId || value.model];
+function foodRouteProof(ai, task, override) {
+    // Only transient equality checks. Endpoint and credential values are never
+    // serialized, logged, persisted or supplied to another provider.
+    let sequence;
+    try { sequence = ai?.getTaskRequestSequence?.(task, override); } catch {}
+    return (sequence || []).flatMap(row => [
+        row.profileId, row.modelId || row.model, row.provider, row.baseUrl, row.apiKey,
+        row.acpCwd, row.enabled, row.unavailableReason, row.reasoningDepth, row.route?.fallbackMode,
+        JSON.stringify(row.customReasoningOverride ?? null)
+    ]);
+}
+function sameFoodProof(a, b) { return a.length === b.length && a.every((value, i) => value === b[i]); }
+function foodVerifyAuthority(data, task) {
+    const ai = window.ai, explicit = ai?.cfg?.taskRoutes?.['food.verify'];
+    const policy = window.searchPolicyPure.normalizeNetworkPolicy(foodPolicy(task));
+    const sourceRoute = data._aiFoodSourceRoute || ai?.getTaskRoute?.(task)?.primary;
+    const override = explicit?.primary != null || explicit?.profileId || explicit?.modelId ? null : sourceRoute;
+    const search = window.searchStore;
+    return [JSON.stringify([task, data._aiFoodSourceTask, policy, foodTarget(sourceRoute), foodTarget(explicit?.primary || explicit),
+        explicit?.fallbackMode, (explicit?.fallbacks || []).map(foodTarget)]),
+        ...foodRouteProof(ai, 'food.verify', override), search?.config?.networkDefaults?.maxToolCalls,
+        search?.config?.networkDefaults?.maxResultChars,
+        ...(search?.getProviders?.() || []).filter(row => !policy.providerIds.length || policy.providerIds.includes(row.id))
+            .flatMap(row => [row.id, row.type, row.enabled, row.archived, row.sortOrder, row.region, row.options?.baseUrl,
+                row.options?.timeoutMs, row.options?.maxResults, search.apiKeyFor?.(row.id)])];
+}
+function setFoodVerification(data, idx, value) {
+    const states = [...(data._aiFoodVerification || [])];
+    states[idx] = value;
+    data._aiFoodVerification = states;
+}
+function foodRow(data, idx) {
+    const card = document.getElementById('foodAiResults')?.querySelector?.('[data-food-row="' + idx + '"]');
+    return card && foodResultOwners.get(card) === data._aiFoodDrafts ? card : null;
+}
+function foodRowComposing(data, idx) {
+    const name = foodRow(data, idx)?.querySelector('[data-food-field="name"]');
+    return !!name && foodCompositions.has(name);
+}
+function foodSummary(draft) {
+    return [String(draft.name || '') + (draft.grams ? ' ' + draft.grams + 'g' : ''),
+        String(draft.cal || 0) + ' kcal' + (draft.pro ? ' · 蛋白' + draft.pro + 'g' : '')];
+}
+function foodTotal(data) {
+    const items = data._aiFoodResults || [], drafts = data._aiFoodDrafts || items;
+    return items.filter((_, idx) => !data._aiFoodAdded?.has(idx)).length + '/' + items.length
+        + ' 项 · ' + drafts.reduce((sum, item, idx) => sum + (data._aiFoodAdded?.has(idx) ? 0 : Number(item.cal || 0)), 0) + ' kcal';
+}
+function foodEvidenceMarkup(data, idx) {
+    const state = data.aiFoodVerificationState(idx, data._aiFoodSourceTask || 'food.text');
+    const evidence = state.evidence;
+    return evidence ? (window.searchEvidenceUi?.foodDetails?.(evidence, idx, value => data.escapeHtml(String(value ?? ''))) || '') :
+        `<button class="md-btn md-btn-tonal food-evidence-action" type="button" onclick="data.verifyAiFood(${idx})"><span class="material-symbols-rounded">manage_search</span>${state.state === 'invalidated' ? '已编辑，需重新核实' : '联网核实'}</button>`;
+}
+function paintFoodRow(data, idx, evidenceChanged, updateFields = false) {
+    const card = foodRow(data, idx), draft = data._aiFoodDrafts?.[idx];
+    if (!card || !draft) return;
+    const [name, summary] = foodSummary(draft);
+    card.querySelector('[data-food-name]').textContent = name;
+    card.querySelector('[data-food-summary]').textContent = summary;
+    const total = document.getElementById('foodAiResults')?.querySelector('[data-food-total]');
+    if (total) total.textContent = foodTotal(data);
+    if (evidenceChanged) {
+        const evidence = card.querySelector('[data-food-evidence]');
+        if (evidence) evidence.innerHTML = foodEvidenceMarkup(data, idx);
+    }
+    if (updateFields) for (const field of foodDraftFields.slice(2)) {
+        const input = card.querySelector('[data-food-field="' + field + '"]');
+        if (input && input.value !== String(draft[field])) input.value = draft[field];
+    }
+}
 const foodLog = {
     attach(target) {
         Object.assign(target, {
@@ -40,6 +122,9 @@ const foodLog = {
             undoRecentAiFoodAdd: this.undoRecentAiFoodAdd,
             aiFoodLog: this.aiFoodLog,
             clearAiResults: this.clearAiResults,
+            beginAiFoodRequest: this.beginAiFoodRequest,
+            ensureFoodEvidence: this.ensureFoodEvidence,
+            getAiFoodPolicy: this.getAiFoodPolicy,
             applyAiFood: this.applyAiFood
         });
     },
@@ -190,9 +275,7 @@ const foodLog = {
         this._foodCalUnit = 'kj';
         this.syncFoodCalLabel?.();
         this.setFoodSource('');
-        this._aiFoodResults = [];
-        this._aiFoodDrafts = [];
-        this._aiFoodAdded = null;
+        this.clearAiResults();
         const searchEl = document.getElementById('foodSearchSuggest');
         if (searchEl) searchEl.innerHTML = '';
         this.saveAndBackup();
@@ -269,9 +352,7 @@ const foodLog = {
         if (document.getElementById('foodFat')) document.getElementById('foodFat').value = item.fat || 0;
         if (document.getElementById('foodGrams')) document.getElementById('foodGrams').value = '';
         document.getElementById('foodSearchSuggest').innerHTML = '';
-        this._aiFoodResults = [];
-        this._aiFoodDrafts = [];
-        this._aiFoodAdded = null;
+        this.clearAiResults();
         this.setFoodSource(item.cat === '自定义' ? '自定义食物库' : '本地食物库');
         this.updateFoodComputedPreview();
     },
@@ -357,19 +438,8 @@ const foodLog = {
     },
 
     async requestFoodAliasGroups(names = []) {
-        const input = [...new Set((names || []).map(name => String(name || '').trim()).filter(Boolean))].slice(0, 120);
-        if (input.length < 2) return [];
-        const aiClient = await this.ensureAiRuntime?.() || window.ai;
-        if (!aiClient?.call) throw new Error('AI 模块未加载完成');
-        const tpl = window.dataAiTemplates;
-        const prefResult = tpl?.buildPromptMessages('food_alias_merge', {}, window.data?.db) || {};
-        const sysMsg = prefResult.messages?.find(m => m.role === 'system')?.content || '只返回纯 JSON 数组，不要 markdown，不要解释。';
-        const prompt = `合并同一种食物的历史名称。canonical 用简洁中文名，aliases 只能来自输入。只返回 JSON 数组：[{"canonical":"标准名","aliases":["原名1","原名2"]}]\n输入：${JSON.stringify(input)}`;
-        const raw = await aiClient.call([
-            { role: 'system', content: sysMsg },
-            { role: 'user', content: prompt }
-        ], 900);
-        return this.parseFoodAliasGroups(raw, input);
+        const { requestFoodAliasGroups } = await import('./src/features/records/food-alias-dedupe.js');
+        return requestFoodAliasGroups(this, names);
     },
 
     historicalFoodSuggestions(keyword, limit = 8) {
@@ -435,61 +505,21 @@ const foodLog = {
         if (document.getElementById('foodFat')) document.getElementById('foodFat').value = item.fat || 0;
         const suggestEl = document.getElementById('foodSearchSuggest');
         if (suggestEl) suggestEl.innerHTML = '';
-        this._aiFoodResults = [];
-        this._aiFoodDrafts = [];
-        this._aiFoodAdded = null;
+        this.clearAiResults();
         this.setFoodSource('历史记录');
         this.updateFoodComputedPreview();
     },
 
     async aiDedupeFoodHistory() {
-        const statusEl = document.getElementById('foodDedupeStatus');
-        const setStatus = (text) => { if (statusEl) statusEl.textContent = text; };
-        const logs = this.activeRecords(this.db.health?.foodLogs || []);
-        const names = [...new Set(logs.map(log => String(log?.name || '').trim()).filter(Boolean))];
-        if (names.length < 2) {
-            setStatus('历史食物名称不足，暂不需要合并');
-            return;
-        }
-        let aiClient = null;
         try {
-            aiClient = await this.ensureAiRuntime?.() || window.ai;
-        } catch (e) {
-            window.errorBus?.report?.('food.aiDedupe.load', e);
-            setStatus('AI 模块加载失败，请稍后重试');
-            return;
-        }
-        const effective = aiClient?.getEffectiveConfig?.() || aiClient?.cfg || {};
-        if (!effective.enabled || typeof aiClient?.call !== 'function') {
-            setStatus('请先在设置中配置 AI 后再合并历史同类项');
-            window.toast?.show?.('请先在设置中配置 AI', 'info');
-            return;
-        }
-        setStatus('AI 正在分析历史食物名称...');
-        try {
-            const groups = await this.requestFoodAliasGroups(names);
-            const existing = Array.isArray(this.db.health.foodAliasGroups) ? this.db.health.foodAliasGroups : [];
-            const byCanonical = new Map(existing.map(group => [this.normalizeFoodAlias(group.canonical), { ...group, aliases: [...(group.aliases || [])] }]));
-            groups.forEach(group => {
-                const aliases = [...new Set((group.aliases || []).map(name => String(name || '').trim()).filter(Boolean))];
-                if (aliases.length < 2) return;
-                const canonical = String(group.canonical || aliases[0]).trim();
-                const key = this.normalizeFoodAlias(canonical);
-                const prev = byCanonical.get(key) || { canonical, aliases: [] };
-                prev.aliases = [...new Set([...(prev.aliases || []), canonical, ...aliases])];
-                prev.canonical = canonical;
-                prev.updatedAt = Date.now();
-                byCanonical.set(key, prev);
-            });
-            this.db.health.foodAliasGroups = [...byCanonical.values()].filter(group => group.aliases?.length >= 2);
-            this.onFoodSearchInput();
-            this.saveAndBackup();
-            setStatus(groups.length ? `已合并 ${groups.length} 组历史同类项` : 'AI 未发现可确定合并的同类项');
-            window.toast?.show?.(groups.length ? `已合并 ${groups.length} 组历史同类项` : '未发现可合并项', groups.length ? 'success' : 'info');
-        } catch (e) {
-            const message = window.toast ? toast.sanitize(e) : String(e?.message || e);
-            setStatus(`AI 合并失败：${message}`);
-            window.toast?.show?.(`AI 合并失败：${message}`, 'error');
+            const { aiDedupeFoodHistory } = await import('./src/features/records/food-alias-dedupe.js');
+            return await aiDedupeFoodHistory(this);
+        } catch (error) {
+            window.errorBus?.report?.('food.aiDedupe.load', error);
+            const message = 'AI 合并模块加载失败，请稍后重试';
+            const status = document.getElementById('foodDedupeStatus');
+            if (status) status.textContent = message;
+            window.toast?.show?.(message, 'error');
         }
     },
 
@@ -559,7 +589,6 @@ const foodLog = {
     },
 
     async aiParseFood(options = {}) {
-        if (this._aiFoodParseBusy) return;
         const textarea = document.getElementById('foodAiText');
         const manualInput = document.getElementById('foodName');
         const text = String(options?.text ?? textarea?.value?.trim() ?? manualInput?.value?.trim() ?? '').trim();
@@ -571,38 +600,68 @@ const foodLog = {
             return;
         }
         const statusEl = document.getElementById('foodAiStatus');
+        const overrideKey = JSON.stringify(foodTarget(options?.routeOverride));
+        const initialTarget = options?.routeOverride;
+        const manualRoute = initialTarget ? { primary: initialTarget, fallbackMode: 'manual', fallbacks: [] } : null;
+        const routeProof = foodRouteProof(window.ai, 'food.text', manualRoute);
+        const prior = foodPendingText.get(this._aiFoodRequest);
+        if (prior?.text === text && prior.overrideKey === overrideKey &&
+            sameFoodProof(prior.routeProof, routeProof)) return;
+        const request = this.beginAiFoodRequest();
+        const pending = { text, overrideKey, routeProof };
+        foodPendingText.set(request, pending);
         if (statusEl) statusEl.textContent = '正在加载 AI 模块...';
-        this._aiFoodParseBusy = true;
         try {
             const aiClient = await this.ensureAiRuntime?.() || window.ai;
-            const effective = aiClient?.getEffectiveConfig?.() || aiClient?.cfg || {};
-            if (!effective.enabled || typeof aiClient?.parseFood !== 'function') {
-                if (statusEl) statusEl.textContent = '请先在设置中配置 AI 接口';
-                return alert('请先在设置中配置 AI 接口');
+            if (this._aiFoodRequest !== request) return;
+            // The picker configures food.text, not the global/default Coach
+            // connection. Validate exactly the route that parseFood will send,
+            // including an explicit request-scoped retry/model override.
+            const picked = window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
+            if (options?.routeOverride && !picked) throw new Error('所选模型引用已无效，请重新选择');
+            const routeOverride = picked ? { primary: picked, fallbackMode: 'manual', fallbacks: [] } : null;
+            pending.routeProof = foodRouteProof(aiClient, 'food.text', routeOverride);
+            const ready = aiClient?.getTaskReadiness?.('food.text', routeOverride);
+            if (typeof aiClient?.parseFood !== 'function' || !ready?.ready) {
+                const message = !ready || typeof aiClient?.parseFood !== 'function' ? 'AI 模块尚未加载完成，请重试' :
+                    aiClient.taskUnavailableMessage?.(ready.primary) || '请先为文字识别选择可用的供应商和模型';
+                if (statusEl) statusEl.textContent = message;
+                return alert(message);
             }
+            const effective = ready.candidate;
+            await this.ensureFoodEvidence?.('food.text');
+            if (this._aiFoodRequest !== request) return;
             if (statusEl) statusEl.textContent = 'AI 分析中...';
-            const parseOptions = options?.routeOverride ? { routeOverride: options.routeOverride } : undefined;
+            let resolvedTarget = null;
+            const parseOptions = {
+                ...(routeOverride ? { routeOverride } : {}),
+                onResolvedMeta: meta => { resolvedTarget = window.aiRoutingPure?.manualFallbackTarget?.(meta) || null; }
+            };
             const items = this.normalizeAiFoodItems(await aiClient.parseFood(text, parseOptions));
+            if (this._aiFoodRequest !== request) return;
             if (!items.length) throw new Error('未识别到食物');
             const incompleteCount = items.normalizationDiagnostics?.items?.filter(item => item.missingFields.length)?.length || 0;
             this._aiFoodResults = items;
             this._aiFoodAdded = new Set();
             this._aiFoodDrafts = items.map(item => this.formatAiDraft(item));
             this._aiFoodSourceTask = 'food.text';
+            this._aiFoodSourceRoute = resolvedTarget || window.aiRoutingPure?.manualFallbackTarget?.(effective) || null;
             this._aiFoodEvidence = items.map(() => null);
             const verifyIndexes = window.foodEvidence?.verificationIndexes?.(items, text, 'food.text', 2) || [];
-            const networkPolicy = aiClient.getTaskNetworkPolicy?.('food.text') || {};
+            const networkPolicy = foodPolicy('food.text');
             this._aiFoodVerification = window.searchPolicyPure.createFoodVerificationStates(items.length, verifyIndexes, networkPolicy);
+            this.renderAiFoodResults();
             if (verifyIndexes.length) {
                 if (statusEl) statusEl.textContent = '正在查询营养信息…';
                 const searchBudget = { limit: 2, remaining: 2, attempts: [] };
                 await Promise.all(verifyIndexes.map(index => this.verifyAiFood(index, { queryContext: text, authorizationInput: text, silent: true, searchBudget })));
             }
-            this.renderAiFoodResults();
+            if (this._aiFoodRequest !== request || this._aiFoodResults !== items) return;
             if (statusEl) statusEl.textContent = incompleteCount
                 ? `AI 已识别 ${items.length} 项，其中 ${incompleteCount} 项有空字段，请检查后添加`
                 : `AI 已识别 ${items.length} 项，点击逐个添加或批量添加`;
         } catch (e) {
+            if (this._aiFoodRequest !== request) return;
             const message = window.toast ? toast.sanitize(e) : String(e?.message || e);
             window.errorBus?.report?.('ai-food', e, {
                 phase: 'parse-text',
@@ -620,63 +679,123 @@ const foodLog = {
                 toast.show('主模型不可用，可使用备用模型重试', 'error', 8000, {
                     label: '使用备用模型重试',
                     onClick: () => {
-                        if (used) return Promise.resolve();
+                        if (used || this._aiFoodRequest !== request) return Promise.resolve();
                         used = true;
                         return this.aiParseFood({ text, routeOverride: target });
                     }
                 });
             }
         } finally {
-            this._aiFoodParseBusy = false;
+            foodPendingText.delete(request);
         }
     },
 
     aiFoodVerificationState(idx, sourceTask = 'food.text') {
         const stored = this._aiFoodVerification?.[idx];
-        if (stored) return stored;
-        const policy = window.ai?.getTaskNetworkPolicy?.(sourceTask) || {};
+        const policy = foodPolicy(sourceTask);
+        if (stored?.evidence && !this._aiFoodAdded?.has(idx)) {
+            const item = this._aiFoodDrafts?.[idx] || this._aiFoodResults?.[idx];
+            const proof = item && foodProofs.get(item);
+            if (!proof || proof.value !== JSON.stringify(item) || !sameFoodProof(proof.authority, foodVerifyAuthority(this, sourceTask))) {
+                const invalid = window.searchPolicyPure.invalidateFoodVerification(stored);
+                if (this._aiFoodEvidence) this._aiFoodEvidence[idx] = null;
+                setFoodVerification(this, idx, invalid);
+                return invalid;
+            }
+        }
+        if (stored && !(stored.state === 'not-required' && policy.mode === 'required')) return stored;
         return window.searchPolicyPure.verificationStateFromEvidence(this._aiFoodEvidence?.[idx] || null, { required: policy.mode === 'required' });
     },
 
     aiFoodSaveDecision(idx, sourceTask = 'food.text') {
-        const policy = window.ai?.getTaskNetworkPolicy?.(sourceTask) || {};
-        return window.searchPolicyPure.foodVerificationSaveDecision(this.aiFoodVerificationState(idx, sourceTask), policy);
+        if (foodRowComposing(this, idx)) return { allowed: false, reason: '请先完成当前输入' };
+        const policy = foodPolicy(sourceTask);
+        const before = this._aiFoodVerification?.[idx];
+        const state = this.aiFoodVerificationState(idx, sourceTask);
+        if (before !== state) paintFoodRow(this, idx, true);
+        return window.searchPolicyPure.foodVerificationSaveDecision(state, policy);
     },
 
-    updateAiFoodDraft(idx, field, value) {
-        const drafts = this._aiFoodDrafts || [];
-        if (!drafts[idx]) return;
-        drafts[idx][field] = value;
-        const sourceTask = this._aiFoodSourceTask || 'food.text';
-        const current = this.aiFoodVerificationState(idx, sourceTask);
-        if (current.required || current.state !== 'not-required' || this._aiFoodEvidence?.[idx]) {
-            this._aiFoodEvidence = this._aiFoodEvidence || [];
-            this._aiFoodEvidence[idx] = null;
-            this._aiFoodVerification = this._aiFoodVerification || [];
-            this._aiFoodVerification[idx] = window.searchPolicyPure.invalidateFoodVerification(current);
-            this.renderAiFoodResults();
+    updateAiFoodDraft(idx, field, value, event) {
+        const drafts = this._aiFoodDrafts, draft = drafts?.[idx];
+        if (!draft || this._aiFoodAdded?.has(idx) || !foodDraftFields.includes(field)) return;
+        const input = event?.target;
+        if (input && (!foodRow(this, idx)?.contains(input))) return;
+        if (event?.type === 'compositionstart' || event?.isComposing && event?.type !== 'compositionend') {
+            foodCompositions.set(input, true);
+            this._aiFoodVerifyTokens?.delete(idx);
+            return;
         }
+        if (event?.type === 'compositionend') foodCompositions.delete(input);
+        else if (input && foodCompositions.has(input)) return;
+        if (String(draft[field] ?? '') === String(value ?? '')) return;
+        if (this._aiFoodVerifyTokens?.delete(idx)) {
+            const status = document.getElementById('foodAiStatus');
+            if (status) status.textContent = '内容已编辑，请重新核实';
+        }
+        const before = this._aiFoodVerification?.[idx];
+        const current = this.aiFoodVerificationState(idx, this._aiFoodSourceTask || 'food.text');
+        draft[field] = value;
+        const changed = before !== current || current.state !== 'invalidated' && (current.required || current.state !== 'not-required' || this._aiFoodEvidence?.[idx]);
+        if (changed) {
+            this._aiFoodEvidence ||= [];
+            this._aiFoodEvidence[idx] = null;
+            setFoodVerification(this, idx, window.searchPolicyPure.invalidateFoodVerification(current));
+        }
+        paintFoodRow(this, idx, changed);
     },
 
     async verifyAiFood(idx, options = {}) {
-        const item = this._aiFoodDrafts?.[idx] || this._aiFoodResults?.[idx];
-        if (!item || !window.foodEvidence?.verify) return;
-        this._aiFoodEvidence = this._aiFoodEvidence || [];
+        const results = this._aiFoodResults, drafts = this._aiFoodDrafts;
+        const item = drafts?.[idx] || results?.[idx];
+        if (!item || this._aiFoodAdded?.has(idx) || foodRowComposing(this, idx)) return;
+        const fingerprint = JSON.stringify(item), request = this._aiFoodRequest;
+        const tokens = this._aiFoodVerifyTokens ||= new Map(), token = {};
+        tokens.set(idx, token);
         const statusEl = document.getElementById('foodAiStatus');
         if (!options.silent && statusEl) statusEl.textContent = '正在查询营养信息…';
         const sourceTask = options.sourceTask === 'food.vision' ? 'food.vision' : (this._aiFoodSourceTask || 'food.text');
+        const authority = foodVerifyAuthority(this, sourceTask);
         const textareaInput = document.getElementById('foodAiText')?.value || '', hasInput = Object.hasOwn(options, 'input'), vision = sourceTask === 'food.vision';
+        const inheritedText = !vision && !hasInput && options.authorizationInput == null;
         const queryContext = options.queryContext ?? (hasInput ? options.input : (vision ? '' : textareaInput));
         const authorizationInput = options.authorizationInput ?? (vision ? '' : (hasInput ? options.input : textareaInput));
-        const evidence = await window.foodEvidence.verify(item, { queryContext, authorizationInput, sourceTask, searchBudget: options.searchBudget || { limit: 2, remaining: 2, attempts: [] } });
-        this._aiFoodEvidence[idx] = evidence;
-        this._aiFoodVerification = this._aiFoodVerification || [];
-        this._aiFoodVerification[idx] = window.searchPolicyPure.verificationStateFromEvidence(evidence, { required: true });
-        if (evidence?.status !== 'unavailable' && evidence?.total?.nutrients && this._aiFoodDrafts?.[idx]) {
-            const nutrients = evidence.total.nutrients;
-            this._aiFoodDrafts[idx] = { ...this._aiFoodDrafts[idx], cal: Number(nutrients.cal || 0), pro: Number(nutrients.pro || 0), carb: Number(nutrients.carb || 0), fat: Number(nutrients.fat || 0) };
+        const current = () => this._aiFoodRequest === request && this._aiFoodResults === results && this._aiFoodDrafts === drafts &&
+            (drafts?.[idx] || results?.[idx]) === item && JSON.stringify(item) === fingerprint &&
+            this._aiFoodVerifyTokens === tokens && tokens.get(idx) === token && !this._aiFoodAdded?.has(idx) && !foodRowComposing(this, idx) &&
+            sameFoodProof(foodVerifyAuthority(this, sourceTask), authority) &&
+            (!inheritedText || (document.getElementById('foodAiText')?.value || '') === textareaInput);
+        if (!window.foodEvidence?.verify) {
+            try { await this.ensureFoodEvidence?.(sourceTask); } catch {}
+            if (!current()) return;
+            if (!window.foodEvidence?.verify) {
+                tokens.delete(idx);
+                if (statusEl) statusEl.textContent = '营养核实模块未就绪，请重试';
+                return;
+            }
         }
-        this.renderAiFoodResults();
+        const evidence = await window.foodEvidence.verify(JSON.parse(fingerprint), { queryContext, authorizationInput, sourceTask, sourceRoute: this._aiFoodSourceRoute || null, searchBudget: options.searchBudget || { limit: 2, remaining: 2, attempts: [] }, isCurrent: current });
+        if (!current()) {
+            if (this._aiFoodVerifyTokens === tokens && tokens.get(idx) === token) {
+                tokens.delete(idx);
+                if (!options.silent && statusEl && this._aiFoodRequest === request && this._aiFoodDrafts === drafts)
+                    statusEl.textContent = '核实条件已变化，请重新核实';
+            }
+            return;
+        }
+        tokens.delete(idx);
+        this._aiFoodEvidence ||= [];
+        this._aiFoodEvidence[idx] = evidence;
+        const state = window.searchPolicyPure.verificationStateFromEvidence(evidence, { required: true });
+        setFoodVerification(this, idx, state);
+        const applyNutrients = ['verified','estimated'].includes(state.state) &&
+            window.searchPolicyPure.foodVerificationSaveDecision(state, foodPolicy(sourceTask)).allowed;
+        if (applyNutrients && evidence?.total?.nutrients && drafts?.[idx]) {
+            const nutrients = evidence.total.nutrients;
+            for (const field of [...foodDraftFields.slice(2), 'fiber','sugar','sodium','saturatedFat']) if (Object.hasOwn(nutrients, field)) item[field] = Number(nutrients[field] || 0);
+        }
+        foodProofs.set(item, { value: JSON.stringify(item), authority });
+        paintFoodRow(this, idx, true, applyNutrients);
         if (!options.silent && statusEl) statusEl.textContent = window.searchEvidenceUi?.foodMeta?.(evidence)?.label || '核实完成';
         return evidence;
     },
@@ -684,14 +803,10 @@ const foodLog = {
     renderAiFoodEditor(idx) {
         const draft = this._aiFoodDrafts?.[idx] || this.formatAiDraft(this._aiFoodResults?.[idx] || {});
         const safeValue = value => this.escapeHtml(String(value ?? ''));
-        return `<div class="food-inline-edit-grid">
-            <div class="md-field"><input type="text" value="${this.escapeHtml(draft.name)}" oninput="data.updateAiFoodDraft(${idx}, 'name', this.value)" placeholder=" "><label>食物</label></div>
-            <div class="md-field"><input type="number" value="${safeValue(draft.grams)}" oninput="data.updateAiFoodDraft(${idx}, 'grams', this.value)" placeholder=" "><label>克数</label></div>
-            <div class="md-field"><input type="number" value="${safeValue(draft.cal)}" oninput="data.updateAiFoodDraft(${idx}, 'cal', this.value)" placeholder=" "><label>kcal</label></div>
-            <div class="md-field"><input type="number" value="${safeValue(draft.pro)}" oninput="data.updateAiFoodDraft(${idx}, 'pro', this.value)" placeholder=" "><label>蛋白</label></div>
-            <div class="md-field"><input type="number" value="${safeValue(draft.carb)}" oninput="data.updateAiFoodDraft(${idx}, 'carb', this.value)" placeholder=" "><label>碳水</label></div>
-            <div class="md-field"><input type="number" value="${safeValue(draft.fat)}" oninput="data.updateAiFoodDraft(${idx}, 'fat', this.value)" placeholder=" "><label>脂肪</label></div>
-        </div>`;
+        return '<div class="food-inline-edit-grid">' + foodDraftFields.map((field, i) => {
+            const edit = `data.updateAiFoodDraft(${idx}, '${field}', this.value, event)`;
+            return `<div class="md-field"><input type="${i ? 'number' : 'text'}" data-food-field="${field}" value="${safeValue(draft[field])}" oninput="${edit}" placeholder=" "><label>${['食物','克数','kcal','蛋白','碳水','脂肪'][i]}</label></div>`;
+        }).join('') + '</div>';
     },
 
     renderAiFoodResults() {
@@ -700,34 +815,34 @@ const foodLog = {
         if (!el) return;
         if (items.length === 0) { el.innerHTML = ''; return; }
         const drafts = items.map((item, idx) => this._aiFoodDrafts?.[idx] || this.formatAiDraft(item));
-        const totalCal = drafts.reduce((sum, item) => sum + Number(item.cal || 0), 0);
         el.innerHTML = `
-            <button class="food-result-item food-add-all" onclick="data.addAllAiFoods()"><span class="material-symbols-rounded">done_all</span><span>全部添加</span><small>${items.filter((_, idx) => !(this._aiFoodAdded && this._aiFoodAdded.has(idx))).length}/${items.length} 项 · ${this.escapeHtml(String(totalCal))} kcal</small></button>
+            <button class="food-result-item food-add-all" onclick="data.addAllAiFoods()"><span class="material-symbols-rounded">done_all</span><span>全部添加</span><small data-food-total>${this.escapeHtml(foodTotal(this))}</small></button>
             ${items.map((item, idx) => {
-                const added = this._aiFoodAdded && this._aiFoodAdded.has(idx);
-                const draft = drafts[idx];
-                const gramsText = draft.grams ? ' ' + this.escapeHtml(String(draft.grams)) + 'g' : '';
-                const summary = `${this.escapeHtml(String(draft.cal || 0))} kcal${draft.pro ? ' · 蛋白' + this.escapeHtml(String(draft.pro)) + 'g' : ''}`;
-                const evidence = this._aiFoodEvidence?.[idx];
-                const verification = this.aiFoodVerificationState(idx, this._aiFoodSourceTask || 'food.text');
-                const evidenceHtml = evidence
-                    ? (window.searchEvidenceUi?.foodDetails?.(evidence, idx, value => this.escapeHtml(String(value ?? ''))) || '')
-                    : `<button class="md-btn md-btn-tonal food-evidence-action" type="button" onclick="data.verifyAiFood(${idx})"><span class="material-symbols-rounded">manage_search</span>${verification.state === 'invalidated' ? '已编辑，需重新核实' : '联网核实'}</button>`;
-                return `<div class="food-ai-result-card ${added ? 'food-added' : ''}">
+                const added = this._aiFoodAdded?.has(idx);
+                const [name, summary] = foodSummary(drafts[idx]);
+                return `<div data-food-row="${idx}" class="food-ai-result-card ${added ? 'food-added' : ''}">
                     <div class="food-result-item food-ai-result">
-                        <span>${this.escapeHtml(draft.name || item.name)}${gramsText}</span>
-                        <small>${summary}</small>
+                        <span data-food-name>${this.escapeHtml(name)}</span>
+                        <small data-food-summary>${this.escapeHtml(summary)}</small>
                         ${added
                             ? '<span class="food-added-badge">已添加</span>'
                             : `<button class="food-add-btn" onclick="data.addSingleAiFood(${idx})"><span class="material-symbols-rounded">add</span></button>`}
                     </div>
-                    ${evidenceHtml}
+                    <div data-food-evidence style="display:contents">${foodEvidenceMarkup(this, idx)}</div>
                     ${!added ? this.renderAiFoodEditor(idx) : ''}
                 </div>`;
             }).join('')}`;
+        for (const card of el.querySelectorAll?.('[data-food-row]') || []) {
+            foodResultOwners.set(card, this._aiFoodDrafts);
+            const input = card.querySelector('[data-food-field="name"]');
+            for (const type of ['compositionstart','compositionend']) input?.addEventListener(type, event => {
+                this.updateAiFoodDraft(Number(card.dataset.foodRow), 'name', input.value, event);
+            });
+        }
     },
 
     addSingleAiFood(idx) {
+        if ((this._aiFoodDrafts || []).some((_, i) => foodRowComposing(this, i))) return alert('请先完成当前输入');
         const item = this.foodEntry(this._aiFoodDrafts?.[idx] || this._aiFoodResults?.[idx] || {});
         const saveDecision = this.aiFoodSaveDecision(idx, this._aiFoodSourceTask || 'food.text');
         if (!saveDecision.allowed) return alert(saveDecision.reason);
@@ -744,6 +859,7 @@ const foodLog = {
     },
 
     addAllAiFoods() {
+        if ((this._aiFoodDrafts || []).some((_, i) => foodRowComposing(this, i))) return alert('请先完成当前输入');
         const items = this._aiFoodDrafts || this._aiFoodResults || [];
         if (items.length === 0) return;
         if (!this._aiFoodAdded) this._aiFoodAdded = new Set();
@@ -813,8 +929,30 @@ const foodLog = {
         };
     },
 
+    getAiFoodPolicy: foodPolicy,
+
+    async ensureFoodEvidence(sourceTask) {
+        if (!window.foodEvidence?.verify && window.loadAppScript) {
+            try { await window.loadAppScript('food-evidence'); } catch {}
+        }
+        const ready = !!window.foodEvidence?.verify;
+        if (!ready && window.loadAppScript && foodPolicy(sourceTask).mode === 'required') throw new Error('营养核实模块未就绪，请重试');
+        return ready;
+    },
+
+    beginAiFoodRequest() {
+        this._aiFoodVerifyTokens = new Map();
+        this._dietPhotoAbortController?.abort();
+        return this._aiFoodRequest = {};
+    },
+
     clearAiResults() {
+        this._aiFoodRequest = null;
+        this._aiFoodVerifyTokens = new Map();
+        this._dietPhotoAbortController?.abort();
         this._aiFoodResults = [];
+        this._aiFoodSourceTask = null;
+        this._aiFoodSourceRoute = null;
         this._aiFoodDrafts = [];
         this._aiFoodAdded = null;
         this._aiFoodEvidence = [];

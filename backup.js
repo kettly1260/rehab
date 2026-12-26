@@ -153,36 +153,37 @@ function backupPreviewText(label, dbObj, meta = {}) {
     ].filter(Boolean).join('\n');
 }
 
+async function readCompleteBackupSnapshot(includeLocalBackupAi = false) {
+    await data.flush({ sync: false });
+    if (!data.resolveStorageAdapter().readTrustedSnapshot || !data.captureSyncFence) {
+        (await import('./storage/staged-snapshot.js')).prepareSyncStorage(data);
+    }
+    const adapter = data.resolveStorageAdapter();
+    const fence = data.captureSyncFence();
+    const captured = await adapter.readTrustedSnapshot(data.DB_KEY, '', includeLocalBackupAi);
+    const { snapshot } = captured;
+    if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)
+        || data.resolveStorageAdapter() !== adapter || !data.isSyncFenceCurrent(fence)) {
+        throw new Error('本机数据库已改变或不可完整读取，已暂停备份，请重试');
+    }
+    return captured;
+}
+
 const backup = {
     async buildArchive({ omitSyncMeta = false, restoreSnapshot = null, includeLocalBackupAi = false, localBackupAi = null } = {}) {
         const started = Date.now();
         window.errorBus?.event?.('backup', 'build:start');
-        if (!restoreSnapshot && typeof data.flush === 'function') await data.flush();
-        if (!restoreSnapshot && (!data.db || typeof data.db !== 'object')) {
-            throw new Error('数据为空，无法构建归档');
-        }
-        let dbToExport = restoreSnapshot || data.db;
-        if (!restoreSnapshot && window.adviceCollections) {
-            try {
-                const allAdvice = await window.adviceCollections.getAll();
-                if (allAdvice && allAdvice.length > 0) {
-                    dbToExport = Object.assign({}, data.db, {
-                        health: Object.assign({}, data.db.health || {}, {
-                            aiAdviceChat: allAdvice
-                        })
-                    });
-                }
-            } catch (err) {
-                console.warn('[backup] failed to get full advice for export', err);
-            }
-        }
+        // A complete read (including genuinely empty cold collections) is
+        // mandatory. Never emit a partial archive after a failed row read.
+        const captured = restoreSnapshot ? null : await readCompleteBackupSnapshot(!omitSyncMeta && includeLocalBackupAi);
+        let dbToExport = restoreSnapshot || captured.snapshot;
 
         // Only a user-requested local download or a local rollback snapshot
         // may carry forward ciphertext staged by a prior file restore.
         if (!omitSyncMeta && (includeLocalBackupAi || restoreSnapshot && localBackupAi)) {
-            const { inspectBackupAiCipher, normalizeBackupAiCipher, LOCAL_BACKUP_AI_KEY } = await import('./storage/local-backup-ai.js');
+            const { inspectBackupAiCipher, normalizeBackupAiCipher } = await import('./storage/local-backup-ai.js');
             if (inspectBackupAiCipher(dbToExport).status === 'none') {
-                const pending = normalizeBackupAiCipher(restoreSnapshot ? localBackupAi : await window.storageIdb?.get?.(LOCAL_BACKUP_AI_KEY));
+                const pending = normalizeBackupAiCipher(restoreSnapshot ? localBackupAi : captured.localBackupAi);
                 if (pending) dbToExport = { ...dbToExport, encryptedAi: pending };
             }
         }
@@ -423,10 +424,10 @@ const backup = {
 
     async previewCurrentData() {
         try {
-            if (typeof data.flush === 'function') await data.flush();
-            alert(backupPreviewText('当前本地数据预览', data.db, {
+            const { snapshot } = await readCompleteBackupSnapshot();
+            alert(backupPreviewText('当前本地数据预览', snapshot, {
                 exportedAt: new Date().toISOString(),
-                schemaVersion: data.db.schemaVersion || data.SCHEMA_VERSION || 1
+                schemaVersion: snapshot.schemaVersion || data.SCHEMA_VERSION || 1
             }));
         } catch (e) {
             alert('预览失败: ' + e.message);
@@ -434,15 +435,15 @@ const backup = {
     },
 
     async exportCSV(kind) {
-        if (typeof data.flush === 'function') await data.flush();
+        const { snapshot } = await readCompleteBackupSnapshot();
         let rows = [];
         if (kind === 'food') {
             rows.push(['date','meal','name','grams','cal','pro','carb','fat']);
-            (data.db.health.foodLogs||[]).forEach(f =>
+            (snapshot.health.foodLogs||[]).forEach(f =>
                 rows.push([f.date,f.meal,f.name,f.grams,f.cal,f.pro,f.carb,f.fat]));
         } else if (kind === 'exercise') {
             rows.push(['date','type','name','minutes','calories','distance','weightKg','sets','reps']);
-            (data.db.health.exerciseLogs||[]).forEach(e =>
+            (snapshot.health.exerciseLogs||[]).forEach(e =>
                 rows.push([e.date,e.type,e.customName||'',e.minutes,e.calories,e.distance||0,
                            e.weightKg||'',e.sets||'',e.repsPerSet||'']));
         }

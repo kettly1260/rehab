@@ -314,9 +314,10 @@ export function openTideReasoning(root, data, trigger) {
             model: effectiveTarget().effective.model
         });
         const counts = evidence?.counts;
-        context.append(hint(counts ? ['范围：' + (evidence.rangeLabel || '当前选择'), '计划 ' + (counts.dailyPlans ?? counts.pastAndTodayPlans ?? 0),
-            '训练 ' + (counts.history ?? counts.targetHistory ?? 0), '饮食 ' + (counts.foods ?? counts.targetFoods ?? 0),
-            '体重 ' + (counts.weights ?? counts.targetWeights ?? 0)].join(' · ')
+        const countText = (key, fallback) => { const c = evidence?.coverage?.[key]; return c ? `${c.total}（明细${c.detailed}，摘要${c.summarized}）` : (counts?.[key] ?? counts?.[fallback] ?? 0); };
+        context.append(hint(counts ? ['范围：' + (evidence.rangeLabel || '当前选择'), '计划 ' + countText('dailyPlans', 'pastAndTodayPlans'),
+            '训练 ' + countText('history', 'targetHistory'), '饮食 ' + countText('foods', 'targetFoods'),
+            '体重 ' + countText('weights', 'targetWeights')].join(' · ')
             : (current === 'none' ? '本次不附带个人记录。' : '暂无可预览依据。')));
         const templates = data?.getAdviceTemplates?.() || [];
         const currentTemplate = data?.getActiveAdviceTemplate?.();

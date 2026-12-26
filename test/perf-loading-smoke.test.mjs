@@ -46,8 +46,7 @@ test('service worker awaits runtime cache writes and keeps heavy lazy modules ou
     for (const asset of [
         'assets/heic2any.min.js',
         'plan-ai.js',
-        'weekly-summary.js',
-        'report-panel.js'
+        'weekly-summary.js'
     ]) {
         assert.doesNotMatch(precacheAssets, new RegExp(asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     }
@@ -120,4 +119,19 @@ test('food-log always loads fooddb first so manual diet search cannot hit Refere
     assert.match(foodLogPrereq, /'fooddb'/);
     assert.match(data, /openDietModal:\s*\{[\s\S]*?scripts:\s*\[[^\]]*'fooddb'[^\]]*\]/);
     assert.doesNotMatch(foodLog, /window\.fooddb/);
+});
+
+test('Profile model directory never requires the heavy summary; existing health entry loads it on demand', () => {
+    const html = readRootFile('index.html');
+    const profile = html.match(/profile:\s*\[([^\]]*)\]/)?.[1] || '';
+    const records = html.match(/records:\s*\[([^\]]*)\]/)?.[1] || '';
+    const health = readRootFile('health-profile.js');
+    assert.doesNotMatch(profile, /'weekly-summary'/);
+    assert.doesNotMatch(records, /'weekly-summary'/);
+    assert.match(html, /'weekly-summary':\s*\['report-version-pure'\]/);
+    assert.match(health, /await window\.loadAppScript\('weekly-summary'\)/);
+    for (const method of ['openWeeklySummarySheet','openMonthlySummarySheet']) {
+        assert.match(health, new RegExp('onclick="data\\.'+method+'\\(\\)"'));
+        assert.match(readRootFile('src/features/profile/tide-health.js'), new RegExp('api\\.'+method+'\\?\\.\\(\\)'));
+    }
 });

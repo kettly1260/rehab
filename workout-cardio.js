@@ -53,8 +53,12 @@ const cardio = {
 
     updatePlan() {
         const plan = this.currentPlan();
-        data.db.cardio = { type: plan.type, weight: plan.weight, target: plan.target };
-        data.save({ render: false });
+        const next = { type: plan.type, weight: plan.weight, target: plan.target };
+        const previous = data.db.cardio;
+        if (!previous || Object.keys(previous).length !== 3 || Object.keys(next).some(key => previous[key] !== next[key])) {
+            data.db.cardio = next;
+            data.save({ render: false });
+        }
         if (workout.mode === 'cardio') {
             document.getElementById('subText').innerText = `${plan.name} · ${plan.weight}kg · ${plan.met} MET`;
             document.getElementById('curSet').innerText = plan.met;
@@ -68,6 +72,7 @@ const cardio = {
     },
 
     async toggle() {
+        if (!this.isRunning && window.workoutState?.readPendingSettlement?.()) return window.workoutState.retryPendingSettlement();
         if (!this.isRunning) {
             if (this._isStarting) return;
             window.workoutVoice?.unlockAudio?.();
@@ -183,9 +188,13 @@ const cardio = {
         const plan = this.currentPlan();
         const duration = this.seconds;
         const calories = this.calories(duration);
-        this._pendingFinalizeRunId = this.runId || this._lastRunId || '';
+        this._pendingFinalizeRunId = this.runId || this._lastRunId || data.generateRecordId('cardio-finalize');
+        const entry = { version: 1, kind: 'cardio', runId: this._pendingFinalizeRunId,
+            generation: window.workoutState.settlementGeneration(), editor: { plan, duration, calories } };
+        const journalReady = window.workoutState.writePendingSettlement(entry);
         this.reset();
         this.showEditModal(plan, duration, calories);
+        if (!journalReady) window.workoutState.journalFailureNotice();
     },
 
     showEditModal(plan, duration, calories) {
@@ -208,6 +217,18 @@ const cardio = {
         this._editOriginalDuration = duration;
         this._editOriginalCalories = calories;
         this.updateEditCalories();
+        this.updateDiscardAction();
+    },
+
+    updateDiscardAction() {
+        const button = document.getElementById('cardioEditModal')?.querySelector?.('.tw-discard');
+        if (!button) return;
+        const submitted = !!window.workoutState?.readPendingSettlement?.()?.record;
+        button.textContent = submitted ? '暂不保存' : '放弃本次有氧';
+    },
+
+    discardCardioEdit() {
+        return window.workoutState.runSettlement('discardCardioEditImpl');
     },
 
     closeEditModal() {
@@ -248,49 +269,45 @@ const cardio = {
                 alert('有氧时间低于20秒，无法保存');
                 return;
             }
-            const finalizeId = this._pendingFinalizeRunId || this._lastRunId || '';
-            const lockApi = typeof window !== 'undefined' ? window.workoutTabLock : null;
-            if (finalizeId) {
-                if ((data.db.history || []).some((h) => h && !h.deleted && h.finalizeId === finalizeId)) {
-                    this._pendingFinalizeRunId = '';
-                    this.closeEditModal();
-                    return;
-                }
-                if (lockApi?.claimFinalized) {
-                    const claim = await lockApi.claimFinalized(finalizeId);
-                    if (!claim?.ok) {
-                        this._pendingFinalizeRunId = '';
-                        this.closeEditModal();
-                        window.toast?.show?.(claim?.reason === 'already-finalized' ? '该有氧训练已在其他标签页保存' : '当前环境无法安全完成结算', 'info');
-                        return;
-                    }
-                } else if (lockApi?.isFinalized?.(finalizeId)) {
-                    this._pendingFinalizeRunId = '';
-                    this.closeEditModal();
+            const finalizeId = this._pendingFinalizeRunId || this._lastRunId || data.generateRecordId('cardio-finalize');
+            const pending = window.workoutState.readPendingSettlement();
+            if (pending && pending.runId !== finalizeId) {
+                window.workoutState.pendingSettlementNotice('另一项训练结算尚未保存，请先处理。');
+                return;
+            }
+            const lock = window.workoutTabLock;
+            if (lock && (!lock.hasOwnership?.() || lock.readTabLock?.()?.runId !== finalizeId)) {
+                const claim = await lock.acquire(finalizeId, { force: false });
+                if (!claim?.ok || !lock.hasOwnership?.()) {
+                    window.toast?.show?.('另一标签页正在训练或结算，请稍后重试。', 'info');
                     return;
                 }
             }
-            const cardioRecord = window.cardioPure.buildCardioHistoryRecord({
-                id: data.generateRecordId('history'),
+            const existing = window.workoutState.readPendingSettlement();
+            if (existing && existing.runId !== finalizeId) {
+                lock?.release?.({ reason: 'settlement-pending' });
+                return;
+            }
+            const record = window.cardioPure.buildCardioHistoryRecord({
+                id: existing?.record?.id || data.generateRecordId('history'),
                 now: Date.now(),
                 dayKey: data.logicalDateKey(),
                 plan,
                 duration,
                 calories
             });
-            if (finalizeId) cardioRecord.finalizeId = finalizeId;
-            if (data.history) {
-                data.history.append(cardioRecord);
-            } else {
-                data.db.history.unshift(cardioRecord);
+            record.finalizeId = finalizeId;
+            const entry = { version: 1, kind: 'cardio', runId: finalizeId,
+                generation: existing?.generation ?? window.workoutState.settlementGeneration(),
+                editor: { plan, duration, calories }, record };
+            this._pendingFinalizeRunId = finalizeId;
+            if (!window.workoutState.writePendingSettlement(entry)) {
+                window.workoutState.journalFailureNotice();
+                lock?.release?.({ reason: 'settlement-pending' });
+                return;
             }
-            if (finalizeId) {
-                this._pendingFinalizeRunId = '';
-            }
-            this.closeEditModal();
-            this.speak('有氧训练完成');
-            await data.saveAndBackup();
-            data.render();
+            this.updateDiscardAction();
+            await window.workoutState.commitPendingSettlement(entry);
         } finally {
             this._isSavingEdit = false;
         }

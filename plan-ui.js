@@ -2,6 +2,23 @@
 (function () {
     if (window.dataPlanUi?.enhanceTodayPage && window.dataPlanUi?.renderTodayAiReminder) return;
 
+    const MANUAL_PENDING_PREFIX = 'rehab:manual-plan-pending:v1:';
+    function manualPlanPending(planId) {
+        const entries = [];
+        try {
+            const storage = window.localStorage;
+            for (let i = 0; i < (storage?.length || 0); i++) {
+                const key = storage.key(i);
+                if (!key?.startsWith(MANUAL_PENDING_PREFIX)) continue;
+                let entry;
+                try { entry = JSON.parse(storage.getItem(key)); } catch { continue; }
+                if (entry?.version === 1 && entry.planId === planId && entry.record?.id
+                    && key === MANUAL_PENDING_PREFIX + entry.record.id) entries.push(entry);
+            }
+        } catch {}
+        return entries;
+    }
+
     function navButton(pageId) {
         return Array.from(document.querySelectorAll('.nav-item')).find((btn) => (btn.getAttribute('onclick') || '').includes(`'${pageId}'`));
     }
@@ -452,16 +469,18 @@
             const planMeta = this.planTypeMeta?.(plan.type, plan.title) || { label: '训练计划', icon: 'event_note' };
             const completion = this.completionRate?.(plan) || { done: 0, total: 0, rate: 0 };
             const items = (plan.items || []).filter((item) => !item.deleted).sort((a, b) => taskSort(a) - taskSort(b));
+            const pending = new Set(manualPlanPending(plan.id).map(entry => entry.taskId));
+            const completed = Math.max(0, completion.done - items.filter(item => item.status === 'done' && pending.has(item.id)).length);
             const sections = [
-                ['待运动', 'todo', items.filter((item) => item.status === 'todo' || item.status === 'in-progress')],
-                ['已完成', 'done', items.filter((item) => item.status === 'done')],
-                ['已跳过', 'skipped', items.filter((item) => item.status === 'skipped')]
+                ['待运动', 'todo', items.filter(item => pending.has(item.id) || item.status === 'todo' || item.status === 'in-progress')],
+                ['已完成', 'done', items.filter(item => !pending.has(item.id) && item.status === 'done')],
+                ['已跳过', 'skipped', items.filter(item => !pending.has(item.id) && item.status === 'skipped')]
             ];
-            return `<div class="plan-task-drawer"><div class="plan-drawer-summary ${planStatusClass(plan.type)}"><span class="material-symbols-rounded plan-drawer-summary-icon">${planMeta.icon}</span><span class="plan-drawer-summary-copy"><strong>${this.escapeHtml(plan.title || planMeta.label)}</strong><small>${completion.total ? `${completion.done}/${completion.total} 完成` : '暂无待完成训练'}${plan.notes ? ` · ${this.escapeHtml(plan.notes)}` : ''}</small></span><button class="md-btn md-btn-tonal plan-cancel-day-btn" type="button" data-cancel-plan-id="${this.escapeHtml(plan.id)}" title="取消今日计划" aria-label="取消今日计划"><span class="material-symbols-rounded">event_busy</span><span>取消计划</span></button></div>
+            return `<div class="plan-task-drawer"><div class="plan-drawer-summary ${planStatusClass(plan.type)}"><span class="material-symbols-rounded plan-drawer-summary-icon">${planMeta.icon}</span><span class="plan-drawer-summary-copy"><strong>${this.escapeHtml(plan.title || planMeta.label)}</strong><small>${completion.total ? `${completed}/${completion.total} 完成` : '暂无待完成训练'}${plan.notes ? ` · ${this.escapeHtml(plan.notes)}` : ''}</small></span><button class="md-btn md-btn-tonal plan-cancel-day-btn" type="button" data-cancel-plan-id="${this.escapeHtml(plan.id)}" title="取消今日计划" aria-label="取消今日计划"><span class="material-symbols-rounded">event_busy</span><span>取消计划</span></button></div>
                 <div class="plan-drawer-toolbar" style="display:flex; justify-content:flex-end; gap:8px; margin:8px 0;">${sections[0][2].length > 1 ? `<button class="md-btn md-btn-filled" type="button" data-plan-start-continuous="${this.escapeHtml(plan.id)}">连续完成 (${sections[0][2].length})</button>` : ''}<button class="md-btn md-btn-tonal plan-add-task-btn" type="button" data-open-add-task-plan-id="${this.escapeHtml(plan.id)}"><span class="material-symbols-rounded">add</span> 添加动作</button></div>
                 ${sections.map(([label, key, list]) => `
                     <section class="plan-section plan-section-${key}"><div class="plan-section-head"><strong>${label}</strong><small>${list.length}</small></div>
-                        ${list.length ? list.map((task, index) => this.renderPlanTaskRow(plan.id, task, index + 1, false)).join('') : '<div class="plan-empty">暂无</div>'}
+                        ${list.length ? list.map((task, index) => this.renderPlanTaskRow(plan.id, task, index + 1, false, pending.has(task.id))).join('') : '<div class="plan-empty">暂无</div>'}
                     </section>
                 `).join('')}
             </div>`;
@@ -561,7 +580,7 @@
             });
         },
 
-        renderPlanTaskRow(planId, task, index, compact = false) {
+        renderPlanTaskRow(planId, task, index, compact = false, pending = false) {
             const feedbackBits = [];
             if (task.feedback?.painScore != null) feedbackBits.push(`疼痛 ${task.feedback.painScore}/10${task.feedback.painPart ? ` ${this.escapeHtml(task.feedback.painPart)}` : ''}`);
             if (task.feedback?.noIncrease) feedbackBits.push('不加量');
@@ -569,7 +588,7 @@
             if (task.feedback?.wantsContinue === false) feedbackBits.push('不想继续');
             if (task.feedback?.unsuitable) feedbackBits.push('不适合');
             const doneMeta = task.feedback?.doneAt ? `<small>${formatTime(task.feedback.doneAt)}${feedbackBits.length ? ` · ${feedbackBits.join(' · ')}` : ''}${task.feedback?.note ? ` · ${this.escapeHtml(task.feedback.note)}` : ''}</small>` : '';
-            const meta = taskStatusMeta(task);
+            const meta = pending ? { label: '待保存', icon: 'pending', className: 'is-todo' } : taskStatusMeta(task);
             const confirmMeta = taskConfirmMeta(task);
             const policyBadge = task.requiresUserConfirm
                 ? `<span class="plan-policy-badge ${task.userConfirmed ? 'is-confirmed' : 'is-warning'}">${confirmMeta.badge}</span>`
@@ -580,7 +599,7 @@
                         ${policyBadge}
                         <small>${taskSpecText(task)}${task.currentLevel ? ` · Lv${task.currentLevel}` : ''}${task.userOverride ? ' · 已锁定' : ''}${task.invalidSpec ? ' · ⚠️ 参数不完整' : ''}</small>
                         ${!compact && doneMeta}
-                    </span></button><div class="plan-task-actions"><button class="md-icon-btn" type="button" data-plan-task-action="edit" data-plan-id="${safePlanId}" data-task-id="${safeTaskId}" aria-label="编辑动作"><span class="material-symbols-rounded">edit</span></button><button class="md-icon-btn" type="button" data-plan-task-action="done" data-plan-id="${safePlanId}" data-task-id="${safeTaskId}" aria-label="手动完成"><span class="material-symbols-rounded">done</span></button><button class="md-icon-btn" type="button" data-plan-task-action="menu" data-plan-id="${safePlanId}" data-task-id="${safeTaskId}" aria-label="更多"><span class="material-symbols-rounded">more_vert</span></button></div></div>`;
+                    </span></button><div class="plan-task-actions"><button class="md-icon-btn" type="button" data-plan-task-action="edit" data-plan-id="${safePlanId}" data-task-id="${safeTaskId}" aria-label="编辑动作"><span class="material-symbols-rounded">edit</span></button><button class="md-icon-btn" type="button" data-plan-task-action="done" data-plan-id="${safePlanId}" data-task-id="${safeTaskId}" aria-label="${pending ? '重试保存' : '手动完成'}"><span class="material-symbols-rounded">${pending ? 'refresh' : 'done'}</span></button><button class="md-icon-btn" type="button" data-plan-task-action="menu" data-plan-id="${safePlanId}" data-task-id="${safeTaskId}" aria-label="更多"><span class="material-symbols-rounded">more_vert</span></button></div></div>`;
         },
 
         renderPlanManualStrip() {
@@ -931,9 +950,19 @@
             if (b) b.innerHTML = this.renderPlanTaskDrawerBody?.(planId);
         },
 
-        markPlanTaskDone(planId, taskId) {
+        markPlanTaskDone(planId, taskId, options = {}) {
             const { plan, task } = this.findTask?.(planId, taskId) || {};
-            if (!task) return;
+            if (!plan || !task) return false;
+            const pending = manualPlanPending(planId).filter(entry => entry.taskId === taskId);
+            if (pending.length > 1) return rejectLaunch('存在多份待保存记录，请先核对。');
+            const submit = (entry = null) => Promise.resolve(window.manualPlanCompletion
+                ? null : window.loadAppScript('src/features/plan-studio/manual-completion'))
+                .then(() => window.manualPlanCompletion.submit(this, planId, taskId, {
+                    entry, confirmed: options.confirmed === true,
+                    validate: current => planExecutionError(this, [current]),
+                    onDurable: options.onDurable
+                })).catch(() => rejectLaunch('暂时无法保存，请重试。'));
+            if (pending.length) return submit(pending[0]);
             const hasValidDose = hasTaskValidDose(task);
             if (!hasValidDose) {
                 window.toast?.show?.('请先补充动作剂量参数后再标记完成', 'warning');
@@ -941,7 +970,11 @@
             }
             const error = planExecutionError(this, [task]);
             if (error) return rejectLaunch(error);
-            if (task?.requiresUserConfirm && !task.userConfirmed) {
+            if (task.status === 'done') {
+                this.openPlanFeedback?.(planId, taskId);
+                return true;
+            }
+            if (task.requiresUserConfirm && !task.userConfirmed && !options.confirmed) {
                 const confirmMeta = taskConfirmMeta(task);
                 return this._openModal({
                     title: confirmMeta.title,
@@ -951,42 +984,16 @@
                         <button class="md-btn" type="button" data-modal-close>取消</button><button class="md-btn md-btn-filled" type="button" data-confirm-mark-done>确认并完成</button>
                     `,
                     onMount: (root, close) => {
-                        root.querySelector('[data-confirm-mark-done]')?.addEventListener('click', () => {
-                            if (!this.confirmPlanTaskSuggestion?.(planId, taskId, { save: false, close: false, render: false })) return;
-                            close();
-                            this.markPlanTaskDone(planId, taskId);
+                        const button = root.querySelector('[data-confirm-mark-done]');
+                        button?.addEventListener('click', async () => {
+                            button.disabled = true;
+                            try { await this.markPlanTaskDone(planId, taskId, { confirmed: true, onDurable: close }); }
+                            finally { button.disabled = false; }
                         });
                     }
                 });
             }
-            this.updateItemStatus?.(planId, taskId, 'done');
-            this.appendManualPlanHistory?.(plan, task);
-            this.openPlanFeedback?.(planId, taskId);
-            this.render?.();
-        },
-
-        appendManualPlanHistory(plan, task) {
-            if (!plan || !task) return false;
-            const action = this.buildWorkoutActionFromPlanTask(task, { asCooldown: task.category === 'cooldown' });
-            const record = {
-                id: this.generateRecordId?.('history') || `history-${Date.now()}`,
-                date: new Date().toLocaleString(),
-                dayKey: this.logicalDateKey?.() || this.dateKey?.(new Date()) || '',
-                duration: 0,
-                actions: [action],
-                actualSets: [],
-                plan: true,
-                planType: plan.type || task.planType || 'rehab',
-                planId: plan.id,
-                planTaskId: task.id,
-                planManualDone: true,
-                updatedAt: Date.now(),
-                deleted: false
-            };
-            if (this.history?.append) this.history.append(record);
-            else if (Array.isArray(this.db.history)) this.db.history.unshift(record);
-            else return false;
-            return true;
+            return submit();
         },
 
         openPlanTaskMenu(planId, taskId) {
@@ -1238,6 +1245,9 @@
             const validate = (persisted) => {
                 const latest = select();
                 if (fingerprint(latest) !== baseline) return '计划已变更，请重新核对。';
+                if (manualPlanPending(planId).some(entry => latest.some(task => task.id === entry.taskId))) {
+                    return '请先在任务管理中重试待保存的手动完成记录。';
+                }
                 return planExecutionError(this, latest, persisted, rxCache, scope);
             };
             const error = validate();
@@ -1342,8 +1352,8 @@
             banner.innerHTML = `<span class="material-symbols-rounded">${meta.icon}</span><strong>${this.escapeHtml(meta.taskLabel)} · ${this.escapeHtml(task.name || '')}</strong><small>${completion.done}/${completion.total || 0} 完成</small>`;
         },
 
-        handlePlanWorkoutFinished(historyRecord, settlement = null) {
-            const ctx = this.activeRun || historyRecord.__planCtx || (typeof window !== 'undefined' && window.workout?.planContext) || null;
+        handlePlanWorkoutFinished(historyRecord, settlement = null, options = {}) {
+            const ctx = (options.deferCommit && historyRecord.__planCtx) || this.activeRun || historyRecord.__planCtx || (typeof window !== 'undefined' && window.workout?.planContext) || null;
             if (!ctx) return;
             const { plan, task } = this.findTask?.(ctx.planId, ctx.taskId) || {};
             if (!plan || !task) {
@@ -1386,43 +1396,47 @@
                     this.updateItemStatus?.(ctx.planId, id, status, { doneSets }, { save: false });
                 }
             }
-            if (ctx.previousPlan) this._replacePlanActions?.(ctx.previousPlan);
-            this.save();
-            this.updatePlanWorkoutBanner?.();
-            const queueFollowup = !!ctx.queueFollowup;
-            const planId = ctx.planId;
-            const isCooldown = !!ctx.asCooldown;
-            this._planSaveRoutineManualStop = !!historyRecord.manualStop;
-            this._currentPlanSessionId = ctx.sessionId;
-            this._currentPlanSessionPlanId = planId;
-            this.activeRun = null;
-            if (typeof window !== 'undefined' && window.workout?.planContext) window.workout.planContext = null;
-            if (!isCooldown) {
-                const prefill = {};
-                if (historyRecord.discomfort) {
-                    if (historyRecord.discomfort.painScore != null) prefill.painScore = historyRecord.discomfort.painScore;
-                    if (historyRecord.discomfort.painPart) prefill.painPart = historyRecord.discomfort.painPart;
-                    if (historyRecord.discomfort.note) prefill.note = historyRecord.discomfort.note;
-                } else if (historyRecord.stopReason) {
-                    prefill.note = historyRecord.stopReason;
-                }
-                this.openPlanFeedback?.(planId, ctx.taskId, { prefill, manualStop: !!historyRecord.manualStop, sessionId: ctx.sessionId });
-            } else {
-                const currentPlan = (this.getTodayDailyPlans?.() || []).find((item) => item.id === planId);
-                const nextPlan = (queueFollowup && currentPlan?.pendingCooldowns?.length) ? currentPlan : null;
-                const next = nextPlan?.pendingCooldowns?.[0];
-                if (next) {
-                    setTimeout(() => this.runQueuedCooldown?.(nextPlan.id, next, { queueFollowup: true, sessionId: ctx.sessionId }), 500);
+            if (ctx.previousPlan && options.restorePlan !== false) this._replacePlanActions?.(ctx.previousPlan);
+            const afterCommit = () => {
+                this.updatePlanWorkoutBanner?.();
+                const queueFollowup = !!ctx.queueFollowup;
+                const planId = ctx.planId;
+                const isCooldown = !!ctx.asCooldown;
+                this._planSaveRoutineManualStop = !!historyRecord.manualStop;
+                this._currentPlanSessionId = ctx.sessionId;
+                this._currentPlanSessionPlanId = planId;
+                this.activeRun = null;
+                if (typeof window !== 'undefined' && window.workout?.planContext) window.workout.planContext = null;
+                if (!isCooldown) {
+                    const prefill = {};
+                    if (historyRecord.discomfort) {
+                        if (historyRecord.discomfort.painScore != null) prefill.painScore = historyRecord.discomfort.painScore;
+                        if (historyRecord.discomfort.painPart) prefill.painPart = historyRecord.discomfort.painPart;
+                        if (historyRecord.discomfort.note) prefill.note = historyRecord.discomfort.note;
+                    } else if (historyRecord.stopReason) {
+                        prefill.note = historyRecord.stopReason;
+                    }
+                    this.openPlanFeedback?.(planId, ctx.taskId, { prefill, manualStop: !!historyRecord.manualStop, sessionId: ctx.sessionId });
                 } else {
-                    const fn = this.afterPlanFeedback || window.dataPlanCooldown?.afterPlanFeedback;
-                    if (fn) {
-                        fn.call(this, planId, ctx.mainTaskId || ctx.taskId, { cooldownCompleted: true, sessionId: ctx.sessionId });
+                    const currentPlan = (this.getTodayDailyPlans?.() || []).find((item) => item.id === planId);
+                    const nextPlan = (queueFollowup && currentPlan?.pendingCooldowns?.length) ? currentPlan : null;
+                    const next = nextPlan?.pendingCooldowns?.[0];
+                    if (next) {
+                        setTimeout(() => this.runQueuedCooldown?.(nextPlan.id, next, { queueFollowup: true, sessionId: ctx.sessionId }), 500);
                     } else {
-                        this.maybePromptSavePlanRoutine?.({ manualStop: !!historyRecord.manualStop });
-                        this.maybeAutoAdjustNextDayAfterFeedback?.(planId);
+                        const fn = this.afterPlanFeedback || window.dataPlanCooldown?.afterPlanFeedback;
+                        if (fn) {
+                            fn.call(this, planId, ctx.mainTaskId || ctx.taskId, { cooldownCompleted: true, sessionId: ctx.sessionId });
+                        } else {
+                            this.maybePromptSavePlanRoutine?.({ manualStop: !!historyRecord.manualStop });
+                            this.maybeAutoAdjustNextDayAfterFeedback?.(planId);
+                        }
                     }
                 }
-            }
+            };
+            if (options.deferCommit) return afterCommit;
+            this.save();
+            return afterCommit();
         },
 
         maybePromptSavePlanRoutine(options = {}) {

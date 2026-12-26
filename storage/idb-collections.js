@@ -102,36 +102,28 @@
 
         // Unlike update(), this never inserts a missing record or writes to an
         // older database after a local restore has become active.
-        updateExistingHistory: function (recordId, prepare) {
-            if (!recordId || typeof prepare !== 'function') return Promise.resolve(null);
-            return window.storageIdb.open().then(function (db) {
-                return new Promise(function (resolve, reject) {
-                    var meta = window.storageIdb.STORE_NAME;
-                    var tx = db.transaction([meta, STORE_NAME], 'readwrite');
-                    var store = tx.objectStore(STORE_NAME);
-                    var nextGeneration = tx.objectStore(meta).get('__rehabLocalRestoreNext');
-                    var current = store.get(recordId);
-                    var updated = null;
-                    var failure;
-                    var check = function () {
-                        if (nextGeneration.readyState !== 'done' || current.readyState !== 'done') return;
-                        if (nextGeneration.result !== undefined || !current.result) return;
-                        try {
-                            var next = prepare(current.result);
-                            if (next && next.id === recordId) {
-                                store.put(next);
-                                updated = next;
-                            }
-                        } catch (error) {
-                            failure = error;
-                            tx.abort();
-                        }
-                    };
-                    nextGeneration.onsuccess = current.onsuccess = check;
-                    tx.oncomplete = function () { resolve(updated); };
-                    tx.onabort = function () { reject(failure || tx.error || new Error('训练记录更新未提交')); };
-                });
-            });
+        updateExistingHistory: async function (recordId, prepare) {
+            const app = window.data, adapter = app?._storage;
+            const working = app?.db;
+            const expected = working?.history?.find(row => row.id === recordId);
+            if (!recordId || typeof prepare !== 'function' || !expected || !adapter?.commitRows) return null;
+            const intent = app.captureSyncIntent?.();
+            const prior = JSON.parse(JSON.stringify(expected));
+            const { sameWorkingRow } = await import('./working-row-commit.js');
+            const result = await adapter.commitRows(app.DB_KEY, STORE_NAME, [recordId], current => {
+                if (!sameWorkingRow(current[0], prior) || current[0]?.deleted || current[0]?.deletedAt) return [];
+                const next = prepare(current[0]);
+                return next?.id === recordId ? [next] : [];
+            }, committed => {
+                if (!committed.length) return true;
+                if (app.db !== working) return false;
+                const index = working.history.findIndex(row => row.id === recordId);
+                if (index < 0 || !sameWorkingRow(app.db.history[index], prior)) return false;
+                app.db.history[index] = committed[0];
+                return true;
+            }, true);
+            if (result.changed && result.reconciled && !result.foreign) app.acknowledgeSyncIntent?.(intent);
+            return result.rows[0] || null;
         },
 
         deleteByIds: function (ids) {

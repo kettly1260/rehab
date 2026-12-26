@@ -33,6 +33,8 @@ Object.assign(ai, {
         const provider = this.normalizeProvider(document.getElementById('aiProvider')?.value || this.cfg.provider || 'openai');
         if (!baseUrl) return alert('请先填写 Base URL');
         if (!apiKey && (this.requiresApiKey ? this.requiresApiKey(provider) : true)) return alert('请先填写 API Key');
+        const startProfile = this.findProfile?.(profileId), startBase = this._catalogBase;
+        const startStamp = JSON.stringify(startProfile);
         const statusEl = document.getElementById('aiFetchStatus');
         if (statusEl) statusEl.textContent = '获取模型列表中...';
         try {
@@ -54,16 +56,19 @@ Object.assign(ai, {
                 const now = this.findProfile?.(profileId);
                 if (!now || now.baseUrl !== scope.baseUrl || now.provider !== scope.provider || this.apiKeyFor(profileId) !== savedKey) throw new Error('连接已变更，请重新刷新');
             }
-            this.replaceModelSnapshot(profileId, models, {
+            if (startBase !== this._catalogBase || (startProfile && (JSON.stringify(this.findProfile(profileId)) !== startStamp || this.apiKeyFor(profileId) !== apiKey || startProfile.baseUrl?.replace(/\/+$/, '') !== baseUrl || startProfile.provider !== provider))) throw new Error('连接或目录已变更，请重新刷新');
+            const next = this.replaceModelSnapshot(profileId, models, {
                 provider,
                 baseUrl,
                 fetchedAt: new Date().toISOString()
             });
-            await this.persistModelCache();
+            await this.commitModelCatalog(next, { strict: profileId !== 'temp' });
             this.renderModels(this.models, false);
             if (statusEl) statusEl.textContent = `已获取 ${models.length} 个模型`;
+            return true;
         } catch (e) {
             if (statusEl) statusEl.textContent = '获取失败: ' + (window.toast ? toast.sanitize(e) : e.message);
+            return false;
         }
     },
 
@@ -187,14 +192,18 @@ Object.assign(ai, {
         const groupOrder = [activeProfileId, ...Array.from(grouped.keys()).filter(key => key !== activeProfileId).sort()].filter(Boolean);
         const badge = (m) => {
             if (m.isImageGen) return '<span class="ai-vision-badge ai-vision-badge-imagegen"><span class="material-symbols-rounded">palette</span>图像生成</span>';
-            if (m.vision) return `<span class="ai-vision-badge"><span class="material-symbols-rounded">visibility</span>视觉</span>${m.highRes ? '<span class="ai-vision-badge ai-vision-badge-highres">高分辨率</span>' : ''}`;
-            return '<span class="ai-vision-badge ai-vision-badge-unverified" title="视觉未验证"><span class="material-symbols-rounded">visibility_off</span></span>';
+            const status = m.visionInputStatus;
+            const title = esc(status?.label || '图片输入待确认');
+            const label = status?.badge || (m.vision ? '视觉' : '');
+            if (label) return `<span class="ai-vision-badge" title="${title}"><span class="material-symbols-rounded">visibility</span>${label}</span>${m.highRes ? '<span class="ai-vision-badge ai-vision-badge-highres">高分辨率</span>' : ''}`;
+            return `<span class="ai-vision-badge ai-vision-badge-unverified" title="${title}"><span class="material-symbols-rounded">visibility_off</span></span>`;
         };
         const row = (m, provider, profileId) => {
             const profile = this.cfg.profiles?.find(item => String(item.id || '') === String(m.profileId || profileId || ''));
             const scoped = window.aiModelCatalogPure?.capabilitiesForEndpoint?.(m, profile);
             const vision = (scoped || m.capabilities)?.vision;
-            m = { ...m, vision, highRes: vision === true && m.highRes === true };
+            m = { ...m, vision, visionInputStatus: window.aiModelCatalogPure?.visionInputStatusForEndpoint?.(m, profile),
+                highRes: vision === true && m.highRes === true };
             const on = this.isModelEnabled(m);
             return `<div class="ai-model-item ${m.vision ? 'has-vision' : ''} ${m.isImageGen ? 'is-imagegen' : ''} ${on ? '' : 'is-disabled'}"><button class="ai-model-select" type="button" data-model="${esc(m.id)}" data-provider="${esc(m.provider || provider)}" data-profile="${esc(m.profileId || profileId)}" ${on ? '' : 'disabled'} onclick="ai.selectModel(this.dataset.model,this.dataset.provider,this.dataset.profile)"><span class="ai-model-name">${esc(m.displayName || m.id)}</span>${badge(m)}</button><button class="ai-model-enable-toggle ${on ? 'is-on' : ''}" type="button" aria-pressed="${on}" aria-label="${on ? '停用' : '启用'}" data-model="${esc(m.id)}" data-provider="${esc(m.provider || provider)}" data-profile="${esc(m.profileId || profileId)}" onclick="ai.toggleModelEnabled(this.dataset.model,this.dataset.provider,this.dataset.profile)"><span class="material-symbols-rounded">${on ? 'toggle_on' : 'toggle_off'}</span></button></div>`;
         };
@@ -218,17 +227,18 @@ Object.assign(ai, {
     },
 
     async selectModel(id, provider = '', profileId = '') {
-        const normalizedProvider = this.normalizeProvider(provider || this.cfg.provider || 'openai');
-        const targetProfile = profileId
-            ? (this.cfg.profiles || []).find(profile => String(profile.id || '') === String(profileId))
-            : (this.cfg.profiles || []).find(profile => this.normalizeProvider(profile.provider) === normalizedProvider && this.apiKeyFor(profile.id));
-        const targetModel = (this.models || []).find(item => item.id === id && (item.profileId
-            ? item.profileId === targetProfile?.id : this.normalizeProvider(item.provider) === normalizedProvider));
-        if (targetModel?.enabled === false || targetProfile?.enabled === false || targetProfile?.archived === true
-            || (profileId && !targetProfile)) return;
-        if (targetProfile && targetProfile.id !== this.cfg.activeProfileId) {
-            await this.selectProfile(targetProfile.id);
-        }
+        const providerMatches = (this.cfg.profiles || []).filter(profile =>
+            this.normalizeProvider(profile.provider) === this.normalizeProvider(provider || this.cfg.provider));
+        const targetProfile = profileId ? this.findProfile(profileId) : providerMatches.length === 1 ? providerMatches[0] : null;
+        if (!targetProfile || targetProfile.enabled === false || targetProfile.archived === true) return;
+        const normalizedProvider = this.normalizeProvider(targetProfile.provider);
+        if (provider && this.normalizeProvider(provider) !== normalizedProvider) return;
+        const targetModel = (this.models || []).find(item => item.id === id && item.profileId === targetProfile.id);
+        const catalog = await this.loadModelCatalogPure();
+        if (!targetModel || targetModel.enabled === false || !catalog.modelMatchesEndpoint(targetModel, targetProfile)
+            || !this.hasProfileCredentials(targetProfile) || this.isProviderPluginEnabled(normalizedProvider) === false
+            || this.findProfile(targetProfile.id) !== targetProfile || !(this.models || []).includes(targetModel)) return;
+        this.cfg.activeProfileId = targetProfile.id;
         const input = document.getElementById('aiModel');
         if (input) input.value = id;
         const providerSelect = document.getElementById('aiProvider');
@@ -239,9 +249,11 @@ Object.assign(ai, {
         if (idx >= 0) {
             this.cfg.profiles[idx].provider = normalizedProvider;
             this.cfg.profiles[idx].model = id;
+            this.loadActiveProfileToForm?.();
         }
         await this.persist();
         this.persistDataDb(false);
+        this.syncUI?.();
         const container = document.getElementById('aiModelList');
         if (container) container.classList.add('hidden');
     },

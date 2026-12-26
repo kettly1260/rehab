@@ -54,8 +54,10 @@ export function searchProfileSettings(query) {
 
 export function sectionForLegacy(data) {
     const route = resolveProfileView(data);
-    if (route === 'library') return data.db?.libraryView === 'routines' ? 'routines' :
-        data.db?.libraryView === 'prescriptionActions' ? 'prescription-actions' : 'actions';
+    if (route === 'library') {
+        const view = data.getLibraryPreference?.('libraryView') ?? data.db?.libraryView;
+        return view === 'routines' ? 'routines' : view === 'prescriptionActions' ? 'prescription-actions' : 'actions';
+    }
     return { weightloss: 'goals', ai: 'ai-overview', sync: 'sync', experiments: 'system' }[route] || 'home';
 }
 
@@ -122,10 +124,12 @@ export function profileIdentity(data, host) {
     const peers = only(host.ai?.cfg?.profiles || db.aiProfiles).filter(item => item && !item.archived);
     const activePeers = peers.filter(item => item.enabled !== false);
     const goals = only(health.trainingGoals).filter(item => item?.enabled && !item.paused);
+    const intent = (Array.isArray(health.bodyGoalDrafts) ? health.bodyGoalDrafts : [])
+        .find(row => row?.id === (health.goalType || 'loss') && !row.deleted)?.intent;
     const draftGoal = health.dietGoal?.goalType;
     const goalLabel = goals.map(item => item.label || item.title).filter(Boolean).join(' · ') ||
         ({ gain: '已设增肌营养目标', loss: '已设减脂营养目标', maintain: '已设维持营养目标' })[draftGoal] ||
-        (health.dietGoal?.dailyCal ? '已设营养预算' : '尚未设置健康目标');
+        (health.dietGoal?.dailyCal ? '已设营养预算' : intent ? '已保存个人期望目标' : '尚未设置健康目标');
     const stage = ({
         acute: '急性', recovery: '恢复', maintenance: '维持',
         rehab: '康复', progression: '进阶', adapt: '适应'

@@ -7,6 +7,7 @@ import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import { launchAuditBrowser } from './helpers/browser-launch.mjs';
+import { tapProfileEntry } from './helpers/tide-profile-nav.mjs';
 
 const origin = 'http://127.0.0.1:38517';
 const html = `<!doctype html><meta charset="utf-8"><title>Isolated backup inspection</title>
@@ -28,7 +29,7 @@ test('Sol backup inspection: actual browser reads old archive without touching d
         const context = await browser.newContext({ serviceWorkers: 'block' });
         const unexpected = [];
         const allowed = new Map([['/', { body: html, contentType: 'text/html' }]]);
-        for (const file of ['backup.js', 'backup-import-pure.js']) {
+        for (const file of ['backup.js', 'backup-import-pure.js', 'storage/local-backup-ai.js']) {
             const body = await readFile(new URL(`../${file}`, import.meta.url));
             allowed.set(`/${file}`, { body, contentType: 'text/javascript' });
         }
@@ -88,11 +89,11 @@ test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolat
             const openBackupSettings = async (tab = page) => {
                 await tab.waitForFunction(() => window.data?._readyState === 'ready' && window.rehabV7);
                 await tab.locator('.nav-item[data-v7-page="profile"]').tap();
-                await tab.getByRole('button', { name: /设备与同步/ }).tap();
-                await tab.getByRole('button', { name: /检查备份/ }).waitFor();
+                await tapProfileEntry(tab, 'backup');
+                await tab.locator('#pfImportPickBtn').waitFor();
             };
             await openBackupSettings();
-            const trigger = page.getByRole('button', { name: /检查备份/ });
+            const trigger = page.locator('#pfImportPickBtn');
             await page.evaluate(() => { window.__solBackupBefore = JSON.stringify(window.data.db.history); });
             for (const [index, viewport] of widths.entries()) {
                 if (index) await page.setViewportSize(viewport);
@@ -102,14 +103,15 @@ test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolat
                 const choosing = page.waitForEvent('filechooser');
                 await trigger.tap();
                 const chooser = await choosing;
-                const outcome = page.waitForEvent('dialog', async (dialog) => { await dialog.accept(); return true; });
+                const pane = page.locator('[data-profile-backup]');
                 const buffer = index
                     ? Buffer.from('{"db":[]}')
                     : gzipSync(JSON.stringify({ history: [{ duration: 0 }], health: { aiAdviceChat: [{ content: 'fixture' }] } }));
                 await chooser.setFiles({ name: 'synthetic-old-backup', mimeType: 'application/octet-stream', buffer });
-                const dialog = await outcome;
-                assert.match(dialog.message(), index ? /检查未通过，原数据未更改/ : /暂停覆盖导入。原数据未更改/);
+                await pane.getByText(index ? '校验失败 · 已阻止导入' : '第 2 步：摘要与差异对比', { exact: true }).waitFor();
+                await pane.getByText(index ? '未能验证备份文件。现有数据没有改动。' : '请选择恢复方式。确认前不会改动本机数据。', { exact: true }).waitFor();
                 assert.equal(await page.evaluate(() => JSON.stringify(window.data.db.history) === window.__solBackupBefore), true);
+                await page.locator('#pfImportCancelBtn').tap();
             }
             const attach = (tab = page) => tab.evaluate(async () => {
                 const { mountProfileRestorePilot } = await import('/test/fixtures/sol-profile-restore-pilot.mjs');
@@ -118,7 +120,7 @@ test('Sol backup settings: phone and tablet touch UI inspect and rehearse isolat
             const snapshot = () => page.evaluate(() => window.__isolatedPilot.read());
             const select = async (buffer, label, tab = page) => {
                 const picking = tab.waitForEvent('filechooser');
-                await tab.getByRole('button', { name: /检查备份/ }).tap();
+                await tab.locator('#pfImportPickBtn').tap();
                 await (await picking).setFiles({ name: label, mimeType: 'application/octet-stream', buffer });
             };
             const normal = gzipSync(JSON.stringify({ history: [{ duration: 0 }], health: { weeklyGoalSessions: 0, aiAdviceChat: [{}] } }));
@@ -252,8 +254,8 @@ test('Sol recovered boot: real Records, Profile and Coach read the bound generat
             const legacyBefore = await legacyFields();
             await nav(importer, 'profile');
             const day = await importer.evaluate(() => window.data.logicalDateKey());
-            await importer.getByRole('button', { name: /设备与同步/ }).tap();
-            await importer.getByRole('button', { name: /检查备份/ }).waitFor();
+            await tapProfileEntry(importer, 'backup');
+            await importer.locator('#pfImportPickBtn').waitFor();
             await importer.evaluate(async () => {
                 const fixture = await import('/test/fixtures/sol-profile-restore-pilot.mjs');
                 window.__solImporter = await fixture.mountProfileRestorePilot();
@@ -266,7 +268,7 @@ test('Sol recovered boot: real Records, Profile and Coach read the bound generat
             const restore = async (snapshot, ordinal) => {
                 await importer.bringToFront();
                 const chooser = importer.waitForEvent('filechooser');
-                await importer.getByRole('button', { name: /检查备份/ }).tap();
+                await importer.locator('#pfImportPickBtn').tap();
                 await (await chooser).setFiles({ name: `synthetic-boot-${ordinal}.gz`, mimeType: 'application/octet-stream',
                     buffer: gzipSync(JSON.stringify(snapshot)) });
                 const confirm = importer.getByRole('dialog').filter({ hasText: '隔离恢复确认' });
@@ -288,26 +290,28 @@ test('Sol recovered boot: real Records, Profile and Coach read the bound generat
             assert.deepEqual(await observe(), { reads: 1, revision: 1, lastResult: null });
             await nav(restored, 'profile');
             const openEdit = async () => {
-                await restored.locator('.v7-profile-edit').tap();
+                await tapProfileEntry(restored, 'health-profile');
                 await restored.locator('#profAge').waitFor();
             };
             await openEdit();
             const age = restored.locator('#profAge');
             assert.equal(await age.inputValue(), '37');
             await age.fill('38');
-            await restored.locator('#profileModal').getByRole('button', { name: '保存', exact: true }).tap();
+            await restored.locator('#pfHealthSaveBtn').tap();
             await restored.waitForFunction(() => window.__solRecoveredBoot().lastResult?.ok);
-            await restored.locator('#profileModal').waitFor({ state: 'detached' });
+            await restored.getByText('档案已保存', { exact: true }).waitFor();
             assert.equal((await observe()).reads, 1);
             await restored.reload();
             await restored.waitForFunction(() => window.data?._readyState === 'ready' && window.__solRecoveredBoot);
             assert.equal(await restored.evaluate(() => window.data.db.health.profile.age), 38);
             assert.equal((await observe()).reads, 1);
             await nav(restored, 'records');
-            await restored.locator('.v7-records-recent-row').filter({ hasText: '恢复后训练记录验收' }).waitFor();
-            await restored.locator('[data-v7-records-tab="training"]').tap();
-            await restored.locator('.rehab-week-action-mini').filter({ hasText: '恢复后康复处方验收' })
-                .filter({ hasText: /10\s*秒/ }).waitFor();
+            await restored.locator('[data-tide-records]').getByText('恢复后训练记录验收', { exact: false }).first().waitFor();
+            await restored.locator('[data-rc-view="training"]').tap();
+            await restored.locator('[data-rc-training-lens="rehab"]').tap();
+            const prescriptionRow = restored.locator('[data-tide-records] .tr-row').filter({ hasText: '恢复后康复处方验收' });
+            await prescriptionRow.waitFor();
+            assert.match(await prescriptionRow.innerText(), /10\s*秒/, 'restored prescription dose must be displayed with its unit');
             if (viewport.width > 800) await restored.setViewportSize({ width: 1180, height: 820 });
             await nav(restored, 'ai-coach');
             await restored.getByText('恢复后教练答复验收', { exact: true }).waitFor();
@@ -335,7 +339,7 @@ test('Sol recovered boot: real Records, Profile and Coach read the bound generat
             await openEdit();
             assert.equal(await age.inputValue(), '38', 'existing tab stays bound to its original generation');
             await age.fill('55');
-            await restored.locator('#profileModal').getByRole('button', { name: '保存', exact: true }).tap();
+            await restored.locator('#pfHealthSaveBtn').tap();
             await restored.waitForFunction(() => window.__solRecoveredBoot().lastResult?.reason === 'stale_domain');
             await restored.getByText(/档案未完成保存，编辑内容仍在本页/).waitFor();
             assert.equal(await age.inputValue(), '55');
@@ -450,7 +454,7 @@ test('Sol recovery rehearsal: phone and tablet roll back all stores, then reopen
             <script type="module" src="/test/fixtures/sol-backup-recovery-browser.mjs"></script>`;
         const assets = new Map([['/rehearsal', { body: rehearsal, contentType: 'text/html' }]]);
         for (const file of ['storage/idb.js', 'storage/migrate.js', 'backup.js', 'backup-import-pure.js', 'storage/backup-recovery.js',
-            'test/fixtures/sol-backup-recovery-browser.mjs']) {
+            'storage/local-backup-ai.js', 'test/fixtures/sol-backup-recovery-browser.mjs']) {
             assets.set('/' + file, { body: await readFile(new URL(`../${file}`, import.meta.url)), contentType: 'text/javascript' });
         }
         const selectArchive = async (page, snapshot) => {

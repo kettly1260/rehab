@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+test('diet-only calorie conversions live with the lazy editor and preserve units/invalid cases',()=>{
+    const window={},context=vm.createContext({window});
+    vm.runInContext(read('data-utils.js'),context);
+    assert.equal(typeof window.dataUtils.parseFoodCaloriesToKcal,'undefined');
+    vm.runInContext(read('health-diet.js'),context);
+    const diet=window.dataHealthDiet;
+    assert.equal(diet.foodCalUnitFactor('kj'),4.184);
+    assert.equal(diet.foodCalUnitFactor('kcal'),1);
+    assert.equal(diet.foodCalLabel('kj'),'千焦 kJ/100g');
+    assert.equal(diet.foodCalLabel('kcal'),'千卡 kcal/100g');
+    assert.ok(Math.abs(diet.parseFoodCaloriesToKcal(418.4,'kj')-100)<1e-9);
+    assert.equal(diet.parseFoodCaloriesToKcal(0,'kj'),0);
+    assert.equal(diet.parseFoodCaloriesToKcal(-1,'kj'),0);
+    assert.equal(diet.convertFoodCaloriesValue(100,'kcal','kj'),418.4);
+    assert.equal(diet.convertFoodCaloriesValue(418.4,'kj','kcal'),100);
+    assert.equal(diet.convertFoodCaloriesValue(100.03,'kcal','kcal'),100);
+    assert.equal(diet.convertFoodCaloriesValue('','kcal','kj'),'');
+    const html=read('index.html');
+    assert.match(html,/'food-log': \[[^\]]*'health-diet'[^\]]*\]/);
+    for(const match of html.matchAll(/'health-diet': \[([^\]]*)\]/g))assert.doesNotMatch(match[1],/'food-log'/);
+    assert.match(read('data.js'),/scripts: \['fooddb', 'health-diet', 'food-log'\]/);
+});

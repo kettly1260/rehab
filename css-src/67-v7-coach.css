@@ -364,55 +364,35 @@
 }
 
 .rehab-v7-shell #ai-coach .advice-bubble-actions {
-    display: none;
-    gap: var(--v7-space-1);
-    margin-top: 0;
-}
-
-.rehab-v7-shell #ai-coach .advice-bubble.v7-actions-open .advice-bubble-actions {
     display: flex;
-    padding-top: var(--v7-space-1);
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
 }
 
 .rehab-v7-shell #ai-coach .advice-bubble-head {
     align-items: center;
 }
 
-.rehab-v7-shell #ai-coach .v7-coach-action-toggle {
-    width: 1.75rem;
-    min-width: 1.75rem;
-    height: 1.75rem;
-    min-height: 1.75rem;
-    margin-left: auto;
+.rehab-v7-shell #ai-coach .advice-bubble-actions .advice-action-btn {
+    width: 2.25rem;
+    min-width: 2.25rem;
+    height: 2.25rem;
+    min-height: 2.25rem;
     padding: 0;
     border: 0;
-    border-radius: 50%;
+    border-radius: 8px;
     background: transparent;
-    color: var(--tide-dim);
-    font: inherit;
-    font-size: 1.1rem;
-    line-height: 1;
-    opacity: .62;
-    box-shadow: none;
-}
-
-.rehab-v7-shell #ai-coach .v7-coach-action-toggle[aria-expanded="true"] {
-    background: var(--tide-inlay);
-    color: var(--tide-accent);
-    opacity: 1;
-}
-
-.rehab-v7-shell #ai-coach .advice-bubble-actions .advice-action-btn {
-    width: 1.75rem;
-    height: 1.75rem;
-    min-height: 1.75rem;
-    padding: 0;
-    border: 1px solid var(--tide-line);
-    background: var(--tide-inlay);
     color: var(--tide-dim);
     box-shadow: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+}
+
+.rehab-v7-shell #ai-coach .advice-bubble-actions .advice-action-btn:is(:hover, :focus-visible, :active) {
+    background: var(--tide-inlay);
+    color: var(--tide-accent);
 }
 
 .rehab-v7-shell #ai-coach .advice-bubble-actions .advice-action-btn .material-symbols-rounded {

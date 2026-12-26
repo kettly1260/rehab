@@ -163,18 +163,23 @@
             ai.prompt_id = `${kind}_report_offline`;
             if (useAi) {
                 try {
-                    if (!window.ai?.cfg?.enabled && !this.db?.aiProfiles?.length) throw new Error('请先在设置中配置 AI');
-                    if (typeof window.ai?.runJson !== 'function') {
+                    const taskId = kind === 'monthly' ? 'report.weight.monthly' : 'report.weight.weekly';
+                    const client = await this.ensureAiRuntime?.() || window.ai;
+                    const picked = window.aiRoutingPure?.manualFallbackTarget?.(opts.routeOverride) || null;
+                    if (opts.routeOverride && !picked) throw new Error('所选模型引用已无效，请重新选择');
+                    const routeOverride = picked ? { primary: picked, fallbackMode: 'manual', fallbacks: [] } : null;
+                    const ready = client?.getTaskReadiness?.(taskId, routeOverride);
+                    if (!ready || typeof client?.runJson !== 'function') {
                         const err = new Error('AI JSON 运行时不可用，请刷新后重试。');
                         err.code = 'AI_JSON_RUNTIME_UNAVAILABLE';
                         throw err;
                     }
+                    if (!ready.ready) throw new Error(client.taskUnavailableMessage?.(ready.primary) || '请先为此功能选择可用的供应商和模型');
                     const context = this.buildPeriodReportContext?.(metrics.periodStart, metrics.periodEnd) || '';
                     const messages = [
                         { role: 'system', content: '你是严谨的体重、饮食和训练复盘助手。必须只依据用户提供的周期数据。返回严格 JSON：{"summary":"≤100字","highlights":["≤3条"],"suggestions":["≤3条"]}。不要编造不存在的数据。' },
                         { role: 'user', content: `请生成${kind === 'monthly' ? '月' : '周'}体重复盘。\n\n【聚合指标】\n${JSON.stringify(metrics.metrics, null, 2)}\n\n${context}` }
                     ];
-                    const taskId = kind === 'monthly' ? 'report.weight.monthly' : 'report.weight.weekly';
                     const parseOptions = {
                         expected: 'object',
                         requiredKeys: ['summary', 'highlights', 'suggestions'],
@@ -184,12 +189,12 @@
                             suggestions: 'array'
                         }
                     };
-                    const result = await window.ai.runJson({
+                    const result = await client.runJson({
                         taskId,
                         messages,
                         maxTokens: 1800,
                         returnMeta: true,
-                        routeOverride: opts.routeOverride || null,
+                        routeOverride,
                         parseOptions
                     });
                     const parsed = result?.value || null;
@@ -200,7 +205,7 @@
                     }
                     const resultMeta = window.reportVersionPure.metaFromResult(
                         { text: JSON.stringify(parsed), meta: result?.meta || {} },
-                        window.ai?.resolveTaskConfig?.(taskId) || window.ai?.getEffectiveConfig?.() || {}
+                        ready.candidate
                     );
                     ai = {
                         ...ai,

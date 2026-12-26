@@ -1,6 +1,75 @@
 // @ts-nocheck
 const workoutState = {
     KEY: 'rehab_active_session',
+    PENDING_KEY: 'rehab_pending_settlement_v1',
+    _pendingSettlement: null,
+    _settlementSaving: false,
+
+    settlementGeneration() {
+        try { return localStorage.getItem('rehab:local-restore-generation') || ''; } catch { return ''; }
+    },
+
+    readPendingSettlement() {
+        if (this._pendingSettlement) return this._pendingSettlement;
+        try {
+            const raw = localStorage.getItem(this.PENDING_KEY);
+            const entry = raw ? JSON.parse(raw) : null;
+            if (entry?.version === 1 && entry.runId && ['strength', 'cardio'].includes(entry.kind)) return entry;
+        } catch {}
+        return this._pendingSettlement;
+    },
+
+    writePendingSettlement(entry) {
+        const existing = this.readPendingSettlement();
+        if (existing && existing.runId !== entry.runId) return false;
+        this._pendingSettlement = entry;
+        try {
+            const raw = JSON.stringify(entry);
+            localStorage.setItem(this.PENDING_KEY, raw);
+            const confirmed = localStorage.getItem(this.PENDING_KEY) === raw;
+            if (confirmed) this._pendingSettlement = null;
+            return confirmed;
+        } catch { return false; }
+    },
+
+    pendingSettlementNotice(message = '训练已停止，记录尚未保存。可以重试保存。') {
+        window.toast?.show?.(message, 'warn', {
+            action: '重试保存', timeout: 8000, onAction: () => void this.retryPendingSettlement()
+        });
+    },
+
+    journalFailureNotice() {
+        this.pendingSettlementNotice('无法保存恢复草稿，请勿刷新，记录仍在当前页面。');
+    },
+
+    retryPendingSettlement() {
+        return this.runSettlement('retryPendingSettlementImpl');
+    },
+
+    commitPendingSettlement(entry) {
+        return this.runSettlement('commitPendingSettlementImpl', entry);
+    },
+
+    async runSettlement(method, entry) {
+        try {
+            if (!this[method]) await window.loadAppScript('src/features/workout/settlement-commit');
+            return await this[method](entry);
+        } catch {
+            this.pendingSettlementNotice('结算模块暂时不可用，训练草稿仍保留，请重试保存。');
+            return false;
+        }
+    },
+
+    settlementPlanProof(ctx) {
+        if (!ctx) return [];
+        const plan = window.data?.findTask?.(ctx.planId, ctx.taskId)?.plan;
+        const ids = ctx.taskIds?.length ? ctx.taskIds : [ctx.taskId];
+        return [...new Set(ids)].map(id => {
+            const task = plan?.items?.find(row => row?.id === id && !row.deleted);
+            return task ? [id, task.updatedAt, task.status, task.doneSets, task.spec, task.prescriptionDose] : [id, null];
+        });
+    },
+
     /** H5 session journal schema — survives SW upgrade when snapshot is written before apply. */
     SCHEMA_VERSION: 2,
     _restoring: false,
@@ -156,6 +225,7 @@ const workoutState = {
     },
 
     clear() {
+        if (this.readPendingSettlement()) return;
         localStorage.removeItem(this.KEY);
         workout._lastActiveAt = null;
     },
@@ -221,6 +291,7 @@ const workoutState = {
     },
 
     restoreIfNeeded(request = {}) {
+        if (this.readPendingSettlement()) return false;
         if (workout.isPlaying || (typeof cardio !== 'undefined' && cardio.isRunning) || this._restoring) return;
         const decisive = request.intent === 'resume' || request.intent === 'discard';
         let snapshot = null;
@@ -392,6 +463,7 @@ const workoutState = {
     },
 
     restoreCardio(snapshot, options = {}) {
+        if (this.readPendingSettlement()) return false;
         if (typeof window !== 'undefined' && window.workoutTabLock?.acquire) {
             return this.restoreCardioAsync(snapshot, options);
         }
@@ -554,6 +626,7 @@ const workoutState = {
     },
 
     restoreStrength(snapshot, options = {}) {
+        if (this.readPendingSettlement()) return false;
         if (typeof window !== 'undefined' && (window.workoutTabLock?.acquire || (snapshot?.trainingRuntime && window.trainingRuntime?.acquireForRestore))) {
             return this.restoreStrengthAsync(snapshot, options);
         }

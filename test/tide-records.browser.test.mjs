@@ -272,26 +272,31 @@ for (const [width, height] of viewports) {
 
             await touchNav(page, 'weight');
             await hasText(hero(page), '70.70');
-            await assertSeparateActions(hero(page).locator('.tr-actions'), 2);
-            const trendWrap = page.locator('#weightTrendChartWrap');
-            await page.waitForFunction(() => document.getElementById('weightTrendChartWrap')?._b === true);
-            assert.ok(await trendWrap.locator('path').count() > 0);
+            const weightActions = hero(page).locator('.tr-weight-actions');
+            const hasScale = await page.evaluate(() => !!window.data.isMiScaleExperimentEnabled?.());
+            const expectedActions = ['add-weight', ...(hasScale ? ['scan-weight'] : []), 'report', 'weight-ai'];
+            assert.deepEqual(await weightActions.locator('button').evaluateAll(nodes => nodes.map(node => node.dataset.rcAction)), expectedActions);
+            await assertSeparateActions(weightActions, expectedActions.length);
+            const trendWrap = page.locator('.tr-weight-figure .tr-weight-canvas');
+            await trendWrap.locator('svg').waitFor({state:'visible'});
+            assert.ok(await trendWrap.locator('svg path').count() > 0);
             assert.equal(await trendWrap.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
             await page.screenshot({ path: path.join(evidence, 'weight-' + filename + '.png') });
             const still = await page.evaluate(async () => {
-                const before = document.getElementById('weightTrendChartWrap');
-                const render = window.data.renderWeightTrendCard;
-                let builds = 0;
+                const selector='.tr-weight-figure .tr-weight-canvas svg', before=document.querySelector(selector);
+                const markup=before.outerHTML;
+                let changes=0;
+                const observer=new MutationObserver(records=>{changes+=records.length;});
+                observer.observe(before,{childList:true,subtree:true,attributes:true});
                 try {
-                    window.data.renderWeightTrendCard = function () { builds++; return render.call(this); };
                     for (let i = 0; i < 6; i++) window.data.renderRecordsPage();
                     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                    return { same: before === document.getElementById('weightTrendChartWrap'), builds };
-                } finally { window.data.renderWeightTrendCard = render; }
+                    return { same: before === document.querySelector(selector), unchanged: markup === before.outerHTML, changes };
+                } finally { observer.disconnect(); }
             });
-            assert.deepEqual(still, { same: true, builds: 0 });
+            assert.deepEqual(still, { same: true, unchanged: true, changes: 0 });
 
-            const reportBtn = page.locator('.tr-header [data-rc-action="report"]');
+            const reportBtn = quick(page, 'report');
             await reportBtn.tap();
             const sheet = page.getByRole('region', { name: '阶段报告' });
             await sheet.waitFor({ state: 'visible' });
@@ -307,7 +312,9 @@ for (const [width, height] of viewports) {
             else await sheet.getByRole('button', { name: '返回记录' }).tap();
             await sheet.waitFor({ state: 'hidden' });
             if (width === 390) {
-                const archive = page.locator('#recordsTideRoot [data-rc-report]').first();
+                await reportBtn.tap();
+                await sheet.waitFor({state:'visible'});
+                const archive = sheet.locator('.tr-report-archive-row').filter({hasText:'月报'}).first();
                 await archive.tap();
                 await sheet.locator('.tr-report-current').waitFor({ state: 'visible' });
                 assert.match(await sheet.locator('.tr-report-period-top').innerText(), /月报/);
@@ -315,15 +322,16 @@ for (const [width, height] of viewports) {
             }
 
             if (width === 390) {
-                await page.getByRole('button', { name: '前一天' }).tap();
-                await hasText(hero(page), '71.20');
+                assert.equal(await page.locator('#recordsTideRoot .tr-date').evaluate(el=>el.hidden),true);
+                await hasText(page.locator('.tr-weight-entry').filter({hasText:previous}), '71.20');
                 await quick(page, 'add-weight').tap();
                 const form = page.locator('#weightModal');
                 await form.waitFor({ state: 'visible' });
                 assert.equal(await form.evaluate(node => node instanceof HTMLDialogElement && node.open), true);
                 assert.equal(await form.locator('.md-modal-card, .md-field').count(), 0);
-                assert.equal(await page.locator('#modalWeightDate').inputValue(), previous);
+                assert.equal(await page.locator('#modalWeightDate').inputValue(), date);
                 assert.equal(await page.locator('#modalWeightDate').getAttribute('type'), 'date');
+                await page.locator('#modalWeightDate').fill(previous);
                 await page.locator('#modalWeightValue').fill('72');
                 await form.locator('summary').tap();
                 await form.getByLabel('身高 cm', { exact: true }).fill('180');
@@ -334,24 +342,26 @@ for (const [width, height] of viewports) {
                 await quick(page, 'add-weight').tap();
                 await form.waitFor({ state: 'visible' });
                 assert.equal(await page.locator('#modalWeightValue').inputValue(), '', 'Cancel even via Back does not leave a partial value');
-                assert.equal(await page.locator('#modalWeightDate').inputValue(), previous);
+                assert.equal(await page.locator('#modalWeightDate').inputValue(), date);
+                await page.locator('#modalWeightDate').fill(previous);
                 await page.locator('#modalWeightValue').fill('69.8');
                 await page.locator('#modalWeightNote').fill('Tide 触屏记录闭环');
                 await form.getByRole('button', { name: '保存记录', exact: true }).tap();
                 await form.waitFor({ state: 'hidden' });
-                await hasText(hero(page), '69.80');
+                await hasText(hero(page), '70.70');
+                await hasText(page.locator('.tr-weight-entry').filter({hasText:'Tide 触屏记录闭环'}), '69.80');
                 await page.evaluate(() => window.data._pendingPersistPromise);
                 await ready(page, '/records/weight');
-                assert.equal(await dateInput(page).inputValue(), date);
-                await page.getByRole('button', { name: '前一天' }).tap();
-                await hasText(hero(page), '69.80');
+                assert.equal(await page.locator('#recordsTideRoot .tr-date').evaluate(el=>el.hidden),true);
+                await hasText(hero(page), '70.70');
+                await hasText(page.locator('.tr-weight-entry').filter({hasText:'Tide 触屏记录闭环'}), '69.80');
                 assert.equal(await page.evaluate(expected => window.data.db.health.weights.some(row =>
                     row.date === expected && row.weight === 69.8 && row.note === 'Tide 触屏记录闭环' && !row.deleted), previous), true);
             }
-            await page.evaluate(() => { window.__tideRecordsChart = document.getElementById('weightTrendChartWrap'); });
+            await page.evaluate(() => { window.__tideRecordsChart = document.querySelector('.tr-weight-figure .tr-weight-canvas svg'); });
             await page.locator('.nav-item[data-v7-page="today"]').tap();
             await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today');
-            assert.equal(await page.evaluate(() => window.__tideRecordsChart?._b === true), false);
+            assert.equal(await page.evaluate(() => !!window.__tideRecordsChart&&!window.__tideRecordsChart.isConnected), true);
             assert.equal(await page.locator('#recordsTideRoot > *').count(), 0);
             assert.deepEqual(ctx.errors, []);
             assert.deepEqual(ctx.consoleErrors, []);

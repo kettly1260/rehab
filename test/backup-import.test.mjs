@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { bindSyncAuthority } from './fixtures/sync-authority.mjs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { backupImportPure, buildBackupImportPlan } from '../backup-import-pure.js';
@@ -24,6 +25,10 @@ function loadBackup(overrides = {}) {
     data: {}
   };
   Object.assign(sandbox, overrides);
+  if (sandbox.data?.db && !sandbox.data.resolveStorageAdapter) {
+    sandbox.data.flush ||= async () => {};
+    bindSyncAuthority(sandbox.data);
+  }
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox, {
     filename: fileURLToPath(new URL('../backup.js', import.meta.url)),
@@ -253,4 +258,45 @@ test('backup ring snapshot list sorts newest first', () => {
   ]);
 
   assert.deepEqual(sorted.map((item) => item.id), ['new', 'middle', 'old']);
+});
+
+test('complete archive refuses authoritative cold read rejection instead of silently exporting recent live rows', async () => {
+  const data = { db: { history: [], health: { aiAdviceChat: [{ id: 'recent' }] } }, SCHEMA_VERSION: 3,
+    flush: async () => {} };
+  const adapter = bindSyncAuthority(data);
+  adapter.readTrustedSnapshot = async () => { throw new Error('cold read rejected'); };
+  const backup = loadBackup({ data, window: { backupImportPure, adviceCollections: { async getAll() { throw Error('raw API must not be called'); } } } });
+  await assert.rejects(backup.buildArchive(), /cold read rejected/);
+  assert.deepEqual(data.db.health.aiAdviceChat, [{ id: 'recent' }]);
+});
+
+test('complete archive exports genuine empty cold collection and never substitutes recent live rows', async () => {
+  const data = { db: { history: [], health: { aiAdviceChat: [{ id: 'recent' }] } }, SCHEMA_VERSION: 3,
+    flush: async () => {} };
+  const adapter = bindSyncAuthority(data);
+  adapter.readTrustedSnapshot = async () => ({ snapshot: { history: [], health: { aiAdviceChat: [] } }, revision: 1 });
+  const backup = loadBackup({ data });
+  const { blob, filename } = await backup.buildArchive();
+  const payload = JSON.parse(await backup.readBackupFileText(new File([blob], filename)));
+  assert.equal(payload.itemCounts.advice, 0);
+  assert.deepEqual(payload.db.health.aiAdviceChat, []);
+  assert.deepEqual(data.db.health.aiAdviceChat, [{ id: 'recent' }]);
+});
+
+test('explicit local archive reads pending protected package in the same trusted capture, never separate raw KV', async () => {
+  const cipher = { s: Buffer.alloc(16, 1).toString('base64'), i: Buffer.alloc(12, 2).toString('base64'), d: Buffer.alloc(48, 3).toString('base64') };
+  const data = { db: { history: [], health: { aiAdviceChat: [] } }, SCHEMA_VERSION: 3, flush: async () => {} };
+  const adapter = bindSyncAuthority(data), requests = [];
+  adapter.readTrustedSnapshot = async (...args) => {
+    requests.push(args);
+    return { snapshot: structuredClone(data.db), revision: 1, ...(args[2] ? { localBackupAi: cipher } : {}) };
+  };
+  const backup = loadBackup({ data, window: { backupImportPure, storageIdb: { get() { throw Error('separate raw pending read forbidden'); } } } });
+  const local = await backup.buildArchive({ includeLocalBackupAi: true });
+  const localDb = JSON.parse(await backup.readBackupFileText(new File([local.blob], local.filename))).db;
+  assert.deepEqual(localDb.encryptedAi, cipher);
+  const cloud = await backup.buildArchive({ omitSyncMeta: true, includeLocalBackupAi: true });
+  const cloudDb = JSON.parse(await backup.readBackupFileText(new File([cloud.blob], cloud.filename))).db;
+  assert.equal(cloudDb.encryptedAi, undefined);
+  assert.deepEqual(requests.map(args => args[2]), [true, false]);
 });

@@ -242,7 +242,7 @@ export function mountTideWorkout(root, host) {
             : run?.draftSnapshot?.title || run?.draftSnapshot?.name
                 || (view.model?.source === 'plan' && view.model.selectedPlanTitle) || '自由训练';
         const summary = name && name !== title ? title + ' · ' + name : title;
-        const elapsed = time?.textContent?.trim() || '00:00';
+        const elapsed = isCardio ? host.cardioPure.formatDurationParts(cardio.seconds).label : time?.textContent?.trim() || '00:00';
         const status = paused ? '已暂停' : phase && phase.kind !== 'work' && phase.completion === 'timer' ? '休息中' : '进行中';
         write(barTitle, summary);
         write(barState, '总用时 ' + elapsed + ' · ' + status);

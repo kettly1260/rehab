@@ -262,6 +262,12 @@ export function buildLocalRestoreSnapshot(local, incoming, mode) {
     };
     reconcile(live, archive, topCollections);
     reconcile(liveHealth, archiveHealth, healthCollections);
+    // An old archive does not know goal drafts. An explicit archive array
+    // can restore/merge each direction independently without losing the other.
+    if (Object.hasOwn(archiveHealth, 'bodyGoalDrafts')) {
+        reconcile(liveHealth, archiveHealth, ['bodyGoalDrafts']);
+        liveHealth.bodyGoalDrafts = liveHealth.bodyGoalDrafts.filter(row => ['loss', 'gain'].includes(row.id));
+    }
     if (mode === 'merge' && Object.hasOwn(archiveHealth, 'rehabWeekly')) {
         liveHealth.rehabWeekly = preserveSameWeekStops(liveHealth.rehabWeekly);
     }

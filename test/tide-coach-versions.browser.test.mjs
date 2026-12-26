@@ -87,7 +87,7 @@ test('Reply versions live at the top and still use the saved copy, pin and delet
                 await page.waitForFunction(() => window.data.db.health.aiAdviceChat.find(row => row.id === 'versions-v1')?.versionPinned === true);
                 await heading(v1).getByRole('button', { name: '下一个版本' }).tap();
                 await heading(v2).waitFor();
-                await v2.getByRole('button', { name: '消息操作' }).tap();
+                assert.equal(await v2.getByRole('button', { name: '消息操作' }).count(), 0);
                 await v2.getByRole('button', { name: '复制', exact: true }).tap();
                 assert.equal(await page.evaluate(() => window.__coachCopied), '这是离线验收的第二版回答。');
                 await v2.getByRole('button', { name: '删除当前版本', exact: true }).tap();

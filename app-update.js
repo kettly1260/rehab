@@ -4,11 +4,11 @@ const appUpdate = {
     waitingWorker: null,
     checking: false,
     controllerReloadBound: false,
-    swUrl: './sw.js?v=546',
-    version: '546',
+    swUrl: './sw.js?v=547',
+    version: '547',
 
     controllerReloadKey() {
-        return 'rehab-sw-controller-reload-v546';
+        return 'rehab-sw-controller-reload-v547';
     },
 
     claimControllerReload() {
@@ -313,11 +313,18 @@ const appUpdate = {
         try {
             const workout = window.workoutSystem || window.workout;
             const cardio = window.cardio;
-            const journal = this.readRecoverableSessionJournal();
             // Production pause keeps isPlaying === true; do not treat lone isPaused / timers as session.
-            if (workout?.isPlaying === true || cardio?.isRunning === true || journal) {
-                return 'active-session';
-            }
+            if (workout?.isPlaying === true || cardio?.isRunning === true) return 'active-session';
+            // Keep a stopped run's recovery journal until its receipt is durable.
+            // The pending envelope blocks an update even on a cold non-Workout route.
+            if (window.workoutState?.readPendingSettlement?.()) return 'pending-write';
+            try {
+                if (localStorage.getItem('rehab_pending_settlement_v1') !== null) return 'pending-write';
+                for (let i = 0; i < localStorage.length; i++) {
+                    if (localStorage.key(i)?.startsWith('rehab:manual-plan-pending:v1:')) return 'pending-write';
+                }
+            } catch { return 'pending-write'; }
+            if (this.readRecoverableSessionJournal()) return 'active-session';
 
             const data = window.data;
             if (data?._dbDirty || data?._pendingPersistPromise || data?._pendingLocalWrite) {

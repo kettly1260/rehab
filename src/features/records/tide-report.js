@@ -2,6 +2,20 @@
 // for periods, normalization, generation, history, and version operations.
 import { shiftRecordsDay } from './snapshot.js';
 
+export async function prepareReportRoom(host, data, current) {
+    if (!current()) return false;
+    try {
+        await Promise.all([host.loadAppCss('66-tide-report'), host.loadAppScript('report-panel')]);
+        if (!current()) return false;
+        data.refreshModules?.();
+        if (typeof data.generateReport !== 'function' || !host.reportMetricsPure) throw new Error('Report runtime missing');
+        return true;
+    } catch (error) {
+        if (current()) throw error;
+        return false;
+    }
+}
+
 export function mountReportRoom({ outlet, host, data, onClose, kind, reportId }) {
     const doc = outlet.ownerDocument;
     const el = (tag, cls = '', text = '') => {

@@ -1,28 +1,6 @@
 // @ts-nocheck
 (function () {
     window.dataUtils = {
-        foodCalUnitFactor(unit) {
-            return unit === 'kj' ? 4.184 : 1;
-        },
-
-        foodCalLabel(unit) {
-            return unit === 'kj' ? '千焦 kJ/100g' : '千卡 kcal/100g';
-        },
-
-        parseFoodCaloriesToKcal(value, unit) {
-            const raw = Number(value || 0);
-            if (!raw || raw <= 0) return 0;
-            return raw / this.foodCalUnitFactor(unit);
-        },
-
-        convertFoodCaloriesValue(value, fromUnit, toUnit) {
-            const raw = Number(value || 0);
-            if (!raw || raw <= 0 || fromUnit === toUnit) return raw ? Number(raw.toFixed(1)) : '';
-            const kcal = this.parseFoodCaloriesToKcal(raw, fromUnit);
-            const converted = kcal * this.foodCalUnitFactor(toUnit);
-            return Number(converted.toFixed(1));
-        },
-
         escapeHtml(value = '') {
             return window.renderSafe?.escapeHtml
                 ? window.renderSafe.escapeHtml(value)
@@ -81,12 +59,6 @@
             return `${y}-${m}-${d}`;
         },
 
-        uniqueActionNames(entries) {
-            const set = new Set();
-            entries.forEach(h => this.historyNames(h).forEach(name => set.add(name)));
-            return [...set];
-        },
-
         historyNames(h) {
             if (h.type === 'cardio' && h.cardio) return [h.cardio.name || '有氧训练'];
             return (h.actions || []).map(a => a.name || '未命名');
@@ -134,29 +106,12 @@
             return map[type] || type || '运动';
         },
 
-        actionColor(name) {
-            let hash = 0;
-            for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-            return this.historyColors[hash % this.historyColors.length];
-        },
-
-        shortName(name) {
-            return name.length > 4 ? name.slice(0, 4) : name;
-        },
-
         countActionReferences(actionId, routines = []) {
             if (!actionId) return 0;
             return (routines || []).reduce((count, routine) => {
                 const refs = (routine?.actions || []).filter(a => a && a.sourceActionId === actionId).length;
                 return count + refs;
             }, 0);
-        },
-
-        mergeLibraryTags(actions = [], routines = []) {
-            const actionTags = (actions || []).flatMap(a => Array.isArray(a?.tags) ? a.tags : []);
-            const routineTags = (routines || []).flatMap(r => Array.isArray(r?.tags) ? r.tags : []);
-            return [...new Set([...actionTags, ...routineTags].map(t => String(t || '').trim()).filter(Boolean))]
-                .sort((a, b) => a.localeCompare(b, 'zh-CN'));
         },
 
         bmiCategory(bmi) {

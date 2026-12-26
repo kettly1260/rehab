@@ -1,13 +1,15 @@
+import { createCoachIndexReader, waitForCoachRead } from '../../../storage/coach-index-read.js';
 // A local, derived view over the existing aiAdviceChat entity. No row migration.
 /**
  * @typedef {string|number} CoachId
  * @typedef {{id: CoachId, [field: string]: any}} CoachRow
- * @typedef {{sessionIndexRevision?: number, getSessionIndexRows?: () => Promise<CoachRow[]>,
+ * @typedef {{sessionIndexRevision?: number, getSessionIndexRows?: (database?: IDBDatabase) => Promise<CoachRow[]>,
  *   getAll?: () => Promise<CoachRow[]>, getByIds?: (ids: CoachId[]) => Promise<(CoachRow|undefined|null)[]>,
- *   searchSessionRows?: (term: string, limit: number) => Promise<CoachRow[]>}} CoachSessionStore
+ *   searchSessionRows?: (term: string, limit: number) => Promise<CoachRow[]>,
+ *   searchContextSessionRows?: (sessionId: string, terms: string[], limit: number, excludeIds: CoachId[]) => Promise<CoachRow[]>}} CoachSessionStore
  * @typedef {{getStore?: () => CoachSessionStore|null|undefined,
- *   getWorkingSet?: () => CoachRow[]|null|undefined, cacheMs?: number}} CoachSessionRepositoryOptions
- * @typedef {{beforeId?: CoachId, afterId?: CoachId, aroundId?: CoachId, edge?: 'oldest'|'latest', limit?: number}} CoachPageOptions
+ *   getWorkingSet?: () => CoachRow[]|null|undefined, getStorage?: (store: CoachSessionStore) => any, key?: string, cacheMs?: number}} CoachSessionRepositoryOptions
+ * @typedef {{beforeId?: CoachId, afterId?: CoachId, aroundId?: CoachId, edge?: 'oldest'|'latest', limit?: number, signal?: AbortSignal}} CoachPageOptions
  */
 export const LEGACY_COACH_SESSION_ID = 'legacy';
 export const COACH_SESSION_PAGE_SIZE = 30;
@@ -133,32 +135,25 @@ function makeIndex(stored, working) {
 }
 
 /** @param {CoachSessionRepositoryOptions} [options] getStore is the current local collection, or null for localStorage. */
-export function createCoachSessionRepository({getStore = () => null, getWorkingSet = () => [], cacheMs = 4000} = {}) {
-    let cached = null;
-    function invalidate() { cached = null; }
+export function createCoachSessionRepository({getStore = () => null, getWorkingSet = () => [], getStorage, key, cacheMs = 4000} = {}) {
+    const reader = createCoachIndexReader({getStore, getStorage, key, cacheMs});
+    const invalidate = reader.invalidate;
     function localRows() {
         const rows = getWorkingSet();
         return Array.isArray(rows) ? rows : [];
     }
-    async function loadIndex() {
-        const store = getStore();
-        if (!store) return {store, index: makeIndex([],localRows())};
-        // Cache only metadata, never all bodies. Repository readers still validate
-        // the returned page entity against the current session and deletion state.
-        const revision = store.sessionIndexRevision;
-        if (!cached || cached.store !== store || cached.revision !== revision || Date.now() >= cached.expires) {
-            const promise = store.getSessionIndexRows ? store.getSessionIndexRows() : store.getAll ? store.getAll() : Promise.resolve([]);
-            const entry = {store, revision, expires: Date.now() + cacheMs, promise};
-            cached = entry;
-            promise.catch(() => { if (cached === entry) invalidate(); });
-        }
-        return {store, index: makeIndex(await cached.promise,localRows())};
+    async function loadIndex(signal) {
+        const {store, rows, fence} = await reader.load(signal);
+        return {store, index: makeIndex(rows,localRows()), fence};
     }
-    async function listSessions() { return (await loadIndex()).index.descriptors; }
+    /** @param {{signal?: AbortSignal}} [options] */
+    async function listSessions({signal} = {}) { return (await loadIndex(signal)).index.descriptors; }
     /** @param {string} sessionId @param {CoachPageOptions} [options] */
-    async function getPage(sessionId, {beforeId, afterId, aroundId, edge = 'latest', limit = COACH_SESSION_PAGE_SIZE} = {}) {
+    function getPage(sessionId, options) { return readPage(sessionId, options, true); }
+    /** @param {string} sessionId @param {CoachPageOptions} [options] @param {boolean} [retry] */
+    async function readPage(sessionId, {beforeId, afterId, aroundId, edge = 'latest', limit = COACH_SESSION_PAGE_SIZE, signal} = {}, retry = false) {
         const pageSize = cap(limit,COACH_SESSION_PAGE_SIZE);
-        const {store,index} = await loadIndex();
+        const {store,index,fence} = await loadIndex(signal);
         const sid = sessionId || LEGACY_COACH_SESSION_ID;
         const rows = index.groups.get(sid) || [];
         let end = rows.length, start = Math.max(0,end-pageSize), targetFound = true;
@@ -178,7 +173,7 @@ export function createCoachSessionRepository({getStore = () => null, getWorkingS
         // Fetch only the selected records (including peers of local rows so an
         // IDB tombstone can still beat a stale in-memory row).
         const byId = store?.getByIds && selected.length
-            ? new Map((await store.getByIds(selected.map(row=>row.id))).filter(validRow).map(row=>[row.id,row]))
+            ? new Map((await waitForCoachRead(store.getByIds(selected.map(row=>row.id)),signal)).filter(validRow).map(row=>[row.id,row]))
             : new Map(selected.map(row=>[row.id,row]));
         const records = selected.map(meta => winner(byId.get(meta.id), working.get(meta.id)))
             .filter(row => visible(row) && getCoachSessionId(row) === sid)
@@ -196,6 +191,15 @@ export function createCoachSessionRepository({getStore = () => null, getWorkingS
                     value: group.slice().sort(versionOrder).map(versionMetadata), enumerable: false
                 });
             });
+        try { await reader.validate(fence,signal); }
+        catch (error) {
+            // A boot or another document can publish after the index read but
+            // before the selected bodies. Retry this page once, never publish it stale.
+            if (retry && !signal?.aborted && error?.code === 'STALE_COACH_INDEX') {
+                return readPage(sessionId, {beforeId, afterId, aroundId, edge, limit, signal}, false);
+            }
+            throw error;
+        }
         return {
             records, hasOlder: targetFound && start > 0, hasNewer: targetFound && end < rows.length,
             oldestId: records[0]?.id ?? null, newestId: records.at(-1)?.id ?? null,
@@ -238,5 +242,36 @@ export function createCoachSessionRepository({getStore = () => null, getWorkingS
             .sort((a,b)=>modified(b)-modified(a)||idOrder(a,b)).slice(0,max)
             .map(record=>({sessionId:getCoachSessionId(record),messageId:record.id,record}));
     }
-    return {listSessions,getPage,getVersionRecords,search,invalidate};
+    /** Match locally only within the active conversation. Domain words and
+     * longer literal tokens are scored without extra network/model calls. */
+    async function getContextMatches(sessionId, prompt, {excludeIds = /** @type {string[]} */ ([]), limit = 3} = {}) {
+        const sid = sessionId || LEGACY_COACH_SESSION_ID;
+        const text = fold(prompt);
+        const domains = ['康复','处方','体重','体脂','疼痛','疼','关节','肩袖','肩','髋','膝','腰','踝','训练','减脂','减重','增肌','饮食','早餐','蛋白质','热量','有氧','力量','跑步','骑行','平台期'];
+        // Avoid generic stopwords. Add longer literal identifiers, and quoted
+        // terms/action names which the user explicitly mentions.
+        const terms = [...new Set([...text.matchAll(/[「『“"']([^」』”"']{2,32})[」』”"']/g)].map(m => m[1])
+            .concat(text.match(/[a-z0-9_-]{3,24}/g) || [], domains.filter(word => text.includes(word))))].slice(0,16);
+        if (!terms.length) return [];
+        const matches = row => {
+            if (!visible(row) || getCoachSessionId(row) !== sid || !row.content || row.pending || row.error || row.prescriptionStale) return 0;
+            const body = fold(row.content);
+            return terms.reduce((score,term)=>score+(body.includes(term)?Math.min(8,term.length):0),0);
+        };
+        const excluded = new Set(excludeIds.map(String));
+        const store = getStore(), local = localRows().filter(r => getCoachSessionId(r) === sid);
+        const remote = store?.searchContextSessionRows ? await store.searchContextSessionRows(sid, terms, 24, excludeIds) : [];
+        const byId = new Map(remote.filter(validRow).map(r=>[r.id,r]));
+        for (const row of local) if (validRow(row)) byId.set(row.id,winner(byId.get(row.id),row));
+        const candidates = [...byId.values()].filter(row=>matches(row)>=2&&!excluded.has(String(row.id)))
+            .sort((a,b)=>matches(b)-matches(a)||modified(b)-modified(a)).slice(0,24);
+        const ids = candidates.map(r=>r.id);
+        if (store?.getByIds && ids.length) {
+            for (const row of await store.getByIds(ids)) if (validRow(row)) byId.set(row.id,winner(row,byId.get(row.id)));
+        }
+        return ids.flatMap(id=>{ const row=byId.get(id); return row ? [row] : []; }).filter(row=>matches(row)>=2&&!excluded.has(String(row.id)))
+            .sort((a,b)=>matches(b)-matches(a)||modified(b)-modified(a)||idOrder(a,b)).slice(0,Math.min(6,Math.max(1,limit)))
+            .map(row=>({id:row.id, role:row.role, at:row.at || row.date || '', content:row.content}));
+    }
+    return {listSessions,getPage,getVersionRecords,search,getContextMatches,invalidate};
 }

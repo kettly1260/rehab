@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-function loadAdvicePanel() {
+function loadAdvicePanel(extra = {}) {
     const code = readFileSync(path.join(process.cwd(), 'advice-render.js'), 'utf8');
     const evidenceUi = readFileSync(path.join(process.cwd(), 'search-evidence-ui.js'), 'utf8');
     const context = {
@@ -27,6 +27,7 @@ function loadAdvicePanel() {
             }
         }
     };
+    Object.assign(context, extra);
     context.globalThis = context;
     vm.createContext(context);
     vm.runInContext(evidenceUi, context);
@@ -245,4 +246,25 @@ test('renderAdviceMessages groups history by collapsible month and date', () => 
     assert.match(html, /advice-date-group collapsed[\s\S]*2026-08-20/);
     assert.match(html, /aria-expanded="true"[\s\S]*2026-08-26/);
     assert.match(html, /data-id="aug-new" data-latest="true"/);
+});
+
+test('completed Tide stream neither schedules nor runs stale follow frames', () => {
+    const frames = [];
+    const panel = loadAdvicePanel({ requestAnimationFrame: callback => frames.push(callback) });
+    panel._coachSessions = {};
+    panel._adviceSending = true;
+    panel._adviceFollowStream = true;
+    let calls = 0;
+    panel.scrollAdviceToLatest = () => { calls++; };
+    panel.scheduleAdviceStreamScroll();
+    assert.equal(frames.length, 1);
+    panel._adviceSending = false;
+    frames.shift()();
+    assert.equal(calls, 0);
+    panel.scheduleAdviceStreamScroll();
+    assert.equal(frames.length, 0);
+    panel._adviceSending = true;
+    panel.scheduleAdviceStreamScroll();
+    frames.shift()();
+    assert.equal(calls, 1);
 });

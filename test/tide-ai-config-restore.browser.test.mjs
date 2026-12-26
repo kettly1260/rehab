@@ -85,8 +85,8 @@ test('encrypted AI restore: secure phone and tablet results, local credential re
                 }, { pass, key });
                 const room = await backup(), input = room.locator('#aiDecryptPass'), button = room.locator('#pfEncAiDecryptBtn');
                 const result = room.locator('#pfEncAiResult');
-                let confirm = false;
-                page.on('dialog', dialog => dialog.type() === 'confirm' && confirm ? dialog.accept() : dialog.dismiss());
+                const cancel = room.locator('#pfEncAiCancelBtn');
+                const confirm = room.locator('#pfEncAiConfirmBtn');
                 const before = () => page.evaluate(() => ({
                     ids: window.ai.cfg.profiles.map(p => p.id),
                     preserved: window.ai.apiKeyFor('before') === 'test-existing-key'
@@ -95,15 +95,17 @@ test('encrypted AI restore: secure phone and tablet results, local credential re
                 await result.getByText('请输入解密密码。').waitFor();
                 await input.fill(pass);
                 await button.tap();
+                await cancel.tap();
                 await result.getByText(/已取消/).waitFor();
                 assert.deepEqual(await before(), { ids: ['before'], preserved: true });
-                confirm = true;
                 await input.fill('wrong-test-password');
                 await button.tap();
+                await confirm.tap();
                 await result.getByText(/解密失败/).waitFor();
                 assert.deepEqual(await before(), { ids: ['before'], preserved: true });
                 await input.fill(pass);
                 await button.tap();
+                await confirm.tap();
                 await result.getByText(/加密包无效/).waitFor();
                 assert.deepEqual(await before(), { ids: ['before'], preserved: true });
                 await page.evaluate(() => {
@@ -112,6 +114,7 @@ test('encrypted AI restore: secure phone and tablet results, local credential re
                 });
                 await input.fill(pass);
                 await button.tap();
+                await confirm.tap();
                 await result.getByText(/关闭其他标签页/).waitFor();
                 assert.deepEqual(await before(), { ids: ['before'], preserved: true });
                 await page.evaluate(() => {
@@ -125,6 +128,7 @@ test('encrypted AI restore: secure phone and tablet results, local credential re
                 const scheduledBeforeSuccess = await page.evaluate(() => window.__qaScheduled);
                 await input.fill(pass);
                 await button.tap();
+                await confirm.tap();
                 await page.waitForFunction(() => typeof window.__qaReleaseDecrypt === 'function');
                 assert.equal(await button.isDisabled(), true);
                 await button.dispatchEvent('click');

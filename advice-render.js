@@ -273,17 +273,18 @@ Object.assign(advicePanel, {
         return out.join('');
     },
     scheduleAdviceStreamScroll(force = false) {
-        if (this._adviceUserScrollPaused) return;
+        if ((this._coachSessions && !this._adviceSending) || this._adviceUserScrollPaused || this._adviceTouchActive) return;
         if (!force && !this._adviceFollowStream) return;
         if (this._adviceScrollRaf) return;
         this._adviceScrollRaf = requestAnimationFrame(() => {
             this._adviceScrollRaf = 0;
-            if (this._adviceUserScrollPaused) return;
+            if ((this._coachSessions && !this._adviceSending) || this._adviceUserScrollPaused || this._adviceTouchActive) return;
             this.scrollAdviceToLatest(force || !!this._adviceFollowStream, 'auto');
         });
     },
 
     scrollAdviceToLatest(force = false, behavior = force ? 'smooth' : 'auto') {
+        if (this._adviceSending && (this._adviceUserScrollPaused || this._adviceTouchActive)) return;
         const list = this._adviceMessageList?.()
             || document.querySelector('.advice-chat-list')
             || document.querySelector('#ai-coach .ai-msg-list');
@@ -297,9 +298,10 @@ Object.assign(advicePanel, {
                 const isDoc = scroller === document.scrollingElement || scroller === document.documentElement || scroller === document.body;
                 const scrollable = isDoc || (getComputedStyle(scroller).overflowY !== 'visible' && scroller.scrollHeight > scroller.clientHeight + 2);
                 if (scrollable) {
-                    this._adviceSetScrollY?.(scroller, maxScroll, behavior !== 'auto');
+                    this._adviceSetScrollY?.(scroller, maxScroll, behavior !== 'auto', !!(this._coachSessions && this._adviceSending && this._adviceFollowStream));
                     return;
                 }
+                if (this._coachSessions) return; // keep the outer document and unrelated panels stationary
                 const latest = list.querySelector('[data-advice-latest="true"]') || list.lastElementChild;
                 latest?.scrollIntoView({ block: 'end', behavior });
             }
@@ -426,16 +428,19 @@ Object.assign(advicePanel, {
         const stoppedNotice = msg.stopped ? '<div class="advice-stopped-notice"><span class="material-symbols-rounded">stop</span>已停止生成，已保留上方部分回复。</div>' : '';
         const sourceTrail = window.searchEvidenceUi?.sourceTrail?.(msg.searchEvidence, escapeHtml) || '';
         const contextEvidenceTrail = this.renderContextEvidence?.(msg.contextEvidence, escapeHtml) || '';
+        const unsaved = !!this._adviceUnsavedReplies?.has(msg.id);
         const actions = msg.role === 'assistant'
             ? `<div class="advice-bubble-actions" aria-label="AI 回答操作">
                 <button class="advice-action-btn" onclick="data.copyAdviceMessage(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="复制" title="复制"><span class="material-symbols-rounded">content_copy</span></button>
-                ${(msg.error || !msg.pending) ? `<button class="advice-action-btn" onclick="data.retryAdviceFrom(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="重试" title="重试"><span class="material-symbols-rounded">refresh</span></button>` : ''}
+                ${(msg.error || !msg.pending) ? `<button class="advice-action-btn" onclick="data.retryAdviceFrom(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="${unsaved ? '重新保存回答' : '重试'}" title="${unsaved ? '重新保存回答（不重新请求）' : '重试'}"><span class="material-symbols-rounded">${unsaved ? 'save' : 'refresh'}</span></button>` : ''}
                 ${versionGroup && versionGroup.length > 1
                     ? `<button class="advice-action-btn advice-action-danger" onclick="data.deleteAdviceVersion(this.closest('.advice-bubble')?.querySelector('.advice-version-switcher')?.dataset.adviceVersionRoot || '', this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="删除当前版本" title="删除当前版本"><span class="material-symbols-rounded">delete</span></button>`
                     : `<button class="advice-action-btn advice-action-danger" onclick="data.deleteAiAdviceMessage(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="删除" title="删除"><span class="material-symbols-rounded">delete</span></button>`}
+                ${tideReply && safeId && !msg.pending ? '<button class="advice-action-btn" data-tc-action="message-evidence" type="button" aria-label="查看回答详情与快照依据" title="查看回答详情与快照依据"><span class="material-symbols-rounded" aria-hidden="true">info</span></button>' : ''}
                 ${tideReply ? '' : versionSwitcher}
             </div>`
             : `<div class="advice-bubble-actions" aria-label="提问操作">
+                <button class="advice-action-btn" onclick="data.copyAdviceMessage(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="复制" title="复制"><span class="material-symbols-rounded">content_copy</span></button>
                 <button class="advice-action-btn" onclick="data.openEditAdviceMessage(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="编辑重问" title="编辑重问"><span class="material-symbols-rounded">edit_square</span></button>
                 <button class="advice-action-btn advice-action-danger" onclick="data.deleteAiAdviceMessage(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="删除" title="删除"><span class="material-symbols-rounded">delete</span></button>
             </div>`;
@@ -469,15 +474,17 @@ Object.assign(advicePanel, {
         const dateSpan = ev.startDate && ev.endDate ? `${ev.startDate} 至 ${ev.endDate}` : '';
         const counts = ev.counts;
         const details = [];
+        const add = (key, label, unit) => {
+            if (!(counts[key] > 0)) return;
+            const cover = ev.coverage?.[key];
+            details.push(cover ? `${label} ${cover.total} ${unit}（明细 ${cover.detailed} · 摘要 ${cover.summarized}）` : `${label} ${counts[key]} ${unit}`);
+        };
         if (ev.contexts?.training !== false) {
-            if (counts.history > 0) details.push(`训练记录 ${counts.history} 条`);
-            if (counts.dailyPlans > 0) details.push(`训练计划 ${counts.dailyPlans} 份`);
-            if (counts.futureDailyPlans > 0) details.push(`未来安排 ${counts.futureDailyPlans} 份`);
-            if (counts.exerciseLogs > 0) details.push(`手动运动 ${counts.exerciseLogs} 条`);
-            if (counts.rehabWeekly > 0) details.push(`康复处方 ${counts.rehabWeekly} 周`);
+            add('history', '训练记录', '条'); add('dailyPlans', '训练计划', '份'); add('futureDailyPlans', '未来安排', '份');
+            add('exerciseLogs', '手动运动', '条'); add('rehabWeekly', '康复处方', ev.coverage?.rehabWeekly ? '版本' : '周');
         }
-        if (ev.contexts?.diet !== false && counts.foods > 0) details.push(`饮食记录 ${counts.foods} 条`);
-        if (ev.contexts?.weight !== false && counts.weights > 0) details.push(`体重记录 ${counts.weights} 条`);
+        if (ev.contexts?.diet !== false) add('foods', '饮食记录', '条');
+        if (ev.contexts?.weight !== false) add('weights', '体重记录', '条');
         if (!details.length) return '';
         const truncations = Array.isArray(ev.truncations) && ev.truncations.length
             ? `<div class="advice-evidence-truncation">${ev.truncations.map(t => `<div>${esc(t)}</div>`).join('')}</div>`

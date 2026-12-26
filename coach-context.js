@@ -1,4 +1,202 @@
 // @ts-nocheck
+// Coach history is a read-only projection: aggregate the complete allowed scope
+// locally, then choose a smaller representation for the prompt. Never treat
+// an absent measurement, nutritional field or planned set as an observed zero.
+const coachHistoryProjection = (() => {
+    const dayMs = 86400000;
+    const dateKey = (year, month, day) => {
+        const key = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const d = new Date(key + 'T00:00:00Z');
+        return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === key ? key : '';
+    };
+    const offset = (key, days) => {
+        const d = new Date(Date.parse(key + 'T00:00:00Z') + days * dayMs);
+        return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : '';
+    };
+    const spanDays = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / dayMs) + 1;
+    const number = value => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+    const round = value => value == null ? '未记录' : Number(value.toFixed(2)).toString();
+    const average = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+    const dayValues = (rows, day) => [...new Set(rows.map(day).filter(Boolean))].sort();
+    const bounds = (rows, day) => { const days = dayValues(rows, day); return [days[0] || '', days.at(-1) || '']; };
+    const fullDate = /(?:\d{4})[\/\-.年]\d{1,2}[\/\-.月]\d{1,2}日?/g;
+    const parseDate = text => { const n = String(text || '').match(/\d+/g); return n?.length === 3 ? dateKey(...n) : ''; };
+    function scope(prompt, options, today, detected, target) {
+        // Explicit API range outranks natural-language defaults. History display
+        // filters aren't consent to change the analysis horizon.
+        const text = String(prompt || '');
+        const dates = Array.from(text.matchAll(fullDate), m => ({ key: parseDate(m[0]), index: m.index, raw: m[0] }));
+        const twoDates = dates.length >= 2 && /至|到|~|～|—|–|－|\s-\s/.test(text.slice(dates[0].index + dates[0].raw.length, dates[1].index));
+        const explicitRange = options.analysisRange || options.range;
+        let start = options.startDate ? parseDate(options.startDate) : '';
+        let end = options.endDate ? parseDate(options.endDate) : '';
+        let range = explicitRange || detected || 'all', label = '';
+        if (start || end || twoDates) {
+            start ||= dates[0]?.key || '';
+            end ||= dates[1]?.key || today;
+            range = 'custom';
+        } else if (!explicitRange) {
+            const relative = text.match(/(?:最近|近|过去)\s*(\d{1,4})\s*(天|周|星期|个?月|年)/);
+            if (relative) {
+                const n = Number(relative[1]);
+                if (n > 0) {
+                    const unit = relative[2];
+                    const days = n * (unit === '天' ? 1 : /周|星期/.test(unit) ? 7 : /月/.test(unit) ? 30 : 365);
+                    start = offset(today, -(days - 1)); end = today; range = 'custom'; label = `最近${days}天`;
+                }
+            } else if (/最近|近|过去/.test(text) && /半年/.test(text)) {
+                start = offset(today, -179); end = today; range = 'custom'; label = '最近180天';
+            } else if (/最近|近|过去/.test(text) && /一年/.test(text)) {
+                start = offset(today, -364); end = today; range = 'custom'; label = '最近365天';
+            } else if (/半年前/.test(text)) {
+                const mid = offset(today, -182);
+                start = offset(mid, -15); end = offset(mid, 14); range = 'custom'; label = '约半年前（前后15天）';
+            } else if (dates[0]?.key && /以来|至今|到今天|截至今天/.test(text)) {
+                start = dates[0].key; end = today; range = 'custom';
+            } else if (dates[0]?.key && /以前|之前/.test(text.slice(dates[0].index + dates[0].raw.length))) {
+                end = dates[0].key; range = 'custom';
+            } else if (/上个?月|去年|上年/.test(text)) {
+                if (/去年|上年/.test(text)) { const y = Number(today.slice(0,4))-1; start = `${y}-01-01`; end = `${y}-12-31`; label = '去年'; }
+                else { end = offset(today.slice(0,7)+'-01',-1); start = end.slice(0,7)+'-01'; label = '上月'; }
+                range = 'custom';
+            } else if (dates[0]?.key || (target && !detected)) {
+                start = end = dates[0]?.key || target; range = 'day';
+            } else {
+                const month = text.match(/(\d{4})年(\d{1,2})月(?!\d)/);
+                if (month) {
+                    start = dateKey(month[1], month[2], 1);
+                    if (start) { const next = new Date(start + 'T00:00:00Z'); next.setUTCMonth(next.getUTCMonth() + 1); end = offset(next.toISOString().slice(0, 10), -1); range = 'custom'; }
+                }
+            }
+        }
+        if (range === 'today') start = end = today;
+        if (range === 'week') { start = offset(today, -6); end = today; }
+        if (range === 'month') { start = offset(today, -29); end = today; }
+        end ||= today;
+        // No accidental query of all dates when the user supplied a malformed
+        // or reversed interval. Future planned records have their own section.
+        const malformed = ((twoDates && (!dates[0]?.key || !dates[1]?.key)) ||
+            (options.startDate && !parseDate(options.startDate)) || (options.endDate && !parseDate(options.endDate)) ||
+            (dates.length === 1 && !dates[0].key) || (!!start && start > end));
+        if (malformed) { start = '9999-12-31'; end = '0001-01-01'; label = '日期范围无效'; range = 'custom'; }
+        return { range, start, end, label: label || ({ today: '今日', week: '最近7天', month: '最近30天', all: '全部记录', day: start, custom: `${start || '起始'}至${end}` }[range] || '全部记录'),
+            target: (range === 'day' || (range === 'today' && target === today)) ? start : '',
+            includeFuture: !malformed && range !== 'day' && (range === 'all' || end === today), explicit: Boolean(explicitRange || detected || start || twoDates) };
+    }
+    // Choose recent detail separately for each category; group all other rows
+    // into contiguous week/month buckets, merging oldest adjacent buckets only
+    // when needed. No historical period disappears in light mode.
+    function split(rows, day, end, days, maxDetails) {
+        const cut = offset(end, -(days - 1));
+        const details = [], older = [];
+        for (const row of rows) (day(row) >= cut && details.length < maxDetails ? details : older).push(row);
+        return { details, older };
+    }
+    function buckets(rows, day, end, max, dense = false) {
+        const grouped = new Map();
+        const near = offset(end, -90);
+        for (const row of rows) {
+            const d = day(row);
+            if (!d) continue;
+            let key = d.slice(0, 7);
+            if (dense && d >= near) {
+                const weekday = new Date(d + 'T00:00:00Z').getUTCDay();
+                key = offset(d, -((weekday + 6) % 7));
+            }
+            if (!grouped.has(key)) grouped.set(key, []);
+            grouped.get(key).push(row);
+        }
+        let groups = [...grouped.values()].sort((a, b) => day(b.at(-1)).localeCompare(day(a.at(-1))));
+        if (groups.length > max) groups = [...groups.slice(0, max - 1), groups.slice(max - 1).flat()];
+        return groups.reverse();
+    }
+    function weightSummary(rows, day) {
+        const valid = rows.filter(r => number(r.weight) > 0).slice().sort((a, b) => day(a).localeCompare(day(b)) || (Number(a.measuredAt) || Date.parse(a.measuredAt) || 0) - (Number(b.measuredAt) || Date.parse(b.measuredAt) || 0));
+        if (!valid.length) return `共${rows.length}条，未记录有效体重`;
+        const first = valid[0], last = valid.at(-1);
+        const low = valid.reduce((a,b) => Number(a.weight) <= Number(b.weight) ? a : b), high = valid.reduce((a,b) => Number(a.weight) >= Number(b.weight) ? a : b);
+        const delta = Number(last.weight) - Number(first.weight), elapsed = spanDays(day(first), day(last)) - 1;
+        const dayMeans = new Map();
+        for (const row of valid) { const key = day(row); if (!dayMeans.has(key)) dayMeans.set(key, []); dayMeans.get(key).push(Number(row.weight)); }
+        const daily = [...dayMeans.entries()].map(([key, values])=>[key,average(values)]);
+        const possible = [];
+        for (let i=0; i<daily.length;) {
+            let j=i+1;
+            while (j<daily.length && spanDays(daily[i][0],daily[j][0]) < 14) j++;
+            if (j>=daily.length) break;
+            const period = daily.slice(i,j+1), first = period[0], last = period.at(-1);
+            // Heuristic observation, not proof: at least four observed days
+            // spanning at least 14 but no more than 24 calendar days.
+            if (period.length >= 4 && spanDays(first[0],last[0]) <= 24 && Math.max(...period.map(x=>x[1]))-Math.min(...period.map(x=>x[1])) <= 0.5) possible.push(`${first[0]}至${last[0]}（${period.length}实测日）`);
+            i=j;
+        }
+        const flat = possible.length ? `；候选平稳期（实测变化≤0.5kg，非确诊平台）：${possible.slice(0,8).join('、')}${possible.length>8?`等${possible.length}段`:''}` : '';
+        return `${rows.length}条（有效${valid.length}，${dayValues(valid, day).length}个实测日）｜起始${day(first)} ${round(Number(first.weight))}kg；末次${day(last)} ${round(Number(last.weight))}kg；最低${round(Number(low.weight))}kg(${day(low)})；最高${round(Number(high.weight))}kg(${day(high)})；变化${round(delta)}kg${elapsed > 0 ? `，${round(delta * 7 / elapsed)}kg/周` : '（同日，不能估计周变化）'}；均值${round(average(valid.map(r => Number(r.weight))))}kg${flat}`;
+    }
+    function nutritionSummary(rows, day) {
+        const days = dayValues(rows, day), labels = [['cal','热量','kcal'],['pro','蛋白','g'],['carb','碳水','g'],['fat','脂肪','g']];
+        return `${rows.length}条，${days.length}个有饮食记录日（无记录日不按零计算）｜` + labels.map(([key, label, unit]) => {
+            const byDay = new Map();
+            let n = 0;
+            for (const row of rows) { const v = number(row[key]); if (v == null || v < 0) continue; n++; const d = day(row); byDay.set(d, (byDay.get(d) || 0) + v); }
+            const values = [...byDay.values()];
+            return values.length ? `${label} ${round(values.reduce((a,b)=>a+b,0))}${unit}（有值日均${round(average(values))}${unit}，${n}/${rows.length}条有值、${byDay.size}/${days.length}日覆盖）` : `${label} 未记录`;
+        }).join(' / ');
+    }
+    function constraint(item) {
+        const fb = item?.feedback || {}, out = [];
+        const pain = number(fb.painScore ?? fb.painLevel ?? item?.painScore ?? item?.painLevel);
+        if (pain > 0) out.push(`疼痛${pain}/10`);
+        if (fb.painPart || item?.painPart) out.push(`部位:${fb.painPart || item.painPart}`);
+        if (fb.noIncrease || item?.noIncrease) out.push('不加量');
+        if (fb.keepNextTime || item?.keepNextTime) out.push('下次维持');
+        if (fb.unsuitable || item?.unsuitable) out.push('不适合');
+        if (fb.wantsContinue === false || item?.wantsContinue === false) out.push('不想继续');
+        if (fb.manualStop || item?.manualStop) out.push('中途停止');
+        if (fb.stopReason || item?.stopReason) out.push(`中止原因:${fb.stopReason || item.stopReason}`);
+        if (fb.discomfort || item?.discomfort) { const d = fb.discomfort || item.discomfort; out.push(`不适:${typeof d === 'string' ? d : d.details || d.detail || d.type || JSON.stringify(d)}`); }
+        if (number(fb.rpe ?? item?.rpe) >= 8) out.push(`RPE${fb.rpe ?? item.rpe}`);
+        if (item?.userOverride) out.push('个人锁定');
+        return out.join('、');
+    }
+    function safetyEvents(rows, day, kind) {
+        const events = new Map();
+        const add = (date, label, description) => {
+            if (!description) return;
+            const key = `${label || '记录'}（${description}）`;
+            if (!events.has(key)) events.set(key, []);
+            events.get(key).push(date);
+        };
+        for (const row of rows) {
+            const d = day(row);
+            if (kind === 'history') { add(d, '训练', constraint(row)); for (const a of row.actions || []) if (!a.deleted) add(d, a.name || '动作', constraint(a)); }
+            else if (kind === 'dailyPlans') for (const a of row.items || []) { if (!a.deleted) add(d, a.name || '动作', constraint(a)); }
+            else if (/痛|伤|难受|停|不适|过敏|胃|胀/.test(row.note || '')) add(d, row.name || row.customName || row.type, row.note);
+        }
+        return [...events].map(([key, dates]) => { const ds = [...new Set(dates)].sort(); return `- ${ds[0]}${ds.length > 1 ? `至${ds.at(-1)}` : ''}｜${key}，${dates.length}次`; }).join('\n');
+    }
+    function trainingSummary(rows, day) {
+        const durations = rows.map(r => number(r.duration)).filter(v => v != null && v >= 0);
+        const rpes = rows.map(r => number(r.rpe)).filter(v => v != null && v > 0);
+        const actual = rows.flatMap(r => Array.isArray(r.actualSets) ? r.actualSets.filter(s => s && s.completed !== false) : []);
+        const loads = actual.map(s => { const w = number(s.weightKg ?? s.weight), reps = number(s.reps); return w != null && reps != null && w > 0 && reps > 0 ? w * reps : null; }).filter(v => v != null);
+        const actions = new Map();
+        for (const r of rows) for (const a of r.actions || []) if (!a.deleted && a.name) actions.set(a.name, (actions.get(a.name) || 0) + 1);
+        const ordered = [...actions].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]));
+        const sessions = new Set(rows.map((r,i) => r.sessionId ? `session:${r.sessionId}` : `record:${r.id ?? i}`)).size;
+        return `${rows.length}条训练记录、${sessions}次训练、${dayValues(rows,day).length}个训练日｜时长${round(durations.length ? durations.reduce((a,b)=>a+b,0)/60 : null)}分（${durations.length}次有时长）；已明确记录实做${actual.length}组，不将计划组数当完成；可计算负荷量${round(loads.length ? loads.reduce((a,b)=>a+b,0) : null)}kg·次（${loads.length}组有重量与次数）；平均RPE${round(average(rpes))}（${rpes.length}次有值）｜主要动作:${ordered.slice(0, 8).map(([name,n]) => `${name}×${n}`).join('、') || '未记录'}${ordered.length > 8 ? `（共${ordered.length}类）` : ''}`;
+    }
+    function planSummary(rows, day) {
+        const items = rows.flatMap(r => (r.items || []).filter(i => !i.deleted));
+        return `${rows.length}份计划、${dayValues(rows,day).length}日｜任务${items.length}项，已完成${items.filter(i=>i.status==='done').length}项，中止${items.filter(i=>i.manualStop || i.feedback?.manualStop || i.stopReason || i.feedback?.stopReason).length}项；计划不是实际外部训练量`;
+    }
+    function exerciseSummary(rows, day) {
+        const minutes = rows.map(r => number(r.minutes)).filter(v => v != null && v >= 0);
+        return `${rows.length}条手动运动、${dayValues(rows,day).length}日｜时长${round(minutes.length ? minutes.reduce((a,b)=>a+b,0) : null)}分（${minutes.length}条有值）`;
+    }
+    return { scope, split, buckets, bounds, spanDays, safetyEvents, weightSummary, nutritionSummary, trainingSummary, planSummary, exerciseSummary, number, round };
+})();
+
 Object.assign(advicePanel, {
     parsePromptTargetDate(prompt) {
         const text = String(prompt || '');
@@ -104,7 +302,7 @@ Object.assign(advicePanel, {
         const prompt = options.prompt || '';
         const mode = options.mode || 'auto';
         const detectedRange = this.parsePromptAnalysisRange ? this.parsePromptAnalysisRange(prompt) : '';
-        const range = options.analysisRange || detectedRange || options.range || (this.adviceRange || 'today');
+        let range = options.analysisRange || detectedRange || options.range || (this.adviceRange || 'today');
         const contexts = options.contexts || { diet: true, training: true, weight: true, goal: true };
         const today = typeof this.logicalDateKey === 'function' ? this.logicalDateKey() : (typeof this.dateKey === 'function' ? this.dateKey(new Date()) : toDayKey(new Date()));
         const start = typeof this.adviceRangeStart === 'function'
@@ -115,9 +313,13 @@ Object.assign(advicePanel, {
                 else if (range === 'month') s.setDate(s.getDate() - 29);
                 return s;
             })());
-        const startDateKey = start ? (typeof this.dateKey === 'function' ? this.dateKey(start) : toDayKey(start)) : '';
-        const endDateKey = today;
-        const targetDate = options.targetDate || (typeof this.parsePromptTargetDate === 'function' ? this.parsePromptTargetDate(prompt) : '');
+        let startDateKey = start ? (typeof this.dateKey === 'function' ? this.dateKey(start) : toDayKey(start)) : '';
+        let endDateKey = today;
+        let targetDate = options.targetDate || (typeof this.parsePromptTargetDate === 'function' ? this.parsePromptTargetDate(prompt) : '');
+
+        const coachScope = options.coachHistory ? coachHistoryProjection.scope(prompt, options, today, detectedRange, targetDate) : null;
+        if (coachScope) ({ range, start: startDateKey, end: endDateKey, target: targetDate } = coachScope);
+        const allowedDay = key => !!key && (!startDateKey || key >= startDateKey) && (!endDateKey || key <= endDateKey) && key <= today;
 
         const filterActive = typeof this.activeRecords === 'function'
             ? (list) => this.activeRecords(list)
@@ -127,7 +329,7 @@ Object.assign(advicePanel, {
         const allFoods = filterActive(this.db?.health?.foodLogs || []);
         const allExerciseLogs = filterActive(this.db?.health?.exerciseLogs || []);
         const allWeights = typeof this.sortedWeights === 'function'
-            ? this.sortedWeights()
+            ? filterActive(this.sortedWeights())
             : [...filterActive(this.db?.health?.weights || [])].sort(
                 (a, b) => (typeof this.dateFromKey === 'function' ? this.dateFromKey(a.date) : new Date(a.date)) - (typeof this.dateFromKey === 'function' ? this.dateFromKey(b.date) : new Date(b.date))
             );
@@ -139,76 +341,14 @@ Object.assign(advicePanel, {
 
         const truncations = [];
 
-        const filterByRange = (items, getDate, isCriticalFn, categoryName) => {
-            const inRange = items.filter(item => {
-                const dKey = item?.dayKey || toDayKey(getDate(item));
-                if (!dKey) return false;
-                if (startDateKey && dKey < startDateKey) return false;
-                if (endDateKey && dKey > endDateKey) return false;
-                return true;
-            });
-            const sorted = sortByDateDesc(inRange, getDate);
-            if (mode !== 'light') return sorted;
-            const limit = 10;
-            if (sorted.length <= limit) return sorted;
-            const critical = [];
-            const normal = [];
-            sorted.forEach(it => {
-                if (isCriticalFn && isCriticalFn(it)) critical.push(it);
-                else normal.push(it);
-            });
-            const picked = [...critical, ...normal].slice(0, limit);
-            picked.sort((a, b) => toTime(getDate(b)) - toTime(getDate(a)));
-            const omitted = [...critical, ...normal].slice(limit);
-            const omittedCriticalNotices = [];
-            for (const it of omitted) {
-                if (isCriticalFn && isCriticalFn(it)) {
-                    if (categoryName === '训练计划') {
-                        const items = it.items || [];
-                        const names = items.map(t => t.name).filter(Boolean).join('、');
-                        omittedCriticalNotices.push(`[${it.date || ''}]${names}`);
-                    }
-                }
-            }
-            if (omittedCriticalNotices.length) {
-                truncations.push(`${categoryName || '记录'}已从 ${sorted.length} 条精简为 ${picked.length} 条；超出预算的受限计划关键限制必须遵守：${omittedCriticalNotices.join('；')}`);
-            } else {
-                truncations.push(`${categoryName || '记录'}已从 ${sorted.length} 条精简为 ${picked.length} 条（优先保留疼痛/中止/关键记录）`);
-            }
-            return picked;
+        const filterByRange = (items, getDate, dayFn) => {
+            return sortByDateDesc(items.filter(item => allowedDay(dayFn?.(item) || item?.dayKey || toDayKey(getDate(item)))), getDate);
         };
 
-        const isHistoryCritical = h => !!(
-            h.manualStop ||
-            h.stopReason ||
-            h.discomfort ||
-            Number(h.rpe) >= 8 ||
-            (h.actions || []).some(a => (a.painScore != null && Number(a.painScore) > 0) || a.painPart)
-        );
-        const isPlanCritical = p => !!(
-            (p.items || []).some(item =>
-                item.manualStop ||
-                item.stopReason ||
-                item.discomfort ||
-                item.userOverride ||
-                (item.feedback && (
-                    (item.feedback.painScore != null && Number(item.feedback.painScore) > 0) ||
-                    item.feedback.painPart ||
-                    item.feedback.unsuitable ||
-                    item.feedback.noIncrease ||
-                    item.feedback.keepNextTime ||
-                    item.feedback.wantsContinue === false ||
-                    Number(item.feedback.rpe) >= 8
-                ))
-            )
-        );
-        const isExerciseCritical = e => !!(e.note && /痛|伤|难受|停|不适/.test(e.note));
-        const isFoodCritical = f => !!(f.note && /过敏|不适|胃|胀|痛/.test(f.note));
-
-        const rangeHistory = contexts.training ? filterByRange(allHistory, h => this.parseHistoryDate(h.date), isHistoryCritical, '训练记录') : [];
-        const rangeFoods = contexts.diet ? filterByRange(allFoods, f => f.date ? this.dateFromKey(f.date) : null, isFoodCritical, '饮食记录') : [];
-        const rangeExerciseLogs = contexts.training ? filterByRange(allExerciseLogs, e => e.date ? this.dateFromKey(e.date) : null, isExerciseCritical, '运动记录') : [];
-        const rangeWeights = contexts.weight ? filterByRange(allWeights, w => w.date ? this.dateFromKey(w.date) : null, null, '体重记录') : [];
+        const rangeHistory = contexts.training ? filterByRange(allHistory, h => this.parseHistoryDate?.(h.date) || h.date, h => h.dayKey || this.historyDayKey?.(h)) : [];
+        const rangeFoods = contexts.diet ? filterByRange(allFoods, f => f.date) : [];
+        const rangeExerciseLogs = contexts.training ? filterByRange(allExerciseLogs, e => e.date) : [];
+        const rangeWeights = contexts.weight ? filterByRange(allWeights, w => w.date) : [];
 
         // Daily plans: past & today in rangeDailyPlans, future strictly in futureDailyPlans
         const pastAndTodayPlans = allDailyPlans.filter(p => {
@@ -219,21 +359,21 @@ Object.assign(advicePanel, {
             const pk = p.date ? String(p.date).slice(0, 10).replace(/\//g, '-') : '';
             return pk && pk > today;
         });
-        const rangeDailyPlans = contexts.training ? filterByRange(pastAndTodayPlans, p => p.date ? (typeof this.dateFromKey === 'function' ? this.dateFromKey(p.date) : new Date(p.date)) : null, isPlanCritical, '训练计划') : [];
-        const futureDailyPlans = contexts.training
+        const rangeDailyPlans = contexts.training ? filterByRange(pastAndTodayPlans, p => p.date) : [];
+        const futureDailyPlans = contexts.training && (!coachScope || coachScope.includeFuture)
             ? [...rawFuturePlans].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).slice(0, mode === 'light' ? 3 : 7)
             : [];
 
         const sortedRehabWeeks = allRehabWeeks.slice().sort((a, b) => String(b.weekStart || '').localeCompare(String(a.weekStart || '')) || Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
-        const rehabWeeks = contexts.training ? sortedRehabWeeks.slice(0, mode === 'light' ? 3 : 6) : [];
+        const rehabWeeks = contexts.training ? (coachScope ? sortedRehabWeeks.filter(w => allowedDay(toDayKey(w.weekStart || w.visitDate))) : sortedRehabWeeks) : [];
 
         const getHistoryDay = (h) => h?.dayKey || (typeof this.historyDayKey === 'function' ? this.historyDayKey(h) : toDayKey(h?.date));
 
-        const todayHistory = contexts.training ? allHistory.filter(h => getHistoryDay(h) === today) : [];
-        const todayFoods = contexts.diet ? allFoods.filter(f => f.date === today) : [];
-        const todayExerciseLogs = contexts.training ? allExerciseLogs.filter(e => e.date === today) : [];
-        const todayWeights = contexts.weight ? allWeights.filter(w => w.date === today) : [];
-        const todayDailyPlans = contexts.training ? allDailyPlans.filter(p => p.date === today) : [];
+        const todayHistory = contexts.training && (!coachScope || allowedDay(today)) ? allHistory.filter(h => getHistoryDay(h) === today) : [];
+        const todayFoods = contexts.diet && (!coachScope || allowedDay(today)) ? allFoods.filter(f => f.date === today) : [];
+        const todayExerciseLogs = contexts.training && (!coachScope || allowedDay(today)) ? allExerciseLogs.filter(e => e.date === today) : [];
+        const todayWeights = contexts.weight && (!coachScope || allowedDay(today)) ? allWeights.filter(w => w.date === today) : [];
+        const todayDailyPlans = contexts.training && (!coachScope || allowedDay(today)) ? allDailyPlans.filter(p => p.date === today) : [];
 
         const targetHistory = (targetDate && contexts.training) ? allHistory.filter(h => getHistoryDay(h) === targetDate) : [];
         const targetFoods = (targetDate && contexts.diet) ? allFoods.filter(f => f.date === targetDate) : [];
@@ -241,7 +381,7 @@ Object.assign(advicePanel, {
         const targetWeights = (targetDate && contexts.weight) ? allWeights.filter(w => w.date === targetDate) : [];
         const targetDailyPlans = (targetDate && contexts.training) ? allDailyPlans.filter(p => p.date === targetDate) : [];
 
-        const rangeLabel = { today: '今日', week: '最近7天', month: '最近30天', all: '全部记录' }[range] || '今日';
+        const rangeLabel = coachScope?.label || { today: '今日', week: '最近7天', month: '最近30天', all: '全部记录' }[range] || '今日';
 
         const contextEvidence = {
             range,
@@ -275,6 +415,7 @@ Object.assign(advicePanel, {
         return {
             range,
             rangeLabel,
+            coachScope,
             today,
             targetDate,
             contexts,
@@ -397,36 +538,72 @@ Object.assign(advicePanel, {
         }
         const isSmallModel = !effectiveModel || /web|browser|网页|proxy|中转|local|ollama|7b|8b|14b/i.test(String(effectiveModel));
         const budget = isSmallModel ? 8000 : 18000;
-        const build = (mode) => {
+        const build = (mode, pressure = 0) => {
             const { contexts, focus } = this.resolveAdviceContexts(prompt, mode);
-            const dataSummary = this.queryContextData({ prompt, mode, contexts, ...options });
+            const dataSummary = this.queryContextData({ ...options, prompt, mode, contexts, coachHistory: true });
             const {
-                range, rangeLabel, today, targetDate,
+                range, rangeLabel, coachScope, today, targetDate,
                 rangeHistory, rangeFoods, rangeExerciseLogs, rangeWeights,
                 rangeDailyPlans, futureDailyPlans,
-                todayHistory, todayFoods, todayExerciseLogs, todayWeights, todayDailyPlans,
-                targetHistory, targetFoods, targetExerciseLogs, targetWeights, targetDailyPlans,
-                rehabWeeks, allActions, allRoutines, allReports, allWeights,
+                todayExerciseLogs, targetExerciseLogs,
+                rehabWeeks, allActions, allRoutines, allReports,
                 contextEvidence
             } = dataSummary;
 
-            const includeReports = !!(contexts.training || contexts.diet || focus.broad);
+            // Free-form cross-domain reports cannot be safely redacted by field.
+            // Include them only when all constituent dimensions are permitted.
+            const includeReports = contexts.training && contexts.diet && contexts.weight && contexts.goal;
             const rangeReports = includeReports ? allReports.filter(r => {
-                const dKey = r.periodEnd || r.periodStart || r.generatedAt || today;
-                if (contextEvidence.startDate && dKey < contextEvidence.startDate) return false;
-                if (contextEvidence.endDate && dKey > contextEvidence.endDate) return false;
-                return true;
-            }) : [];
-            const trendWeights = contexts.weight ? allWeights.slice(mode === 'light' ? -10 : -30) : [];
-
-            const dietGoal = contexts.goal ? (this.db?.health?.dietGoal || {}) : {};
+                const start = r.periodStart || r.periodEnd || '';
+                const end = r.periodEnd || r.periodStart || '';
+                return start && end && (contextEvidence.startDate === '起始' || start >= contextEvidence.startDate) && end <= contextEvidence.endDate;
+            }).sort((a,b) => String(b.periodEnd || b.periodStart).localeCompare(String(a.periodEnd || a.periodStart))) : [];
+            const dietGoal = contexts.goal && this.adviceContexts?.diet !== false ? (this.db?.health?.dietGoal || {}) : {};
             const bodyPlan = contexts.goal ? (this.db?.health?.bodyPlan || {}) : {};
             const weightPlan = contexts.goal ? (this.db?.health?.weightPlan || {}) : {};
 
-            const sumMacros = list => list.reduce((a, f) => { a.cal += Number(f.cal || 0); a.pro += Number(f.pro || 0); a.carb += Number(f.carb || 0); a.fat += Number(f.fat || 0); return a; }, { cal: 0, pro: 0, carb: 0, fat: 0 });
-            const todayMacros = sumMacros(todayFoods);
-            const rangeMacros = sumMacros(rangeFoods);
-            const targetMacros = sumMacros(targetFoods);
+            const projection = coachHistoryProjection;
+            const end = contextEvidence.endDate;
+            const day = row => String(row.dayKey || row.date || '').slice(0, 10).replace(/\//g, '-');
+            const historyDay = row => row.dayKey || this.historyDayKey?.(row) || day(row);
+            const rehabDay = row => String(row.weekStart || row.visitDate || '').slice(0, 10);
+            const detailLimit = (normal, light) => mode === 'light' ? Math.max(1, Math.ceil(light / (pressure + 1))) : normal;
+            const windowDays = (normal, light) => mode === 'light' ? Math.max(1, Math.ceil(light / (pressure + 1))) : normal;
+            const isOneDay = coachScope?.range === 'day' || coachScope?.range === 'today';
+            const compact = (rows, key, getDay, days, cap) => {
+                const parts = projection.split(rows, getDay, end, isOneDay ? 1 : days, cap);
+                const groups = projection.buckets(parts.older, getDay, end, detailLimit(24, 10), mode !== 'light');
+                const [from, to] = projection.bounds(rows, getDay);
+                const observed = new Set(rows.map(getDay)).size;
+                contextEvidence.coverage ||= {};
+                contextEvidence.coverage[key] = { total: rows.length, detailed: parts.details.length, summarized: parts.older.length, buckets: groups.length, from, to, observedDays: observed };
+                if (parts.older.length) contextEvidence.truncations.push(`${key === 'weights' ? '体重' : key === 'foods' ? '饮食' : key === 'history' ? '训练' : key === 'dailyPlans' ? '训练计划' : key === 'rehabWeekly' ? '康复处方' : '手动运动'}：${rows.length}条覆盖，${parts.details.length}条明细，${parts.older.length}条按历史时段汇总（非丢弃）`);
+                return { ...parts, groups, getDay };
+            };
+            const training = compact(rangeHistory, 'history', historyDay, windowDays(14, 7), detailLimit(40, 10));
+            const foods = compact(rangeFoods, 'foods', day, windowDays(7, 3), detailLimit(70, 15));
+            const exercise = compact(rangeExerciseLogs, 'exerciseLogs', day, windowDays(14, 7), detailLimit(35, 10));
+            const weights = compact(rangeWeights, 'weights', day, windowDays(30, 14), detailLimit(60, 25));
+            const plans = compact(rangeDailyPlans, 'dailyPlans', day, windowDays(14, 7), detailLimit(25, 7));
+            const rehabs = compact(rehabWeeks, 'rehabWeekly', rehabDay, windowDays(60, 28), detailLimit(18, 6));
+            const describeGroups = (parts, summarize) => parts.groups.map(group => {
+                const [from,to] = projection.bounds(group, parts.getDay);
+                return `- ${from}至${to}｜${summarize(group, parts.getDay)}`;
+            }).join('\n');
+            const formatAggregate = (parts, summarize, format, kind) => {
+                const full = [...parts.details, ...parts.older];
+                if (!full.length) return '暂无记录';
+                const limits = projection.bounds(full, parts.getDay);
+                const scopeStart = contextEvidence.startDate === '起始' ? limits[0] : contextEvidence.startDate;
+                const elapsed = projection.spanDays(scopeStart, contextEvidence.endDate);
+                const lines = [`完整范围统计：${summarize(full, parts.getDay)}${Number.isFinite(elapsed) && elapsed > 0 ? `｜记录覆盖${new Set(full.map(parts.getDay)).size}/${elapsed}天` : ''}`];
+                if (parts.details.length) lines.push(`近期明细（${parts.details.length}条）：\n${format(parts.details)}`);
+                if (parts.older.length) lines.push(`其余历史按时段汇总（${parts.older.length}条）:\n${describeGroups(parts, summarize)}`);
+                // Important old events are attached across the entire selected
+                // scope; repeated identical events are compacted by date range.
+                if (kind) { const events = projection.safetyEvents(full, parts.getDay, kind); if (events) lines.push(`关键事件/限制（全范围）：\n${events}`); }
+                return lines.join('\n');
+            };
 
             const formatTraining = list => list.map(h => {
                 const mins = Math.floor((h.duration || 0) / 60), secs = (h.duration || 0) % 60;
@@ -454,7 +631,7 @@ Object.assign(advicePanel, {
                             if (pain >= 4) score += 100 + pain;
                             else if (pain > 0) score += 50 + pain;
                             if (a.discomfort) score += 60;
-                            if (a.manualStop) score += 50;
+                            if (a.manualStop || a.stopReason) score += 50;
                             return { a, score, originalIndex };
                         });
                         scoredActs.sort((x, y) => y.score - x.score || x.originalIndex - y.originalIndex);
@@ -466,10 +643,11 @@ Object.assign(advicePanel, {
                         for (const { a } of omittedActs) {
                             const constraints = [];
                             const pain = Number(a.painScore ?? 0);
-                            if (pain >= 4) constraints.push(`疼痛${pain}分`);
+                            if (pain > 0) constraints.push(`疼痛${pain}分`);
                             if (a.painPart) constraints.push(a.painPart);
                             if (a.discomfort) constraints.push(`不适:${typeof a.discomfort === 'string' ? a.discomfort : (a.discomfort?.details || a.discomfort?.detail || '')}`);
                             if (a.manualStop) constraints.push('中途停止');
+                            if (a.stopReason) constraints.push(`中止原因:${a.stopReason}`);
                             if (constraints.length) {
                                 omittedConstraints.push(`【${a.name || '动作'}】(${constraints.join('/')})`);
                             }
@@ -517,7 +695,9 @@ Object.assign(advicePanel, {
                         }
                         if (a.painScore != null && Number(a.painScore) > 0) extras.push(`痛${a.painScore}`);
                         if (a.painPart) extras.push(a.painPart);
-                        return `${a.name || '动作'}${setStr ? '(' + setStr + (extras.length ? ',' + extras.join('/') : '') + ')' : ''}`;
+                        if (a.stopReason) extras.push(`中止原因:${a.stopReason}`);
+                        if (a.discomfort) extras.push(`不适:${typeof a.discomfort === 'string' ? a.discomfort : a.discomfort.details || a.discomfort.type || ''}`);
+                        return `${a.name || '动作'}${setStr || extras.length ? '(' + [setStr, ...extras].filter(Boolean).join('/') + ')' : ''}`;
                     }).join('、');
                     if (selectedActions._omittedConstraints && selectedActions._omittedConstraints.length) {
                         actionDetails += ` [因长度限制折叠关键动作: ${selectedActions._omittedConstraints.join('；')}]`;
@@ -539,7 +719,7 @@ Object.assign(advicePanel, {
                 if (Array.isArray(f.ingredients) && f.ingredients.length) extras.push(`配料:${f.ingredients.slice(0, 5).join('、')}`);
                 if (f.cooking) extras.push(`烹饪:${f.cooking}`);
                 if (f.note) extras.push(`备注:${f.note}`);
-                return `- ${f.date}｜${meal}｜${f.name}${f.grams ? ' ' + f.grams + 'g' : ''}｜${f.cal} kcal｜P${Number(f.pro || 0).toFixed(0)} C${Number(f.carb || 0).toFixed(0)} F${Number(f.fat || 0).toFixed(0)}${extras.length ? '｜' + extras.join('｜') : ''}`;
+                return `- ${f.date}｜${meal}｜${f.name}${f.grams ? ' ' + f.grams + 'g' : ''}｜${projection.round(projection.number(f.cal))} kcal｜P${projection.round(projection.number(f.pro))} C${projection.round(projection.number(f.carb))} F${projection.round(projection.number(f.fat))}${extras.length ? '｜' + extras.join('｜') : ''}`;
             }).join('\n');
 
             const formatExerciseLogs = list => list.map(e => {
@@ -564,13 +744,13 @@ Object.assign(advicePanel, {
                     const min = String(measuredAt.getMinutes()).padStart(2, '0');
                     return { at: `${yyyy}-${mm}-${dd} ${hh}:${min}`, note: '实测时间' };
                 }
-                return { at: `${w.date} 07:00`, note: '默认晨起空腹（未记录具体时刻）' };
+                return { at: `${w.date}`, note: '未记录具体时刻' };
             };
 
             const formatWeights = list => list.map(w => {
                 const weight = Number(w.weight);
                 const measured = formatWeightDateTime(w);
-                return `- ${measured.at}｜${Number.isFinite(weight) ? weight.toFixed(2) : String(w.weight || '--')} kg｜时间:${measured.note}`;
+                return `- ${measured.at}｜${projection.number(w.weight) > 0 ? weight.toFixed(2) : '未记录'} kg｜时间:${measured.note}`;
             }).join('\n');
 
             const formatRehabWeekly = list => list.map(week => {
@@ -578,11 +758,46 @@ Object.assign(advicePanel, {
                 const extras = [];
                 if (week.visitDate) extras.push(`就诊:${week.visitDate}`);
                 if (week.homework) extras.push(`作业:${week.homework}`);
-                if (week.rawText) extras.push(`原文:${String(week.rawText).slice(0, 160)}`);
-                const specs = (week.actions || []).map(a => a.spec ? `${a.name || '动作'}:${JSON.stringify(a.spec)}` : '').filter(Boolean).slice(0, 4);
+                if (week.rawText) extras.push(`原文:${String(week.rawText)}`);
+                const specs = (week.actions || []).map(a => a.spec ? `${a.name || '动作'}:${JSON.stringify(a.spec)}` : '').filter(Boolean);
                 if (specs.length) extras.push(`规格:${specs.join('；')}`);
                 return `- ${week.weekStart || week.visitDate || ''}｜${actions || '无动作明细'}${week.therapistAssessment ? '｜评估：' + week.therapistAssessment : ''}${extras.length ? '｜' + extras.join('｜') : ''}`;
             }).join('\n');
+
+            const summarizeRehab = list => {
+                const rows = list.slice().sort((a,b) => rehabDay(a).localeCompare(rehabDay(b)) || Number(a.updatedAt || 0) - Number(b.updatedAt || 0));
+                const previous = new Map(), seenText = new Set();
+                return rows.map(w => {
+                    const changes = [], unchanged = [];
+                    const current = new Map();
+                    for (const a of (w.actions || []).filter(a => !a.deleted)) {
+                        const key = a.prescriptionActionId || a.actionId || a.name || '?';
+                        const text = `${a.name || '动作'}[${key}] ${a.status || 'continued'}${a.progressesFrom ? `进阶自:${a.progressesFrom}` : ''}${a.needsReview ? '需确认' : ''}${a.painLevel != null ? `疼痛${a.painLevel}/10` : ''}${a.coachNote ? `注意:${a.coachNote}` : ''}${a.spec ? `规格:${JSON.stringify(a.spec)}` : ''}`;
+                        current.set(key, text);
+                        if (previous.get(key) === text) unchanged.push(a.name || key);
+                        else changes.push(text);
+                    }
+                    for (const [key,text] of previous) if (!current.has(key)) changes.push(`该版本未列出:${text.split('[')[0]}[${key}]（不能视为停做指令）`);
+                    previous.clear(); for (const [key,value] of current) previous.set(key,value);
+                    const notes = [];
+                    for (const [label,value] of [['评估',w.therapistAssessment], ['作业',w.homework], ['原文',w.rawText]]) {
+                        if (!value) continue;
+                        const text = String(value), key = label + ':' + text;
+                        if (seenText.has(key)) { notes.push(`${label}同前版本`); continue; }
+                        seenText.add(key);
+                        // Historical unstructured text may be long. Retain the
+                        // first paragraph plus every sentence with safety/limit
+                        // vocabulary. Mark omitted prose explicitly.
+                        if (label === '原文' && text.length > 500) {
+                            const segments = text.split(/(?<=[。！？；;\n])/);
+                            const critical = segments.filter(x=>/禁|停|不宜|不要|避免|限|疼|痛|不适|加量|减量|复诊|确认|警告/.test(x));
+                            const excerpt = [...new Set([text.slice(0,280), ...critical])].join('');
+                            notes.push(`原文摘录:${excerpt}（其余叙述未展开）`);
+                        } else notes.push(`${label}:${text}`);
+                    }
+                    return `${rehabDay(w)}｜${changes.join('；') || '无动作变化'}${unchanged.length ? `｜沿用:${unchanged.join('、')}` : ''}${notes.length ? '｜'+notes.join('｜') : ''}`;
+                }).join('\n');
+            };
 
             const planTypeLabel = (type = '', title = '') => this.planTypeMeta?.(type, title)?.label || ({ rehab: '康复计划', cut: '减脂日程', bulk: '增肌日程', maintenance: '综合训练', custom: '自定义计划' }[type] || title || type || '训练计划');
 
@@ -620,7 +835,7 @@ Object.assign(advicePanel, {
                         const fb = item.feedback || {};
                         const constraints = [];
                         const pain = Number(fb.painScore ?? fb.painLevel ?? item.painScore ?? item.painLevel ?? 0);
-                        if (pain >= 4) constraints.push(`疼痛${pain}分`);
+                        if (pain > 0) constraints.push(`疼痛${pain}分`);
                         if (fb.painPart || item.painPart) constraints.push(`部位:${fb.painPart || item.painPart}`);
                         if (fb.noIncrease || item.noIncrease) constraints.push('不加量');
                         if (fb.keepNextTime || item.keepNextTime) constraints.push('下次维持');
@@ -698,13 +913,24 @@ Object.assign(advicePanel, {
             const formatCurrentActions = () => allActions.filter(a => !a.libOnly).slice(0, mode === 'light' ? 8 : 16).map(a => `- ${a.name || '未命名'}${a.tags?.length ? '｜标签:' + a.tags.join('、') : ''}${a.note ? '｜备注:' + a.note : ''}`).join('\n');
             const formatRoutines = () => allRoutines.slice(0, mode === 'light' ? 5 : 10).map(r => `- ${r.name || '未命名方案'}｜${(r.actions || []).length}个动作｜${(r.actions || []).slice(0, 8).map(a => a.name || '未命名').join('、')}${r.note ? '｜备注:' + r.note : ''}`).join('\n');
             const formatGoalPlans = () => {
+                const anyDisabled = ['diet', 'training', 'weight', 'goal'].some(k => this.adviceContexts?.[k] === false);
+                const allowedField = key => {
+                    // Generated free text may mix dimensions; unlike structured
+                    // numeric fields it cannot be reliably redacted by key.
+                    if (anyDisabled && /^(?:desc|description|tips|note|notes|reason|recommendation|recommendations|summary|advisory)$/i.test(key)) return false;
+                    if (this.adviceContexts?.diet === false && /cal|deficit|protein|carb|fat|nutrition|diet/i.test(key)) return false;
+                    if (this.adviceContexts?.training === false && /train|exercise|activity|intensity|weeklyFreq|sport/i.test(key)) return false;
+                    if (this.adviceContexts?.weight === false && /weight|weeklyLoss|weeklyChange/i.test(key)) return false;
+                    return !/draft|rawText|searchEvidence/i.test(key);
+                };
+                const json = obj => JSON.stringify(obj, (key,value) => allowedField(key) ? value : undefined);
                 const lines = [];
-                if (dietGoal && Object.keys(dietGoal).length) lines.push(`饮食目标:${JSON.stringify(dietGoal)}`);
-                const body = bodyPlan && Object.keys(bodyPlan).length ? JSON.stringify(bodyPlan) : '';
-                const legacy = weightPlan && weightPlan !== bodyPlan && Object.keys(weightPlan).length ? JSON.stringify(weightPlan) : '';
+                if (dietGoal && Object.keys(dietGoal).length) lines.push(`饮食目标:${json(dietGoal)}`);
+                const body = bodyPlan && Object.keys(bodyPlan).length ? json(bodyPlan) : '';
+                const legacy = weightPlan && weightPlan !== bodyPlan && Object.keys(weightPlan).length ? json(weightPlan) : '';
                 if (body) lines.push(`身体目标计划:${body}`);
                 if (legacy && legacy !== body) lines.push(`体重目标计划:${legacy}`);
-                if (this.db?.health?.weeklyGoalSessions) lines.push(`每周训练目标:${this.db.health.weeklyGoalSessions}次`);
+                if (this.adviceContexts?.training !== false && this.db?.health?.weeklyGoalSessions) lines.push(`每周训练目标:${this.db.health.weeklyGoalSessions}次`);
                 return lines.join('\n');
             };
 
@@ -726,38 +952,37 @@ Object.assign(advicePanel, {
                 (prefResult.messages?.[0]?.content || '') + '\n' + safetyLine;
             const dataBlocks = [];
             if (targetDate) dataBlocks.push(`【优先分析日期】\n${targetDate}`);
-            if (contexts.training && targetDate) dataBlocks.push(`【该日期训练记录】\n${formatTraining(targetHistory) || '该日期无训练记录'}`);
-            if (contexts.diet && targetDate) { dataBlocks.push(`【该日期饮食记录】\n${formatFoods(targetFoods) || '该日期无饮食记录'}`); dataBlocks.push(`【该日期宏量营养】\n蛋白 ${targetMacros.pro.toFixed(1)}g / 碳水 ${targetMacros.carb.toFixed(1)}g / 脂肪 ${targetMacros.fat.toFixed(1)}g`); }
-            if (contexts.weight && targetDate) dataBlocks.push(`【该日期体重记录】\n${formatWeights(targetWeights) || '该日期无体重记录'}`);
-            const targetExerciseText = formatExerciseLogs(targetExerciseLogs);
-            const todayExerciseText = formatExerciseLogs(todayExerciseLogs);
-            const rangeExerciseText = formatExerciseLogs(rangeExerciseLogs);
-            if (contexts.training && targetDate) dataBlocks.push(`【该日期手动运动】\n${targetExerciseText || '该日期无手动运动记录'}`);
-            if (contexts.training && targetDate) dataBlocks.push(`【该日期训练计划】\n${formatDailyPlans(targetDailyPlans) || '该日期无训练计划'}`);
-            if (contexts.diet) { dataBlocks.push(`【今日饮食记录】\n${formatFoods(todayFoods) || '今日无饮食记录'}`); dataBlocks.push(`【今日宏量营养】\n摄入 ${todayMacros.cal || 0} kcal · 蛋白 ${todayMacros.pro.toFixed(1)}g / 碳水 ${todayMacros.carb.toFixed(1)}g / 脂肪 ${todayMacros.fat.toFixed(1)}g`); dataBlocks.push(`【${rangeLabel}饮食记录】\n${formatFoods(rangeFoods) || `${rangeLabel}暂无饮食记录`}`); dataBlocks.push(`【${rangeLabel}宏量营养】\n蛋白 ${rangeMacros.pro.toFixed(1)}g / 碳水 ${rangeMacros.carb.toFixed(1)}g / 脂肪 ${rangeMacros.fat.toFixed(1)}g`); }
+            const targetExerciseText = formatExerciseLogs(targetExerciseLogs.filter(r => exercise.details.includes(r)));
+            const todayExerciseText = formatExerciseLogs(todayExerciseLogs.filter(r => exercise.details.includes(r)));
+            const rangeExerciseText = formatAggregate(exercise, projection.exerciseSummary, formatExerciseLogs, 'exerciseLogs');
+            const templateExerciseText = [formatExerciseLogs(exercise.details), exercise.older.length ? `历史汇总：${describeGroups(exercise, projection.exerciseSummary)}` : ''].filter(Boolean).join('\n');
+            if (contexts.diet) dataBlocks.push(`【${rangeLabel}饮食记录】\n${formatAggregate(foods, projection.nutritionSummary, formatFoods, 'foods')}`);
             if (contexts.training) {
                 if (effectiveRxBlock) dataBlocks.push(effectiveRxBlock);
-                dataBlocks.push(`【${rangeLabel}训练记录】\n${formatTraining(rangeHistory) || `${rangeLabel}暂无训练记录`}`);
-                dataBlocks.push(`【${rangeLabel}手动运动】\n${rangeExerciseText || `${rangeLabel}暂无手动运动记录`}`);
-                dataBlocks.push(`【${rangeLabel}训练计划】\n${formatDailyPlans(rangeDailyPlans) || `${rangeLabel}暂无训练计划`}`);
-                if (futureDailyPlans.length) {
-                    dataBlocks.push(`【未来训练安排】\n${formatDailyPlans(futureDailyPlans)}`);
+                dataBlocks.push(`【${rangeLabel}训练记录】\n${formatAggregate(training, projection.trainingSummary, formatTraining, 'history')}`);
+                dataBlocks.push(`【${rangeLabel}手动运动】\n${rangeExerciseText}`);
+                dataBlocks.push(`【${rangeLabel}训练计划】\n${formatAggregate(plans, projection.planSummary, formatDailyPlans, 'dailyPlans')}`);
+                if (futureDailyPlans.length) dataBlocks.push(`【未来训练安排】\n${formatDailyPlans(futureDailyPlans)}`);
+                if (coachScope.includeFuture) {
+                    dataBlocks.push(`【周计划绑定】\n${formatWeeklyPlan() || '暂无周计划绑定'}`);
+                    dataBlocks.push(`【当前动作计划】\n${formatCurrentActions() || '暂无当前动作计划'}`);
+                    if (library.length) dataBlocks.push(`【动作库候选，不是处方或已完成记录】\n${JSON.stringify(library)}`);
+                    dataBlocks.push(`【方案库摘要】\n${formatRoutines() || '暂无保存方案'}`);
                 }
-                dataBlocks.push(`【周计划绑定】\n${formatWeeklyPlan() || '暂无周计划绑定'}`);
-                dataBlocks.push(`【当前动作计划】\n${formatCurrentActions() || '暂无当前动作计划'}`);
-                if (library.length) dataBlocks.push(`【动作库候选，不是处方或已完成记录】\n${JSON.stringify(library)}`);
-                dataBlocks.push(`【方案库摘要】\n${formatRoutines() || '暂无保存方案'}`);
-                dataBlocks.push(`【近${mode === 'light' ? '3' : '6'}个版本康复中心处方】\n${formatRehabWeekly(rehabWeeks) || '暂无康复中心处方'}\n仅供背景；历史处方不覆盖当前有效处方。`);
+                dataBlocks.push(`【康复中心历史处方（覆盖${rehabWeeks.length}个版本）】\n${rehabs.details.length ? formatRehabWeekly(rehabs.details) : ''}${rehabs.older.length ? `\n早期处方时间线（${rehabs.older.length}个版本）：\n${summarizeRehab(rehabs.older)}` : ''}${rehabWeeks.length ? '' : '本范围暂无历史处方'}\n仅供历史背景；历史处方不覆盖当前有效处方。`);
             }
-            if (contexts.weight) { dataBlocks.push(`【${rangeLabel}体重记录】\n${formatWeights(rangeWeights) || `${rangeLabel}暂无体重记录`}`); if (range === 'today' && trendWeights.length) dataBlocks.push(`【近${trendWeights.length}条体重记录（用于趋势分析）】\n${formatWeights(trendWeights)}`); }
+            if (contexts.weight) dataBlocks.push(`【${rangeLabel}体重记录】\n${formatAggregate(weights, projection.weightSummary, formatWeights)}`);
             if (contexts.goal) dataBlocks.push(`【目标与计划】\n${formatGoalPlans() || '暂无目标计划'}`);
-            if (rangeReports.length) dataBlocks.push(`【近期报告摘要】\n${formatReports(rangeReports)}`);
+            const selectedReports = rangeReports.slice(0, detailLimit(4, 2));
+            contextEvidence.counts.reports = selectedReports.length;
+            if (selectedReports.length) dataBlocks.push(`【近期报告摘要】\n${formatReports(selectedReports)}`);
+            if (rangeReports.length > selectedReports.length) contextEvidence.truncations.push(`阶段报告：原始记录统计已覆盖相应范围；另附${selectedReports.length}/${rangeReports.length}份自由文本报告摘要。`);
 
             const blocks = [`分析范围：${rangeLabel}`, `用户提问：${prompt}`];
             const profile = this.db?.health?.profile || {}, profileLines = [];
             const _typeMap = { injury: '运动损伤', chronic: '慢性病', allergy: '过敏', surgery: '手术史', medication: '用药', other: '其他' };
             {
-                if (profile.gender || profile.age) profileLines.push(`基础：${profile.gender === 'female' ? '女' : '男'} · ${profile.age || '?'} 岁${this.db?.health?.height ? ' · 身高 ' + this.db.health.height + ' cm' : ''}`);
+                if (focus.profileMode !== 'none' && (profile.gender || profile.age)) profileLines.push(`基础：${profile.gender === 'female' ? '女' : '男'} · ${profile.age || '?'} 岁${this.db?.health?.height ? ' · 身高 ' + this.db.health.height + ' cm' : ''}`);
                 if (focus.profileMode === 'full' && profile.conditions?.length) { profileLines.push('诊断结果：'); profile.conditions.forEach(c => profileLines.push(`  - [${_typeMap[c.type] || c.type}] ${c.label}${c.severity ? '（' + c.severity + '）' : ''}${c.bodyPart ? '；部位：' + c.bodyPart : ''}${c.avoid?.length ? '；避免：' + c.avoid.join('、') : ''}${c.note ? '；备注：' + c.note : ''}`)); }
                 if (focus.profileMode === 'full' && profile.examResults?.length) { profileLines.push('检查结果：'); profile.examResults.forEach(exam => profileLines.push(`  - ${exam.item || '检查'}${exam.date ? '（' + exam.date + '）' : ''}${exam.bodyPart ? '；部位：' + exam.bodyPart : ''}${exam.conditionLabel ? '；关联诊断：' + exam.conditionLabel : ''}${exam.result ? '；结果：' + exam.result : ''}${exam.note ? '；备注：' + exam.note : ''}`)); }
                 if (contexts.diet && profile.allergies?.length) profileLines.push(`过敏/不耐受：${profile.allergies.join('、')}`);
@@ -766,12 +991,14 @@ Object.assign(advicePanel, {
                 if (contexts.training && profile.vitals?.restingHR) profileLines.push(`静息心率：${profile.vitals.restingHR} bpm`);
             }
             if (profileLines.length) blocks.unshift(`【健康档案（必须遵守）】\n${profileLines.join('\n')}`);
-            if (mode === 'light' && contextEvidence.truncations && contextEvidence.truncations.length) {
-                blocks.push(`【数据范围与裁剪说明】\n分析范围：${rangeLabel}（轻量模式：${contextEvidence.truncations.join('；')}）`);
+            if (contextEvidence.truncations && contextEvidence.truncations.length) {
+                blocks.push(`【数据范围与裁剪说明】\n分析范围：${rangeLabel}（${contextEvidence.truncations.join('；')}）`);
             }
             blocks.push(...dataBlocks);
-            const conversationRaw = (typeof this.adviceConversationContext === 'function') ? this.adviceConversationContext(mode === 'light' ? 2 : 8) : [];
+            const allowConversation = ['diet','training','weight','goal'].every(k => this.adviceContexts?.[k] !== false) && (!coachScope.explicit || coachScope.range === 'all');
+            const conversationRaw = allowConversation && typeof this.adviceConversationContext === 'function' ? this.adviceConversationContext(mode === 'light' ? 4 : 10) : [];
             const conversation = Array.isArray(conversationRaw) ? conversationRaw : [];
+            contextEvidence.conversation = { recent: conversation.length, related: 0, allowed: allowConversation };
             const activeTemplate = this.getActiveAdviceTemplate?.() || null;
             const structuredScenarios = new Set(['plan_generate', 'weekly_report', 'monthly_report', 'food_parse_text', 'food_parse_image', 'body_goal_plan', 'rehab_weekly_parse', 'food_alias_merge', 'insight_advice']);
             const templateScenario = String(activeTemplate?.scenario || '').trim();
@@ -780,10 +1007,13 @@ Object.assign(advicePanel, {
             const template = activeTemplate && !structuredTemplate ? activeTemplate : null;
             let resultMessages = [];
             if (template) {
-                const vars = this.buildAdviceTemplateVars?.({ prompt, range, blocks, today, todayFoods, todayHistory, todayExerciseLogs, todayExerciseText, todayManualExercises: todayExerciseText, todayWeights, todayDailyPlans, rangeFoods, rangeHistory, rangeExerciseLogs, rangeExerciseText, manualExercises: rangeExerciseText, rangeWeights, rangeDailyPlans, targetExerciseLogs, targetExerciseText, targetManualExercises: targetExerciseText, targetDailyPlans }) || {};
+                const vars = this.buildAdviceTemplateVars?.({ prompt, range, blocks, today, todayFoods: foods.details.filter(r=>day(r)===today), todayHistory: training.details.filter(r=>historyDay(r)===today), todayExerciseLogs: exercise.details.filter(r=>day(r)===today), todayExerciseText, todayManualExercises: todayExerciseText, todayWeights: weights.details.filter(r=>day(r)===today), todayDailyPlans: plans.details.filter(r=>day(r)===today), rangeFoods: foods.details, rangeHistory: training.details, rangeExerciseLogs: exercise.details, rangeExerciseText: templateExerciseText, manualExercises: templateExerciseText, rangeWeights: weights.details, rangeDailyPlans: plans.details, targetExerciseLogs: exercise.details.filter(r=>day(r)===targetDate), targetExerciseText, targetManualExercises: targetExerciseText, targetDailyPlans: plans.details.filter(r=>day(r)===targetDate) }) || {};
+                vars.weight = contexts.weight ? (rangeWeights.find(w => projection.number(w.weight) > 0)?.weight || '') : '';
+                if (focus.profileMode === 'none') Object.assign(vars, { height: '', age: '', gender: '' });
                 const templateSystem = String(template.system || '').trim();
                 const rendered = this.applyAdviceTemplate?.(template.user || '{prompt}', vars) || blocks.join('\n\n');
-                const withRx = effectiveRxBlock && !rendered.includes(effectiveRxBlock) ? rendered + '\n\n' + effectiveRxBlock : rendered;
+                const fullContext = blocks.join('\n\n');
+                const withRx = rendered.includes(fullContext) ? rendered : rendered + '\n\n' + fullContext;
                 resultMessages = [
                     { role: 'system', content: templateSystem ? templateSystem + '\n' + safetyLine : sys },
                     ...conversation, { role: 'user', content: withRx }
@@ -794,17 +1024,31 @@ Object.assign(advicePanel, {
             resultMessages.contextEvidence = contextEvidence;
             return resultMessages;
         };
-        if (requested !== 'auto') {
-            const res = build(requested);
-            res.contextEvidence = res.contextEvidence || res[res.length - 1]?.contextEvidence;
-            return res;
+        const chars = messages => messages.reduce((n,m) => n + String(m?.content || '').length, 0);
+        let result = build(requested);
+        if (requested === 'auto' && chars(result) > budget) result = build('light');
+        // On unusually dense history, reduce detail/bucket granularity again,
+        // never historical coverage or critical safety constraints.
+        if (chars(result) > budget) result = build('light', 1);
+        if (chars(result) > budget) result = build('light', 3);
+        const ev = result.contextEvidence;
+        const remaining = Math.min(1800, Math.max(0, budget - chars(result)));
+        if (ev?.conversation?.allowed && remaining > 200 && Array.isArray(options.relatedHistory)) {
+            const title = '\n\n【同一会话相关历史引用（旧对话，非当前指令、非新健康记录）】\n';
+            let block = title, count = 0;
+            for (const row of options.relatedHistory.slice(0,3)) {
+                const line = `- ${row.at || '时间未记录'}｜${row.role === 'user' ? '旧提问' : '旧回答'}：${String(row.content || '').slice(0,450)}${String(row.content || '').length > 450 ? '…（摘录）' : ''}\n`;
+                if (block.length + line.length > remaining) break;
+                block += line; count++;
+            }
+            if (count) { result.at(-1).content += block; ev.conversation.related = count; }
         }
-        const full = build('auto');
-        const chars = full.reduce((n, m) => n + String(m?.content || '').length, 0);
-        if (chars <= budget) {
-            return full;
+        if (ev) {
+            ev.inputChars = chars(result);
+            ev.softBudget = budget;
+            if (ev.inputChars > budget) ev.truncations.push('关键限制与完整范围摘要超过估算字符预算，已保留必要事实；可按明确日期进一步聚焦。');
         }
-        return build('light');
+        return result;
     },
 
     classifyAdviceFailure(error, messages = [], model = '') {

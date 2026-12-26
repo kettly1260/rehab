@@ -8,6 +8,15 @@ const status = action => {
     return ({ watch: '观察中', new: '新增', continued: '继续执行', progressed: '进阶 / 调剂', active: '有效' })[action.status] || '待核对';
 };
 
+function doseLabel(data, item) {
+    if (status(item) === '明确停做') return '停做/不进入本周';
+    if (typeof item.spec === 'string' && item.spec.trim()) return item.spec;
+    if (item.spec && typeof item.spec === 'object' && typeof data.rehabSpecLabel === 'function') {
+        return data.rehabSpecLabel(item.spec, item.status);
+    }
+    return typeof item.doseText === 'string' && item.doseText.trim() ? item.doseText : '剂量待补充';
+}
+
 export function rehabSection(data, snapshot, selected) {
     const weeks = activeRecordRows(data, data.db?.health?.rehabWeekly)
         .filter(week => recordsDate(week.weekStart || week.date) && (week.weekStart || week.date) <= snapshot.date)
@@ -18,7 +27,7 @@ export function rehabSection(data, snapshot, selected) {
         '" aria-pressed="' + (wk === row) + '">' + escape(label(row)) + ' · ' + shortRecordsDate(row.weekStart || row.date) + '</button>').join('');
     const actions = wk ? activeRecordRows(data, wk.actions || wk.items) : [];
     const rows = actions.map(item => '<div class="tr-row"><span><strong>' + escape(item.name || item.actionName || '未命名动作') +
-        '</strong><small>' + escape(item.spec || item.doseText || '') + '</small></span><small class="tr-rx-status">' +
+        '</strong><small>' + escape(doseLabel(data, item)) + '</small></span><small class="tr-rx-status">' +
         status(item) + '</small></div>').join('');
     const weekKey = String(wk?.weekStart || wk?.date || '');
     const weekId = String(wk?.id || weekKey);
@@ -34,7 +43,7 @@ export function rehabSection(data, snapshot, selected) {
 }
 
 export function insightsSection(host, data) {
-    const leads = host.prTracker?.topEntries?.(data.db, 8) || [];
+    const leads = host.prTracker?.topEntries?.(data.db, 8, true) || [];
     const records = leads.map(row => '<details class="tr-pr-row"><summary><b>' + escape(row.action) +
         '</b><span>1RM ' + pretty(row.oneRm, 1) + ' · ' + pretty(row.maxWeight, 1) + ' kg</span></summary>' +
         (row.history || []).slice(-6).reverse().map(item => '<div class="tr-row"><span>' + escape(item.date) +
@@ -55,4 +64,36 @@ export function insightsSection(host, data) {
     return section('训练洞察', '<h3>PR 排行</h3>' + (records || empty('暂无足够的力量记录。')) +
         '<h3>训练量热力图 · 最近 26 周</h3>' + (map ? '<div class="tr-volume-map" aria-label="按日训练量">' + map + '</div>' :
             empty('暂无可显示的训练量。')), '<small>' + icon('show_chart') + '</small>');
+}
+
+
+// A failed runtime is not an empty training history. Only the actual insights
+// lens requests the heatmap; view lifecycle still owns whether to repaint.
+export function createInsightsLoader(host, data, scope, onChange) {
+    let pending = false, failed = false;
+    const ready = () => typeof host.volumeHeatmap?.aggregate === 'function';
+    const load = () => {
+        if (scope.disposed || pending || ready()) return;
+        pending = true;
+        failed = false;
+        Promise.resolve().then(() => host.loadAppScript('volume-heatmap')).then(() => {
+            if (!ready()) throw new Error('Training volume runtime missing');
+        }).catch(error => {
+            failed = true;
+            host.errorBus?.report?.('records.tide.insights', error);
+        }).finally(() => {
+            pending = false;
+            if (!scope.disposed) onChange();
+        });
+    };
+    return {
+        render() {
+            if (ready()) return { main: insightsSection(host, data), extra: '', loading: false };
+            if (!failed) load();
+            return { main: section('训练洞察', failed
+                ? empty('暂时无法载入训练量，记录未改动。') + follow('retry-insights', '重试')
+                : empty('正在加载训练洞察…')), extra: '', loading: !failed };
+        },
+        retry() { load(); onChange(); }
+    };
 }

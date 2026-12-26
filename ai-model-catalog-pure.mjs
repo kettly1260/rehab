@@ -37,7 +37,7 @@ export function endpointFingerprint(baseUrl = '') {
 }
 
 const CAPABILITY_METADATA_VERSION = 1;
-const TRANSPORT_CAPABILITIES = ['text', 'streaming'];
+const TRANSPORT_CAPABILITIES = ['text', 'streaming', 'vision'];
 
 function capabilityObject(model) {
     return model?.capabilities && typeof model.capabilities === 'object' && !Array.isArray(model.capabilities)
@@ -161,19 +161,37 @@ export function capabilitiesForEndpoint(model, profile) {
         }
     }
     const observed = cleanTransportEvidence(model.transportEvidence, identityFor(model, profile))?.observed;
-    // Passive transport observations fill only missing text/stream fields.
-    for (const name of TRANSPORT_CAPABILITIES) {
+    // Observed wire success cannot overrule negatives or a failed image probe.
+    for (const name of ['text', 'streaming']) {
         if (observed?.[name] && current[name] === undefined) current[name] = true;
     }
-    // Vision evidence comes from the explicit synthetic image test only.
-    // Neither a catalog hint nor a manual positive overrides a gateway negative.
+    const checks = model.endpointFingerprint ? model.connectionChecks : null;
+    const failedProbe = ['rejected', 'not-verified', 'blocked'].includes(checks?.image?.status);
     if (model.endpointFingerprint) {
         if (model.manualCapabilities?.vision === false) current.vision = false;
         else if (current.vision === undefined && (model.manualCapabilities?.vision === true
-            || model.connectionChecks?.image?.status === 'verified'
-            || model.connectionChecks?.imageVerifiedAt)) current.vision = true;
+            || checks?.image?.status === 'verified'
+            || checks?.imageVerifiedAt)) current.vision = true;
     }
+    if (current.vision === undefined && observed?.vision && !failedProbe) current.vision = true;
     return current;
+}
+
+// Distinguish image transport from the stronger synthetic probe.
+export function visionInputStatusForEndpoint(model, profile) {
+    if (!modelMatchesEndpoint(model, profile)) return { status: 'unknown', label: '图片输入待确认' };
+    const caps = capabilitiesForEndpoint(model, profile);
+    if (caps.vision === false) return { status: 'unsupported', label: '不支持图片输入' };
+    const checks = model.endpointFingerprint ? model.connectionChecks : null;
+    const imageCheck = checks?.image;
+    const seen = cleanTransportEvidence(model.transportEvidence, identityFor(model, profile))?.observed?.vision;
+    if (imageCheck?.status === 'verified') return { status: 'verified', badge: '读图已验证', label: '专项读图已验证' };
+    if (['rejected','not-verified','blocked'].includes(imageCheck?.status))
+        return { status: 'probe-failed', badge: '专项读图未通过', label: seen ? '图片调用成功，专项读图未通过' : '专项读图未通过' };
+    if (checks?.imageVerifiedAt) return { status: 'verified', badge: '读图已验证', label: '此前专项读图已验证' };
+    if (seen) return { status: 'observed', badge: '图片调用成功', label: '图片调用成功，未做专项读图校验' };
+    if (caps.vision === true) return { status: 'declared', badge: '视觉', label: '支持图片输入（未实测）' };
+    return { status: 'unknown', label: '图片输入待确认' };
 }
 
 function inferVendor(model = {}, provider = '') {
@@ -354,6 +372,6 @@ if (typeof window !== 'undefined') {
         modelMatchesEndpoint,
         normalizeCatalogModel,
         replaceDiscoveredModelsForProfile,
-        withObservedModelTransport
+        withObservedModelTransport, visionInputStatusForEndpoint
     };
 }

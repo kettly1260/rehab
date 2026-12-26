@@ -54,7 +54,7 @@
 
 | 生产功能域 | Tide AI Coach 入口 | 完整功能与交互覆盖 | 生产复用模块 |
 |---|---|---|---|
-| **主对话、生命周期与输入防护** | `coach.html` / `coach.js` | 连续历史流、多行输入自适应、IME 中文组合输入防误发送、`sessionStorage` 草稿恢复、流式渐进输出、停止生成（迟到 chunk 拦截）、向上阅读暂停自动跟随与回到最新提示、轻量快速跳转胶囊 | `advice-panel.js`、`advice-stream-renderer.js`、`advice-stream-renderer-pure.mjs` |
+| **主对话、生命周期与输入防护** | `coach.html` / `coach.js` | 连续历史流、多行输入自适应、IME 中文组合输入防误发送、`sessionStorage` 草稿恢复、流式渐进输出、停止生成（迟到 chunk 拦截）、向上阅读暂停自动跟随与回到最新提示、轻量快速跳转胶囊 | `advice-panel.js`、`advice-stream-renderer.js` |
 | **历史范围、冷历史与全文检索** | `coLeftRail` / `coMobileSearchPanel` | `今日 / 7天 / 30天 / 全部` 范围过滤、区分「聊天显示范围 vs 发送健康数据范围」、内容/日期/模型名检索、冷历史（1,040 条）穿透搜索与高亮定位跳转 | `advice-virtual-list.js`、`advice-search.worker.js`、`storage/idb-advice-collections.js` |
 | **Markdown 排版、表格与版本管理** | `coach-evidence.js` / `coach-messages.js` | 对比卡结论、2 列 KV 网格、宽表横向滚动与原始表格折叠；长回复折叠与展开；编辑原问题原地重问、多版本切换（`1/2`）、星标保留、单版本删除（含 5 秒撤销）与清空二次确认 | `advice-render.js`、`advice-panel.js` |
 | **多供应商路由与动态推理档位** | `openModelPicker` / `openReasoningAndSearchSheet` | `{ profileId, modelId }` 联合身份、当前/其他/全部缓存页签、收藏与最近排序、未配置凭据禁用拦截、`advice.chat` 与 `advice.vision` 隔离（默认路由 vs 单次覆盖）、按模型 `paramStyle` 动态呈现推理深度与自定义预算、ACP 门禁、备用模型重试与费用估算 | `ai-routing.js`、`ai-routing-pure.mjs`、`ai-task-settings.js`、`ai-reasoning-pure.mjs`、`ai-models.js`、`ai-model-cache.js`、`ai-model-visual.js`、`ai-pricing.js` |

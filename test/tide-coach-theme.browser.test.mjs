@@ -175,7 +175,7 @@ for (const [width, height, mode, seed, colorMode] of [
             const evidenceFold = page.locator('.advice-bubble.assistant .advice-evidence-card');
             await evidenceFold.locator('summary').tap();
             assert.ok(await evidenceFold.getAttribute('open') !== null);
-            await evidenceFold.getByText('训练记录 1 条', { exact: true }).waitFor();
+            await evidenceFold.getByText('训练记录 1 条（明细 1 · 摘要 0）', { exact: true }).waitFor();
             assert.deepEqual(await paint(page, readingPaint), []);
             assert.ok((await box(page)).insight.height >= 44 && (await box(page)).insight.height <= 52);
             await page.locator('.tc-insight-button').tap();
@@ -249,8 +249,7 @@ for (const [width, height, mode, seed, colorMode] of [
                 if (wide) return inspector.getByRole('button', { name: '回答证据', exact: true }).tap();
                 await closeDrawer();
                 const bubble = page.locator('.advice-bubble.assistant').last();
-                const actions = bubble.getByRole('button', { name: '消息操作', exact: true });
-                if (await actions.getAttribute('aria-expanded') !== 'true') await actions.tap();
+                assert.equal(await bubble.getByRole('button', { name: '消息操作', exact: true }).count(), 0);
                 await bubble.getByRole('button', { name: '查看回答详情与快照依据', exact: true }).tap();
             };
             const selectPreview = async () => {
@@ -261,7 +260,7 @@ for (const [width, height, mode, seed, colorMode] of [
             await selectAnswer();
             const snapshotView = inspector.locator('.tc-evidence-answer');
             await snapshotView.getByText(/依据快照/).waitFor();
-            assert.match(await snapshotView.innerText(), /训练记录 1 条/);
+            assert.match(await snapshotView.innerText(), /训练记录\s*1 条（明细 1 · 摘要 0）/);
             const sourceLink = snapshotView.getByRole('link', { name: '合成联网来源', exact: true });
             assert.equal(await sourceLink.getAttribute('href'), 'https://example.com/tide-visual-test');
             assert.equal(await sourceLink.getAttribute('rel'), 'noopener noreferrer');

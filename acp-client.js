@@ -702,8 +702,7 @@
             }
         }
         if (changed) {
-            ai.models = list;
-            await ai.persistModelCache?.();
+            await ai.commitModelCatalog(list, { strict: true });
         }
         return changed;
     }
@@ -754,6 +753,7 @@
             const resolvedBaseUrl = String(baseUrl || profile?.baseUrl || '').trim();
             const resolvedKey = String(apiKey || (pid ? root.ai?.apiKeyFor?.(pid) : '') || '');
             const resolvedCwd = String(cwd || profile?.acpCwd || '.').trim() || '.';
+            const base = root.ai?._catalogBase;
 
             const AbortCtor = root.AbortController || globalThis.AbortController;
             const ctrl = typeof AbortCtor === 'function' ? new AbortCtor() : null;
@@ -773,6 +773,8 @@
                     cwd: resolvedCwd,
                     mcpServers: []
                 }, reqSignal);
+                const current = root.ai?.findProfile?.(pid);
+                if (pid && (base !== root.ai?._catalogBase || !current || current.provider !== 'acp' || String(current.baseUrl || '').replace(/\/+$/, '') !== resolvedBaseUrl.replace(/\/+$/, '') || root.ai.apiKeyFor(pid) !== resolvedKey || String(current.acpCwd || '.').trim() !== resolvedCwd)) throw Error('连接或目录已变更，请重新刷新');
                 const state = recordRemoteState(pid, conn.initResult, sessionResult, conn.transport);
                 const modelsChanged = await mergeRemoteModelsIntoCatalog(pid, resolvedBaseUrl, state.models, state.thoughtLevels, state.currentModelId);
                 if (syncToLocal && pid) {

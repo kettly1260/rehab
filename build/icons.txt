@@ -93,6 +93,7 @@ notifications_active
 palette
 pause
 pedal_bike
+pending
 person
 photo_camera
 picture_in_picture_alt

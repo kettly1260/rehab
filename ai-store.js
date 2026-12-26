@@ -29,6 +29,13 @@ const ai = {
 
     async init(options = {}) {
         const { saveData = true, renderData = false } = options;
+        // Exact initialization signature; explicit profile/route saves remain unchanged.
+        const signature = () => typeof data === 'undefined' || !data.db ? null : JSON.stringify(
+            ['aiProfiles','aiActiveId','aiRequestTimeoutMs','aiModels','aiTaskRoutes','aiSearchConfig'].map(key=>data.db[key]),
+            (_key,value)=>value&&typeof value==='object'&&!Array.isArray(value)
+                ? Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])) : value
+        );
+        const before = saveData ? signature() : null;
         this.cfg = {
             activeProfileId: '',
             profiles: [],
@@ -51,58 +58,60 @@ const ai = {
         await this.initDb();
 
         // 1) 先从 IndexedDB 恢复（主来源）
+        let nativeCfg = false, nativeCandidates = false, nativeKeys = false;
         try {
             const saved = await this.idbGet(this.KEY);
-            if (saved) this.cfg = { ...this.cfg, ...JSON.parse(saved) };
+            if (saved) { const parsed = JSON.parse(saved); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) { this.cfg = { ...this.cfg, ...parsed }; nativeCfg = true; } }
         } catch {}
+        let nativeModels = false;
         try {
             const savedModels = await this.idbGet(this.MODELS_KEY);
-            if (savedModels) this.models = JSON.parse(savedModels);
+            if (savedModels) { this.models = JSON.parse(savedModels); nativeModels = Array.isArray(this.models); }
         } catch {}
         try {
             const savedCandidates = await this.idbGet(this.CANDIDATES_KEY);
-            if (savedCandidates) this.modelCandidates = JSON.parse(savedCandidates);
+            if (savedCandidates) { this.modelCandidates = JSON.parse(savedCandidates); nativeCandidates = !!this.modelCandidates && typeof this.modelCandidates === 'object'; }
         } catch {}
         try {
             const savedKeys = await this.idbGet(this.KEYS_KEY);
-            if (savedKeys) this.keyMap = JSON.parse(savedKeys);
+            if (savedKeys) { this.keyMap = JSON.parse(savedKeys); nativeKeys = !!this.keyMap && typeof this.keyMap === 'object'; }
         } catch {}
 
         // 2) 回退到 localStorage（兼容旧版本 / IndexedDB 不可用）
-        if (!this.cfg.profiles?.length) {
+        if (!nativeCfg) {
             try {
                 const saved = localStorage.getItem(this.KEY);
                 if (saved) this.cfg = { ...this.cfg, ...JSON.parse(saved) };
             } catch {}
         }
-        if (!this.models?.length) {
+        if (!nativeModels) {
             try {
                 const savedModels = localStorage.getItem(this.MODELS_KEY);
                 if (savedModels) this.models = JSON.parse(savedModels);
             } catch {}
         }
-        if (!Object.keys(this.modelCandidates || {}).length) {
+        if (!nativeCandidates) {
             try {
                 const savedCandidates = localStorage.getItem(this.CANDIDATES_KEY);
-                if (savedCandidates) this.modelCandidates = JSON.parse(savedCandidates);
+                if (savedCandidates) { this.modelCandidates = JSON.parse(savedCandidates); nativeCandidates = !!this.modelCandidates && typeof this.modelCandidates === 'object'; }
             } catch {}
         }
-        if (!Object.keys(this.keyMap).length) {
+        if (!nativeKeys) {
             try {
                 const savedKeys = localStorage.getItem(this.KEYS_KEY);
-                if (savedKeys) this.keyMap = JSON.parse(savedKeys);
+                if (savedKeys) { this.keyMap = JSON.parse(savedKeys); nativeKeys = !!this.keyMap && typeof this.keyMap === 'object'; }
             } catch {}
         }
 
         // 3) 从主数据回退。这样即使单独的 AI 存储被清理，也能恢复档案、Base URL、模型等非敏感配置。
-        if ((!this.cfg.profiles || !this.cfg.profiles.length) && typeof data !== 'undefined' && data.db?.aiProfiles?.length) {
+        if (!nativeCfg && (!this.cfg.profiles || !this.cfg.profiles.length) && typeof data !== 'undefined' && data.db?.aiProfiles?.length) {
             this.cfg.profiles = data.db.aiProfiles;
             this.cfg.activeProfileId = data.db.aiActiveId || this.cfg.profiles[0]?.id || '';
         }
-        if ((!this.cfg.taskRoutes || !Object.keys(this.cfg.taskRoutes).length) && typeof data !== 'undefined' && data.db?.aiTaskRoutes) {
+        if (!nativeCfg && (!this.cfg.taskRoutes || !Object.keys(this.cfg.taskRoutes).length) && typeof data !== 'undefined' && data.db?.aiTaskRoutes) {
             this.cfg.taskRoutes = data.db.aiTaskRoutes;
         }
-        if ((!this.cfg.searchProviders || !this.cfg.searchProviders.length) && typeof data !== 'undefined' && data.db?.aiSearchConfig) {
+        if (!nativeCfg && (!this.cfg.searchProviders || !this.cfg.searchProviders.length) && typeof data !== 'undefined' && data.db?.aiSearchConfig) {
             this.cfg.searchSchemaVersion = data.db.aiSearchConfig.searchSchemaVersion || 1;
             this.cfg.searchProviders = data.db.aiSearchConfig.searchProviders || [];
             this.cfg.networkDefaults = data.db.aiSearchConfig.networkDefaults || {};
@@ -112,28 +121,42 @@ const ai = {
         }
 
         // 4) 兼容旧 per-profile localStorage key
-        (this.cfg.profiles || []).forEach(p => {
+        if (!nativeKeys) (this.cfg.profiles || []).forEach(p => {
             const legacy = this.apiKeyForLegacy(p.id);
             if (legacy && !this.keyMap[p.id]) this.keyMap[p.id] = legacy;
         });
 
         this.cfg.profiles = Array.isArray(this.cfg.profiles) ? this.cfg.profiles : [];
         this.models = Array.isArray(this.models) ? this.models : [];
+        this._catalogBase = JSON.stringify(this.models);
+        this._catalogBatchNeedsRefresh = false;
+        this._catalogDraft = null;
         this.modelCandidates = this.modelCandidates && typeof this.modelCandidates === 'object' ? this.modelCandidates : {};
+        this._catalogCandidatesBase = JSON.stringify(this.modelCandidates);
         this.keyMap = this.keyMap && typeof this.keyMap === 'object' ? this.keyMap : {};
         this.cfg.taskRoutes = this.cfg.taskRoutes && typeof this.cfg.taskRoutes === 'object' ? this.cfg.taskRoutes : {};
         this.cfg.searchProviders = Array.isArray(this.cfg.searchProviders) ? this.cfg.searchProviders : [];
         this.cfg.networkDefaults = this.cfg.networkDefaults && typeof this.cfg.networkDefaults === 'object' ? this.cfg.networkDefaults : {};
         this.cfg.requestTimeoutMs = Math.max(30000, Math.min(900000, Number(this.cfg.requestTimeoutMs) || 300000));
-        if (typeof this.migrateLegacyModelCache === 'function') await this.migrateLegacyModelCache();
+        if (typeof this.migrateLegacyModelCache === 'function') await this.migrateLegacyModelCache(nativeCfg && nativeKeys);
         if (!this.cfg.activeProfileId && this.cfg.profiles.length) {
             this.cfg.activeProfileId = this.cfg.profiles[0].id;
         }
 
         this.loadActiveProfileToForm();
-        await this.persist();
-        await this.persistKeyMap();
-        if (saveData) this.persistDataDb(renderData);
+        if (!nativeCfg) await this.persist();
+        if (!nativeKeys) await this.persistKeyMap();
+        if (before !== null) {
+            const mirror = typeof this.syncToDataDb === 'function';
+            if (mirror) this.syncToDataDb();
+            if (!mirror || data._bootDirty || before !== signature()) {
+                try { await (await import('./storage/boot-main-mirror.js')).publishBootMirror(data, this, renderData, window); }
+                catch (error) {
+                    window.errorBus?.report?.('ai.boot-mirror', error);
+                    if (!data._bootHadRoot) this.persistDataDb(renderData);
+                }
+            }
+        }
         this.syncUI();
         this.checkEncrypted();
         try { window.dispatchEvent(new CustomEvent('ai:ready')); } catch {}

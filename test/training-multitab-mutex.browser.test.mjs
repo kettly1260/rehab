@@ -71,21 +71,43 @@ function loadPlaywright() {
     return createRequire(path.join(root, 'package.json'))('playwright');
 }
 
-async function openWorkoutPage(context, baseUrl, onDialog = null) {
+async function openWorkoutPage(context, baseUrl, onDialog = null, { direct = false } = {}) {
     const page = await context.newPage();
+    const bootErrors = [];
+    const captureBootError = error => bootErrors.push(String(error));
+    page.on('pageerror', captureBootError);
     if (onDialog) page.on('dialog', onDialog);
-    await page.goto(`${baseUrl}/index.html`, { waitUntil: 'load' });
-    await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab) && Boolean(window.rehabV7), null, { polling: 100 });
-    await page.locator('.nav-item[onclick*="\'workout\'"]').click();
-    await page.waitForFunction(() => (
-        document.documentElement.dataset.activePage === 'workout'
-        && Boolean(window.rehabV7)
-        && Boolean(window.trainingDosePure)
-        && Boolean(window.trainingRuntime)
-        && Boolean(window.workoutTabLock)
-        && Boolean(window.workoutState)
-    ), null, { polling: 100 });
-    return page;
+    let step = 'navigation';
+    try {
+        await page.goto(`${baseUrl}/index.html${direct ? '#/workout' : ''}`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        step = 'data readiness';
+        await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab) && Boolean(window.rehabV7), null, { polling: 100, timeout: 20000 });
+        if (!direct) {
+            step = 'Workout navigation';
+            await page.locator('.nav-item[onclick*="\'workout\'"]').click({ timeout: 20000 });
+        }
+        step = 'Workout readiness';
+        await page.waitForFunction(() => (
+            document.documentElement.dataset.activePage === 'workout'
+            && Boolean(window.rehabV7)
+            && Boolean(window.trainingDosePure)
+            && Boolean(window.trainingRuntime)
+            && Boolean(window.workoutTabLock)
+            && Boolean(window.workoutState)
+        ), null, { polling: 100, timeout: 20000 });
+        return page;
+    } catch (error) {
+        const diagnostic = await Promise.race([
+            page.evaluate(() => ({ ready: window.data?._readyState, storage: window.data?._storageMode,
+                blocked: window.data?._storage?.blocked, activePage: document.documentElement.dataset.activePage,
+                hidden: document.hidden, nav: !!document.querySelector('.nav-item[onclick*="\'workout\'"]'),
+                toast: document.querySelector('#appToast')?.textContent || '' })).catch(() => null),
+            new Promise(resolve => setTimeout(() => resolve(null), 1000))
+        ]);
+        throw new Error(`Workout page ${step} failed: ${JSON.stringify({ diagnostic, bootErrors })}`, { cause: error });
+    } finally {
+        page.off('pageerror', captureBootError);
+    }
 }
 
 async function openTakeoverSheet(page) {
@@ -103,6 +125,7 @@ async function requestTakeover(page) {
 }
 
 async function seedManualWorkout(page) {
+    await page.waitForFunction(() => window.data._storageMode === 'idb' && !!window.storageCollections);
     await page.evaluate(async () => {
         const d = window.trainingDosePure;
         const item = d.createWorkoutItem({
@@ -119,13 +142,77 @@ async function seedManualWorkout(page) {
         });
         window.data.db.workoutDrafts = [d.createWorkoutDraft({ id: 'draft-free', context: { kind: 'free' }, items: [item] })];
         window.data.db.actions = [d.projectDoseV2ToLegacyFields(item.dose, { id: 'mt-item-1', name: item.name, libOnly: false, doseV2: item.dose, updatedAt: Date.now() })];
-        await window.data.flush?.();
+        // Canonicalize the first-run search policy mirror before taking a native revision baseline.
+        await window.searchStore.init();
+        window.ai.syncToDataDb();
+        window.data.normalizeDb();
+        window.data.save({render:false,sync:false});
+        await window.data.flush({sync:false});
+        const root = await window.storageIdb.get(window.data.DB_KEY);
+        if (!root?.workoutDrafts?.some(row=>row.id==='draft-free')) throw new Error('fixture draft was not durably saved');
         window.data.render('workout');
         window.trainingUi?.renderWorkbench?.();
     });
 }
 
-test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeOwners <= 1 throughout', async () => {
+async function currentRunId(page) {
+    const id = await page.evaluate(()=>window.trainingRuntime.getSession()?.runId || window.workout._legacyRunId);
+    assert.ok(id, 'active run identity must be captured before completion');
+    return id;
+}
+
+async function waitForDurableReceipt(page, runId) {
+    // Playwright waitForFunction treats a returned Promise as truthy before
+    // its value resolves. Poll the awaited boolean on the Node side instead.
+    const deadline = Date.now() + 12000;
+    let state;
+    do {
+        state = await page.evaluate(async id => {
+            const d = window.data, w = window.workoutState;
+            const db = await window.storageIdb.open();
+            const tx = db.transaction(['kv', 'history'], 'readonly');
+            const stamp = tx.objectStore('kv').get(d.DB_KEY + ':working-revision-v1');
+            const root = tx.objectStore('kv').get(d.DB_KEY);
+            const history = tx.objectStore('history').getAll();
+            await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error);});
+            return {
+                runId:id, playing:window.workout.isPlaying || !!window.cardio?.isRunning,
+                saving:!!w._settlementSaving || !!window.cardio?._isSavingEdit,
+                pending:w.readPendingSettlement()?.runId || null,
+                blocked:d._storage.blocked,dirty:d._dbDirty,mode:d._storageMode,
+                toast:document.querySelector('#appToast')?.textContent,
+                nativeRows:history.result.filter(row=>row?.finalizeId===id).map(row=>({id:row.id,deleted:row.deleted})),
+                stamp:stamp.result,modified:root.result?.lastModified,ledger:window.workoutTabLock.isFinalized(id)&&await window.workoutTabLock.isFinalizedAsync(id),
+                lock:!!localStorage.getItem('rehab_training_tab_lock'),journal:!!localStorage.getItem('rehab_active_session')
+            };
+        },runId);
+        if (!state.playing && !state.saving && !state.pending && !state.lock && !state.journal && state.ledger &&
+                state.nativeRows.length===1 && !state.nativeRows[0].deleted) return state;
+        await new Promise(resolve => setTimeout(resolve,100));
+    } while (Date.now() < deadline);
+    console.log('durable completion diagnostic', JSON.stringify(state));
+    throw new Error('durable receipt not confirmed within 12000 ms: '+runId);
+}
+
+async function reloadReady(page) {
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(()=>window.data?._readyState==='ready' && window.data._storageMode==='idb' && !!window.storageCollections);
+    await page.evaluate(()=>window.data.flush({sync:false}));
+}
+async function clearDurableHistory(page) {
+    // Independent fixture cleanup must use a freshly verified working revision,
+    // not overwrite native records from the stale side of a previous race.
+    await reloadReady(page);
+    await page.evaluate(async()=>{
+        if(window.workoutState.readPendingSettlement()||localStorage.getItem('rehab_active_session')||localStorage.getItem('rehab_training_tab_lock'))throw new Error('fixture cleanup attempted before durable completion '+JSON.stringify({pending:window.workoutState.readPendingSettlement(),journal:localStorage.getItem('rehab_active_session'),lock:localStorage.getItem('rehab_training_tab_lock'),playing:window.workout.isPlaying,dirty:window.data._dbDirty,ready:window.data._readyState}));
+        window.data.db.history=[];
+        window.data.save({render:false,sync:false});
+        await window.data.flush({sync:false});
+        if((await window.storageCollections.getAll()).length)throw new Error('fixture history clear not durable');
+    });
+}
+
+test('Dual-tab concurrency E2E: modern strength, cardio and native settlement invariants', { timeout: 180000 }, async () => {
     const http = await startServer();
     const pw = loadPlaywright();
     const { browser } = await launchAuditBrowser(pw.chromium);
@@ -139,6 +226,8 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
 
     try {
         const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+        context.setDefaultTimeout(20000);
+        context.setDefaultNavigationTimeout(20000);
 
         // =========================================================================
         // 1. SIMULTANEOUS START: Two tabs click #playBtn at the same instant
@@ -146,9 +235,12 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         const pSim1 = await openWorkoutPage(context, http.base);
         bindErrors(pSim1, 'sim1');
         await seedManualWorkout(pSim1);
+        const firstStamp=await pSim1.evaluate(async()=>({stamp:(await window.storageIdb.getBackupState(window.data.DB_KEY)).revision,modified:window.data.db.lastModified}));
         const pSim2 = await openWorkoutPage(context, http.base);
         bindErrors(pSim2, 'sim2');
-        await pSim2.evaluate(() => { window.data.render('workout'); window.trainingUi?.renderWorkbench?.(); });
+        await pSim2.evaluate(async () => { await window.data.flush({sync:false}); window.data.render('workout'); window.trainingUi?.renderWorkbench?.(); });
+        const secondStamp=await pSim2.evaluate(async()=>({stamp:(await window.storageIdb.getBackupState(window.data.DB_KEY)).revision,modified:window.data.db.lastModified}));
+        assert.deepEqual(secondStamp,firstStamp,'A clean second boot must not advance the working revision');
 
         const dismissConflict = async (d) => { await d.dismiss(); };
         pSim1.on('dialog', dismissConflict);
@@ -173,13 +265,10 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
 
         const simWinnerPage = simStates[0].owned ? pSim1 : pSim2;
         const simLoserPage = simStates[0].owned ? pSim2 : pSim1;
+        const simRun = await currentRunId(simWinnerPage);
         await simWinnerPage.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
-        await simWinnerPage.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
-        await simWinnerPage.evaluate(() => {
-            window.data.db.history = [];
-            window.data.save?.();
-            return window.data.flush?.();
-        });
+        await waitForDurableReceipt(simWinnerPage,simRun);
+        await clearDurableHistory(simWinnerPage);
         await pSim1.close();
         await pSim2.close();
 
@@ -317,9 +406,9 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         // =========================================================================
         const preFinishJournal = await pageD.evaluate(() => localStorage.getItem('rehab_active_session'));
         await pageD.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
-        await pageD.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
-        const afterFinish = await pageD.evaluate((runId) => {
-            window.workout.finish?.();
+        await waitForDurableReceipt(pageD,origRunId);
+        const afterFinish = await pageD.evaluate(async (runId) => {
+            await window.workout.finish?.();
             const list = (window.data?.db?.history || []).filter((h) => h && !h.deleted);
             const ledger = JSON.parse(localStorage.getItem('rehab_training_finalized_runs') || '[]');
             return {
@@ -347,6 +436,7 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         })));
         await pageD.evaluate(() => window.data.flush?.());
         assert.equal(await pageD.evaluate(() => (window.data?.db?.history || []).filter((h) => h && !h.deleted).length), 1);
+        await waitForDurableReceipt(pageD, origRunId);
 
         // =========================================================================
         // 5. SIMULTANEOUS JOURNAL RESTORE + TTL EXPIRY BOUNDARY RACE
@@ -396,9 +486,9 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.equal(restoreLoserState.hasInt, false, 'Simultaneous restore loser must never start sessionInt');
         assert.ok(restoreStates[0].lock.epoch > 20, 'Recovered lock epoch must strictly exceed expired epoch 20');
 
+        const restoreRun=await currentRunId(restoreWinner);
         await restoreWinner.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
-        await restoreWinner.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
-        await restoreWinner.evaluate(() => window.data.flush?.());
+        await waitForDurableReceipt(restoreWinner,restoreRun);
         const epochBeforeClose = await restoreWinner.evaluate(() => Number(localStorage.getItem('rehab_training_lock_epoch') || 0));
         assert.equal(await restoreWinner.evaluate(() => localStorage.getItem('rehab_training_tab_lock')), null, 'Lock must clear after completion');
 
@@ -418,13 +508,10 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.ok(reopenState.lock.epoch > epochBeforeClose, `Epoch after release->close->reopen (${reopenState.lock.epoch}) MUST strictly exceed prior epoch (${epochBeforeClose})`);
         assert.equal(reopenState.persistedEpoch, reopenState.lock.epoch);
 
+        const reopenRun=await currentRunId(pageReopened);
         await pageReopened.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
-        await pageReopened.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
-        await pageReopened.evaluate(() => {
-            window.data.db.history = [];
-            window.data.save?.();
-            return window.data.flush?.();
-        });
+        await waitForDurableReceipt(pageReopened,reopenRun);
+        await clearDurableHistory(pageReopened);
         await pageReopened.close();
 
         // =========================================================================
@@ -478,8 +565,9 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.equal(await cardioWinnerPage.evaluate(() => window.cardio.timer === null && window.workoutTabLock.isYielded()), true);
 
         // Finish Strength session, then race simultaneous Cardio journal restore across both pages
+        const crossRun=await currentRunId(cardioLoserPage);
         await cardioLoserPage.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
-        await cardioLoserPage.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
+        await waitForDurableReceipt(cardioLoserPage,crossRun);
         assert.equal(await cardioLoserPage.evaluate(() => localStorage.getItem('rehab_training_tab_lock')), null);
         // Accept the completed run's real Tide settlement before reusing this
         // browser page for the next independent cardio scenario.
@@ -581,14 +669,8 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.equal(await pCard2.evaluate(() => !window.cardio.isRunning && window.cardio.timer === null && !window.workoutTabLock.hasOwnership() && !localStorage.getItem('rehab_training_tab_lock')), true);
 
         // Concurrent cross-tab saveCardioEdit() with same finalizeId must append strictly ONE record via atomic IDB claim
-        await pCard1.evaluate(() => {
-            window.data.db.history = [];
-            window.data.save?.();
-            return window.data.flush?.();
-        });
-        await pCard2.evaluate(() => {
-            window.data.db.history = [];
-        });
+        await clearDurableHistory(pCard1);
+        await reloadReady(pCard2);
         await Promise.all([pCard1, pCard2].map((p) => p.evaluate(() => {
             window.cardio._pendingFinalizeRunId = 'cardio-e2e-atomic-fin-1';
             document.getElementById('cardioEditType').value = 'walk';
@@ -607,10 +689,45 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
             pCard2.evaluate(() => (window.data?.db?.history || []).filter((h) => h && !h.deleted && h.finalizeId === 'cardio-e2e-atomic-fin-1').length)
         ]);
         assert.equal(concSaveCounts[0] + concSaveCounts[1], 1, 'Concurrent cross-tab saveCardioEdit() must write strictly ONE record across tabs');
+        await waitForDurableReceipt(concSaveCounts[0] ? pCard1 : pCard2,'cardio-e2e-atomic-fin-1');
         assert.equal(await pCard1.evaluate(() => window.workoutTabLock.isFinalizedAsync('cardio-e2e-atomic-fin-1')), true);
 
         await pCard1.close();
         await pCard2.close();
+
+        assert.deepEqual(consoleErrors, [], `console errors: ${consoleErrors.join('; ')}`);
+        assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join('; ')}`);
+        await context.close();
+    } finally {
+        await browser.close();
+        http.server.close();
+    }
+});
+
+test('Dual-tab concurrency E2E: legacy v1 journal, takeover and native settlement invariants', { timeout: 90000 }, async () => {
+    const http = await startServer();
+    const pw = loadPlaywright();
+    const { browser } = await launchAuditBrowser(pw.chromium);
+    const consoleErrors = [];
+    const pageErrors = [];
+
+    const bindErrors = (p, name) => {
+        p.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`${name}: ${m.text()}`); });
+        p.on('pageerror', (e) => pageErrors.push(`${name}: ${String(e)}`));
+    };
+
+    try {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+        context.setDefaultTimeout(20000);
+        context.setDefaultNavigationTimeout(20000);
+
+        // Legacy contention is independent of the modern scenario's synthetic history.
+        // Use a fresh browser context with the same authoritative canonical seed.
+        const seed = await openWorkoutPage(context, http.base);
+        bindErrors(seed, 'legacy-seed');
+        await seedManualWorkout(seed);
+        await seed.close();
+        const acceptHandler = async d => { await d.accept(); };
 
         // =========================================================================
         // 9. LEGACY SCHEMA V1 STRENGTH JOURNAL: CONCURRENT RESTORE, V2-VS-V1 TAKEOVER, DELETED ABORT & YIELD STOP
@@ -682,7 +799,8 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         await legLoser.evaluate((j) => localStorage.setItem('rehab_active_session', JSON.stringify(j)), legacyV1Journal);
         let legTakeoverPrompts = 0;
         const declineLegacy = async (d) => { legTakeoverPrompts += 1; await d.dismiss(); };
-        const pLeg3 = await openWorkoutPage(context, http.base, declineLegacy);
+        // Enter the journal's Workout route directly, like a cold reload; no rail tap is involved.
+        const pLeg3 = await openWorkoutPage(context, http.base, declineLegacy, { direct: true });
         assert.equal(legTakeoverPrompts, 0, 'Entering with a legacy journal must not prompt without explicit intent');
         await requestTakeover(pLeg3);
         pLeg3.off('dialog', declineLegacy);
@@ -692,8 +810,9 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.equal(await legLoser.evaluate(() => window.workout.isPlaying && window.trainingRuntime.hasOwnership()), true);
 
         // Finish v2 tab cleanly, delete journal, and verify delayed / tight-race restore on schema v1 fails with zero orphan lock
+        const legV2Run=await currentRunId(legLoser);
         await legLoser.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
-        await legLoser.waitForFunction(() => !window.workout?.isPlaying, null, { timeout: 5000 });
+        await waitForDurableReceipt(legLoser,legV2Run);
         assert.equal(await pLeg3.evaluate(() => localStorage.getItem('rehab_training_tab_lock')), null);
 
         const delayedLegacyOk = await pLeg3.evaluate(async (snap) => await window.workoutState.restoreStrength(snap, { forceTakeover: true }), legacyV1Journal);
@@ -701,9 +820,8 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.equal(await pLeg3.evaluate(() => !window.workout.isPlaying && window.workout.sessionInt === null && !window.workoutTabLock.hasOwnership() && !localStorage.getItem('rehab_training_tab_lock')), true);
 
         // 9.4 Legacy normal finish() preserves finalizeId, writes finalized ledger, blocks duplicate finish() & stale re-restore
+        await clearDurableHistory(pLeg3);
         const legacyFinishSnap = await pLeg3.evaluate(() => {
-            window.data.db.history = [];
-            window.data.save?.();
             const j = {
                 schemaVersion: 1,
                 journal: 'rehab-session',
@@ -733,11 +851,11 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         const legFinCheck = await pLeg3.evaluate(async () => {
             const legacyId = window.workout._legacyRunId || '';
             window.workout.totalSec = 60;
-            window.workout.finish();
+            await window.workout.finish();
             const listAfter1 = (window.data?.db?.history || []).filter((h) => h && !h.deleted);
             window.workout._manualStopRequested = true;
             window.workout.totalSec = 60;
-            window.workout.finish();
+            await window.workout.finish();
             const listAfter2 = (window.data?.db?.history || []).filter((h) => h && !h.deleted);
             return {
                 legacyId,
@@ -762,6 +880,7 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.equal(legFinCheck.clearedLegacyId, '');
         assert.equal(legFinCheck.lock, null);
         assert.equal(legFinCheck.journal, null);
+        await waitForDurableReceipt(pLeg3,legFinCheck.legacyId);
 
         // Re-injecting finished legacy snapshot must be rejected cleanly
         await pLeg2.evaluate((j) => localStorage.setItem('rehab_active_session', JSON.stringify(j)), legacyFinishSnap);
@@ -804,11 +923,11 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         const legStopCheck = await pLeg3.evaluate(async () => {
             const legacyId = window.workout._legacyRunId || '';
             window.workout.totalSec = 45;
-            window.workout.stop('manual-check');
+            await window.workout.stop('manual-check');
             const listAfter1 = (window.data?.db?.history || []).filter((h) => h && !h.deleted);
             window.workout._manualStopRequested = true;
             window.workout.totalSec = 45;
-            window.workout.finish();
+            await window.workout.finish();
             const listAfter2 = (window.data?.db?.history || []).filter((h) => h && !h.deleted);
             return {
                 legacyId,
@@ -833,6 +952,7 @@ test('Dual-tab concurrency E2E: covers all 7 concurrency invariants with activeO
         assert.equal(legStopCheck.isFinAsync, true);
         assert.equal(legStopCheck.lock, null);
         assert.equal(legStopCheck.journal, null);
+        await waitForDurableReceipt(pLeg3,legStopCheck.legacyId);
 
         await pLeg2.evaluate((j) => localStorage.setItem('rehab_active_session', JSON.stringify(j)), legacyStopSnap);
         assert.equal(await pLeg2.evaluate(async (snap) => await window.workoutState.restoreStrength(snap, { forceTakeover: true }), legacyStopSnap), false);

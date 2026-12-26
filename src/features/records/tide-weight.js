@@ -29,8 +29,12 @@ export function nextWeightRecordAnchor(anchor, range, step) {
 }
 
 export function tideWeightModel(data, snapshot, state) {
-    const raw = data.weightTrendPointsForRange().filter(savedWeight);
+    // Own the sorted projection only for this synchronous model build. A
+    // direct row edit, restore, or date change always reads fresh source rows.
+    const rows = data.sortedWeights();
+    const projection = { rows, ordered: rows.every((row, i) => typeof row.date === 'string' && (!i || rows[i - 1].date <= row.date)) };
     const range = data.normalizeWeightTrendRange();
+    const raw = data.weightTrendPointsForRange(range, projection).filter(savedWeight);
     const granularity = data.normalizeWeightGranularity('trend', range);
     const points = data.weightChartPointsForDisplay(raw, granularity)
         .filter(savedWeight).map((row, index) => ({
@@ -46,8 +50,8 @@ export function tideWeightModel(data, snapshot, state) {
         state.high = 1;
     }
     const recordRange = data.normalizeWeightRecordRange();
-    const recordPeriod = data.weightRecordPeriod(recordRange);
-    const records = data.weightRecordPointsForRange(recordRange, recordPeriod).filter(savedWeight);
+    const recordPeriod = data.weightRecordPeriod(recordRange, projection);
+    const records = data.weightRecordPointsForRange(recordRange, recordPeriod, projection).filter(savedWeight);
     const canAdvance = recordRange !== 'all' && data.dateKey(recordPeriod.end) < data.logicalDateKey();
     const last = snapshot.latestWeight;
     const previous = snapshot.previousWeight;

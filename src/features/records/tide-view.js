@@ -1,5 +1,5 @@
 import {
-    recordViews, recordsDate, shiftRecordsDay, shortRecordsDate, recordsSnapshot, shiftRecordsMonth, activeRecordRows
+    recordViews, recordsDate, shiftRecordsDay, shortRecordsDate, recordsSnapshot, recordsWeightSnapshot, shiftRecordsMonth, activeRecordRows
 } from './snapshot.js';
 import { escape, icon, empty, pretty, meals, minutes, choices, section, trend, timeline, rhythm, reports } from './tide-journal.js';
 
@@ -173,7 +173,8 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         if (!subviewsPending) {
             subviewsPending = import('./subviews.js').then(module => {
                 if (scope.disposed) return null;
-                subviews = module.createRecordSubviews({ outlet, host, data, scope, icon, empty, escape, meals, minutes, pretty, section });
+                subviews = module.createRecordSubviews({ outlet, host, data, scope, icon, empty, escape, meals, minutes, pretty, section,
+                    onInsightsChange: () => { if (data.healthView === 'training' && state.trainingLens === 'insights') schedule(); } });
                 schedule();
                 return subviews;
             }).catch(error => {
@@ -214,7 +215,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             state.calendarDate = recordsDate(data.selectedCalendarDate) || null;
             if (state.calendarDate) changeDate(state.calendarDate, false);
         }
-        const snapshot = recordsSnapshot(data, view === 'weight' ? today : day(), view === 'training' ? 'week' : state.period);
+        const snapshot = view === 'weight' ? null : recordsSnapshot(data, day(), view === 'training' ? 'week' : state.period);
         root.dataset.v7RecordsMode = view === 'overview' ? 'overview' : 'subview';
         root.dataset.v7RecordsOverview = String(view === 'overview');
         root.dataset.v7RecordsView = view === 'overview' ? 'diet' : view;
@@ -229,51 +230,55 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         dateStrip.hidden = view === 'weight';
         if (dateInput.value !== day()) dateInput.value = day();
         elements.date.textContent = day() === today ? '今天 · ' + shortRecordsDate(day()) : shortRecordsDate(day());
-        elements.goal.textContent = snapshot.goal.label;
         goToday.hidden = day() === today;
-        if (view === 'weight') {
-            weightModel = tideWeightModel(data, snapshot, weightState);
+        if (!snapshot) {
+            const weightSnapshot = recordsWeightSnapshot(data, today);
+            elements.goal.textContent = weightSnapshot.goal.label;
+            weightModel = tideWeightModel(data, weightSnapshot, weightState);
             assign('hero', tideWeightHero(weightModel, quick, data.isMiScaleExperimentEnabled?.()));
-        } else assign('hero', view === 'overview' ? overviewHero(snapshot, state, today) : secondaryHero(view, snapshot, today, quick, state, subviews));
-        if (view === 'overview') {
-            assign('main', trend(snapshot, state, state.metric, true));
-            assign('mainExtra', timeline(data, snapshot, state.filter));
-            assign('side', reports(snapshot.reports));
-            assign('sideExtra', rhythm(snapshot));
-        } else if (view === 'diet') {
-            assign('main', dietRecords(data, host, snapshot.current.foods));
-            assign('mainExtra', contextAdvice(data, host, 'diet'));
-            assign('side', trend(snapshot, state, 'diet'));
-            assign('sideExtra', reports(snapshot.reports));
-        } else if (view === 'weight') {
             const weight = tideWeightSections(weightModel, weightState);
             assign('main', weight.trend);
             assign('mainExtra', weight.stage);
             assign('side', weight.records);
             assign('sideExtra', '');
-        } else if (view === 'training' && subviews) {
-            const contents = subviews.trainingParts(snapshot, state.trainingLens, state.rehabWeek);
-            assign('main', contents.main);
-            assign('mainExtra', contents.extra);
-            assign('side', trend(snapshot, state, state.trainingLens === 'rehab' ? 'pain' : 'training'));
-            assign('sideExtra', contextAdvice(data, host, 'exercise'));
-        } else if (!subviews) {
-            if (!subviewsFailed) void ensureSubviews();
-            assign('main', section(view === 'training' ? '训练记录' : '记录日历', subviewsFailed
-                ? empty('暂时无法载入，原记录没有改动。') + quick('retry-calendar', '重试', 'refresh')
-                : empty('正在加载…')));
-            assign('mainExtra', '');
-            assign('side', '');
-            assign('sideExtra', '');
         } else {
-            const month = state.month || snapshot.date.slice(0, 7);
-            assign('main', subviews.calendarGrid(month, snapshot.date, today, state.kind));
-            assign('mainExtra', '');
-            assign('side', subviews.calendarArchive(data, snapshot));
-            assign('sideExtra', '');
-            if (focusedDate) {
-                outlet.querySelector('[data-rc-calendar-day="' + focusedDate + '"]')?.focus({ preventScroll: true });
-                focusedDate = '';
+            elements.goal.textContent = snapshot.goal.label;
+            assign('hero', view === 'overview' ? overviewHero(snapshot, state, today) : secondaryHero(view, snapshot, today, quick, state, subviews));
+            if (view === 'overview') {
+                assign('main', trend(snapshot, state, state.metric, true));
+                assign('mainExtra', timeline(data, snapshot, state.filter));
+                assign('side', reports(snapshot.reports));
+                assign('sideExtra', rhythm(snapshot));
+            } else if (view === 'diet') {
+                assign('main', dietRecords(data, host, snapshot.current.foods));
+                assign('mainExtra', contextAdvice(data, host, 'diet'));
+                assign('side', trend(snapshot, state, 'diet'));
+                assign('sideExtra', reports(snapshot.reports));
+            } else if (view === 'training' && subviews) {
+                const contents = subviews.trainingParts(snapshot, state.trainingLens, state.rehabWeek);
+                panel.setAttribute('aria-busy', String(contents.loading));
+                assign('main', contents.main);
+                assign('mainExtra', contents.extra);
+                assign('side', trend(snapshot, state, state.trainingLens === 'rehab' ? 'pain' : 'training'));
+                assign('sideExtra', contextAdvice(data, host, 'exercise'));
+            } else if (!subviews) {
+                if (!subviewsFailed) void ensureSubviews();
+                assign('main', section(view === 'training' ? '训练记录' : '记录日历', subviewsFailed
+                    ? empty('暂时无法载入，原记录没有改动。') + quick('retry-calendar', '重试', 'refresh')
+                    : empty('正在加载…')));
+                assign('mainExtra', '');
+                assign('side', '');
+                assign('sideExtra', '');
+            } else {
+                const month = state.month || snapshot.date.slice(0, 7);
+                assign('main', subviews.calendarGrid(month, snapshot.date, today, state.kind));
+                assign('mainExtra', '');
+                assign('side', subviews.calendarArchive(data, snapshot));
+                assign('sideExtra', '');
+                if (focusedDate) {
+                    outlet.querySelector('[data-rc-calendar-day="' + focusedDate + '"]')?.focus({ preventScroll: true });
+                    focusedDate = '';
+                }
             }
         }
         if (scrollAfterPaint) {
@@ -348,8 +353,9 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
     async function openReport(trigger, kind = 'weekly', id = '') {
         const epoch = ++reportIntent;
         const route = host.location.hash;
-        const [{ mountReportRoom }] = await Promise.all([import('./tide-report.js'), host.loadAppCss('66-tide-report')]);
-        if (scope.disposed || route !== host.location.hash || epoch !== reportIntent || !trigger.isConnected || reportRoom) return;
+        const current = () => !scope.disposed && route === host.location.hash && epoch === reportIntent && trigger.isConnected && !reportRoom;
+        const module = await import('./tide-report.js').catch(error => { if (current()) throw error; });
+        if (!module || !await module.prepareReportRoom(host, data, current) || !current()) return;
         const surface = outlet.querySelector('[data-tide-records]');
         if (!surface) return;
         let scroller = root;
@@ -365,7 +371,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             (trigger.isConnected ? trigger : surface.querySelector('[data-rc-action="report"]'))?.focus({ preventScroll: true });
             return true;
         };
-        reportRoom = mountReportRoom({ outlet: surface, host, data, kind, reportId: id, onClose: () => {
+        reportRoom = module.mountReportRoom({ outlet: surface, host, data, kind, reportId: id, onClose: () => {
             if (!closeReport()) finish();
         } });
         if (!reportRoom) return;
@@ -378,6 +384,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
 
     async function action(code, trigger) {
         if (code === 'retry-calendar') { subviewsFailed = false; return ensureSubviews(); }
+        if (code === 'retry-insights') return subviews?.retryInsights();
         if (code === 'today') return changeDate(now());
         if (code === 'goal') return host.appRoute?.apply?.({ page: 'profile', routineView: 'weightloss' });
         if (code === 'rx-import-week') {

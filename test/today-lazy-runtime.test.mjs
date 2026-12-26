@@ -15,6 +15,9 @@ function loadTodayRuntime() {
     vm.createContext(context);
     vm.runInContext(readFileSync(new URL('../health-summary-pure.js', import.meta.url), 'utf8'), context);
     vm.runInContext(readFileSync(new URL('../history-view.js', import.meta.url), 'utf8'), context);
+    vm.runInContext(readFileSync(new URL('../src/features/profile/goal-draft-mirror.js', import.meta.url), 'utf8'), context);
+    vm.runInContext(readFileSync(new URL('../src/features/profile/goal-draft-scope.js', import.meta.url), 'utf8'), context);
+    vm.runInContext(readFileSync(new URL('../src/features/profile/goal-draft-receipt.js', import.meta.url), 'utf8'), context);
     vm.runInContext(readFileSync(new URL('../goal-plan.js', import.meta.url), 'utf8'), context);
     return context.window;
 }

@@ -1916,20 +1916,20 @@
 .rehab-v7-shell #ai-coach.v7-feature-coach
   files: 67-v7-coach.css
     padding-inline: clamp(14px, 4vw, 24px) (67-v7-coach.css:2) | var(--v7-space-3) (67-v7-coach.css:52 @media (max-width: 480px))
-    padding-inline: clamp(14px, 4vw, 24px) (67-v7-coach.css:2) | var(--v7-space-4) (67-v7-coach.css:690 @media (max-width: 390px))
-    padding-inline: var(--v7-space-3) (67-v7-coach.css:52 @media (max-width: 480px)) | var(--v7-space-4) (67-v7-coach.css:690 @media (max-width: 390px))
+    padding-inline: clamp(14px, 4vw, 24px) (67-v7-coach.css:2) | var(--v7-space-4) (67-v7-coach.css:670 @media (max-width: 390px))
+    padding-inline: var(--v7-space-3) (67-v7-coach.css:52 @media (max-width: 480px)) | var(--v7-space-4) (67-v7-coach.css:670 @media (max-width: 390px))
 
 .rehab-v7-shell #ai-coach .v7-coach-model-capsule
   files: 67-v7-coach.css
-    max-width: 14.5rem (67-v7-coach.css:67) | 13.75rem (67-v7-coach.css:694 @media (max-width: 390px))
-    max-width: 14.5rem (67-v7-coach.css:67) | 12.25rem (67-v7-coach.css:699 @media (max-width: 360px))
-    max-width: 13.75rem (67-v7-coach.css:694 @media (max-width: 390px)) | 12.25rem (67-v7-coach.css:699 @media (max-width: 360px))
+    max-width: 14.5rem (67-v7-coach.css:67) | 13.75rem (67-v7-coach.css:674 @media (max-width: 390px))
+    max-width: 14.5rem (67-v7-coach.css:67) | 12.25rem (67-v7-coach.css:679 @media (max-width: 360px))
+    max-width: 13.75rem (67-v7-coach.css:674 @media (max-width: 390px)) | 12.25rem (67-v7-coach.css:679 @media (max-width: 360px))
 
 .rehab-v7-shell #ai-coach .v7-coach-model-name
   files: 67-v7-coach.css
-    max-width: 6.5rem (67-v7-coach.css:188) | 5.25rem (67-v7-coach.css:695 @media (max-width: 390px))
-    max-width: 6.5rem (67-v7-coach.css:188) | 4rem (67-v7-coach.css:700 @media (max-width: 360px))
-    max-width: 5.25rem (67-v7-coach.css:695 @media (max-width: 390px)) | 4rem (67-v7-coach.css:700 @media (max-width: 360px))
+    max-width: 6.5rem (67-v7-coach.css:188) | 5.25rem (67-v7-coach.css:675 @media (max-width: 390px))
+    max-width: 6.5rem (67-v7-coach.css:188) | 4rem (67-v7-coach.css:680 @media (max-width: 360px))
+    max-width: 5.25rem (67-v7-coach.css:675 @media (max-width: 390px)) | 4rem (67-v7-coach.css:680 @media (max-width: 360px))
 
 #ai-coach[data-tide-coach="true"] .tc-page
   files: 67-tide-coach.css
@@ -1948,8 +1948,8 @@
 
 #ai-coach[data-tide-coach="true"] .advice-composer-stack
   files: 67-tide-coach.css
-    width: calc(100% - 2 * var(--tc-inline)) (67-tide-coach.css:582) | 100% (67-tide-coach.css:822 @media (width >= 1024px))
-    bottom: var(--tc-dock-bottom) (67-tide-coach.css:582) | 0 (67-tide-coach.css:822 @media (width >= 1024px))
+    width: calc(100% - 2 * var(--tc-inline)) (67-tide-coach.css:582) | 100% (67-tide-coach.css:813 @media (width >= 1024px))
+    bottom: var(--tc-dock-bottom) (67-tide-coach.css:582) | 0 (67-tide-coach.css:813 @media (width >= 1024px))
 
 #profileTideRoot
   files: 68-tide-profile.css

@@ -11,7 +11,7 @@
             // health.reports item shape:
             // { id, kind:'weekly'|'monthly', periodStart, periodEnd, generatedAt, updatedAt, deleted,
             //   metrics:{ weight, training, diet, cardio }, ai:{ summary, highlights, suggestions, model, prompt_id } }
-            this.db.health = { weights: [], foodLogs: [], exerciseLogs: [], reports: [], rehabWeekly: [], prescriptionActions: [], goalType: 'loss', bodyPlan: null, weightPlan: null, dietGoal: null, aiAdviceChat: [], aiInsightCache: null, trainingLabelClassifications: {}, foodAliasGroups: [], weeklyGoalSessions: 5, ...(this.db.health || {}) };
+            this.db.health = { weights: [], foodLogs: [], exerciseLogs: [], reports: [], rehabWeekly: [], prescriptionActions: [], goalType: 'loss', bodyPlan: null, weightPlan: null, dietGoal: null, bodyGoalDrafts: [], aiAdviceChat: [], aiInsightCache: null, trainingLabelClassifications: {}, foodAliasGroups: [], weeklyGoalSessions: 5, ...(this.db.health || {}) };
             this.db.actions = (this.db.actions || []).map(a => this.ensureRecordMeta(a, 'action', nowTs));
             this.db.routines = (this.db.routines || []).map(r => {
                 this.ensureRecordMeta(r, 'routine', nowTs);
@@ -27,6 +27,7 @@
                 h.actions = (h.actions || []).map(a => this.ensureRecordMeta(a, 'history-action', Number(h.updatedAt || nowTs)));
                 return h;
             });
+            this.db.health.bodyGoalDrafts = Array.isArray(this.db.health.bodyGoalDrafts) ? this.db.health.bodyGoalDrafts.filter(item => item && ['loss', 'gain'].includes(item.id)) : [];
             this.db.health.weights = (this.db.health.weights || []).map(item => this.ensureRecordMeta(item, 'weight', nowTs));
             this.db.health.foodLogs = (this.db.health.foodLogs || []).map(item => this.ensureRecordMeta(item, 'food', nowTs));
             this.db.health.exerciseLogs = (this.db.health.exerciseLogs || []).map(item => this.ensureRecordMeta(item, 'exercise', nowTs));

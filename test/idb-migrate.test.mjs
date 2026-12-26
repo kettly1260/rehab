@@ -32,6 +32,8 @@ test('split and hydrate large collections do not add internal fields to db shape
 function createLocalStorage() {
     const items = new Map();
     return {
+        get length() { return items.size; },
+        key(i) { return [...items.keys()][i] ?? null; },
         getItem(key) {
             return items.has(key) ? items.get(key) : null;
         },
@@ -55,6 +57,7 @@ function loadStorageMigrate(options = {}) {
     const store = new Map();
     const storageIdb = {
         async open() {},
+        async getBackupState(key) { return {value:clone(store.get(key)),marker:clone(store.get(key+':backup-recovery-v1')),revision:clone(store.get(key+':working-revision-v1'))}; },
         async get(key) {
             return store.has(key) ? clone(store.get(key)) : null;
         },
@@ -74,13 +77,45 @@ function loadStorageMigrate(options = {}) {
         localStorage,
         console
     };
+    // Model the atomic writer's existing collection/fallback contract in
+    // this lightweight adapter harness; fault/rollback gates use real IDB.
+    storageIdb.writeWorkingSnapshot = async (key, split, { replaceAdvice = false, expectedRevision = { stamp: null, lastModified: 0 }, nextRevision = "" } = {}) => {
+        const current = store.get(key);
+        assert.equal(expectedRevision?.stamp, store.get(key + ':working-revision-v1') ?? null);
+        assert.equal(expectedRevision?.lastModified, Number(current?.lastModified || 0));
+        const { meta, history, advice } = split;
+        const historyStore = sandbox.window.storageCollections;
+        const adviceStore = sandbox.window.adviceCollections;
+        if (historyStore?.clear) {
+            await historyStore.clear();
+            await historyStore.putMany(history);
+        } else store.set(key + ':history', clone(history));
+        if (adviceStore?.putMany) {
+            if (replaceAdvice) await adviceStore.clear();
+            await adviceStore.putMany(advice);
+        } else store.set(key + ':advice', clone(advice));
+        store.set(key, clone(meta));
+        store.set(key + ':working-revision-v1', nextRevision);
+    };
+    storageIdb.commitLegacyMigration = async ({key,cfgKey,split,cfg,verifySource}) => {
+        try { await storageIdb.open(); } catch(error) { throw Object.assign(error,{noCommit:true}); }
+        if(store.has(key+':working-revision-v1'))return {authority:true,own:false};
+        if(!verifySource())throw Object.assign(new Error('migration source changed'),{noCommit:true});
+        // Model the production atomic native transaction; real fault/ordering
+        // behavior has independent Chromium tests.
+        if(split){
+            store.set(key,clone(split.meta));store.set(key+':history',clone(split.history));store.set(key+':advice',clone(split.advice));store.set(key+':working-revision-v1','native-migration');
+        }
+        if(cfg!=null)store.set(cfgKey,clone(cfg));
+        return {authority:true,own:true};
+    };
     vm.createContext(sandbox);
     sandbox.window.loadAppScript = async (name) => {
         if (name === 'storage/idb-collections' || name === 'storage/idb-advice-collections') return;
         assert.equal(name, 'storage/legacy-local-migration');
         vm.runInContext(readFileSync(new URL('../storage/legacy-local-migration.js', import.meta.url), 'utf8'), sandbox);
     };
-    vm.runInContext(code, sandbox);
+    vm.runInContext(code, sandbox, { filename: new URL('../storage/migrate.js', import.meta.url).pathname, importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
     return { appWindow: sandbox.window, localStorage, storageIdb, storageMigrate: sandbox.window.storageMigrate };
 }
 
@@ -198,11 +233,10 @@ test('an outer migration exception cannot clear another tab’s version marker o
         await storageIdb.set('rehab.db', { history: [{ id: 'other-tab' }] });
         throw new Error('simulated outer failure');
     };
-    const result = await storageMigrate.createAdapter({
+    await assert.rejects(storageMigrate.createAdapter({
         dbKey: 'rehab.db', cfgKey: 'rehab.cfg', storageVersionKey: 'storageVersion',
         migrationFailedKey: 'migration.failed', targetVersion: 4
-    });
-    assert.equal(result.migration.ok, false);
+    }), error => /** @type {{code?: string}} */ (error)?.code === 'AUTHORITATIVE_IDB_UNAVAILABLE');
     assert.equal(localStorage.getItem('storageVersion'), '4');
     assert.equal(localStorage.getItem('migration.failed'), null);
     assert.deepEqual(await storageIdb.get('rehab.db'), { history: [{ id: 'other-tab' }] });
@@ -268,6 +302,7 @@ test('idb adapter persists advice chat when advice collection store is unavailab
         }
     };
 
+    await result.adapter.read('rehab.db');
     await result.adapter.write('rehab.db', next);
 
     assert.deepEqual(await storageIdb.get('rehab.db:advice'), next.health.aiAdviceChat);
@@ -349,6 +384,7 @@ test('idb adapter merges working-set advice into collection store without cleari
         }
     };
 
+    await result.adapter.read('rehab.db');
     await result.adapter.write('rehab.db', next);
 
     assert.equal(clearCount, 0);
@@ -387,7 +423,7 @@ test('idb adapter recovers current-version empty idb from legacy full snapshot',
     assert.deepEqual(await storageIdb.get('rehab.db:advice'), db.health.aiAdviceChat);
 });
 
-test('local fallback adapter hydrates db from legacy full snapshot when idb is unavailable', async () => {
+test('never-migrated local fallback hydrates preserved full snapshot when idb is unavailable', async () => {
     const { localStorage, storageMigrate } = loadStorageMigrate({ hasIndexedDb: false });
     const db = {
         schemaVersion: 3,
@@ -395,7 +431,6 @@ test('local fallback adapter hydrates db from legacy full snapshot when idb is u
         history: [{ id: 'history-1', updatedAt: 2 }],
         health: { aiAdviceChat: [{ id: 'advice-1', updatedAt: 3 }] }
     };
-    localStorage.setItem('storageVersion', '4');
     localStorage.setItem('rehab.db:legacy-full', JSON.stringify(db));
     localStorage.setItem('rehab.cfg', JSON.stringify({ mode: 's3' }));
 
@@ -412,4 +447,61 @@ test('local fallback adapter hydrates db from legacy full snapshot when idb is u
     assert.deepEqual(clone(restored.actions), db.actions);
     assert.deepEqual(clone(restored.history), db.history);
     assert.deepEqual(clone(restored.health.aiAdviceChat), db.health.aiAdviceChat);
+});
+
+
+test('known migrated authority refuses writable local fallback while IndexedDB is unavailable', async () => {
+    for (const marker of ['storageVersion', 'rehab:local-restore-generation']) {
+        const { localStorage, storageMigrate } = loadStorageMigrate({ hasIndexedDb: false });
+        const mirror = JSON.stringify({ history: [], health: { aiAdviceChat: [] } });
+        const original = JSON.stringify({ history: [{ id: 'old-history' }], health: { aiAdviceChat: [{ id: 'old-chat' }] } });
+        localStorage.setItem(marker, marker === 'storageVersion' ? '4' : 'generation-confirmed');
+        localStorage.setItem('rehab.db', mirror);
+        localStorage.setItem('rehab.db:legacy-full', original);
+        localStorage.setItem('rehab.cfg', JSON.stringify({ mode: 'dav' }));
+        await assert.rejects(storageMigrate.createAdapter({
+            dbKey: 'rehab.db', cfgKey: 'rehab.cfg', storageVersionKey: 'storageVersion',
+            migrationFailedKey: 'migration.failed', targetVersion: 4, deferMigration: true
+        }), error => /** @type {{code?: string}} */ (error)?.code === 'AUTHORITATIVE_IDB_UNAVAILABLE');
+        assert.equal(localStorage.getItem('rehab.db'), mirror);
+        assert.equal(localStorage.getItem('rehab.db:legacy-full'), original);
+        assert.equal(localStorage.getItem('rehab.cfg'), JSON.stringify({ mode: 'dav' }));
+        assert.equal(localStorage.getItem(marker), marker === 'storageVersion' ? '4' : 'generation-confirmed');
+    }
+});
+
+test('modern advice migration keeps existing row/version identity and repairs schema exactly', async () => {
+    const { storageMigrate } = loadStorageMigrate();
+    const row = { id: 'existing', role: 'assistant', versions: [{ id: 'v1', content: 'preserve' }], activeVersionId: 'v1' };
+    // Even empty version arrays were considered already versioned by the old migration.
+    const emptyVersions = { id: 'incomplete-but-versioned', versions: [] };
+    const rows = [row, emptyVersions, null, 'malformed non-object sentinel'];
+    const db = { schemaVersion: 1, health: { aiAdviceChat: rows } };
+    const migrated = await storageMigrate.migrateAdviceToVersioned(db);
+    assert.equal(migrated, db);
+    assert.notEqual(migrated.health.aiAdviceChat, rows, 'original shallow-copy semantics preserved');
+    assert.equal(migrated.health.aiAdviceChat[0], row);
+    assert.equal(migrated.health.aiAdviceChat[1], emptyVersions);
+    assert.equal(migrated.health.aiAdviceChat[2], null);
+    assert.equal(migrated.health.aiAdviceChat[3], 'malformed non-object sentinel');
+    assert.equal(migrated.schemaVersion, 3);
+});
+
+test('schema >=3 alone never skips actual legacy rows; lazy module retains old normalization', async () => {
+    const { storageMigrate } = loadStorageMigrate();
+    const legacy = { id: 'legacy', content: '旧消息', model: 'fixture', pending: true, createdAt: 123, updatedAt: 456, tokenUsage: 12 };
+    const errored = { id: 'legacy-error', error: true, errorMessage: 'fixture error', createdAt: 124, deletedAt: 900 };
+    const modern = { id: 'keep', versions: [{ id: 'v1' }], activeVersionId: 'v1' };
+    const db = { schemaVersion: 9, health: { aiAdviceChat: [legacy, errored, modern, null] } };
+    const result = await storageMigrate.migrateAdviceToVersioned(db);
+    const [a,b,c,empty] = result.health.aiAdviceChat;
+    assert.equal(a.id, legacy.id);assert.equal(a.versions[0].content, '旧消息');
+    assert.equal(a.versions[0].createdAt, 123);assert.equal(a.versions[0].status, 'streaming');
+    assert.equal(a.versions[0].tokenUsage, 12);assert.equal(a.activeVersionId, a.versions[0].id);
+    assert.equal(a.updatedAt, 456);assert.equal(a.deletedAt, null);
+    assert.equal(b.versions[0].status, 'error');assert.equal(b.versions[0].error, 'fixture error');
+    assert.equal(b.deletedAt, 900);assert.equal(c, modern);assert.equal(empty, null);
+    assert.equal(result.schemaVersion, 9);
+    const malformed = await storageMigrate.migrateAdviceToVersioned({ schemaVersion: 2, health: 'invalid' });
+    assert.equal(malformed.schemaVersion, 3);assert.deepEqual(clone(malformed.health), { aiAdviceChat: [] });
 });

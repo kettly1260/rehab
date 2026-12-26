@@ -1,48 +1,16 @@
 // @ts-nocheck
 (function () {
-    function generateId(prefix) {
-        return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    }
-
-    function ensureVersionMeta(version, fallbackTs) {
-        const next = version && typeof version === 'object' ? { ...version } : {};
-        if (!next.id) next.id = generateId('advice-ver');
-        const created = Number(next.createdAt || fallbackTs);
-        next.createdAt = Number.isFinite(created) ? created : fallbackTs;
-        if (!next.status) next.status = 'done';
-        return next;
-    }
-
-    function migrateAdviceToVersioned(db) {
-        const next = db && typeof db === 'object' ? db : {};
-        next.health = next.health && typeof next.health === 'object' ? next.health : {};
-        const list = Array.isArray(next.health.aiAdviceChat) ? next.health.aiAdviceChat : [];
-        const migrated = list.map(entry => {
-            if (!entry || typeof entry !== 'object') return entry;
-            if (Array.isArray(entry.versions)) return entry;
-            const createdAt = Number(entry.createdAt || entry.updatedAt || Date.now());
-            const version = ensureVersionMeta({
-                createdAt,
-                model: entry.model,
-                promptSnapshot: entry.promptSnapshot,
-                content: entry.content || '',
-                status: entry.error ? 'error' : (entry.pending ? 'streaming' : 'done'),
-                tokenUsage: entry.tokenUsage,
-                costUsd: entry.costUsd,
-                error: entry.error ? String(entry.errorMessage || entry.error || '') : undefined
-            }, createdAt);
-            const activeVersionId = entry.activeVersionId || version.id;
-            return {
-                ...entry,
-                versions: [version],
-                activeVersionId,
-                updatedAt: Number(entry.updatedAt || createdAt),
-                deletedAt: entry.deletedAt || null
-            };
-        });
-        next.health.aiAdviceChat = migrated;
-        next.schemaVersion = Math.max(Number(next.schemaVersion || 0), 3);
-        return next;
+    async function migrateAdviceToVersioned(db) {
+        const health = db?.health, rows = health?.aiAdviceChat;
+        // Equivalent to the original map's unchanged-row branch. Preserve the
+        // shallow array copy and schema normalization even for old schema IDs.
+        if (Array.isArray(rows) && typeof db === 'object' && typeof health === 'object'
+            && rows.every(row => !row || typeof row !== 'object' || Array.isArray(row.versions))) {
+            health.aiAdviceChat = rows.slice();
+            db.schemaVersion = Math.max(Number(db.schemaVersion || 0), 3);
+            return db;
+        }
+        return (await import('./legacy-advice-version.js')).migrateAdviceToVersioned(db);
     }
     function safeParse(raw, keyName) {
         if (!raw) return null;
@@ -64,19 +32,11 @@
         try {
             localStorage.setItem(key, serialized);
             return true;
-        } catch (e) {
-            const isQuota = e && (e.name === 'QuotaExceededError' || e.code === 22 || /quota/i.test(e.message || ''));
-            if (!isQuota) throw e;
-            try {
-                if (window.dataStore && typeof window.dataStore._evictAiChatForQuota === 'function') {
-                    window.dataStore._evictAiChatForQuota();
-                }
-                localStorage.setItem(key, serialized);
-                return true;
-            } catch (_) {
-                window.errorBus?.report?.('storage.migrate', e, { op: 'setItem', key });
-                return false;
-            }
+        } catch (error) {
+            window.errorBus?.event?.('storage.migrate', 'local-copy:unavailable', {
+                key, reason: error?.name || 'Error'
+            });
+            return false;
         }
     }
 
@@ -102,35 +62,60 @@
         });
     }
 
+    function knownMigrationAuthority({ storageVersionKey = 'storageVersion', targetVersion = 4 } = {}) {
+        if (+localStorage.getItem(storageVersionKey) >= +targetVersion || localStorage.getItem('rehab:local-restore-generation')) return true;
+        const prefix = storageVersionKey + ':migration-pending:';
+        for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith(prefix)) return true;
+        return false;
+    }
+
     function createLocalAdapter(options = {}) {
-        const dbKey = options?.dbKey || '';
+        const dbKey = options?.dbKey || '', failures = new Map();
+        let localProof;
+        const write = (key, value, sync) => {
+            if (dbKey && knownMigrationAuthority(options)) {
+                if (sync) return false;
+                throw new Error('存储已迁移，草稿仍在，请刷新核对');
+            }
+            const json = JSON.stringify(value), failed = failures.get(key);
+            failures.delete(key);
+            if (!sync && failed?.json === json) throw failed.error;
+            try { localStorage.setItem(key, json); if (key === dbKey) localProof = json; return true; }
+            catch (error) { if (sync) failures.set(key, { json, error }); throw error; }
+        };
         return {
             mode: 'localStorage',
+            get localProof() { return localProof; },
             read(key) {
-                const value = safeParse(localStorage.getItem(key), key);
-                if (dbKey && key === dbKey) return recoverLocalDbSnapshot(dbKey, value);
-                return value;
+                const raw = localStorage.getItem(key);
+                if (key === dbKey && localProof === undefined) localProof = raw;
+                const value = safeParse(raw, key);
+                return dbKey && key === dbKey ? recoverLocalDbSnapshot(dbKey, value) : value;
             },
-            write(key, value) {
-                safeSet(key, JSON.stringify(value));
-            },
-            flushSync(key, value) {
-                safeSet(key, JSON.stringify(value));
-            },
-            remove(key) {
-                localStorage.removeItem(key);
-            }
+            staged(_op, key, cfgKey) { return import('./staged-snapshot.js').then(m => m.readLocalTrustedSnapshot(localStorage, options, key, cfgKey)); },
+            async write(key, value) { return write(key, value, false); },
+            flushSync(key, value) { return write(key, value, true); },
+            remove(key) { localStorage.removeItem(key); }
         };
     }
 
+    function projectLargeMetadata(db) {
+        const source = db && typeof db === 'object' ? db : {};
+        const health = source.health && typeof source.health === 'object' ? source.health : {};
+        const meta = { ...source, history: [], health: { ...health, aiAdviceChat: [] } };
+        delete meta.largeCollections;
+        return meta;
+    }
+
     function splitLargeCollections(db) {
-        const source = stripInternalStorageFields(db) || {};
-        source.health = source.health && typeof source.health === 'object' ? source.health : {};
+        const source = db && typeof db === 'object' ? db : {};
         const history = Array.isArray(source.history) ? source.history : [];
-        const advice = Array.isArray(source.health.aiAdviceChat) ? source.health.aiAdviceChat : [];
-        source.history = [];
-        source.health.aiAdviceChat = [];
-        return { meta: source, history, advice };
+        const advice = Array.isArray(source.health?.aiAdviceChat) ? source.health.aiAdviceChat : [];
+        return {
+            meta: JSON.parse(JSON.stringify(projectLargeMetadata(source))),
+            history: JSON.parse(JSON.stringify(history)),
+            advice: JSON.parse(JSON.stringify(advice))
+        };
     }
 
     function hydrateLargeCollections(meta, large) {
@@ -175,29 +160,18 @@
         return state.marker != null || state.value?.__backupRecoveryRevision !== undefined;
     }
 
-    function readBackupState(key) {
-        return window.storageIdb.getBackupState
-            ? window.storageIdb.getBackupState(key)
-            : Promise.all([window.storageIdb.get(key), window.storageIdb.get(key + ':backup-recovery-v1')])
-                .then(([value, marker]) => ({ value, marker }));
-    }
+    function readBackupState(key) { return window.storageIdb.getBackupState(key); }
 
     function createIdbAdapter(options) {
         const dbKey = options?.dbKey;
         const keys = dbKey ? largeKeys(dbKey) : null;
         let openedRecovered = false;
         const restored = () => window.storageIdb.isLocalRestoreGeneration === true;
-        let adapter;
+        let adapter, restoredAdapter, revisions;
+        const generation = 'rehab_pro_storage';
+        const revisionManager = async () => revisions ||= (await import('./working-revision.js')).createWorkingRevision(dbKey, window, localStorage, safeSet);
         const isolated = () => adapter ||= import('./local-restore-adapter.js')
-            .then(m => m.createRestoredAdapter(dbKey, splitLargeCollections, hydrateLargeCollections));
-
-        async function refuseUnfencedWrite(key) {
-            if (key !== dbKey) return;
-            if (openedRecovered || hasBackupAuthority(await readBackupState(key))) {
-                openedRecovered = true;
-                throw new Error('已确认的恢复快照暂不能由旧保存路径覆盖');
-            }
-        }
+            .then(m => restoredAdapter = m.createRestoredAdapter(dbKey, splitLargeCollections, hydrateLargeCollections));
 
         function isNewerSnapshot(localValue, idbValue) {
             if (!localValue || Object.prototype.toString.call(localValue) !== '[object Object]') return false;
@@ -205,100 +179,35 @@
             return Number(localValue.lastModified || 0) > Number(idbValue.lastModified || 0);
         }
 
-        async function readHistoryFromStore() {
-            if (!window.storageCollections) return null;
-            try {
-                const count = await window.storageCollections.count();
-                if (count > 0) {
-                    return await window.storageCollections.getAll();
+        async function readHybrid(collection, legacyKey, authoritative, discardLegacy) {
+            const rows = await collection?.getAll();
+            if (Array.isArray(rows) && (authoritative || rows.length)) return rows;
+            const fallback = await window.storageIdb.get(legacyKey);
+            if (!Array.isArray(fallback) || !fallback.length) return null;
+            if (collection) try {
+                if (!(await collection.count())) {
+                    await collection.putMany(fallback);
+                    if (discardLegacy) await window.storageIdb.remove(legacyKey);
                 }
             } catch (_) {}
-            return null;
+            return fallback;
         }
 
-        async function lazyMigrateHistoryToStore(historyArray) {
-            if (!window.storageCollections || !Array.isArray(historyArray) || !historyArray.length) return;
-            try {
-                const existing = await window.storageCollections.count();
-                if (existing > 0) return;
-                await window.storageCollections.putMany(historyArray);
-            } catch (_) {}
-        }
-
-        async function readHistoryHybrid() {
-            const storeHistory = await readHistoryFromStore();
-            if (storeHistory && storeHistory.length > 0) return storeHistory;
-            const kvHistory = await window.storageIdb.get(keys.history);
-            if (Array.isArray(kvHistory) && kvHistory.length > 0) {
-                await lazyMigrateHistoryToStore(kvHistory);
-                return kvHistory;
-            }
-            return null;
-        }
-
-        async function writeHistoryToStore(historyArray) {
-            if (!Array.isArray(historyArray)) return;
-            try {
-                if (window.storageCollections) {
-                    await window.storageCollections.clear();
-                    if (historyArray.length > 0) {
-                        await window.storageCollections.putMany(historyArray);
-                    }
-                } else if (keys?.history) {
-                    await window.storageIdb.set(keys.history, historyArray);
-                }
-            } catch (_) {}
-        }
-
-        async function readAdviceFromStore() {
-            if (!window.adviceCollections) return null;
-            try {
-                const count = await window.adviceCollections.count();
-                if (count > 0) {
-                    return await window.adviceCollections.getAll();
-                }
-            } catch (_) {}
-            return null;
-        }
-
-        async function lazyMigrateAdviceToStore(adviceArray) {
-            if (!window.adviceCollections || !Array.isArray(adviceArray) || !adviceArray.length) return;
-            try {
-                const existing = await window.adviceCollections.count();
-                if (existing > 0) return;
-                await window.adviceCollections.putMany(adviceArray);
-                await window.storageIdb.remove(keys.advice);
-            } catch (_) {}
-        }
-
-        async function readAdviceHybrid() {
-            const storeAdvice = await readAdviceFromStore();
-            if (storeAdvice && storeAdvice.length > 0) return storeAdvice;
-            const kvAdvice = await window.storageIdb.get(keys.advice);
-            if (Array.isArray(kvAdvice) && kvAdvice.length > 0) {
-                await lazyMigrateAdviceToStore(kvAdvice);
-                return kvAdvice;
-            }
-            return null;
-        }
-
-        async function writeAdviceToStore(adviceArray, options = {}) {
-            if (!Array.isArray(adviceArray)) return;
-            try {
-                if (window.adviceCollections) {
-                    if (options.replace) await window.adviceCollections.clear();
-                    if (adviceArray.length > 0) {
-                        await window.adviceCollections.putMany(adviceArray);
-                    }
-                } else if (keys?.advice) {
-                    await window.storageIdb.set(keys.advice, adviceArray);
-                }
-            } catch (_) {}
-        }
+        const writeSnapshot = (key, split, replaceAdvice, mirror) => revisions.commit(split.meta, generation,
+            options => window.storageIdb.writeWorkingSnapshot(key, split, { ...options, replaceAdvice, mirror }), !mirror);
+        const staged = async (operation, key, arg) => {
+            if (key !== dbKey) throw new Error('本机记录键无效');
+            const manager = restored() ? (await isolated()).workingRevision : await revisionManager();
+            return (await import('./staged-snapshot.js')).trustedOperation(manager, window.storageIdb, splitLargeCollections, hydrateLargeCollections, window, operation, key, arg);
+        };
 
         return {
             mode: 'idb',
-            async read(key) {
+            snapshotCas: true,
+            get goalCas() { return !openedRecovered && !restored() && !!revisions?.stamped; },
+            staged,
+            get blocked() { return !!(revisions?.blocked || restoredAdapter?.blocked); },
+            async read(key, { nativeOnly = false } = {}) {
                 const state = key === dbKey ? await readBackupState(key) : { value: await window.storageIdb.get(key) };
                 if (restored()) return (await isolated()).read(key);
                 if (key === dbKey && hasBackupAuthority(state)) {
@@ -314,14 +223,21 @@
                     await Promise.all(['storage/idb-collections', 'storage/idb-advice-collections'].map(name => window.loadAppScript(name)));
                 }
                 const idbValue = state.value;
-                const localSnapshot = readLocalSnapshot(key);
+                const manager = key === dbKey ? await revisionManager() : null;
+                if (manager) manager.setTrusted(state.revision, idbValue);
+                const candidate = nativeOnly ? false : await manager?.candidates(generation,idbValue);
+                if (candidate===true) return this.read(key,{nativeOnly:true});
+                const pending = candidate?.kind === 'full' ? candidate.meta : candidate;
+                const authoritative = state.revision != null || nativeOnly;
+                const localSnapshot = pending ?? (authoritative ? null : readLocalSnapshot(key));
                 if (key === dbKey && idbValue) {
-                    const storeOrKvHistory = await readHistoryHybrid();
+                    const storeOrKvHistory = await readHybrid(window.storageCollections, keys.history, authoritative, false);
                     const idbHistory = storeOrKvHistory || await window.storageIdb.get(keys.history);
-                    const storeOrKvAdvice = await readAdviceHybrid();
+                    const storeOrKvAdvice = await readHybrid(window.adviceCollections, keys.advice, authoritative, true);
                     const idbAdvice = storeOrKvAdvice || await window.storageIdb.get(keys.advice);
+                    manager.verifyRead(await readBackupState(key));
                     const legacyFull = readLegacyFullSnapshot(dbKey);
-                    const hydrated = recoverLargeCollections(idbValue, {
+                    const hydrated = authoritative ? hydrateLargeCollections(idbValue, { history: idbHistory, advice: idbAdvice }) : recoverLargeCollections(idbValue, {
                         idbHistory,
                         idbAdvice,
                         localHistory: localSnapshot?.history,
@@ -331,8 +247,8 @@
                         idbMetaHistory: idbValue.history,
                         idbMetaAdvice: idbValue.health?.aiAdviceChat
                     });
-                    if (isNewerSnapshot(localSnapshot, hydrated)) {
-                        const recoveredLocal = recoverLargeCollections(localSnapshot, {
+                    if (!manager.blocked && isNewerSnapshot(localSnapshot, hydrated)) {
+                        const recoveredLocal = authoritative ? hydrateLargeCollections(localSnapshot, { history: idbHistory, advice: idbAdvice }) : recoverLargeCollections(localSnapshot, {
                             idbHistory,
                             idbAdvice,
                             legacyHistory: legacyFull?.history,
@@ -341,24 +257,20 @@
                             idbMetaAdvice: idbValue.health?.aiAdviceChat
                         });
                         const split = splitLargeCollections(recoveredLocal);
-                        await window.storageIdb.set(key, split.meta);
-                        await writeHistoryToStore(split.history);
-                        await writeAdviceToStore(split.advice, { replace: true });
+                        await writeSnapshot(key, split, true, localSnapshot);
                         return recoveredLocal;
                     }
                     return hydrated;
                 }
-                if (key === dbKey && !idbValue && !localSnapshot) {
+                if (!nativeOnly && key === dbKey && !idbValue && !localSnapshot) {
                     const legacyFull = readLegacyFullSnapshot(dbKey);
                     if (legacyFull) {
                         const split = splitLargeCollections(legacyFull);
-                        await window.storageIdb.set(key, split.meta);
-                        await writeHistoryToStore(split.history);
-                        await writeAdviceToStore(split.advice, { replace: true });
+                        await writeSnapshot(key, split, true, legacyFull);
                         return legacyFull;
                     }
                 }
-                if (isNewerSnapshot(localSnapshot, idbValue)) {
+                if (!manager?.blocked && isNewerSnapshot(localSnapshot, idbValue)) {
                     const legacyFull = readLegacyFullSnapshot(dbKey);
                     const value = key === dbKey
                         ? recoverLargeCollections(localSnapshot, {
@@ -368,9 +280,7 @@
                         : localSnapshot;
                     if (key === dbKey) {
                         const split = splitLargeCollections(value);
-                        await window.storageIdb.set(key, split.meta);
-                        await writeHistoryToStore(split.history);
-                        await writeAdviceToStore(split.advice, { replace: true });
+                        await writeSnapshot(key, split, true, localSnapshot);
                     } else {
                         await window.storageIdb.set(key, value);
                     }
@@ -378,42 +288,42 @@
                 }
                 return idbValue;
             },
+            async prepareGoalMirror() { return (await import('./goal-emergency-journal.js')).prepareGoalMirror(this,revisions,dbKey,generation); },
+            writeGoal(key, value, command) {
+                const meta = JSON.parse(JSON.stringify(projectLargeMetadata(value))), intent = JSON.parse(JSON.stringify(command));
+                return revisions.serialize(() => import('./goal-kv-write.js').then(m =>
+                    m.commitGoal(revisions, this, key, dbKey, value, meta, intent, generation, window)));
+            },
             async write(key, value) {
                 if (restored()) return (await isolated()).write(key, value);
                 if (key === dbKey) {
-                    await refuseUnfencedWrite(key);
-                    const split = splitLargeCollections(value);
-                    safeSet(key, JSON.stringify(split.meta));
-                    await window.storageIdb.set(key, split.meta);
-                    await writeHistoryToStore(split.history);
-                    await writeAdviceToStore(split.advice);
-                    return;
+                    await revisionManager();
+                    return revisions.serialize(() => {
+                        if (window.data?._storage === this && window.data.db !== value) throw new Error('本机工作数据已切换');
+                        return writeSnapshot(key, splitLargeCollections(value));
+                    });
                 }
+                if (revisions?.blocked) revisions.expected();
                 safeSet(key, JSON.stringify(value));
-                await window.storageIdb.set(key, value);
+                return window.storageIdb.set(key, value);
             },
             flushSync(key, value) {
+                if (revisions?.blocked) return;
                 if (key === dbKey) {
                     if (openedRecovered || restored()) return;
-                    safeSet(key, JSON.stringify(splitLargeCollections(value).meta));
-                    return;
+                    return revisions?.writePending(projectLargeMetadata(value), generation) || false;
                 }
                 if (restored()) return;
-                safeSet(key, JSON.stringify(value));
+                return safeSet(key, JSON.stringify(value));
+            },
+            async commitRows(key, ...args) {
+                if (key !== dbKey) throw new Error('本机记录键无效');
+                if (restored()) return (await isolated()).commitRows(key, ...args);
+                return (await import('./working-row-commit.js')).commitAdapterRows(await revisionManager(), window.storageIdb, key, ...args);
             },
             async remove(key) {
-                await refuseUnfencedWrite(key);
-                await window.storageIdb.remove(key);
-                if (key === dbKey) {
-                    if (window.storageCollections) {
-                        try { await window.storageCollections.clear(); } catch (_) {}
-                    }
-                    if (window.adviceCollections) {
-                        try { await window.adviceCollections.clear(); } catch (_) {}
-                    }
-                    await window.storageIdb.remove(keys.history);
-                    await window.storageIdb.remove(keys.advice);
-                }
+                if (key === dbKey) throw new Error('请通过本机恢复替换数据');
+                return window.storageIdb.remove(key);
             }
         };
     }
@@ -423,10 +333,15 @@
         createLocalAdapter: createLocalAdapter,
         createIdbAdapter: createIdbAdapter,
 
-        async createAdapter(options) {
-            const localAdapter = createLocalAdapter({ dbKey: options?.dbKey });
+        async createAdapter(options = {}) {
+            const localAdapter = createLocalAdapter(options);
+            const targetVersion = Number(options?.targetVersion || 2);
+            const refuseFallback = () => {
+                if (knownMigrationAuthority(options)) throw Object.assign(new Error('本机数据库暂不可用，兼容快照可能不完整。'), { code: 'AUTHORITATIVE_IDB_UNAVAILABLE' });
+            };
             const hasIdb = typeof indexedDB !== 'undefined' && window.storageIdb;
             if (!hasIdb) {
+                refuseFallback();
                 window.errorBus?.event?.('storage.migration', 'idb:unavailable');
                 return {
                     adapter: localAdapter,
@@ -435,10 +350,8 @@
                 };
             }
 
-            const targetVersion = Number(options?.targetVersion || 2);
-            const currentVersion = Number(localStorage.getItem(options?.storageVersionKey) || 0);
-            if (options?.deferMigration && currentVersion < targetVersion && !localStorage.getItem('rehab:local-restore-generation')) {
-                window.errorBus?.event?.('storage.migration', 'deferred', { currentVersion, targetVersion });
+            if (options?.deferMigration && !knownMigrationAuthority(options)) {
+                window.errorBus?.event?.('storage.migration', 'deferred', { currentVersion: Number(localStorage.getItem(options?.storageVersionKey) || 0), targetVersion });
                 return {
                     adapter: localAdapter,
                     mode: 'localStorage',
@@ -465,7 +378,9 @@
                 } catch (_) {}
                 migration = { ok: false, reason: reason };
             }
-            if (!migration.ok) {
+            if (!migration.ok && !migration.authority) {
+                // The migration marker can change while another tab is writing.
+                refuseFallback();
                 return { adapter: localAdapter, mode: 'localStorage', migration: migration };
             }
             return { adapter: createIdbAdapter(options), mode: 'idb', migration: migration };
@@ -487,8 +402,7 @@
             if (hasBackupAuthority(await readBackupState(dbKey)) || window.storageIdb.isLocalRestoreGeneration) return { ok: true, reason: '' };
             if (!window.migrateLegacyLocalRecords) await window.loadAppScript('storage/legacy-local-migration');
             return window.migrateLegacyLocalRecords(options, localAdapter, {
-                safeSet, largeKeys, stripInternalStorageFields, splitLargeCollections, hydrateLargeCollections,
-                readBackupState, hasBackupAuthority
+                safeSet, stripInternalStorageFields, splitLargeCollections, readBackupState, hasBackupAuthority
             });
         }
     };

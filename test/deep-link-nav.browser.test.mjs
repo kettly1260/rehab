@@ -630,3 +630,70 @@ test('P0-2 & P0-3 browser: same-tab hash transitions update DOM and records back
         await new Promise((resolve) => http.server.close(resolve));
     }
 });
+
+test('cold deep-link hydrates legacy AI metadata only after native authority and clean reload does not mint a revision', { timeout: 90000 }, async () => {
+    const http = await startServer();
+    try {
+        await withBrowser(async browser => {
+            const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
+            const today = await context.newPage();
+            const todayAiLoads = [];
+            today.on('request', req => { if (new URL(req.url()).pathname.endsWith('/ai-store.js')) todayAiLoads.push(req.url()); });
+            await today.goto(`${http.base}/index.html`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+            await today.waitForFunction(() => window.data?._readyState === 'ready' && window.data._storageMode === 'idb' && !!(/** @type {any} */ (window)).rehabV7, null, { timeout: 20000 });
+            assert.equal(todayAiLoads.length, 0, 'ordinary Today boot does not eagerly load AI');
+            const legacy = await today.evaluate(async () => {
+                const host = /** @type {any} */ (window);
+                const d = host.data;
+                const profile = { id: 'synthetic-legacy', name: 'Legacy profile', provider: 'openai', model: 'legacy-model', baseUrl: 'https://example.invalid', enabled: true, archived: false, sortOrder: 0 };
+                const route = { primary: { profileId: profile.id, modelId: profile.model }, fallbacks: [] };
+                const networkDefaults = { sourcePolicy: 'official-only', allowedDomains: ['example.org'], maxToolCalls: 1, maxResultChars: 6000 };
+                const aiStoreAbsent = !(await indexedDB.databases()).some(item => item.name === 'rehab_ai_store');
+                Object.assign(d.db, { aiProfiles: [profile], aiActiveId: profile.id, aiRequestTimeoutMs: 123000, aiModels: [], aiTaskRoutes: { coach: route }, aiSearchConfig: { searchSchemaVersion: 1, searchProviders: [], networkDefaults } });
+                d.save({ render: false, sync: false });
+                await d.flush({ sync: false });
+                const native = await host.storageIdb.getBackupState(d.DB_KEY);
+                return { aiStoreAbsent, profile, route, networkDefaults, rootProfile: native.value.aiProfiles[0] };
+            });
+            assert.equal(legacy.aiStoreAbsent, true, 'legacy native main metadata exists before any dedicated AI store');
+            assert.deepEqual(legacy.rootProfile, legacy.profile);
+            await today.close();
+
+            const workout = await context.newPage();
+            const providerRequests = [];
+            await workout.route('https://example.invalid/**', route => { providerRequests.push(route.request().url()); return route.abort(); });
+            const ready = async () => {
+                await workout.waitForFunction(() => {
+                    const host = /** @type {any} */ (window);
+                    return host.data?._readyState === 'ready' && host.data._aiRuntimeReady && !!host.ai && !!host.rehabV7 && document.documentElement.dataset.activePage === 'workout';
+                }, null, { timeout: 20000 });
+                return workout.evaluate(async () => {
+                    const host = /** @type {any} */ (window);
+                    const d = host.data, ai = host.ai;
+                    await d.flush({ sync: false });
+                    const native = await host.storageIdb.getBackupState(d.DB_KEY);
+                    const cfg = JSON.parse(await ai.idbGet(ai.KEY));
+                    return { revision: native.revision, modified: native.value.lastModified, profile: native.value.aiProfiles[0], route: native.value.aiTaskRoutes.coach, defaults: native.value.aiSearchConfig.networkDefaults, timeout: native.value.aiRequestTimeoutMs,
+                        nativeAiProfile: cfg.profiles[0], keyCount: Object.keys(ai.keyMap).length, models: ai.models.length, active: ai.cfg.activeProfileId, blocked: d._storage.blocked, dirty: d._dbDirty };
+                });
+            };
+            await workout.goto(`${http.base}/index.html#/workout`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+            const hydrated = await ready();
+            assert.deepEqual(hydrated.profile, legacy.profile);
+            assert.deepEqual(hydrated.nativeAiProfile, legacy.profile);
+            assert.deepEqual(hydrated.route, legacy.route);
+            assert.deepEqual(hydrated.defaults, legacy.networkDefaults);
+            assert.equal(hydrated.timeout, 123000);
+            assert.equal(hydrated.active, legacy.profile.id);
+            assert.equal(hydrated.keyCount, 0, 'no fabricated legacy credential');
+            assert.equal(hydrated.models, 0, 'no fabricated model catalog');
+            assert.equal(hydrated.blocked, false);
+            assert.equal(providerRequests.length, 0, 'no provider request before explicit user action');
+            await workout.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
+            const clean = await ready();
+            assert.deepEqual(clean, hydrated, 'clean deep-link reload must not alter the trusted native revision or legacy config');
+            assert.equal(providerRequests.length, 0);
+            await context.close();
+        });
+    } finally { http.server.close(); }
+});

@@ -60,7 +60,7 @@
 | **本地健康洞察** | `advice-rules.js` | 基于档案实算蛋白质缺口与近期疼痛中止告警，强制区分「本地规则发现 / 已记录事实 / AI 模拟分析」。 |
 | **长历史与搜索** | `advice-virtual-list.js`、`advice-search.worker.js`、`storage/idb-advice-collections.js` | 演示 `renderWindow = 40` 分段展开 + 1,040 条跨 14 个月历史；全历史搜索覆盖未渲染冷历史（内容/日期/模型）并支持定位高亮。 |
 | **Markdown 与表格** | `advice-render.js` | 复现对比卡（更优结论）、2 列 KV 网格、宽表横向滚动容器与「查看原始表格」折叠；原型将长回复折叠阈值设为 `1500` 字符（生产为 `12000` 字符）。 |
-| **流式输出与停止** | `advice-stream-renderer.js`、`advice-stream-renderer-pure.mjs` | 渐进分片输出（waiting → searching → generating → finalizing），仅展示可确认状态；停止后通过单调 `runId` 拦截迟到 chunk，保留部分内容。 |
+| **流式输出与停止** | `advice-stream-renderer.js` | 渐进分片输出（waiting → searching → generating → finalizing），仅展示可确认状态；停止后通过单调 `runId` 拦截迟到 chunk，保留部分内容。 |
 | **模型路由与推理深度** | `ai-routing.js`、`ai-routing-pure.mjs`、`ai-task-settings.js`、`ai-reasoning-pure.mjs`、`ai-models.js`、`ai-model-cache.js` | 保留 `{ profileId, modelId }` 联合身份、收藏与最近排序、未配置凭据禁用拦截、`advice.chat` 与 `advice.vision` 任务隔离（支持改默认路由或临时覆盖）、按模型 `paramStyle` 动态呈现推理档位与自定义预算；ACP 仅在启用时展示。 |
 | **附件管理** | `advice-attachments.js` | 严格引用统一常量：`MAX_ATTACHMENTS = 4`、`MAX_TEXT_CHARS = 50000`、`MAX_TOTAL_TEXT_CHARS = 90000`；图片缩略图/大图预览与视觉兼容性校验；未解析 PDF/DOCX 明确标记「仅发送文件元信息」。 |
 | **联网政策与来源证据** | `search-policy-pure.mjs`、`search-tool-loop.js`、`search-evidence-ui.js` | 严格隔离「搜聊天历史」与「AI 联网检索」；来源列表明确标注 `已深读` vs `仅摘要`、`https://` 安全链接；失败时不伪造引用。 |

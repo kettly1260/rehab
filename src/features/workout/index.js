@@ -32,6 +32,8 @@ if (typeof globalThis !== 'undefined') {
 function readJournal(host) {
     try {
         const state = host?.workoutState;
+        const pending = state?.readPendingSettlement?.();
+        if (pending) return { isPlaying: true, mode: pending.kind, pendingSettlement: true };
         const journal = state?.readJournal?.();
         return state?.isRecoverableJournal?.(journal) ? journal : null;
     } catch {
@@ -160,7 +162,7 @@ function configureStart(view, state, info) {
     if (!view.active) {
         title = info?.cardio ? '开始有氧' : info?.category ? `开始${info.category}训练` : '开始训练';
         if (state.status === 'resume') {
-            title = '继续上次训练';
+            title = view.pendingSettlement ? '待保存训练结算' : '继续上次训练';
             button.dataset.twResume = 'true';
         } else if (info?.plan) {
             if (info.next) {
@@ -200,6 +202,7 @@ function refresh(root, services, host, detail = {}) {
     const workout = services?.workout || host.workout || {};
     const cardio = services?.cardio || host.cardio || {};
     const journal = workout.isPlaying || cardio.isRunning ? null : readJournal(host);
+    view.pendingSettlement = !!journal?.pendingSettlement;
     const runtime = host.trainingRuntime?.getSession?.();
     const phase = runtime?.phases?.[runtime.cursor];
     const engine = host.workoutEngine?.state;
@@ -606,9 +609,9 @@ export const workoutFeature = Object.freeze({
             const detail = event?.detail || {};
             if (!FINISHED_STATUS_PATTERN.test(detail.status || '')) return paint(detail);
             const w = host.workout;
-            const localFreeFinish = detail.phase === 'completed' && view.active && !view.minimized &&
-                view.state?.mode === 'strength' && !w?.planContext && !host.data?.activeRun;
-            const runId = localFreeFinish && (host.trainingRuntime?.getSession?.()?.runId || w?._legacyRunId);
+            const localFreeFinish = detail.phase === 'completed' && !detail.planSettlement && !view.minimized &&
+                (view.active || detail.runId) && view.state?.mode === 'strength' && !w?.planContext && !host.data?.activeRun;
+            const runId = localFreeFinish && (detail.runId || host.trainingRuntime?.getSession?.()?.runId || w?._legacyRunId);
             root.dataset.v7WorkoutState = 'finished';
             host.queueMicrotask?.(() => {
                 if (scope.disposed || w?.isPlaying || host.cardio?.isRunning) return;

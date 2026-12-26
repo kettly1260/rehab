@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 // Production exclusions are explicit: Knip identifies candidates; it does not prove
 // that a browser, classic script, worker or legacy migration cannot reach a file.
 export const testOnlyFiles = new Set([
-    'advice-stream-renderer-pure.mjs',
     'ai-store-pure.mjs',
     'error-bus-pure.js',
     'pr-tracker-pure.mjs',

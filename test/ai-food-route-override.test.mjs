@@ -1,6 +1,7 @@
 // @ts-nocheck
 import * as aiJsonPure from '../ai-json-pure.mjs';
 import * as searchPolicyPure from '../search-policy-pure.mjs';
+import { manualFallbackTarget } from '../ai-routing-pure.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -35,6 +36,7 @@ function createSandbox(elements = {}) {
             toast: { sanitize: (error) => String(error?.message || error || ''), show() {} },
             aiJsonPure: aiJsonPure.default || aiJsonPure,
             searchPolicyPure,
+            aiRoutingPure: { manualFallbackTarget },
         },
     };
     sandbox.globalThis = sandbox;
@@ -43,6 +45,11 @@ function createSandbox(elements = {}) {
     vm.createContext(sandbox);
     vm.runInContext(aiApiSource, sandbox);
     sandbox.window.ai = sandbox.ai;
+    // This fixture stubs transport/runtime readiness while production uses the actual resolver.
+    sandbox.ai.getTaskReadiness = (taskId, override) => {
+        const primary = sandbox.ai.resolveTaskConfig?.(taskId, override) || sandbox.ai.getEffectiveConfig?.() || { enabled: true };
+        return { ready: primary.enabled === true, primary, candidate: primary.enabled === true ? primary : null };
+    };
     sandbox.timerCallbacks = timerCallbacks;
     return sandbox;
 }
@@ -77,7 +84,7 @@ test('food.text carries request-scoped routeOverride from the text entry to ai.r
 
     assert.equal(runCalls.length, 1);
     assert.equal(runCalls[0].taskId, 'food.text');
-    assert.deepEqual(runCalls[0].routeOverride, routeOverride);
+    assert.deepEqual(JSON.parse(JSON.stringify(runCalls[0].routeOverride)), {primary:routeOverride,fallbackMode:'manual',fallbacks:[]});
     assert.match(runCalls[0].messages[1].content, /鸡胸肉 150g/);
     assert.equal(textarea.value, '鸡胸肉 150g');
     assert.equal(setTaskRouteCalls, 0);
@@ -130,7 +137,7 @@ test('food.text fallback action retries the captured input once without saving t
 
     assert.equal(parseCalls.length, 2);
     assert.equal(parseCalls[1].text, '牛肉面一碗');
-    assert.deepEqual(parseCalls[1].options.routeOverride, target);
+    assert.deepEqual(JSON.parse(JSON.stringify(parseCalls[1].options.routeOverride)), {primary:target,fallbackMode:'manual',fallbacks:[]});
     assert.equal(textarea.value, '牛肉面一碗');
     assert.equal(setTaskRouteCalls, 0);
 });
@@ -208,7 +215,7 @@ test('food.vision carries the same in-memory image and routeOverride to ai.run',
 
     assert.equal(runCalls.length, 1);
     assert.equal(runCalls[0].taskId, 'food.vision');
-    assert.deepEqual(runCalls[0].routeOverride, routeOverride);
+    assert.deepEqual(JSON.parse(JSON.stringify(runCalls[0].routeOverride)), {primary:routeOverride,fallbackMode:'manual',fallbacks:[]});
     assert.equal(runCalls[0].imageFile, imageFile);
     assert.equal(runCalls[0].returnMeta, true);
     assert.deepEqual(clearedFailures, [['backup-provider', 'backup-vision', 'backup-profile']]);
@@ -285,7 +292,7 @@ test('food.vision fallback reuses the same File once with a fresh controller and
     assert.equal(parseCalls.length, 2);
     assert.equal(parseCalls[0].file, imageFile);
     assert.equal(parseCalls[1].file, imageFile);
-    assert.deepEqual(parseCalls[1].options.routeOverride, target);
+    assert.deepEqual(JSON.parse(JSON.stringify(parseCalls[1].options.routeOverride)), {primary:target,fallbackMode:'manual',fallbacks:[]});
     assert.equal(controllers.length, 2);
     assert.notEqual(controllers[0], controllers[1]);
     assert.equal(setTaskRouteCalls, 0);
@@ -353,8 +360,9 @@ test('food.vision records failures against the request-scoped model without reta
     const failureCalls = [];
     sandbox.ai.resolveTaskConfig = (_taskId, override) => ({
         enabled: true,
-        provider: override === routeOverride ? 'backup-provider' : 'primary-provider',
-        modelId: override?.modelId || 'primary-vision',
+        provider: override?.primary?.profileId === routeOverride.profileId ? 'backup-provider' : 'primary-provider',
+        modelId: override?.primary?.modelId || 'primary-vision',
+        profileId: override?.primary?.profileId || 'primary-profile',
     });
     sandbox.ai._isHeicFile = () => false;
     sandbox.ai.markVisionFailure = (...args) => failureCalls.push(args);

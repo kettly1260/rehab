@@ -191,3 +191,56 @@ test('FIND-11 source contract: lazy record stubs use identity flag', () => {
     assert.match(src, /getMethodOwnerRegistry/);
     assert.match(src, /resolveRecordOpener/);
 });
+
+test('Profile summary wrappers load on actions only, reject cold failure, and promote actual summary owner', async () => {
+    const h = createOwnerContext();
+    vm.runInContext(read('health-profile.js'), h.context);
+    h.data.refreshModules();
+    assert.equal(h.loadLog.includes('weekly-summary'), false);
+    const calls = [];
+    const real = {
+        openWeeklySummarySheet() { calls.push(['weekly', this]); return 'week'; },
+        openMonthlySummarySheet() { calls.push(['monthly', this]); return 'month'; }
+    };
+    let fail = true;
+    let release = () => {};
+    const waiting = new Promise(resolve => { release = () => resolve(undefined); });
+    h.context.window.loadAppScript = async name => {
+        h.loadLog.push(name);
+        assert.equal(name, 'weekly-summary');
+        if (fail) throw Error('offline cold cache miss');
+        await waiting;
+        h.context.window.dataWeeklySummary = real;
+    };
+    assert.equal(await h.data.openWeeklySummarySheet(), undefined);
+    assert.equal(calls.length, 0);
+    assert.match(h.toasts.at(-1).msg, /训练总结加载失败，请联网后重试/);
+    assert.equal(h.data.isActionBusy?.('summary-sheet') || false, false);
+    fail = false;
+    const loading = h.data.openWeeklySummarySheet();
+    assert.equal(await h.data.openMonthlySummarySheet(), undefined);
+    release();
+    assert.equal(await loading, 'week');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][1], h.data);
+    h.data.refreshModules();
+    assert.equal(h.data.openWeeklySummarySheet, real.openWeeklySummarySheet);
+    assert.equal(h.data.openMonthlySummarySheet, real.openMonthlySummarySheet);
+    assert.equal(await h.data.openMonthlySummarySheet(), 'month');
+    assert.deepEqual(h.loadLog, ['weekly-summary', 'weekly-summary']);
+});
+
+test('Records owner takes precedence regardless of health-profile and summary load order', () => {
+    for (const summaryFirst of [false, true]) {
+        const h = createOwnerContext();
+        const real = { openWeeklySummarySheet: () => 'week', openMonthlySummarySheet: () => 'month' };
+        if (summaryFirst) h.context.window.dataWeeklySummary = real;
+        vm.runInContext(read('health-profile.js'), h.context);
+        h.data.refreshModules();
+        if (!summaryFirst) h.context.window.dataWeeklySummary = real;
+        h.data.refreshModules();
+        assert.equal(h.data.openWeeklySummarySheet, real.openWeeklySummarySheet);
+        assert.equal(h.data.openMonthlySummarySheet, real.openMonthlySummarySheet);
+        assert.deepEqual(h.loadLog, []);
+    }
+});

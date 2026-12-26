@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { installSettlementFixture } from './workout-settlement-fixture.mjs';
 import { countSessions } from '../src/features/records/index.js';
 import { makeGoalCompletionReceipt, saveGoalCompletionReceipt, projectLocalGoalCompletions,
   LOCAL_GOAL_COMPLETIONS_KEY } from '../src/features/records/training-goal-completions.js';
@@ -32,7 +33,8 @@ function loadWorkoutCore() {
   const activeRun = /** @type {any} */ ({ planId: 'plan-1', taskId: 'task-1', previousPlan: [{ id: 'previous' }] });
   const data = /** @type {any} */ ({
     activeRun,
-    db: { actualSetsBuffer: [], history: [] },
+    db: { actualSetsBuffer: [], history: [], dailyPlans: [{ id: 'plan-1', items: [{ id: 'task-1' }, { id: 'task-2' }] }] },
+    findTask(planId, taskId) { const plan = this.db.dailyPlans.find(p=>p.id===planId); return { plan, task: plan?.items.find(t=>t.id===taskId) }; },
     generateRecordId(prefix) {
       return `${prefix}-1`;
     },
@@ -129,14 +131,17 @@ function loadWorkoutCore() {
       }
     }
   };
-  vm.runInNewContext(code, sandbox);
-  return { ...sandbox, calls };
+  const localStorage = installSettlementFixture(sandbox, data);
+  vm.createContext(sandbox);
+  vm.runInContext(readFileSync(new URL('../workout-state.js', import.meta.url), 'utf8'), sandbox);
+  vm.runInContext(code, sandbox);
+  return { ...sandbox, calls, localStorage };
 }
 
-test('natural short plan workout completes plan task without creating history', () => {
+test('natural short plan workout completes plan task without creating history', async () => {
   const ctx = loadWorkoutCore();
 
-  ctx.workout.finish();
+  await ctx.workout.finish();
 
   assert.deepEqual(ctx.calls.filter((call) => call[0] === 'plan-finished'), [['plan-finished', 12, false]]);
   assert.deepEqual(ctx.data.db.history, []);
@@ -146,7 +151,7 @@ test('natural short plan workout completes plan task without creating history', 
 /** @type {Pick<LockManager, 'request'>} */
 const localGoalLock = { request: (_name, callback) => Promise.resolve().then(() => callback(null)) };
 
-function localGoalFixture(manualStop = false) {
+async function localGoalFixture(manualStop = false) {
   const ctx = loadWorkoutCore();
   const activeRun = ctx.data.activeRun;
   activeRun.sessionId = 'sol-session';
@@ -161,7 +166,7 @@ function localGoalFixture(manualStop = false) {
     getSession: () => ({ runId: 'sol-run' }), hasCompletedWork: () => !manualStop,
     markFinalized() {}, clearSession() {}
   } });
-  ctx.workout.finish();
+  await ctx.workout.finish();
   const history = JSON.parse(JSON.stringify(ctx.data.db.history));
   const values = new Map();
   const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
@@ -173,7 +178,7 @@ function localGoalFixture(manualStop = false) {
 }
 
 test('Sol real finish record can credit two goals without creating a second physical session or duration', async () => {
-  const { history, proof, storage } = localGoalFixture();
+  const { history, proof, storage } = await localGoalFixture();
   assert.equal(history.length, 1);
   assert.equal(history[0].finalizeId, 'sol-run');
   assert.equal(history[0].manualStop, false);
@@ -194,12 +199,12 @@ test('Sol real finish record can credit two goals without creating a second phys
 });
 
 test('Sol stop, absent identity and failed writes cannot become completed goal credit', async () => {
-  const stopped = localGoalFixture(true);
+  const stopped = await localGoalFixture(true);
   assert.equal(stopped.history[0].manualStop, true);
   assert.deepEqual(await saveGoalCompletionReceipt(stopped.storage, localGoalLock, stopped.history[0], {
     ...stopped.proof, completedWork: true,
   }), { ok: false, reason: 'no_completion_proof' });
-  const { history, proof, storage } = localGoalFixture();
+  const { history, proof, storage } = await localGoalFixture();
   assert.equal(makeGoalCompletionReceipt(history[0], { ...proof, runId: 'unrelated' }), null);
   assert.equal(makeGoalCompletionReceipt({ ...history[0], actions: [{ name: 'same name' }] }, proof), null);
   assert.equal(makeGoalCompletionReceipt({ ...history[0], planShortRun: true }, proof), null);
@@ -211,7 +216,7 @@ test('Sol stop, absent identity and failed writes cannot become completed goal c
 });
 
 test('Sol two finalized segments in the same physical session sum seconds, not session counts', async () => {
-  const { history, proof, storage } = localGoalFixture();
+  const { history, proof, storage } = await localGoalFixture();
   const later = { ...history[0], id: 'history-next', finalizeId: 'run-next', dayKey: '2026-05-26', duration: 12 };
   const wrote = await saveGoalCompletionReceipt(storage, localGoalLock, history[0], proof);
   const added = await saveGoalCompletionReceipt(storage, localGoalLock, later, { ...proof, runId: 'run-next' });
@@ -223,7 +228,7 @@ test('Sol two finalized segments in the same physical session sum seconds, not s
 });
 
 test('Sol removed or replaced history cannot be resurrected by an old receipt or conflicting duplicate', async () => {
-  const { history, proof, storage, values } = localGoalFixture();
+  const { history, proof, storage, values } = await localGoalFixture();
   const original = history[0];
   assert.equal((await saveGoalCompletionReceipt(storage, localGoalLock, original, proof)).ok, true);
   const conflict = await saveGoalCompletionReceipt(storage, localGoalLock, original, {
@@ -238,4 +243,61 @@ test('Sol removed or replaced history cannot be resurrected by an old receipt or
   assert.equal(projectLocalGoalCompletions(storage, history).sessions, 1);
   values.set(LOCAL_GOAL_COMPLETIONS_KEY, '{}');
   assert.deepEqual(projectLocalGoalCompletions(storage, history), empty);
+});
+
+test('Settlement rejection leaves pending intent, no completion, then retries exact receipt once', async () => {
+  const ctx = loadWorkoutCore();
+  ctx.data.activeRun = null;
+  ctx.workout.totalSec = 42;
+  ctx.data.failSettlementFlush = true;
+  let final = 0;
+  ctx.window.trainingRuntime = {
+    getSession: () => ({ runId: 'ack-run' }), hasCompletedWork: () => true,
+    markFinalized() { final++; }, clearSession() {}
+  };
+  ctx.localStorage.setItem('rehab_active_session', '{"runId":"ack-run","isPlaying":true}');
+  assert.equal(await ctx.workout.finish(), false);
+  assert.equal(ctx.workout.isPlaying, false);
+  assert.equal(ctx.localStorage.getItem(ctx.data.DB_KEY), null);
+  assert.ok(ctx.localStorage.getItem('rehab_active_session'));
+  const pending = ctx.window.workoutState.readPendingSettlement();
+  assert.equal(pending.runId, 'ack-run');
+  assert.equal(final, 0);
+  assert.ok(!ctx.calls.some(c => c[0] === 'speak' && c[1] === '训练完成'));
+  assert.equal(await ctx.window.workoutState.restoreIfNeeded(), false);
+  ctx.data.failSettlementFlush = false;
+  assert.equal(await ctx.window.workoutState.retryPendingSettlement(), true);
+  const history = JSON.parse(ctx.localStorage.getItem(ctx.data.DB_KEY)).history;
+  assert.equal(history.length, 1);
+  assert.equal(history[0].id, pending.record.id);
+  assert.equal(history[0].finalizeId, 'ack-run');
+  assert.equal(ctx.localStorage.getItem('rehab_active_session'), null);
+  assert.equal(ctx.window.workoutState.readPendingSettlement(), null);
+  assert.equal(final, 1);
+  assert.equal(await ctx.window.workoutState.retryPendingSettlement(), false);
+  // Crash after the commit but before journal cleanup: exact receipt is
+  // discovered durably without another snapshot write.
+  ctx.window.workoutState.writePendingSettlement(pending);
+  ctx.data.failSettlementFlush = true;
+  assert.equal(await ctx.window.workoutState.retryPendingSettlement(), true);
+  assert.equal(JSON.parse(ctx.localStorage.getItem(ctx.data.DB_KEY)).history.length, 1);
+});
+
+test('Settlement journal write denial retains in-memory intent and prior recovery', async () => {
+  const ctx = loadWorkoutCore();
+  ctx.data.activeRun = null;
+  ctx.workout.totalSec = 45;
+  ctx.localStorage.setItem('rehab_active_session', '{"isPlaying":true}');
+  const originalWrite = ctx.localStorage.setItem;
+  ctx.localStorage.setItem = (key, value) => {
+    if (key === 'rehab_pending_settlement_v1') throw new Error('quota');
+    originalWrite(key, value);
+  };
+  assert.equal(await ctx.workout.finish(), false);
+  assert.equal(ctx.localStorage.getItem(ctx.data.DB_KEY), null);
+  assert.ok(ctx.localStorage.getItem('rehab_active_session'));
+  assert.equal(ctx.window.workoutState.readPendingSettlement().record.duration, 45);
+  ctx.localStorage.setItem = originalWrite;
+  assert.equal(await ctx.window.workoutState.retryPendingSettlement(), true);
+  assert.equal(JSON.parse(ctx.localStorage.getItem(ctx.data.DB_KEY)).history.length, 1);
 });

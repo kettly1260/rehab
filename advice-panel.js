@@ -1,5 +1,33 @@
 // @ts-nocheck
 const ADVICE_MODEL_SCOPES = ['current', 'others', 'cached'];
+// Draft proof is tab-local and session-keyed.
+const adviceCompositions = new WeakMap(), adviceCompositionBound = new WeakSet();
+function bindAdviceComposition(data, input) {
+    if (!input?.addEventListener || adviceCompositionBound.has(input)) return;
+    adviceCompositionBound.add(input);
+    const handle = event => {
+        if (document.getElementById('advicePrompt') === input) data.onAdvicePromptInput(input, event);
+    };
+    input.addEventListener('compositionstart', handle);
+    input.addEventListener('compositionend', handle);
+}
+function adviceDraftKey(data) {
+    let id = data._coachSessions?.currentSessionId?.();
+    if (!id && document.documentElement?.classList?.contains('rehab-v7-shell')) {
+        try { id = sessionStorage.getItem('rehab-coach-active-session-v1'); } catch {}
+    }
+    return id && id !== 'legacy' ? data.DRAFT_KEY + ':' + id : data.DRAFT_KEY;
+}
+function rememberAdviceDraft(data, key, value) {
+    if (data._adviceDraftProof?.key !== key || data._adviceDraft !== value) data._adviceDraftProof = { key };
+    data._adviceDraft = value;
+}
+function persistAdviceDraft(data, input) {
+    if (!input || adviceCompositions.has(input)) return;
+    const key = adviceDraftKey(data), value = input.value;
+    rememberAdviceDraft(data, key, value);
+    try { if (sessionStorage.getItem(key) !== value) sessionStorage.setItem(key, value); } catch {}
+}
 const COACH_PLAN_QUICK_QUESTIONS = Object.freeze([
     '+ 新建训练计划',
     '优化我现有的计划',
@@ -82,7 +110,7 @@ const ADVICE_HOST_KEYS = `DRAFT_KEY SETTINGS_KEY SCROLL_KEY PAGE_SCROLL_KEY
     scrollAdviceToTop scrollAdviceToBottom scrollAdviceToPrevBubble scrollAdviceToNextBubble
     _adviceMessageList _adviceScrollContainer _adviceCurrentScrollY _adviceMaxScrollY
     _adviceSetScrollY _adviceAnchorOffsetIn _adviceBubbleAnchors _adviceDebugLog
-    _handleAdviceStreamScroll getAdviceVersionGroup setActiveAdviceVersion cycleAdviceVersion
+    _handleAdviceStreamScroll _captureAdviceStreamAnchor _restoreAdviceStreamAnchor getAdviceVersionGroup setActiveAdviceVersion cycleAdviceVersion
     _isVersionActive pinAdviceVersion deleteAdviceVersion`.split(/\s+/);
 
 const advicePanel = {
@@ -344,7 +372,6 @@ const advicePanel = {
         const next = (this._adviceStreamUi === 'paused' || this._adviceStreamUi === 'user-paused') ? 'live' : 'user-paused';
         if (next === 'live') {
             renderer.resume();
-            this._adviceUserScrollPaused = false;
             this.setAdviceStreamUiState('streaming');
         } else {
             renderer.pause('manual');
@@ -360,21 +387,25 @@ const advicePanel = {
     },
 
     pauseStreamForScroll() {
-        if (!this._adviceSending) return;
-        if (this._adviceStreamUi === 'paused' || this._adviceStreamUi === 'user-paused') return;
+        if (!this._adviceSending || (this._adviceUserScrollPaused && !this._adviceFollowStream)) return;
         this._adviceUserScrollPaused = true;
-        this.setAdviceStreamUiState('streaming');
+        this._adviceFollowStream = false;
+        this._adviceScrollWriteEpoch = Number(this._adviceScrollWriteEpoch || 0) + 1;
+        if (this._adviceScrollRaf) {
+            if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._adviceScrollRaf);
+            this._adviceScrollRaf = 0;
+        }
+        // Follow state and the stream renderer's own pause state are different.
+        // Reading earlier content never slows/stops model output or animation.
         this.showAdviceNewMessageButton();
     },
 
     resumeStreamFromScroll() {
         if (!this._adviceSending) return;
-        if (!this._adviceUserScrollPaused) return;
-        const renderer = this._activeStreamRenderer;
-        if (renderer?.getState?.().mode === 'paused') renderer.resume();
         this._adviceUserScrollPaused = false;
+        this._adviceFollowStream = true;
+        this._adviceUserScrollIntent = false;
         this.hideAdviceNewMessageButton();
-        this.setAdviceStreamUiState('streaming');
     },
 
     showAdviceNewMessageButton() {
@@ -392,8 +423,8 @@ const advicePanel = {
     },
 
     jumpAdviceToLatest() {
-        if (this._coachSessions) return this._coachSessions.toLatest();
         this.resumeStreamFromScroll();
+        if (this._coachSessions) return this._coachSessions.toLatest();
         this._adviceUserScrollPaused = false;
         this.hideAdviceNewMessageButton();
         this.scrollAdviceToLatest(true, 'smooth');
@@ -407,6 +438,11 @@ const advicePanel = {
     _adviceScrollContainer() {
         const seed = this._adviceMessageList?.()
             || document.querySelector('#ai-coach .advice-bubble');
+        // Tide's own page is the scrollport even when the initial empty
+        // transcript is not yet tall enough to scroll. Never bind to the
+        // document just because the conversation is briefly empty.
+        const tide = seed?.closest?.('#ai-coach[data-tide-coach="true"]');
+        if (tide && /^(auto|scroll)$/.test(getComputedStyle(tide).overflowY)) return tide;
         let el = seed;
         while (el && el !== document.body) {
             const cs = getComputedStyle(el);
@@ -441,9 +477,10 @@ const advicePanel = {
         return Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     },
 
-    _adviceSetScrollY(scroller, y, smooth = true) {
+    _adviceSetScrollY(scroller, y, smooth = true, followBottom = false) {
         if (!scroller) return;
         const target = Math.max(0, Math.min(this._adviceMaxScrollY(scroller), Math.round(y)));
+        const writeEpoch = this._adviceScrollWriteEpoch = Number(this._adviceScrollWriteEpoch || 0) + 1;
         const isDoc = scroller === document.scrollingElement || scroller === document.documentElement || scroller === document.body;
         const behavior = smooth ? 'smooth' : 'auto';
         if (isDoc) {
@@ -454,16 +491,24 @@ const advicePanel = {
             scroller.scrollTop = target;
         }
         requestAnimationFrame(() => {
+            // A newer scroll or physical gesture wins over this corrective
+            // frame; otherwise an old auto-follow target snaps the user back.
+            if (this._adviceScrollWriteEpoch !== writeEpoch || (this._coachSessions && !scroller.isConnected)) return;
+            // A stream may append the pending row between this write and the
+            // corrective frame. A bottom-follow request is relative to the
+            // current content height, while explicit history jumps are not.
+            if (followBottom && (!this._adviceSending || !this._adviceFollowStream || this._adviceUserScrollPaused || this._adviceTouchActive)) return;
+            const nextTarget = followBottom ? this._adviceMaxScrollY(scroller) : target;
             const now = isDoc
                 ? (window.scrollY || document.documentElement.scrollTop || 0)
                 : (scroller.scrollTop || 0);
-            if (Math.abs(now - target) > 2) {
+            if (Math.abs(now - nextTarget) > 2) {
                 if (isDoc) {
-                    window.scrollTo(0, target);
-                    document.documentElement.scrollTop = target;
-                    document.body.scrollTop = target;
+                    window.scrollTo(0, nextTarget);
+                    document.documentElement.scrollTop = nextTarget;
+                    document.body.scrollTop = nextTarget;
                 } else {
-                    scroller.scrollTop = target;
+                    scroller.scrollTop = nextTarget;
                 }
             }
         });
@@ -619,20 +664,22 @@ const advicePanel = {
     },
 
     captureAdviceDraft() {
-        const input = document.getElementById('advicePrompt');
-        if (!input) return;
-        this._adviceDraft = input.value;
-        try { sessionStorage.setItem((this._coachSessions && this._coachSessions.currentSessionId() !== 'legacy' ? this.DRAFT_KEY + ':' + this._coachSessions.currentSessionId() : this.DRAFT_KEY), input.value); } catch {}
+        persistAdviceDraft(this, document.getElementById('advicePrompt'));
     },
 
     restoreAdviceDraft() {
-        if (typeof this._adviceDraft === 'string') return this._adviceDraft;
-        try { return sessionStorage.getItem(this._coachSessions && this._coachSessions.currentSessionId() !== 'legacy' ? this.DRAFT_KEY + ':' + this._coachSessions.currentSessionId() : this.DRAFT_KEY) || ''; } catch { return ''; }
+        const key = adviceDraftKey(this);
+        if (this._adviceDraftProof?.key === key && typeof this._adviceDraft === 'string') return this._adviceDraft;
+        let value = '';
+        try { value = sessionStorage.getItem(key) || ''; } catch {}
+        rememberAdviceDraft(this, key, value);
+        return value;
     },
 
     clearAdviceDraft() {
-        this._adviceDraft = '';
-        try { sessionStorage.removeItem(this._coachSessions && this._coachSessions.currentSessionId() !== 'legacy' ? this.DRAFT_KEY + ':' + this._coachSessions.currentSessionId() : this.DRAFT_KEY); } catch {}
+        const key = adviceDraftKey(this);
+        rememberAdviceDraft(this, key, '');
+        try { sessionStorage.removeItem(key); } catch {}
     },
 
     toggleAdviceMessageExpanded(messageId = '') {
@@ -758,6 +805,9 @@ const advicePanel = {
         if (this._adviceScrollEl && this._adviceOnTouchIntent) {
             this._adviceScrollEl.removeEventListener('touchstart', this._adviceOnTouchIntent);
             this._adviceScrollEl.removeEventListener('touchmove', this._adviceOnTouchIntent);
+            this._adviceScrollEl.removeEventListener('touchend', this._adviceOnTouchEnd);
+            this._adviceScrollEl.removeEventListener('touchcancel', this._adviceOnTouchEnd);
+            this._adviceScrollEl.removeEventListener('pointerdown', this._adviceOnScrollbarIntent);
         }
         if (this._adviceScrollEl && this._adviceOnTopChromeTouchMove) {
             this._adviceScrollEl.removeEventListener('touchmove', this._adviceOnTopChromeTouchMove);
@@ -777,33 +827,69 @@ const advicePanel = {
             this._adviceTopChromeEl.removeEventListener('touchstart', this._adviceOnTopChromeIntent);
             this._adviceTopChromeEl.removeEventListener('touchmove', this._adviceOnTopChromeIntent);
         }
+        this._adviceLastScrollY = this._adviceCurrentScrollY(scroller);
+        this._adviceLastScrollMax = this._adviceMaxScrollY(scroller);
         this._adviceOnScroll = () => {
+            const currentList = this._adviceMessageList?.() || list;
             this.captureAdviceScroll();
-            this._handleAdviceTopChromeScroll(list);
+            this._handleAdviceTopChromeScroll(currentList);
             this._handleAdviceStreamScroll(scroller);
         };
+        const markIntent = (upward = false) => {
+            this._adviceUserScrollIntent = true;
+            this._adviceScrollWriteEpoch = Number(this._adviceScrollWriteEpoch || 0) + 1;
+            clearTimeout(this._adviceUserScrollIntentTimer);
+            this._adviceUserScrollIntentTimer = setTimeout(() => { this._adviceUserScrollIntent = false; }, 650);
+            // Pause before the next scheduled stream frame, not after the
+            // browser dispatches the scroll event. Native scroll still runs.
+            if (upward && this._adviceSending && this._adviceMaxScrollY(scroller) > 4) this.pauseStreamForScroll();
+        };
+        const ignoredTarget = event => !!event?.target?.closest?.('input,textarea,select,[contenteditable="true"],dialog,.tc-history,.tc-evidence,.advice-composer-stack');
+        const nestedScroll = (event, delta) => {
+            let node = event?.target;
+            while (node && node !== scroller && node.nodeType === 1) {
+                const style = getComputedStyle(node);
+                if (/^(auto|scroll)$/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 4 &&
+                    (delta < 0 ? node.scrollTop > 0 : node.scrollTop < node.scrollHeight-node.clientHeight-1)) return true;
+                node = node.parentElement;
+            }
+            return false;
+        };
         this._adviceOnUserIntent = event => {
-            this._adviceUserScrollIntent = true;
+            if (ignoredTarget(event)) return;
+            if (event?.type === 'wheel') {
+                if (Math.abs(event.deltaY || 0) <= Math.abs(event.deltaX || 0) || nestedScroll(event,event.deltaY)) return;
+                markIntent(event.deltaY < 0);
+            } else if (event?.type === 'keydown') {
+                if (!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) return;
+                if (event.key === ' ' && event.target?.closest?.('button,a')) return;
+                markIntent(['ArrowUp','PageUp','Home'].includes(event.key) || (event.key === ' ' && event.shiftKey));
+            } else markIntent();
             this._handleAdviceTopChromePull(list, event);
-            clearTimeout(this._adviceUserScrollIntentTimer);
-            this._adviceUserScrollIntentTimer = setTimeout(() => {
-                this._adviceUserScrollIntent = false;
-            }, 600);
         };
-        this._adviceOnTouchIntent = () => {
-            this._adviceUserScrollIntent = true;
-            clearTimeout(this._adviceUserScrollIntentTimer);
-            this._adviceUserScrollIntentTimer = setTimeout(() => {
-                this._adviceUserScrollIntent = false;
-            }, 600);
+        this._adviceOnTouchIntent = event => {
+            if (ignoredTarget(event)) return;
+            const y = event?.touches?.[0]?.clientY;
+            if (!Number.isFinite(y)) return;
+            if (event.type === 'touchstart') { this._adviceTouchY = y; this._adviceTouchActive = true; return; }
+            const previous = this._adviceTouchY;
+            if (!Number.isFinite(previous)) { this._adviceTouchY = y; return; }
+            const delta = y-previous;
+            if (Math.abs(delta) < 3 || nestedScroll(event,-delta)) return;
+            this._adviceTouchY = y;
+            markIntent(delta > 0);
         };
-        const markTouchIntent = () => {
-            this._adviceUserScrollIntent = true;
-            clearTimeout(this._adviceUserScrollIntentTimer);
-            this._adviceUserScrollIntentTimer = setTimeout(() => {
-                this._adviceUserScrollIntent = false;
-            }, 600);
+        this._adviceOnTouchEnd = () => {
+            this._adviceTouchActive = false; this._adviceTouchY = null;
+            if (this._adviceFollowStream && !this._adviceUserScrollPaused) this.scheduleAdviceStreamScroll?.();
         };
+        this._adviceOnScrollbarIntent = event => {
+            if (event.pointerType !== 'mouse' || event.button !== 0 || event.target !== scroller) return;
+            const rect = scroller.getBoundingClientRect?.();
+            if (!rect || Math.min(Math.abs(rect.right-event.clientX),Math.abs(event.clientX-rect.left)) > 16) return;
+            markIntent(true);
+        };
+        const markTouchIntent = () => { this._adviceUserScrollIntent = true; };
         this._adviceOnTopChromeTouchStart = event => {
             markTouchIntent();
             this._handleAdviceTopChromePull(list, event);
@@ -817,6 +903,9 @@ const advicePanel = {
         scroller.addEventListener('keydown', this._adviceOnUserIntent, { passive: true });
         scroller.addEventListener('touchstart', this._adviceOnTouchIntent, { passive: true });
         scroller.addEventListener('touchmove', this._adviceOnTouchIntent, { passive: true });
+        scroller.addEventListener('touchend', this._adviceOnTouchEnd, { passive: true });
+        scroller.addEventListener('touchcancel', this._adviceOnTouchEnd, { passive: true });
+        scroller.addEventListener('pointerdown', this._adviceOnScrollbarIntent, { passive: true });
         this._adviceScrollEl = scroller;
         const chrome = list.closest('.advice-chat-shell')?.querySelector('.advice-top-chrome');
         const shell = list.closest('.advice-chat-shell');
@@ -974,16 +1063,65 @@ const advicePanel = {
     },
 
     _handleAdviceStreamScroll(list) {
+        const y = this._adviceCurrentScrollY(list), max = this._adviceMaxScrollY(list);
+        const oldY = this._adviceLastScrollY, oldMax = this._adviceLastScrollMax;
+        this._adviceLastScrollY = y; this._adviceLastScrollMax = max;
         if (!this._adviceSending) return;
-        const distance = list.scrollHeight - list.clientHeight - list.scrollTop;
-        const atBottom = distance < 24;
-        if (atBottom) {
-            if (this._adviceUserScrollPaused) this.resumeStreamFromScroll();
-            this.hideAdviceNewMessageButton();
+        const distance = max-y;
+        const priorDistance = oldMax-oldY;
+        // Only infer a bare native-scrollbar gesture while we were actually
+        // following the bottom. A transient layout/focus scroll during the
+        // first render can move an already-distant scrollport backwards.
+        const movedAway = Number.isFinite(oldY) && Number.isFinite(oldMax) && priorDistance <= 48
+            && y < oldY-2 && distance > priorDistance+2 && Math.abs(max-oldMax) <= 4;
+        const movedTowards = Number.isFinite(oldY) && y > oldY+1;
+        // A native scrollbar can generate only scroll events, not mouse wheel
+        // or pointer events. Infer movement away from bottom independently of
+        // intent and distinguish layout shrink (both max and y move together).
+        if (distance > 24 && (movedAway || this._adviceUserScrollIntent)) {
+            this.pauseStreamForScroll();
             return;
         }
-        if (this._adviceUserScrollIntent && !this._adviceUserScrollPaused) {
-            this.pauseStreamForScroll();
+        if (distance <= 4) {
+            if (this._adviceUserScrollPaused && movedTowards && (this._adviceUserScrollIntent || max-y < oldMax-oldY)) this.resumeStreamFromScroll();
+            if (!this._adviceUserScrollPaused) this.hideAdviceNewMessageButton();
+        }
+    },
+
+    _captureAdviceStreamAnchor(contentEl) {
+        if (!this._adviceUserScrollPaused || this._adviceTouchActive || !contentEl?.isConnected) return null;
+        const scroller = this._adviceScrollContainer();
+        const rect = scroller.getBoundingClientRect();
+        const line = Math.max(rect.top, document.querySelector('#ai-coach .tc-bar')?.getBoundingClientRect().bottom || rect.top)+12;
+        const body = contentEl.getBoundingClientRect();
+        // Do not scan growing markdown when the reader is on an older turn.
+        if (body.bottom < line || body.top > line) return null;
+        const hit = document.elementFromPoint?.(Math.max(body.left+4,Math.min((body.left+body.right)/2,body.right-4)), line);
+        const selector = 'p,li,h1,h2,h3,h4,pre,blockquote,tr';
+        let node = hit?.closest?.(selector);
+        if (!node || !contentEl.contains(node)) {
+            // A reading line can land in a paragraph margin or whitespace.
+            // Locate the first text block crossing/just below that line.
+            node = Array.from(contentEl.querySelectorAll(selector))
+                .find(el => el.getBoundingClientRect().bottom > line);
+        }
+        if (!node || !contentEl.contains(node)) return null;
+        return {node, prefix:String(node.textContent || '').trim().slice(0,72), top:node.getBoundingClientRect().top,
+            scroller, epoch:this._adviceScrollWriteEpoch};
+    },
+
+    _restoreAdviceStreamAnchor(contentEl, anchor) {
+        if (!anchor || !this._adviceUserScrollPaused || this._adviceTouchActive || anchor.epoch !== this._adviceScrollWriteEpoch || !contentEl?.isConnected) return;
+        let node = anchor.node;
+        if (!node.isConnected && anchor.prefix.length >= 8) node = Array.from(contentEl.querySelectorAll('p,li,h1,h2,h3,h4,pre,blockquote,tr'))
+            .find(el => String(el.textContent || '').trim().startsWith(anchor.prefix));
+        if (!node?.isConnected) return;
+        const delta = node.getBoundingClientRect().top-anchor.top;
+        if (Math.abs(delta)>1) {
+            // Cancel stale corrective scroll frames from older row positions.
+            this._adviceScrollWriteEpoch = Number(this._adviceScrollWriteEpoch || 0) + 1;
+            anchor.epoch = this._adviceScrollWriteEpoch;
+            anchor.scroller.scrollTop += delta;
         }
     },
 
@@ -994,15 +1132,18 @@ const advicePanel = {
         );
     },
 
-    onAdvicePromptInput(el) {
-        this._adviceDraft = el.value;
-        try { sessionStorage.setItem((this._coachSessions && this._coachSessions.currentSessionId() !== 'legacy' ? this.DRAFT_KEY + ':' + this._coachSessions.currentSessionId() : this.DRAFT_KEY), el.value); } catch {}
-        this.autoResizeAdvicePrompt(el);
-        if (typeof this.updateAdviceSendState === 'function') this.updateAdviceSendState();
-        else {
-            const send = document.getElementById('adviceSendBtn');
-            if (send) send.disabled = !el.value.trim() || !!this._adviceSending;
-        }
+    onAdvicePromptInput(el, event) {
+        bindAdviceComposition(this, el);
+        const key = adviceDraftKey(this), composingKey = adviceCompositions.get(el);
+        if (event?.type === 'compositionend') {
+            adviceCompositions.delete(el);
+            if (composingKey !== key) el.value = this.restoreAdviceDraft();
+        } else if (event?.type === 'compositionstart' || event?.isComposing) {
+            if (!composingKey) adviceCompositions.set(el, key);
+        } else if (composingKey && composingKey !== key) adviceCompositions.delete(el);
+        persistAdviceDraft(this, el);
+        (this._coachResizePrompt || this.autoResizeAdvicePrompt).call(this, el);
+        this.updateAdviceSendState();
     },
 
     updateAdviceSendState() {
@@ -1012,12 +1153,14 @@ const advicePanel = {
         const icon = send.querySelector('.material-symbols-rounded');
         const hasAttachment = (this._adviceAttachments || []).some(att => att && att.status !== 'failed' && (att.kind === 'image' || att.readable));
         const sending = !!this._adviceSending;
-        send.disabled = sending ? false : !(String(input?.value || '').trim() || hasAttachment);
+        const disabled = !sending && (adviceCompositions.has(input) || !(String(input?.value || '').trim() || hasAttachment));
+        const label = sending ? '停止生成' : '发送问题', action = sending ? 'data.cancelAiAdvice()' : 'data.sendAiAdvice()', glyph = sending ? 'stop' : 'send';
+        if (send.disabled !== disabled) send.disabled = disabled;
         send.classList.toggle('is-stopping', sending);
-        send.setAttribute('aria-label', sending ? '停止生成' : '发送问题');
-        send.title = sending ? '停止生成' : '发送问题';
-        send.setAttribute('onclick', sending ? 'data.cancelAiAdvice()' : 'data.sendAiAdvice()');
-        if (icon) icon.textContent = sending ? 'stop' : 'send';
+        for (const [name, value] of [['aria-label', label], ['title', label], ['onclick', action]]) {
+            if (send.getAttribute?.(name) !== value) send.setAttribute(name, value);
+        }
+        if (icon && icon.textContent !== glyph) icon.textContent = glyph;
     },
 
     cancelAiAdvice() {
@@ -1043,7 +1186,7 @@ const advicePanel = {
 
     stopActiveAdviceReply(reason = 'user') {
         const pendingId = this._activeAdvicePendingId;
-        if (!pendingId) return false;
+        if (!pendingId || this._adviceInitialSaving) return false;
         const idx = this.db.health.aiAdviceChat.findIndex(msg => msg.id === pendingId);
         const previous = idx >= 0 ? this.db.health.aiAdviceChat[idx] : null;
         if (!previous || previous.stopped) return false;
@@ -1078,7 +1221,7 @@ const advicePanel = {
     },
 
     onAdvicePromptKeydown(e) {
-        if (e.isComposing) return;
+        if (e.isComposing || adviceCompositions.has(e.target)) return;
         if (this.isMobileAdviceInput()) return;
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
@@ -1096,10 +1239,11 @@ const advicePanel = {
 
     autoResizeAdvicePrompt(el = document.getElementById('advicePrompt')) {
         if (!el) return;
+        bindAdviceComposition(this, el);
         el.style.height = 'auto';
-        const nextHeight = Math.max(44, Math.min(el.scrollHeight, 160));
+        const naturalHeight = el.scrollHeight, nextHeight = Math.max(44, Math.min(naturalHeight, 160));
         el.style.height = `${nextHeight}px`;
-        el.classList.toggle('is-scrollable', el.scrollHeight > nextHeight + 1);
+        el.classList.toggle('is-scrollable', naturalHeight > nextHeight + 1);
     },
 
     adviceModelStarKey(profileId = '', model = '') {
@@ -1115,23 +1259,15 @@ const advicePanel = {
 
     isAdviceModelStarred(profileId = '', model = '') {
         if (!model) return false;
-        const starred = new Set(Array.isArray(this.adviceStarredModels) ? this.adviceStarredModels : []);
-        try { (JSON.parse(localStorage.getItem('rehab.ai.modelFavorites.v2') || '[]') || []).forEach(key => starred.add(key)); } catch (_) {}
-        const profile = (ai.cfg.profiles || []).find(item => item.id === profileId);
-        const legacy = profile ? `${ai.normalizeProvider?.(profile.provider) || profile.provider}::${String(model).trim()}` : '';
-        return starred.has(this.adviceModelStarKey(profileId, model)) || (legacy && starred.has(legacy));
+        return window.aiTaskSettings?.favoriteKeys?.().has(this.adviceModelStarKey(profileId, model)) || false;
     },
 
     toggleAdviceModelStar(profileId = '', model = '') {
         if (!model) return false;
-        const key = this.adviceModelStarKey(advicePanel.adviceModelStarProfileId.call(this, profileId), model);
-        const starred = new Set(Array.isArray(this.adviceStarredModels) ? this.adviceStarredModels : []);
-        const next = !starred.has(key);
-        if (next) starred.add(key);
-        else starred.delete(key);
-        this.adviceStarredModels = Array.from(starred).slice(0, 100);
-        try { localStorage.setItem('rehab.ai.modelFavorites.v2', JSON.stringify(this.adviceStarredModels)); } catch (_) {}
-        this.saveAdviceSettings();
+        const owner = advicePanel.adviceModelStarProfileId.call(this, profileId);
+        const next = !this.isAdviceModelStarred(owner, model);
+        try { if (!window.aiTaskSettings?.setFavorites([[owner, model]], next).changed.length) return !next; }
+        catch (_) { return !next; }
         advicePanel.refreshOpenAdviceModelPicker.call(this);
         window.haptics?.light?.();
         return next;
@@ -2004,6 +2140,7 @@ const advicePanel = {
         const list = this._adviceMessageList?.();
         const scroller = this._adviceScrollContainer?.();
         const beforeTop = this._adviceCurrentScrollY?.(scroller) || 0;
+        const beforeEpoch = this._adviceScrollWriteEpoch;
         const beforeHeight = scroller?.scrollHeight || list?.scrollHeight || 0;
         const captureViewport = (targetScroller) => {
             const isDoc = targetScroller === document.scrollingElement || targetScroller === document.documentElement || targetScroller === document.body;
@@ -2029,6 +2166,7 @@ const advicePanel = {
             return nodes.find(node => (node?.dataset?.adviceId || node?.getAttribute?.('data-advice-id') || '') === id) || null;
         };
         const restore = () => {
+            if (beforeEpoch !== this._adviceScrollWriteEpoch) return;
             const nextList = this._adviceMessageList?.();
             if (!nextList) return;
             const nextScroller = this._adviceScrollContainer?.();
@@ -2201,16 +2339,23 @@ const advicePanel = {
     },
 
     async sendAiAdvice(promptOverride = '', options = {}) {
-        if (this._adviceSending) return;
+        if (this._adviceSending || this._dbWriteBlocked || this._storage?.blocked) return false;
         const coachSessionId = this._coachSessions?.currentSessionId?.();
         const replyAnchor = options?.replyToId || options?.insertAfterId;
         if (coachSessionId && replyAnchor && !this._coachSessions.rowsForContext().some(row => row.id === replyAnchor || row.replyToId === replyAnchor)) return;
         const input = document.getElementById('advicePrompt');
-        const prompt = (promptOverride || input?.value || '').trim();
+        if (!promptOverride && adviceCompositions.has(input)) return false;
+        const rawDraft = input?.value || '', draftKey = adviceDraftKey(this), draftProof = this._adviceDraftProof;
+        const prompt = (promptOverride || rawDraft).trim();
         const attachmentPayloadId = typeof options?.attachmentPayloadId === 'string' ? options.attachmentPayloadId.trim() : '';
         const attachmentPayload = attachmentPayloadId ? this.getAdviceAttachmentPayload?.(attachmentPayloadId) : null;
         if (attachmentPayloadId && !attachmentPayload) {
             window.toast?.show?.('原图片仅在当前会话短期保留，请重新附图后再试。', 'info');
+            return;
+        }
+        const selectedAttachments = attachmentPayload?.attachments || (Array.isArray(options?.attachments) ? options.attachments : (!options?.skipUserMessage ? this._adviceAttachments || [] : []));
+        if (selectedAttachments.some(att => att?.status === 'failed')) {
+            window.toast?.show?.('附件读取失败，请移除或重新添加失败附件后再发送。', 'info');
             return;
         }
         const attachments = attachmentPayload
@@ -2218,6 +2363,10 @@ const advicePanel = {
             : (Array.isArray(options?.attachments)
                 ? options.attachments.filter(att => att && att.status !== 'failed').slice()
                 : (!options?.skipUserMessage ? (this._adviceAttachments || []).filter(att => att && att.status !== 'failed').slice() : []));
+        if (attachments.some(att => att.kind === 'image' && !att.file)) {
+            window.toast?.show?.('原图片不可用，请重新添加附件。', 'info');
+            return;
+        }
         const effectivePrompt = prompt || (attachments.some(att => att.kind === 'image') ? '请结合附件内容进行分析，并给出可执行建议。' : '请分析附件内容，并给出可执行建议。');
         const urls = Array.isArray(options?.userProvidedUrls)
             ? (Object.isFrozen(options.userProvidedUrls) ? options.userProvidedUrls : (window.searchToolLoop?.normalizeUserProvidedUrls?.(options.userProvidedUrls) || []))
@@ -2233,11 +2382,22 @@ const advicePanel = {
             ? (window.searchToolLoop?.explicitPublicSearchQuery?.(prompt) || '') : '';
         const draft = this.adviceModelDraft;
         const once = !promptOverride && !options?.skipUserMessage && !options?.routeOverride && draft?.get(adviceTaskId);
-        const routeOverride = once || window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
-        const effective = ai.resolveTaskConfig ? ai.resolveTaskConfig(adviceTaskId, routeOverride) : (ai.getEffectiveConfig ? ai.getEffectiveConfig() : { ...ai.cfg, profileId: ai.cfg.activeProfileId });
-        if (once && !draft.available(once, effective)) return;
-        if (!effective.enabled) return alert(effective.capabilityState?.status === 'incompatible'
-            ? '所选模型不支持此任务，请切换模型' : '请先在设置中为此任务选择可用的 AI 连接和模型');
+        const picked = once || window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
+        if (options?.routeOverride && !picked) {
+            window.toast?.show?.('所选模型引用已无效，请重新选择。','error');
+            return;
+        }
+        const routeOverride = picked ? { primary: picked, fallbackMode: 'manual', fallbacks: [] } : null;
+        try {
+            if (!window.ai?.getTaskReadiness) await this.ensureAiRuntime?.({ vision: hasImageAttachment });
+        } catch { return alert('AI 模块尚未加载完成，请重试'); }
+        if (this._adviceSending || this._dbWriteBlocked || this._storage?.blocked || (coachSessionId && this._coachSessions?.currentSessionId?.() !== coachSessionId)) return false;
+        if (!promptOverride && input && input.value.trim() !== prompt) return false;
+        const ready = window.ai?.getTaskReadiness?.(adviceTaskId, routeOverride);
+        if (!ready || (hasImageAttachment ? typeof ai.run !== 'function' : typeof ai.run !== 'function' && typeof ai.runStream !== 'function')) return alert('AI 模块尚未加载完成，请重试');
+        if (once && !draft.available(once, ready.primary)) return;
+        if (!ready.ready) return alert(ai.taskUnavailableMessage?.(ready.primary) || '请先为此功能选择可用的供应商和模型');
+        const effective = ready.candidate;
         if (this._storageMode === 'idb' && !window.adviceCollections?.putCoachTurn) {
             try { await window.loadAppScript?.('storage/idb-advice-collections'); } catch {}
             if (!window.adviceCollections?.putCoachTurn) {
@@ -2256,31 +2416,45 @@ const advicePanel = {
             rxRevision = this.aiPrescriptionRevision?.();
         }
         if (this._adviceSending) return;
-        const model = effective.model || ai.cfg.model;
-        const provider = effective.provider || ai.cfg.provider || 'openai';
+        const model = effective.modelId || effective.model;
+        const provider = effective.provider;
         if (hasImageAttachment) {
             const verdict = window.ai?.analyzeVisionModel?.(model, provider) || { vision: false, isImageGen: false };
             if (effective.capabilities?.vision === false || (effective.capabilities?.vision !== true && verdict.isImageGen)) {
                 window.toast?.show?.('图像生成模型不能用于图片问答，请切换视觉模型', 'info');
                 return;
             }
-            if (effective.capabilities?.vision !== true) {
-                window.toast?.show?.('当前模型未验证支持图片，仍将尝试识别', 'info');
+            if (effective.capabilities?.vision !== true || effective.visionInputStatus?.status === 'probe-failed') {
+                const imageStatus = effective.visionInputStatus?.label || '当前模型图片输入待确认';
+                window.toast?.show?.(imageStatus + '，仍将尝试识别', 'info');
             }
         }
         if (coachSessionId && this._coachSessions?.currentSessionId?.() !== coachSessionId) return;
+        const persistence = await import('./src/features/coach/turn-persistence.js').catch(() => null);
+        if (!persistence) { window.toast?.show?.('本机对话保存模块未加载，请重试。', 'error'); return false; }
+        if (this._adviceSending || this._dbWriteBlocked || this._storage?.blocked || (coachSessionId && this._coachSessions?.currentSessionId?.() !== coachSessionId)) return false;
+        const priorRows = Array.isArray(options?.rowProof) ? options.rowProof : [];
+        if (priorRows.some(old => JSON.stringify(this.db.health.aiAdviceChat.find(row => row.id === old.id)) !== JSON.stringify(old))) {
+            window.toast?.show?.('原对话已变更，未发送，请核对后重试。', 'error');
+            return false;
+        }
+        const trashEntry = options?.applyBefore?.();
+        this.bindAdviceScrollListener?.();
         const scroller = this._adviceScrollContainer?.();
         this._adviceFollowStream = !scroller || (this._adviceMaxScrollY(scroller) - this._adviceCurrentScrollY(scroller)) < (this._coachSessions ? 48 : 180);
-        this._adviceUserScrollPaused = false;
+        this._adviceUserScrollPaused = !this._adviceFollowStream;
+        this._adviceUserScrollIntent = false;
+        this._adviceLastScrollY = this._adviceCurrentScrollY(scroller);
+        this._adviceLastScrollMax = this._adviceMaxScrollY(scroller);
+        if (this._adviceUserScrollPaused) this.showAdviceNewMessageButton?.();
         const isOverride = !!routeOverride;
         const now = new Date().toISOString();
         const pendingId = this.generateRecordId('advice-pending');
         this._activeAdvicePendingId = pendingId;
-        const activeAttachmentPayloadId = hasImageAttachment ? (attachmentPayloadId || pendingId) : '';
-        if (hasImageAttachment && !attachmentPayloadId) {
+        const activeAttachmentPayloadId = attachments.length ? (attachmentPayloadId || pendingId) : '';
+        if (activeAttachmentPayloadId && !attachmentPayloadId) {
             this.registerAdviceAttachmentPayload?.(activeAttachmentPayloadId, attachments);
         }
-        let preserveAttachmentPayload = false;
         let replyToId = options?.replyToId || '';
         const baseVersionIdx = Number(options?.versionIdx || 0);
         this._adviceSending = true;
@@ -2314,7 +2488,7 @@ const advicePanel = {
         this.updateAdviceSendState?.();
         let userMessageId = '';
         if (!options?.skipUserMessage) {
-            const userMessage = { id: this.generateRecordId('advice-user'), ...(coachSessionId ? { coachSessionId } : {}), role: 'user', content: effectivePrompt, attachments: this.adviceAttachmentMetadata?.(attachments) || [], at: now, updatedAt: Date.now(), deleted: false };
+            const userMessage = { id: this.generateRecordId('advice-user'), ...(coachSessionId ? { coachSessionId } : {}), role: 'user', content: effectivePrompt, attachments: this.adviceAttachmentMetadata?.(attachments) || [], ...(activeAttachmentPayloadId ? { attachmentPayloadId: activeAttachmentPayloadId } : {}), at: now, updatedAt: Date.now(), deleted: false };
             userMessageId = userMessage.id;
             this.db.health.aiAdviceChat.push(userMessage);
         }
@@ -2334,16 +2508,15 @@ const advicePanel = {
             replyToId,
             versionIdx: baseVersionIdx,
             versionActive: options?.versionActive !== false,
-            versionPinned: !!options?.versionPinned
+            versionPinned: !!options?.versionPinned,
+            ...(activeAttachmentPayloadId ? { attachmentPayloadId: activeAttachmentPayloadId,
+                attachmentSourceId: userMessageId || options?.attachmentSourceId || options?.insertAfterId,
+                retryPrompt: effectivePrompt } : {})
         };
         const insertAfterId = options?.insertAfterId || userMessageId;
         const insertAfterIdx = insertAfterId ? this.db.health.aiAdviceChat.findIndex(msg => msg?.id === insertAfterId) : -1;
         if (insertAfterIdx >= 0) this.db.health.aiAdviceChat.splice(insertAfterIdx + 1, 0, pendingRecord);
         else this.db.health.aiAdviceChat.push(pendingRecord);
-        const touched = new Set([pendingId, userMessageId, options?.insertAfterId, replyToId].filter(Boolean));
-        if (replyToId) {
-            for (const row of this.db.health.aiAdviceChat) if (row.replyToId === replyToId) touched.add(row.id);
-        }
         let stale = false;
         const checkTurnPrescription = async () => {
             if (!stale && this.checkAiPrescriptionRevision) {
@@ -2355,56 +2528,58 @@ const advicePanel = {
             }
             return stale;
         };
-        const saveTurn = async (final = true) => {
-            if (final) await checkTurnPrescription();
-            if (this._storageMode === 'idb') {
-                try {
-                    const rows = this.db.health.aiAdviceChat.filter((row) => touched.has(row.id));
-                    await window.adviceCollections.putCoachTurn(this.DB_KEY, rows);
-                    if (final && !stale) window.sync?.scheduleAutoPush?.();
-                } catch {
-                    window.toast?.show?.('这次对话暂未写入本机存储，内容仍在当前页。', 'error');
-                }
-                if (this._activeAdvicePendingId === pendingId) this.rerenderAdvicePanel?.();
-                if (final) void this._coachSessions?.updateSessions?.();
-            } else if (!stale) {
-                this.save();
-            } else {
-                this.rerenderAdvicePanel?.();
-                window.toast?.show?.('处方已更新。本次对话仅保留在当前页，未覆盖本机数据。', 'info');
-            }
-        };
+        const { saveTurn, acknowledged } = persistence.createCoachTurnPersistence(this, window, { pendingId, userMessageId, priorRows, coachSessionId, options, trashEntry, prompt, checkTurnPrescription, isStale: () => stale });
         this._activeAdviceTurnSave = saveTurn;
-        if (input) input.value = '';
-        this.clearAdviceDraft();
-        if (!options?.skipUserMessage) this.clearAdviceAttachments?.();
-        if (this._storageMode === 'idb') await saveTurn(false);
-        else this.save();
+        let requestMessages = [];
+        let baseMessages = null;
+        let hasStreamedContent = false;
+        try {
+            this._adviceInitialSaving = true;
+            if (!await saveTurn(false)) return false;
+            this._adviceInitialSaving = false;
+            if (options?.editedUserId) this._adviceUnsavedEdits?.delete(options.editedUserId);
+            if (!options?.skipUserMessage && !options?.historicalRetry && !attachmentPayloadId) {
+                const current = document.getElementById('advicePrompt');
+                if ((!promptOverride || promptOverride === rawDraft) && adviceDraftKey(this) === draftKey && this._adviceDraftProof === draftProof &&
+                    !adviceCompositions.has(current) && (current?.value ?? this._adviceDraft ?? '') === rawDraft) {
+                    if (current) current.value = '';
+                    this.clearAdviceDraft();
+                    this.autoResizeAdvicePrompt?.(current);
+                }
+                if (attachments.length && this._adviceAttachments?.length) {
+                    this._adviceAttachments = this._adviceAttachments.filter(att => !attachments.includes(att));
+                    this.refreshAdviceAttachmentUi?.();
+                }
+            }
         requestAnimationFrame(() => {
             if (!this._adviceUserScrollPaused && this._adviceFollowStream) {
-                this.scrollAdviceToLatest?.(true);
+                this.scrollAdviceToLatest?.(true, 'auto');
             }
         });
         this._activeStreamRenderer = null;
         this._streamRenderers = this._streamRenderers || {};
         this.setAdviceStreamUiState('streaming');
-        let requestMessages = [];
-        let baseMessages = null;
-        let hasStreamedContent = false;
-        try {
             if (controller.signal.aborted) throw controller.signal.reason || new DOMException('已停止生成', 'AbortError');
             if (this._storageMode === 'idb' && await checkTurnPrescription()) {
                 pendingRecord.content = '处方已更新，问题未发送给 AI。';
                 pendingRecord.pending = false;
                 pendingRecord.updatedAt = Date.now();
                 await saveTurn();
-                return;
+                return acknowledged();
             }
             const contextMode = ['auto', 'light', 'none'].includes(options?.contextMode || this.adviceContextMode) ? (options?.contextMode || this.adviceContextMode) : 'auto';
+            let relatedHistory = [];
             if (coachSessionId && contextMode !== 'none') {
                 this._coachSendContextRecords = (await this._coachSessions?.repo.getPage(coachSessionId, { limit: 30 }))?.records || [];
+                if (['diet', 'training', 'weight', 'goal'].every(key => this.adviceContexts?.[key] !== false)) {
+                    // Optional cold history search, bounded to this session; a
+                    // local read failure must not block the existing request.
+                    try { relatedHistory = await this._coachSessions?.repo.getContextMatches?.(coachSessionId, effectivePrompt, {
+                        excludeIds: this._coachSendContextRecords.map(row => row.id), limit: 3
+                    }) || []; } catch { /* no cold-history references */ }
+                }
             }
-            try { baseMessages = this.buildAdviceMessages(effectivePrompt, model, { contextMode }); }
+            try { baseMessages = this.buildAdviceMessages(effectivePrompt, model, { contextMode, relatedHistory }); }
             finally { this._coachSendContextRecords = null; }
             const messages = this.applyAdviceAttachmentsToMessages?.(baseMessages, attachments) || baseMessages;
             requestMessages = messages;
@@ -2486,7 +2661,12 @@ const advicePanel = {
                     if (!contentEl._renderer && window.adviceStreamRenderer) {
                         contentEl._renderer = adviceStreamRenderer.create(contentEl, {
                             chunkPerFrame: 8,
-                            renderMarkdown: (text) => this.renderAdviceMarkdown(text)
+                            renderMarkdown: (text) => this.renderAdviceMarkdown(text),
+                            beforeRender: () => this._captureAdviceStreamAnchor?.(contentEl),
+                            afterRender: anchor => {
+                                this._restoreAdviceStreamAnchor?.(contentEl, anchor);
+                                if (this._adviceFollowStream && !this._adviceUserScrollPaused) this.scheduleAdviceStreamScroll?.();
+                            }
                         });
                         contentEl._renderer.seed(displayAccumulated);
                         this._activeStreamRenderer = contentEl._renderer;
@@ -2512,7 +2692,7 @@ const advicePanel = {
             const onToken = createOnToken();
             if (once) draft.consume(adviceTaskId, once, controller.signal);
             full = unpack(hasImageAttachment
-                ? (typeof ai.run === 'function' ? await ai.run({
+                ? (await ai.run({
                     taskId: 'advice.vision',
                     messages,
                     attachments,
@@ -2530,12 +2710,10 @@ const advicePanel = {
                         this.db.health.aiAdviceChat[idx].pending = true;
                         this.rerenderAdvicePanel?.();
                     }
-                }) : await ai.callAdviceWithAttachments(messages, attachments, outputTokenBudget, { signal: controller.signal, routeOverride }))
+                }))
                 : (typeof ai.runStream === 'function'
                     ? await ai.runStream('advice.chat', messages, outputTokenBudget, onToken, { signal: controller.signal, routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls, publicSearchQuery })
-                    : (typeof ai.run === 'function'
-                        ? await ai.run({ taskId: 'advice.chat', messages, maxTokens: outputTokenBudget, stream: true, onToken, signal: controller.signal, routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls, publicSearchQuery })
-                        : await ai.callStream(messages, outputTokenBudget, onToken, { signal: controller.signal, routeOverride }))));
+                    : await ai.run({ taskId: 'advice.chat', messages, maxTokens: outputTokenBudget, stream: true, onToken, signal: controller.signal, routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls, publicSearchQuery })));
             finishRequestUsage();
             const autoContinueLimit = Math.max(0, Number(this.ADVICE_AUTO_CONTINUE_LIMIT || advicePanel.ADVICE_AUTO_CONTINUE_LIMIT) || 0);
             let autoContinueCount = 0;
@@ -2562,7 +2740,7 @@ const advicePanel = {
                     } : routeOverride;
                     const continued = unpack(typeof ai.run === 'function'
                         ? await ai.run({ taskId: adviceTaskId, messages: continuationMessages, maxTokens: outputTokenBudget, stream: true, onToken: createOnToken(continuedFrom), signal: controller.signal, routeOverride: continuationRoute, returnMeta: true, searchBudget, userProvidedUrls: urls })
-                        : await ai.callStream(continuationMessages, outputTokenBudget, createOnToken(continuedFrom), { signal: controller.signal, routeOverride }));
+                        : await ai.runStream(adviceTaskId, continuationMessages, outputTokenBudget, createOnToken(continuedFrom), { signal: controller.signal, routeOverride: continuationRoute, returnMeta: true, searchBudget, userProvidedUrls: urls }));
                     finishRequestUsage();
                     const continuation = String(continued || '');
                     if (!continuation.trim()) {
@@ -2592,12 +2770,12 @@ const advicePanel = {
                 }
             }
             const idx = this.db.health.aiAdviceChat.findIndex(msg => msg.id === pendingId);
-            if (idx >= 0 && this.db.health.aiAdviceChat[idx]?.stopped) return;
+            if (idx >= 0 && this.db.health.aiAdviceChat[idx]?.stopped) return acknowledged();
             if (!String(full || '').trim()) {
                 if (idx >= 0) this.softDeleteById(this.db.health.aiAdviceChat, pendingId);
                 window.toast?.show?.('AI 返回为空，已删除空回复，请重试或切换模型。', 'error');
                 await saveTurn();
-                return;
+                return acknowledged();
             }
             if (idx >= 0) this.db.health.aiAdviceChat[idx] = {
                 ...this.db.health.aiAdviceChat[idx],
@@ -2652,13 +2830,13 @@ const advicePanel = {
                     }
                 }
                 if (!this._adviceUserScrollPaused && this._adviceFollowStream) {
-                    this.scrollAdviceToLatest?.(true);
+                    this.scrollAdviceToLatest?.(true, 'auto');
                 }
             });
         } catch (e) {
             const idx = this.db.health.aiAdviceChat.findIndex(msg => msg.id === pendingId);
             if (this._adviceCancelledByUser || e?.code === 'AI_CANCELLED' || e?.name === 'AbortError') {
-                if (idx >= 0 && this.db.health.aiAdviceChat[idx]?.stopped) return;
+                if (idx >= 0 && this.db.health.aiAdviceChat[idx]?.stopped) return acknowledged();
                 const previous = idx >= 0 ? this.db.health.aiAdviceChat[idx] : null;
                 const partial = String(previous?.content || '').trim();
                 const stopped = {
@@ -2681,7 +2859,7 @@ const advicePanel = {
                         type: this._adviceCancelledByUser ? 'user_cancelled' : 'aborted',
                         message: this._adviceCancelledByUser ? '用户主动停止生成' : '请求已中断'
                     },
-                    retryPrompt: prompt,
+                    retryPrompt: effectivePrompt,
                     deleted: false,
                     updatedAt: Date.now(),
                     replyToId,
@@ -2712,7 +2890,7 @@ const advicePanel = {
                         delete this._streamRenderers[pendingId];
                     }
                     if (!this._adviceUserScrollPaused && this._adviceFollowStream) {
-                        this.scrollAdviceToLatest?.(true);
+                        this.scrollAdviceToLatest?.(true, 'auto');
                     }
                 });
                 return;
@@ -2746,14 +2924,13 @@ const advicePanel = {
                     type: interrupted.errorInfo.type
                 });
                 await saveTurn();
-                return;
+                return acknowledged();
             }
             const failure = this.classifyAdviceFailure?.(e, requestMessages || [], model) || { content: `分析失败：${window.toast ? toast.sanitize(e) : e.message}`, info: {} };
             const fallbackTarget = (hasImageAttachment || !String(previous?.content || '').trim())
                 ? safeAdviceFallbackTarget(e?.aiFallback, adviceTaskId)
                 : null;
-            preserveAttachmentPayload = !!(hasImageAttachment && fallbackTarget && !attachmentPayloadId);
-            const failed = { id: pendingId, ...(coachSessionId ? { coachSessionId } : {}), role: 'assistant', content: failure.content, at: new Date().toISOString(), model, provider, temporaryModel: isOverride, error: true, errorInfo: { ...(failure.info || {}), ...(this._adviceRequestMeta || {}) }, retryPrompt: effectivePrompt, ...(fallbackTarget ? { aiFallback: { taskId: adviceTaskId, target: fallbackTarget } } : {}), deleted: false, updatedAt: Date.now(), replyToId, versionIdx: baseVersionIdx, versionActive: options?.versionActive !== false, versionPinned: !!options?.versionPinned };
+            const failed = { ...previous, id: pendingId, ...(coachSessionId ? { coachSessionId } : {}), role: 'assistant', content: failure.content, at: new Date().toISOString(), model, provider, temporaryModel: isOverride, pending: false, error: true, errorInfo: { ...(failure.info || {}), ...(this._adviceRequestMeta || {}) }, retryPrompt: effectivePrompt, ...(fallbackTarget ? { aiFallback: { taskId: adviceTaskId, target: fallbackTarget } } : {}), deleted: false, updatedAt: Date.now(), replyToId, versionIdx: baseVersionIdx, versionActive: options?.versionActive !== false, versionPinned: !!options?.versionPinned };
             if (fallbackTarget && urls.length) Object.defineProperty(failed, '_userProvidedUrls', { value: urls });
             if (idx >= 0) this.db.health.aiAdviceChat[idx] = failed;
             else this.db.health.aiAdviceChat.push(failed);
@@ -2771,15 +2948,19 @@ const advicePanel = {
             await saveTurn();
             requestAnimationFrame(() => {
                 if (!this._adviceUserScrollPaused && this._adviceFollowStream) {
-                    this.scrollAdviceToLatest?.(true);
+                    this.scrollAdviceToLatest?.(true, 'auto');
                 }
             });
         } finally {
+            this._adviceInitialSaving = false;
             if (this._activeAdviceTurnSave === saveTurn) this._activeAdviceTurnSave = null;
-            if (activeAttachmentPayloadId && !preserveAttachmentPayload) {
-                this.releaseAdviceAttachmentPayload?.(activeAttachmentPayloadId);
-            }
             this._adviceSending = false;
+            // Renderer callbacks from the completed stream must not reclaim
+            // scroll position after the reader starts inspecting the answer.
+            if (this._adviceScrollRaf) {
+                cancelAnimationFrame(this._adviceScrollRaf);
+                this._adviceScrollRaf = 0;
+            }
             this._activeStreamRenderer = null;
             this._activeAdvicePendingId = '';
             this._adviceAbortController = null;
@@ -2790,6 +2971,7 @@ const advicePanel = {
             void this._coachSessions?.refresh();
             void this._coachSessions?.updateSessions();
         }
+        return acknowledged();
     },
 
     findAssistantReplyForUser(userId = '') {
@@ -2812,7 +2994,8 @@ const advicePanel = {
             window.toast?.show?.('AI 正在回复，请稍后再编辑', 'info');
             return;
         }
-        const original = String(msg.content || '');
+        const unsaved = this._adviceUnsavedEdits?.get(msg.id);
+        const original = unsaved && unsaved.sessionId === this._coachSessions?.currentSessionId?.() ? unsaved.text : String(msg.content || '');
         const commit = (value) => {
             const nextPrompt = String(value || '').trim();
             if (!nextPrompt) {
@@ -2876,31 +3059,54 @@ const advicePanel = {
         const user = messages.find(msg => msg?.id === userId && msg.role === 'user' && !msg.deleted);
         const nextPrompt = String(prompt || '').trim();
         if (!user || !nextPrompt) return;
+        const attachmentPayloadId = user.attachmentPayloadId || user.id;
+        if (user.attachments?.length && !this.getAdviceAttachmentPayload?.(attachmentPayloadId)) {
+            return this.reattachAdvicePayload?.(attachmentPayloadId, user.attachments,
+                () => this.regenerateAdviceFromEditedUser(userId, nextPrompt));
+        }
+        if (this._coachSessions && !this._coachSessions.rowsForContext().some(row => row.id === userId)) return;
+        const retained = this.getAdviceAttachmentPayload?.(attachmentPayloadId)?.attachments || [];
+        if (retained.length && (retained.length !== user.attachments?.length || retained.some((att, i) => att.id !== user.attachments[i].id))) {
+            window.toast?.show?.('原附件与本地记录不一致，未发送。', 'info');
+            return;
+        }
+        if (retained.some(att => att.kind === 'image')) {
+            const ready = window.ai?.getTaskReadiness?.('advice.vision');
+            if (!ready?.ready) {
+                window.toast?.show?.(ready ? ai.taskUnavailableMessage?.(ready.primary) || '所选模型无法用于图片问答' : 'AI 模块尚未加载完成，请重试', 'info');
+                return;
+            }
+        }
+        const userBefore = JSON.parse(JSON.stringify(user));
         const now = Date.now();
-        user.content = nextPrompt;
-        user.editedAt = now;
-        user.updatedAt = now;
-
         const reply = this.findAssistantReplyForUser(userId);
         const rootId = reply ? (reply.replyToId || reply.id) : '';
+        if (reply && this._coachSessions?.repo?.getVersionRecords) {
+            const session = this._coachSessions.currentSessionId();
+            const variants = await this._coachSessions.repo.getVersionRecords(session, reply.id);
+            if (session !== this._coachSessions.currentSessionId() || !variants.length || this._adviceSending) return false;
+            for (const row of variants) if (!messages.some(item => item.id === row.id)) messages.push(row);
+        }
         const group = rootId ? this.getAdviceVersionGroup(rootId) : [];
         const nextVersionIdx = group.length
             ? Math.max(...group.map(item => Number(item.versionIdx || 0))) + 1
             : 0;
-        group.forEach(item => {
-            item.versionActive = false;
-            item.updatedAt = now;
-        });
-
-        await this.sendAiAdvice(nextPrompt, {
-            skipUserMessage: true,
+        const rowProof = [userBefore, ...JSON.parse(JSON.stringify(group))];
+        const applyBefore = () => {
+            user.content = nextPrompt; user.editedAt = now; user.updatedAt = now;
+            group.forEach(item => { item.versionActive = false; item.updatedAt = now; });
+        };
+        const sent = await this.sendAiAdvice(nextPrompt, {
+            skipUserMessage: true, rowProof, applyBefore, editedUserId: userId,
+            attachmentPayloadId: user.attachments?.length ? attachmentPayloadId : '',
+            attachmentSourceId: userId,
             userProvidedUrls: window.searchToolLoop?.urlsFromText?.(nextPrompt) || [],
             insertAfterId: userId,
             replyToId: rootId,
             versionIdx: nextVersionIdx,
             versionActive: true
         });
-        if (rootId) {
+        if (rootId && sent) {
             if (this.checkAiPrescriptionRevision && await this.checkAiPrescriptionRevision()) return;
             this.pruneAdviceVersionGroup(rootId, 10);
             this.save({ render: false });
@@ -2962,6 +3168,9 @@ const advicePanel = {
     },
 
     retryAdviceFrom(idx, id = '', contextMode = '') {
+        id = this.findAdviceMessage(idx, id)?.id || id;
+        const unsaved = this._adviceUnsavedReplies?.get(id);
+        if (unsaved && unsaved.sessionId === this._coachSessions?.currentSessionId?.()) return import('./src/features/coach/turn-persistence.js').then(module => module.retryUnsavedAdvice(this, window, id, unsaved));
         if (this.checkAiPrescriptionRevision) {
             const messageId = this.findAdviceMessage(idx, id)?.id;
             if (!messageId) return;
@@ -2980,11 +3189,35 @@ const advicePanel = {
         this._adviceRetryPromises = this._adviceRetryPromises || new Map();
         if (msg.id && this._adviceRetryPromises.has(msg.id)) return this._adviceRetryPromises.get(msg.id);
         const msgIndex = messages.findIndex(m => m.id === msg.id);
-        const scopedPrompt = this._coachSessions
-            ? messages.filter(m => m.role === 'user' && Date.parse(m.at) <= Date.parse(msg.at))
-                .sort((a,b) => Date.parse(b.at) - Date.parse(a.at))[0]?.content
-            : messages.slice(0, Math.max(0, msgIndex)).reverse().find(m => m.role === 'user')?.content;
-        const prompt = msg?.retryPrompt || scopedPrompt;
+        let source = msg.role === 'user' ? msg : null;
+        let sourceId = msg.attachmentSourceId || msg.replyToId;
+        const seen = new Set();
+        while (!source && sourceId && !seen.has(sourceId)) {
+            seen.add(sourceId);
+            const row = messages.find(m => m.id === sourceId);
+            if (row?.role === 'user') source = row;
+            else if (row?.replyToId) sourceId = row.replyToId;
+            else break;
+        }
+        // Cold history may not yet include the exact parent. Never substitute
+        // a nearby user message when an explicit turn link exists.
+        if (!source && sourceId && this._coachSessions?.repo?.getPage && !this._adviceRetryHydrating) {
+            const selected = this._coachSessions.currentSessionId();
+            this._adviceRetryHydrating = true;
+            return this._coachSessions.repo.getPage(selected, { aroundId: sourceId, limit: 30 }).then(result => {
+                if (selected !== this._coachSessions.currentSessionId() || !result?.targetFound) return;
+                const all = this.db.health.aiAdviceChat;
+                for (const row of result.records || []) if (!all.some(item => item.id === row.id)) all.push(row);
+                return advicePanel.retryAdviceCurrent.call(this, idx, msg.id, contextMode);
+            }).catch(() => window.toast?.show?.('原问题读取失败，请稍后重试。', 'info'))
+                .finally(() => { this._adviceRetryHydrating = false; });
+        }
+        if (!source && sourceId) {
+            window.toast?.show?.('找不到原问题，无法安全重试。', 'info');
+            return;
+        }
+        if (!source) source = messages.slice(0, Math.max(0, msgIndex)).reverse().find(m => m.role === 'user');
+        const prompt = msg.retryPrompt || source?.content;
         if (!prompt) return;
         let fallbackMeta = null;
         let fallbackTaskId = 'advice.chat';
@@ -3003,15 +3236,36 @@ const advicePanel = {
         }
         const routeOverride = fallbackMeta ? safeAdviceFallbackTarget(fallbackMeta, fallbackTaskId) : null;
         if (fallbackMeta && !routeOverride) return;
-        const attachmentPayloadId = fallbackTaskId === 'advice.vision' ? msg.id : '';
-        if (attachmentPayloadId && !this.getAdviceAttachmentPayload?.(attachmentPayloadId)) {
-            window.toast?.show?.('原图片仅在当前会话短期保留，请重新附图后再试。', 'info');
+        const metadata = (source?.attachments || []).filter(att => att.status !== 'failed');
+        const attachmentPayloadId = msg.attachmentPayloadId || source?.attachmentPayloadId
+            || (metadata.length ? (fallbackTaskId === 'advice.vision' ? msg.id : source.id) : '');
+        if ((attachmentPayloadId || fallbackTaskId === 'advice.vision') && !this.getAdviceAttachmentPayload?.(attachmentPayloadId)) {
+            if (!attachmentPayloadId || !metadata.length) {
+                window.toast?.show?.('原附件不可用，请重新添加附件后发送新问题。', 'info');
+                return;
+            }
+            return this.reattachAdvicePayload?.(attachmentPayloadId, metadata,
+                () => advicePanel.retryAdviceCurrent.call(this, idx, msg.id, contextMode));
+        }
+        const retained = this.getAdviceAttachmentPayload?.(attachmentPayloadId)?.attachments || [];
+        if (retained.length && (retained.length !== metadata.length ||
+            retained.some((att, i) => att.id !== metadata[i].id || att.kind !== metadata[i].kind))) {
+            window.toast?.show?.('原附件与本地记录不一致，未发送。', 'info');
             return;
+        }
+        if (retained.some(att => att.kind === 'image')) {
+            const selected = routeOverride ? { primary: routeOverride, fallbackMode: 'manual', fallbacks: [] } : null;
+            const ready = window.ai?.getTaskReadiness?.('advice.vision', selected);
+            if (!ready?.ready) {
+                window.toast?.show?.(ready ? ai.taskUnavailableMessage?.(ready.primary) || '所选模型无法用于图片问答' : 'AI 模块尚未加载完成，请重试', 'info');
+                return;
+            }
         }
         const proof = Object.getOwnPropertyDescriptor(msg, '_userProvidedUrls');
         const userProvidedUrls = proof && !proof.enumerable && Object.isFrozen(proof.value) ? proof.value : [];
         const startRetry = (sendOptions) => {
-            const retry = Promise.resolve(this.sendAiAdvice(prompt, { ...sendOptions, routeOverride, attachmentPayloadId, userProvidedUrls }));
+            const retry = Promise.resolve(this.sendAiAdvice(prompt, { ...sendOptions, routeOverride, attachmentPayloadId,
+                attachmentSourceId: source?.id, attachments: [], historicalRetry: true, userProvidedUrls }));
             if (!msg.id) return retry;
             this._adviceRetryPromises.set(msg.id, retry);
             retry.finally(() => {
@@ -3020,32 +3274,47 @@ const advicePanel = {
             return retry;
         };
         if (msg.role === 'assistant') {
+            if (this._coachSessions?.repo?.getVersionRecords && !this._adviceVersionHydrating) {
+                const session = this._coachSessions.currentSessionId();
+                this._adviceVersionHydrating = true;
+                return this._coachSessions.repo.getVersionRecords(session, msg.id).then(variants => {
+                    if (session !== this._coachSessions.currentSessionId() || !variants.length || this._adviceSending) return;
+                    const list = this.db.health.aiAdviceChat;
+                    for (const row of variants) if (!list.some(item => item.id === row.id)) list.push(row);
+                    return advicePanel.retryAdviceCurrent.call(this, idx, msg.id, contextMode);
+                }).catch(() => window.toast?.show?.('无法核对本地回答版本，未发送。', 'info')).finally(() => { this._adviceVersionHydrating = false; });
+            }
             if ((this.db.aiRetryMode || 'versioned') === 'replace') {
-                this.softDeleteById(this.db.health.aiAdviceChat, msg.id);
-                this.db.aiTrash.push({ id: msg.id, deletedAt: Date.now(), payload: { ...msg } });
-                this.save();
-                return startRetry({ skipUserMessage: true, contextMode });
+                const rowProof = [JSON.parse(JSON.stringify(msg))];
+                const applyBefore = () => {
+                    this.softDeleteById(this.db.health.aiAdviceChat, msg.id);
+                    const entry = { id: msg.id, deletedAt: Date.now(), payload: { ...msg } };
+                    this.db.aiTrash.push(entry);
+                    return entry;
+                };
+                return startRetry({ skipUserMessage: true, replyToId: msg.replyToId || source?.id, contextMode, rowProof, applyBefore, forceSnapshot: true });
             }
             const rootId = msg.replyToId || msg.id;
-            this.pruneEmptyAdviceAssistantMessages(rootId);
+            const rowProof = JSON.parse(JSON.stringify(this.db.health.aiAdviceChat.filter(row => !row.deleted && row.role === 'assistant' && (row.id === rootId || row.replyToId === rootId))));
             const siblings = this.getAdviceVersionGroup(rootId);
-            const nextIdx = siblings.length;
+            const retainedVersions = siblings.filter(row => !this.isEmptyAdviceAssistantMessage(row));
+            const nextIdx = retainedVersions.length ? Math.max(...retainedVersions.map(row => Number(row.versionIdx || 0))) + 1 : 0;
             const nextActive = true;
-            siblings.forEach(s => {
-                if (s.versionActive) {
-                    s.versionActive = false;
-                    s.updatedAt = Date.now();
-                }
-            });
+            const applyBefore = () => {
+                this.pruneEmptyAdviceAssistantMessages(rootId);
+                siblings.forEach(s => { if (s.versionActive) { s.versionActive = false; s.updatedAt = Date.now(); } });
+            };
             const result = startRetry({
                 replyToId: rootId,
                 versionIdx: nextIdx,
                 skipUserMessage: true,
-                versionActive: nextActive,
+                versionActive: nextActive, rowProof, applyBefore,
                 contextMode
             });
-            this.pruneAdviceVersionGroup(rootId, 10);
-            return result;
+            return result.then(accepted => {
+                if (accepted) { this.pruneAdviceVersionGroup(rootId, 10); this.save({ render: false }); }
+                return accepted;
+            });
         }
         return startRetry({ contextMode });
     },
@@ -3343,7 +3612,7 @@ const advicePanel = {
                     ${isV7 ? '' : this.renderAdviceModelChip()}
                     ${advicePanel.renderAdviceReasoningChip.call(this)}
                     ${this.renderAdviceAttachmentControls?.() || ''}
-                    <textarea id="advicePrompt" class="advice-composer-input" rows="1" placeholder="问 AI 关于训练 / 饮食..." aria-label="向 AI 提问" oninput="data.onAdvicePromptInput(this)" onkeydown="data.onAdvicePromptKeydown(event)">${draft}</textarea>
+                    <textarea id="advicePrompt" class="advice-composer-input" rows="1" placeholder="问 AI 关于训练 / 饮食..." aria-label="向 AI 提问" oninput="data.onAdvicePromptInput(this,event)" onkeydown="data.onAdvicePromptKeydown(event)">${draft}</textarea>
                     <button id="adviceSendBtn" class="ai-send ${isSendingAdvice ? 'is-stopping' : ''}" onclick="${isSendingAdvice ? 'data.cancelAiAdvice()' : 'data.sendAiAdvice()'}" type="button" ${isSendingAdvice || canSend ? '' : 'disabled'} aria-label="${isSendingAdvice ? '停止生成' : '发送问题'}" title="${isSendingAdvice ? '停止生成' : '发送问题'}"><span class="material-symbols-rounded">${isSendingAdvice ? 'stop' : 'send'}</span></button>
                 </div>
             </div>
@@ -3356,21 +3625,26 @@ const advicePanel = {
         const m = ctx.metrics || {};
         const taskId = 'insight.quick';
         const normalizeTarget = (target) => window.aiRoutingPure?.manualFallbackTarget?.(target) || null;
-        const routeOverride = normalizeTarget(options.routeOverride);
+        const selected = normalizeTarget(options.routeOverride);
+        if (options.routeOverride && !selected) return;
+        const routeOverride = selected ? { primary: selected, fallbackMode: 'manual', fallbacks: [] } : null;
         const block = document.getElementById('aiInsightLlmBlock');
         if (!block) return;
         const today = this.logicalDateKey?.() || new Date().toISOString().slice(0, 10);
-        const effective = ai.resolveTaskConfig?.(taskId, routeOverride) || ai.getEffectiveConfig?.() || ai.cfg || {};
-        const requestedIdentity = normalizeTarget(effective) || routeOverride;
+        try { if (!window.ai?.getTaskReadiness) await this.ensureAiRuntime?.(); } catch {}
+        const ready = window.ai?.getTaskReadiness?.(taskId, routeOverride);
+        const effective = ready?.candidate || ready?.primary || {};
+        const requestedIdentity = normalizeTarget(effective) || selected;
         const cacheKey = this.insightCacheKey?.(ctx, today, requestedIdentity) || today;
         const cached = !options.force ? this.getInsightCache?.(cacheKey, today) : null;
         if (cached?.html) {
             this.updateInsightAiBlock(cached.html);
             return;
         }
-        if (!effective.enabled) {
+        if (!ready?.ready || typeof ai.run !== 'function') {
             const local = ctx.diag ? (this.renderLocalAdvice?.(ctx.diag) || '') : '';
-            this.updateInsightAiBlock(local || '<div class="ai-llm-label">本地建议</div><div>AI 未配置，已保留本地分析。</div>');
+            const message = ready && typeof ai.run === 'function' ? (ai.taskUnavailableMessage?.(ready.primary) || '请先为此功能选择可用的供应商和模型') : 'AI 模块尚未加载完成，请重试';
+            this.updateInsightAiBlock(local || '<div class="ai-llm-label">本地建议</div><div>'+this.escapeHtml(message)+'</div>');
             return;
         }
         if (this._insightAiStreaming && !options.force) return;
@@ -3388,9 +3662,7 @@ const advicePanel = {
 PR:${a.prLift || '无'} 1RM${a.prDistance || '--'} ${a.prWeight || '--'}kg${a.prReps ? 'x' + a.prReps : ''} 进阶:${ctx.progression?.suggestion || 'maintain'} ${ctx.progression?.reason || ''}
 规则:${ctx.diag ? `${ctx.diag.title || ''} ${ctx.diag.subtitle || ''}` : '无告警'}` }
             ];
-            const result = typeof ai.run === 'function'
-                ? await ai.run({ taskId, messages, maxTokens: 700, routeOverride, returnMeta: true })
-                : await ai.call(messages, 700);
+            const result = await ai.run({ taskId, messages, maxTokens: 700, routeOverride, returnMeta: true });
             const text = typeof result === 'string' ? result : String(result?.text || '');
             if (!text.trim()) throw new Error('AI 返回内容为空');
             const parsed = this.parseTrainingClassificationResponse?.(text) || { advice: text, classifications: [] };

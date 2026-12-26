@@ -14,6 +14,8 @@ const LEGACY_ADVICE_ATTACH_KEYS = [
     '_adviceScrollContainer',
     '_adviceSetScrollY',
     '_handleAdviceStreamScroll',
+    '_captureAdviceStreamAnchor',
+    '_restoreAdviceStreamAnchor',
     '_handleAdviceTopChromePull',
     '_handleAdviceTopChromeScroll',
     '_isVersionActive',

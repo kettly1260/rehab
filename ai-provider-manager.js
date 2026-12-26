@@ -50,18 +50,7 @@
         node.title = title;
         return node;
     };
-    const familyFor = model => {
-        const owner = text(model?.owned_by || model?.vendor || model?.publisher).trim();
-        if (owner) return owner;
-        const id = text(model?.id).toLowerCase();
-        const rules = [
-            [/^(gpt-|chatgpt-)/, 'GPT'], [/^o[134](?:-|$)/, 'OpenAI o-series'],
-            [/claude/, 'Claude'], [/gemini/, 'Gemini'], [/deepseek/, 'DeepSeek'],
-            [/qwen|qwq/, 'Qwen'], [/llama/, 'Llama'], [/mistral|mixtral/, 'Mistral'],
-            [/embedding|embed/, 'Embedding']
-        ];
-        return rules.find(([pattern]) => pattern.test(id))?.[1] || '其他';
-    };
+
     const profileList = (archived = false) => [...(root.ai?.cfg?.profiles || [])]
         .filter(profile => (profile.archived === true) === archived)
         .sort((a, b) => Number(a.enabled === false) - Number(b.enabled === false)
@@ -206,10 +195,10 @@
             const update = () => { assign.disabled = !target.value || !selected.size; };
             target.addEventListener('change', update);
             assign.addEventListener('click', async () => {
-                root.ai.models = (root.ai.models || []).map(model => selected.has(model) && !model.profileId
+                const next = (root.ai.models || []).map(model => selected.has(model) && !model.profileId
                     ? { ...model, profileId: target.value, migrationStatus: 'confirmed' }
                     : model);
-                await root.ai.persistModelCache();
+                try { await root.ai.commitModelCatalog(next, { strict: true }); } catch (e) { alert(e.message); return; }
                 this.render();
             });
             toolbar.append(target, assign);
@@ -223,8 +212,8 @@
                 const labels = modelLabel(model, `${model.provider || '未知类型'} · ${model.id}`);
                 const remove = iconButton('delete', '删除待确认模型', async () => {
                     if (!confirm(`删除待确认模型 ${model.id}？`)) return;
-                    root.ai.models = (root.ai.models || []).filter(item => item !== model);
-                    await root.ai.persistModelCache();
+                    try { await root.ai.commitModelCatalog((root.ai.models || []).filter(item => item !== model), { strict: true }); }
+                    catch (e) { alert(e.message); return; }
                     this.render();
                 }, 'is-danger');
                 row.append(check, labels, remove);
@@ -288,8 +277,9 @@
                 }).catch(() => { acpFields = null; });
             };
             provider.addEventListener('change', syncAcpUi);
+            const openingProfile = JSON.stringify(profile), openingKey = root.ai.apiKeyFor(profile?.id);
             const save = button('保存并验证', 'save', 'md-btn md-btn-filled', () => this.saveDetails({
-                profile, name: name.input.value, provider: provider.value, baseUrl: baseUrl.input.value, apiKey: apiKey.input.value,
+                profile, openingProfile, openingKey, name: name.input.value, provider: provider.value, baseUrl: baseUrl.input.value, apiKey: apiKey.input.value,
                 ...(provider.value === 'acp' ? root.acpClient?.readFormExtra?.(content, profile) : {})
             }, save));
             actions.append(button('取消', '', 'md-btn md-btn-tonal', () => this.showList()));
@@ -332,15 +322,17 @@
                 const index = root.ai.cfg.profiles.findIndex(item => item.id === id);
                 if (values.profile && index < 0) throw new Error('profile deleted');
                 const previous = index >= 0 ? root.ai.cfg.profiles[index] : null;
+                if (values.profile && values.openingProfile != null && (values.openingProfile !== JSON.stringify(previous) || values.openingKey !== root.ai.apiKeyFor(id))) throw Error('连接已变化');
                 const changed = !!previous && (!sameEndpoint(previous, meta) || root.ai.apiKeyFor(id) !== apiKey);
-                if (index >= 0) root.ai.cfg.profiles[index] = meta; else root.ai.cfg.profiles.push(meta);
-                if (apiKey) root.ai.keyMap[id] = apiKey; else delete root.ai.keyMap[id];
-                if (changed) this.invalidateEndpointEvidence(meta, helper);
-                if (root.ai.cfg.activeProfileId === id) root.ai.loadActiveProfileToForm();
-                await root.ai.persistKeyMap();
-                await root.ai.persist();
+                const ai = root.ai, profiles = ai.cfg.profiles.slice(), keys = { ...ai.keyMap };
+                if (index >= 0) profiles[index] = meta; else profiles.push(meta);
+                if (apiKey) keys[id] = apiKey; else delete keys[id];
+                const candidates = { ...(ai.modelCandidates || {}) };
+                const next = changed ? this.invalidateEndpointEvidence(meta, helper) : ai.models;
+                if (changed) delete candidates[id];
+                await ai.commitModelCatalog(next, { strict: true, aux: { cfg: { ...ai.cfg, profiles }, keys, candidates } });
                 saved = true;
-                if (changed) await Promise.all([root.ai.persistModelCache(), root.ai.persistModelCandidates()]);
+                if (changed) root.aiReasoningPure?.clearProfileReasoningOverrides?.(null, id);
                 root.ai.persistDataDb(false);
                 const models = await this.discover(id);
                 if (!values.profile && values.provider === 'acp' && trigger.isConnected) {
@@ -374,15 +366,13 @@
         },
 
         invalidateEndpointEvidence(profile, helper) {
-            root.aiReasoningPure?.clearProfileReasoningOverrides?.(null, profile.id);
-            root.ai.models = (root.ai.models || []).map(model => {
+            return (root.ai.models || []).map(model => {
                 if (model.profileId !== profile.id) return model;
                 const { id, displayName, alias, family, sizeTier, enabled, source } = model;
                 return helper.normalizeCatalogModel({ id, displayName, alias, family, sizeTier, enabled, source }, {
                     profileId: profile.id, provider: profile.provider, baseUrl: profile.baseUrl
                 });
             });
-            if (root.ai.modelCandidates) delete root.ai.modelCandidates[profile.id];
         },
 
         async _fetchProfileModels(profile, key) {
@@ -393,45 +383,8 @@
         },
 
         async discover(profileId) {
-            const profile = root.ai.findProfile(profileId);
-            if (!profile) throw new Error('供应商不存在');
-            const key = root.ai.apiKeyFor(profileId);
-            const models = await this._fetchProfileModels(profile, key);
-            if (!Array.isArray(models) || !models.length) throw new Error('接口返回空模型列表，已保留上次结果');
-            const fetchedAt = new Date().toISOString();
-            const helper = await root.ai.loadModelCatalogPure();
-            if (!sameEndpoint(profile, root.ai.findProfile(profileId)) || key !== root.ai.apiKeyFor(profileId)) {
-                throw new Error('连接已变更，请重新刷新');
-            }
-            let normalized = models.map(model => helper.normalizeCatalogModel(model, {
-                profileId, provider: profile.provider, baseUrl: profile.baseUrl, fetchedAt, source: 'discovered'
-            })).filter(model => model.id);
-            if (!normalized.length) throw new Error('接口未返回有效模型 ID');
-            try {
-                const ui = await import('./src/features/profile/provider-capability-editor.js');
-                const current = new Map((root.ai.models || []).filter(m => m.profileId === profileId).map(m => [m.id, m]));
-                normalized = await ui.enrichModels(normalized.map(m => ({ ...m, referenceChoice: current.get(m.id)?.referenceChoice })), profile);
-            } catch { /* A missing optional catalog must not invalidate gateway discovery. */ }
-            if (!sameEndpoint(profile, root.ai.findProfile(profileId)) || key !== root.ai.apiKeyFor(profileId)) {
-                throw new Error('连接已变更，请重新刷新');
-            }
-            root.ai.modelCandidates = { ...(root.ai.modelCandidates || {}), [profileId]: { fetchedAt, models: normalized } };
-            const refreshed = new Map(normalized.map(model => [model.id, model]));
-            let updated = false;
-            root.ai.models = (root.ai.models || []).map(model => {
-                const fresh = model.profileId === profileId && refreshed.get(model.id);
-                if (!fresh) return model;
-                updated = true;
-                return { ...fresh, displayName: model.displayName || fresh.displayName, alias: model.alias || fresh.alias,
-                    family: model.family || fresh.family, enabled: model.enabled !== false, source: model.source || fresh.source,
-                    referenceChoice: model.referenceChoice || fresh.referenceChoice,
-                    referenceModel: fresh.referenceModel || model.referenceModel,
-                    manualCapabilities: model.manualCapabilities, connectionChecks: model.connectionChecks,
-                    transportEvidence: model.transportEvidence };
-            });
-            await root.ai.persistModelCandidates();
-            if (updated) await root.ai.persistModelCache();
-            return normalized;
+            const ops = await import('./src/features/profile/provider-catalog-ops.js');
+            return ops.discover(this, root, sameEndpoint, profileId);
         },
 
         async validateProvider(profileId) {
@@ -440,187 +393,21 @@
             return this._fetchProfileModels(profile, root.ai.apiKeyFor(profileId));
         },
 
-        renderModelsPanel(content, profile) {
-            content.replaceChildren();
+        async renderModelsPanel(content, profile) {
+            if (!content.isConnected || this.detailTab !== 'models') return;
             content.className = 'ai-provider-models';
-            if (!profile) {
-                content.append(empty('请先保存供应商'));
-                return;
-            }
-            const toolbar = el('div', 'ai-provider-toolbar');
-            const refresh = button('刷新候选', 'refresh', 'md-btn md-btn-tonal', async () => {
-                refresh.disabled = true;
-                try { await this.discover(profile.id); this.renderModelsPanel(content, profile); }
-                catch (error) { alert(text(error?.message || error)); }
-                finally { refresh.disabled = false; }
-            });
-            const manual = button('手动添加', 'add', 'md-btn md-btn-tonal', () => this.addManual(profile.id, content));
-            const clear = iconButton('delete_sweep', '清除候选记录', async () => {
-                if (!confirm('仅清除候选记录，已添加模型和功能绑定不受影响。继续吗？')) return;
-                delete root.ai.modelCandidates[profile.id]; await root.ai.persistModelCandidates(); this.renderModelsPanel(content, profile);
-            });
-            const enrich = button('自动补齐能力', '', 'md-btn md-btn-tonal', async () => {
-                enrich.disabled = true;
-                try {
-                    const ui = await import('./src/features/profile/provider-capability-editor.js');
-                    const count = await ui.enrichProvider(root.ai, profile, sameEndpoint);
-                    this.renderModelsPanel(content, profile);
-                    root.toast?.show?.('目录已匹配 ' + count + ' 个模型；未发送测试请求', 'success');
-                } catch (error) { root.toast?.show?.(text(error?.message || error), 'error'); }
-                finally { enrich.disabled = false; }
-            });
-            toolbar.append(refresh, manual, enrich, clear);
-            const added = (root.ai.models || []).filter(model => model.profileId === profile.id);
-            const snapshot = root.ai.modelCandidates?.[profile.id] || {};
-            const candidates = (snapshot.models || []).filter(model => root.aiModelCatalogPure?.modelMatchesEndpoint?.(model, profile) !== false);
-            const snapshotMeta = el('div', 'ai-provider-bulk-status', candidates.length && snapshot.fetchedAt
-                ? `上次成功刷新：${new Date(snapshot.fetchedAt).toLocaleString()}`
-                : '尚无成功刷新记录');
-            const candidateSection = this.modelSection('候选模型', candidates, added, profile, true, content);
-            const candidateIds = new Set(candidates.map(model => model.id));
-            const addedRows = added.map(model => ({ ...model, notDiscovered: candidates.length > 0 && !candidateIds.has(model.id) }));
-            const addedSection = this.modelSection('已添加模型', addedRows, addedRows, profile, false, content);
-            content.append(toolbar, snapshotMeta, candidateSection, addedSection);
-        },
-
-        modelSection(titleText, models, added, profile, selectable, host) {
-            const section = el('section', 'ai-provider-model-section');
-            const heading = el('div', 'ai-provider-model-heading');
-            heading.append(el('strong', '', `${titleText} (${models.length})`));
-            const groups = new Map();
-            models.forEach(model => { const family = familyFor(model); if (!groups.has(family)) groups.set(family, []); groups.get(family).push(model); });
-            const addedIds = new Set(added.map(model => model.id));
-            const selected = new Set();
-            let updateCommit;
-            if (selectable && models.length) {
-                const commit = button('添加 0 个模型', 'playlist_add', 'md-btn md-btn-filled');
-                const caption = commit.lastChild;
-                commit.disabled = true;
-                commit.addEventListener('click', () => this.addCandidates(profile.id, models.filter(model => selected.has(model.id)), host));
-                heading.append(commit);
-                updateCommit = () => { caption.textContent = `添加 ${selected.size} 个模型`; commit.disabled = !selected.size; };
-            }
-            section.append(heading);
-            if (!models.length) {
-                section.append(empty(selectable ? '暂无候选快照' : '尚未添加模型'));
-                return section;
-            }
-            let searchInput = null;
-            if (selectable) {
-                const searchBar = el('div', 'ai-provider-toolbar ai-provider-model-search');
-                searchInput = el('input');
-                searchInput.type = 'search';
-                searchInput.placeholder = '搜索候选模型';
-                const selectVisible = button('全选结果', 'checklist', 'md-btn md-btn-tonal');
-                selectVisible.addEventListener('click', () => {
-                    section.querySelectorAll('.ai-provider-model-row').forEach(row => {
-                        if (row.hidden) return;
-                        const input = row.querySelector('input[type="checkbox"]');
-                        if (!input || input.disabled) return;
-                        input.checked = true;
-                        const model = models.find(item => item.id === row.dataset.modelId);
-                        if (model) selected.add(model.id);
-                    });
-                    updateCommit?.();
-                });
-                searchBar.append(searchInput, selectVisible);
-                section.append(searchBar);
-            }
-            groups.forEach((rows, family) => {
-                const group = el('div', 'ai-model-family');
-                const groupHead = el('div', 'ai-model-family-title');
-                groupHead.append(el('strong', '', family));
-                if (selectable) {
-                    const chooseGroup = button('全选分组', '', 'md-btn md-btn-text');
-                    chooseGroup.addEventListener('click', () => {
-                        rows.filter(model => !addedIds.has(model.id)).forEach(model => selected.add(model.id));
-                        group.querySelectorAll('input[type="checkbox"]').forEach(input => { if (!input.disabled) input.checked = true; });
-                        updateCommit?.();
-                    });
-                    groupHead.append(chooseGroup);
-                }
-                group.append(groupHead);
-                rows.forEach(model => {
-                    const row = el('div', 'ai-provider-model-row');
-                    row.dataset.modelId = model.id;
-                    row.dataset.search = `${model.displayName || ''} ${model.id || ''} ${family}`.toLowerCase();
-                    if (selectable) {
-                        const check = el('input'); check.type = 'checkbox';
-                        check.disabled = addedIds.has(model.id);
-                        check.setAttribute('aria-label', `选择 ${model.id}`);
-                        check.addEventListener('change', () => { if (check.checked) selected.add(model.id); else selected.delete(model.id); updateCommit?.(); });
-                        row.append(check);
-                    }
-                    row.append(modelLabel(model, model.referenceModel ? model.id + ' · 已匹配能力目录' : model.id));
-                    if (selectable && addedIds.has(model.id)) row.append(el('span', 'ai-model-added', '已添加'));
-                    if (!selectable) {
-                        if (model.notDiscovered) row.append(el('span', 'ai-model-added', '本次未发现'));
-                        const rename = iconButton('edit', '修改显示名称', () => this.renameModel(profile.id, model.id, host));
-                        const remove = iconButton('delete', '删除模型', () => this.removeModel(profile.id, model.id, host), 'is-danger');
-                        const capabilities = iconButton('tune', '能力与实测', async () => {
-                            capabilities.disabled = true;
-                            try {
-                                const ui = await import('./src/features/profile/provider-capability-editor.js');
-                                ui.openCapabilityEditor({ root, profile, id: model.id, row, opener: capabilities,
-                                    sameEndpoint, onSave: () => this.renderModelsPanel(host, root.ai.findProfile(profile.id)) });
-                            } catch { root.toast?.show?.('暂时无法打开能力设置', 'error'); }
-                            finally { capabilities.disabled = false; }
-                        });
-                        capabilities.setAttribute('aria-label', '能力与实测 ' + model.id);
-                        capabilities.setAttribute('aria-expanded', 'false');
-                        const actions = el('div', 'ai-capability-row-actions');
-                        actions.append(capabilities, rename, remove);
-                        row.classList.add('has-capability-actions');
-                        row.append(actions);
-                    }
-                    group.append(row);
-                });
-                section.append(group);
-            });
-            searchInput?.addEventListener('input', () => {
-                const query = searchInput.value.trim().toLowerCase();
-                section.querySelectorAll('.ai-model-family').forEach(group => {
-                    let visible = 0;
-                    group.querySelectorAll('.ai-provider-model-row').forEach(row => {
-                        row.hidden = !row.dataset.search.includes(query);
-                        if (!row.hidden) visible += 1;
-                    });
-                    group.hidden = visible === 0;
-                });
-            });
-            return section;
+            const pending = empty('正在打开模型目录…');
+            content.replaceChildren(pending);
+            try {
+                const ui = await import('./src/features/profile/provider-model-section.js');
+                if (!pending.isConnected || this.detailTab !== 'models') return;
+                ui.paintProviderModels(this, content, root.ai.findProfile(profile?.id), { root, el, empty, button, iconButton, modelLabel, text, sameEndpoint });
+            } catch { if (pending.isConnected) content.replaceChildren(empty('模型目录暂时无法打开，请切换标签重试。')); }
         },
 
         async addCandidates(profileId, models, host) {
-            const helper = await root.ai.loadModelCatalogPure();
-            const parseManual = models.some(m => Array.isArray(m?.manualUnknownCapabilities))
-                ? (await import('./src/features/profile/provider-manual-capabilities.js')).normalizeManualCapabilities : null;
-            const profile = root.ai.findProfile(profileId);
-            if (!profile) return;
-            try {
-                const ui = await import('./src/features/profile/provider-capability-editor.js');
-                models = await ui.enrichModels(models, profile);
-            } catch { /* Preserve manual and gateway-only model import when offline. */ }
-            if (!sameEndpoint(profile, root.ai.findProfile(profileId))) return;
-            const existing = new Map((root.ai.models || []).map(model => [`${model.profileId}::${model.id}`, model]));
-            models.forEach(candidate => {
-                const { manualUnknownCapabilities, ...model } = candidate || {};
-                const key = `${profileId}::${model.id}`;
-                if (!model.id || existing.has(key) || helper.modelMatchesEndpoint?.(model, profile) === false) return;
-                const normalized = helper.normalizeCatalogModel(model, { profileId, provider: profile.provider, baseUrl: profile.baseUrl, source: model.source || 'manual' });
-                const unknown = parseManual && Array.isArray(manualUnknownCapabilities)
-                    ? parseManual(manualUnknownCapabilities.join(',')).custom
-                    : [];
-                if (unknown.length) normalized.capabilities = {
-                    ...normalized.capabilities,
-                    ...Object.fromEntries(unknown.map(capability => [capability, null]))
-                };
-                existing.set(key, normalized);
-            });
-            root.ai.models = Array.from(existing.values());
-            await root.ai.persistModelCache();
-            this.renderModelsPanel(host, profile);
-            root.aiTaskSettings?.render?.();
+            const ops = await import('./src/features/profile/provider-catalog-ops.js');
+            return ops.addCandidates(this, root, sameEndpoint, profileId, models, host);
         },
 
         async addManual(profileId, host) {
@@ -647,8 +434,8 @@
             const impacted = this.impactedTasks(profileId, modelId);
             const message = impacted.length ? `该模型正被以下功能使用：\n${impacted.join('\n')}\n\n删除后将标记为失效，继续吗？` : `删除模型 ${modelId}？`;
             if (!confirm(message)) return;
-            root.ai.models = (root.ai.models || []).filter(model => !(model.profileId === profileId && model.id === modelId));
-            await root.ai.persistModelCache();
+            try { await root.ai.commitModelCatalog((root.ai.models || []).filter(model => !(model.profileId === profileId && model.id === modelId)), { strict: true }); }
+            catch (e) { alert(e.message); return; }
             this.renderModelsPanel(host, root.ai.findProfile(profileId));
             root.aiTaskSettings?.render?.();
         },
@@ -658,8 +445,8 @@
             if (!model) return;
             const name = text(prompt('显示名称', model.displayName || model.id)).trim();
             if (!name) return;
-            model.displayName = name;
-            await root.ai.persistModelCache();
+            try { await root.ai.commitModelCatalog(root.ai.models.map(m => m === model ? { ...m, displayName: name } : m), { strict: true }); }
+            catch (e) { alert(e.message); return; }
             this.renderModelsPanel(host, root.ai.findProfile(profileId));
         },
 
@@ -691,20 +478,16 @@
             if (!root.ai.findProfile(profileId)) return;
             const impacted = this.impactedTasks(profileId);
             if (!confirm(`永久删除供应商、凭据和模型？${impacted.length ? `\n将影响 ${impacted.length} 个功能绑定。` : ''}`)) return;
-            root.ai.cfg.profiles = root.ai.cfg.profiles.filter(profile => profile.id !== profileId);
-            root.ai.models = (root.ai.models || []).filter(model => model.profileId !== profileId);
-            if (root.ai.modelCandidates) delete root.ai.modelCandidates[profileId];
-            delete root.ai.keyMap[profileId];
+            const ai = root.ai, profiles = ai.cfg.profiles.filter(p => p.id !== profileId), keys = { ...ai.keyMap }, candidates = { ...ai.modelCandidates };
+            delete keys[profileId]; delete candidates[profileId];
+            const activeProfileId = ai.cfg.activeProfileId === profileId ? profiles[0]?.id || '' : ai.cfg.activeProfileId;
+            try {
+                await ai.commitModelCatalog(ai.models.filter(m => m.profileId !== profileId), { strict: true,
+                    aux: { cfg: { ...ai.cfg, profiles, activeProfileId }, keys, candidates, deleteKeys: [ai.apiKeyKey(profileId)] } });
+            } catch(e) { alert(e.message); return; }
             root.aiReasoningPure?.clearProfileReasoningOverrides?.(null, profileId);
-            await root.ai.idbDelete(root.ai.apiKeyKey(profileId));
-            try { localStorage.removeItem(root.ai.apiKeyKey(profileId)); } catch {}
-            if (root.ai.cfg.activeProfileId === profileId) {
-                root.ai.cfg.activeProfileId = profileList(false)[0]?.id || '';
-                root.ai.loadActiveProfileToForm();
-            }
-            await Promise.all([root.ai.persistKeyMap(), root.ai.persistModelCache(), root.ai.persistModelCandidates()]);
             this.showList();
-            await this.persist();
+            ai.persistDataDb(false); ai.syncUI(); this.render();
         },
 
         async reorder(fromId, toId) {

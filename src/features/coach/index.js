@@ -214,26 +214,6 @@ function enhanceCoach(root, data) {
     root.querySelectorAll('.advice-model-chip, .advice-reasoning-chip').forEach((element) => element.classList.add('v7-coach-selected-control'));
     root.querySelectorAll('.advice-quick-prompts, .advice-v6-suggestions').forEach((element) => element.classList.add('v7-coach-suggestion-controls'));
     root.querySelectorAll('.advice-attachment-preview, .advice-model-picker').forEach((element) => element.classList.add('v7-coach-secondary-surface'));
-    root.querySelectorAll('.advice-bubble').forEach((bubble) => {
-        const actions = bubble.querySelector('.advice-bubble-actions');
-        const head = bubble.querySelector('.advice-bubble-head');
-        if (!actions || !head || head.querySelector('.v7-coach-action-toggle')) return;
-        const toggle = root.ownerDocument.createElement('button');
-        toggle.type = 'button';
-        toggle.className = 'v7-coach-action-toggle';
-        toggle.setAttribute('aria-label', '消息操作');
-        toggle.setAttribute('aria-expanded', 'false');
-        toggle.textContent = '⋯';
-        head.append(toggle);
-        if (bubble.matches('.assistant[data-advice-id]')) {
-            const evidence = root.ownerDocument.createElement('button');
-            evidence.type = 'button';
-            evidence.className = 'coHistoryChip';
-            evidence.dataset.tcAction = 'message-evidence';
-            evidence.textContent = '查看回答详情与快照依据';
-            actions.prepend(evidence);
-        }
-    });
     const attach = root.querySelector('#adviceAttachButton');
     attach?.setAttribute('aria-haspopup', 'dialog');
     attach?.setAttribute('aria-controls', 'tideCoachAttachments');
@@ -248,6 +228,9 @@ function unbindCoachScrollRuntime(data, host) {
     scroll?.removeEventListener?.('keydown', data._adviceOnUserIntent);
     scroll?.removeEventListener?.('touchstart', data._adviceOnTouchIntent);
     scroll?.removeEventListener?.('touchmove', data._adviceOnTouchIntent);
+    scroll?.removeEventListener?.('touchend', data._adviceOnTouchEnd);
+    scroll?.removeEventListener?.('touchcancel', data._adviceOnTouchEnd);
+    scroll?.removeEventListener?.('pointerdown', data._adviceOnScrollbarIntent);
     scroll?.removeEventListener?.('touchmove', data._adviceOnTopChromeTouchMove);
     data?._adviceGestureEl?.removeEventListener?.('touchstart', data._adviceOnTopChromeTouchStart, true);
     data?._adviceGestureEl?.removeEventListener?.('touchmove', data._adviceOnTopChromeTouchMove, true);
@@ -259,9 +242,14 @@ function unbindCoachScrollRuntime(data, host) {
     host.clearTimeout?.(data?._adviceUserScrollIntentTimer);
     if (data?._adviceScrollRaf) (host.cancelAnimationFrame || host.clearTimeout)?.call(host, data._adviceScrollRaf);
     if (!data) return;
+    data._adviceScrollWriteEpoch = Number(data._adviceScrollWriteEpoch || 0) + 1;
+    data._adviceTouchActive = false; data._adviceTouchY = null; data._adviceUserScrollIntent = false;
     data._adviceScrollEl = null;
     data._adviceGestureEl = null;
     data._adviceTopChromeEl = null;
+    for (const key of ['_adviceOnScroll', '_adviceOnUserIntent', '_adviceOnTouchIntent', '_adviceOnTouchEnd',
+        '_adviceOnScrollbarIntent', '_adviceOnTopChromeTouchMove', '_adviceOnTopChromeTouchStart',
+        '_adviceOnTopChromePointerDown', '_adviceOnTopChromeIntent']) data[key] = null;
     data._adviceUserScrollIntentTimer = 0;
     data._adviceScrollRaf = 0;
 }
@@ -365,20 +353,6 @@ export const coachFeature = Object.freeze({
         };
 
         enhanceCoach(root, data);
-        scope.listen(root, 'click', (event) => {
-            const toggle = event.target?.closest?.('.v7-coach-action-toggle');
-            if (!toggle || !root.contains(toggle)) return;
-            const bubble = toggle.closest('.advice-bubble');
-            if (!bubble) return;
-            const open = !bubble.classList.contains('v7-actions-open');
-            root.querySelectorAll('.advice-bubble.v7-actions-open').forEach((item) => {
-                if (item === bubble) return;
-                item.classList.remove('v7-actions-open');
-                item.querySelector('.v7-coach-action-toggle')?.setAttribute('aria-expanded', 'false');
-            });
-            bubble.classList.toggle('v7-actions-open', open);
-            toggle.setAttribute('aria-expanded', String(open));
-        });
         const attachTrigger = event => event.target?.closest?.('#adviceAttachButton');
         const stopLegacyAttachment = event => {
             if (attachTrigger(event)) event.stopImmediatePropagation();
@@ -429,8 +403,6 @@ export const coachFeature = Object.freeze({
         return () => {
             clearCoachRuntime(data, root, host);
             root.classList.remove('v7-page-mounted', 'v7-feature-coach');
-            root.querySelectorAll('.v7-coach-action-toggle').forEach((element) => element.remove());
-            root.querySelectorAll('.advice-bubble.v7-actions-open').forEach((element) => element.classList.remove('v7-actions-open'));
             root.querySelectorAll('.v7-coach-surface, .v7-coach-user-bubble, .v7-coach-assistant-bubble, .v7-coach-composer, .v7-coach-selected-control, .v7-coach-suggestion-controls, .v7-coach-secondary-surface').forEach((element) => {
                 element.classList.remove('v7-coach-surface', 'v7-coach-user-bubble', 'v7-coach-assistant-bubble', 'v7-coach-composer', 'v7-coach-selected-control', 'v7-coach-suggestion-controls', 'v7-coach-secondary-surface');
             });

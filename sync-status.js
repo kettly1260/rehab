@@ -32,11 +32,16 @@ const syncStatus = {
         };
 
         const baseSaveConfig = sync.saveConfig.bind(sync);
-        sync.saveConfig = () => {
-            baseSaveConfig();
-            this.meta.mode = data.cfg.mode || 'none';
-            this.persist();
-            this.render();
+        sync.saveConfig = async () => {
+            const result = await baseSaveConfig();
+            if (result?.ok) {
+                try {
+                    this.meta.mode = data.cfg.mode || 'none';
+                    this.persist();
+                    this.render();
+                } catch (error) { console.warn('sync config status render failed', error); }
+            }
+            return result;
         };
     },
 

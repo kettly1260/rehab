@@ -141,3 +141,19 @@ test('invalid data and conflicting duplicate IDs are rejected rather than half-a
     assert.throws(() => buildLocalRestoreSnapshot({}, { history: { id: 'x' } }, 'merge'), /格式无效/);
     assert.throws(() => buildLocalRestoreSnapshot({}, { history: [{ id: 'x', a: 1 }, { id: 'x', a: 2 }] }, 'replace'), /重复记录/);
 });
+
+test('goal draft restore is per direction, old backups cannot erase new drafts, and replace uses explicit incoming array', () => {
+    const a = { id: 'loss', updatedAt: 100, notes: 'local loss', intent: { desiredTargetDate: '2027-01-04' } };
+    const b = { id: 'gain', updatedAt: 200, notes: 'local gain' };
+    const db = { health: { bodyGoalDrafts: [a,b], dietGoal: { dailyCal: 1800 } } };
+    const old = buildLocalRestoreSnapshot(db, { health: {} }, 'replace');
+    assert.deepEqual(old.health.bodyGoalDrafts, [a,b]);
+    const newA = { ...a, updatedAt: 300, notes: 'new loss' };
+    const newDb = { health: { bodyGoalDrafts: [newA] } };
+    const merged = buildLocalRestoreSnapshot(db, JSON.parse(JSON.stringify(newDb)), 'merge');
+    assert.equal(byId(merged.health.bodyGoalDrafts).loss.notes, 'new loss');
+    assert.equal(byId(merged.health.bodyGoalDrafts).gain.notes, 'local gain');
+    assert.equal(merged.health.dietGoal.dailyCal, 1800);
+    const replaced = buildLocalRestoreSnapshot(db, newDb, 'replace');
+    assert.deepEqual(replaced.health.bodyGoalDrafts, [newA]);
+});

@@ -10,7 +10,8 @@ export async function runTideConversationJump(root, data, method) {
     const sessions = data?._coachSessions;
     if (!sessions || !root.querySelector('.tc-session-timeline')) return data?.[method]?.();
     if (method === 'scrollAdviceToTop') return sessions.toOldest?.();
-    if (method === 'jumpAdviceToLatest') return sessions.toLatest?.();
+    if (method === 'jumpAdviceToLatest') return data?.jumpAdviceToLatest?.() ?? sessions.toLatest?.();
+    data?.pauseStreamForScroll?.();
 
     const backwards = method === 'scrollAdviceToPrevBubble';
     const direction = backwards ? 'older' : 'newer';
@@ -86,7 +87,7 @@ export function createTideJumps(root, data, scope, host, focusFallback) {
             const paged = root.querySelector('.tc-session-timeline');
             const hasPage = root.querySelector('.tc-page-older:not([hidden]), .tc-page-newer:not([hidden])');
             const show = Boolean(rail.isConnected && scroll && root.classList.contains('active') && !data.adviceSearchQuery
-                && (paged ? hasPage || (scroll.scrollHeight - scroll.clientHeight > 4 &&
+                && (paged ? hasPage || (scroll.scrollHeight - scroll.clientHeight > 4 && scroll.scrollTop > 2 &&
                     paged.querySelector('.advice-bubble')) : scroll.scrollHeight - scroll.clientHeight > 120 &&
                     (scroll.scrollTop > 90 || data._adviceUserScrollPaused) && root.querySelectorAll('.advice-bubble').length > 1));
             if (dock.hidden === !show) return;
@@ -114,14 +115,15 @@ export function createTideRailToggles(root, bar, data, scope) {
     left.append(bar.firstElementChild);
     bar.prepend(left);
     const sides = [
-        ['left', 'tc-history', '对话历史边栏', left],
+        ['left', 'tc-history', '会话管理', left],
         ['right', 'tc-evidence', '依据检查边栏', bar.querySelector('.tc-bar-actions')]
     ];
     const openers = {};
     for (const [side, id, label, target] of sides) {
         const trigger = doc.createElement('button'), symbol = doc.createElement('span');
         const folded = `tc-${side}-folded`;
-        trigger.className = 'tc-pill tc-desktop-rail';
+        trigger.className = 'tc-pill tc-desktop-rail' + (side === 'left' ? ' tc-session-trigger' : '');
+        if (side === 'left') { trigger.dataset.tcAction = 'sessions'; trigger.title = label; }
         trigger.type = 'button';
         trigger.setAttribute('aria-controls', id);
         trigger.setAttribute('aria-expanded', 'true');
@@ -136,14 +138,15 @@ export function createTideRailToggles(root, bar, data, scope) {
             const layout = () => {
                 root.classList.toggle(folded, !visible);
                 trigger.setAttribute('aria-expanded', String(visible));
-                bar.querySelector(`[data-tc-action="${side === 'left' ? 'search' : 'context'}"]`)
+                bar.querySelector(`[data-tc-action="${side === 'left' ? 'sessions' : 'context'}"]`)
                     ?.setAttribute('aria-expanded', String(visible));
             };
             if (data?.preserveAdviceScroll) data.preserveAdviceScroll(layout);
             else layout();
         };
         openers[side] = () => show(true);
-        scope.listen(trigger, 'click', () => show(root.classList.contains(folded)));
+        if (side === 'left') openers.toggleLeft = () => show(root.classList.contains(folded));
+        else scope.listen(trigger, 'click', () => show(root.classList.contains(folded)));
         scope.add(() => root.classList.remove(folded));
     }
     return openers;

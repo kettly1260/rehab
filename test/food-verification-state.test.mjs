@@ -58,10 +58,11 @@ test('required failure stays blocked after an ordinary edit', () => {
   assert.match(alerts[0], /重新联网核实/);
 });
 
-test('editing verified food invalidates its evidence and save permission', () => {
-  const { data } = load();
+test('editing verified food invalidates its evidence and save permission', async () => {
   const evidence = { status: 'verified', total: { nutrients: { cal: 500, pro: 20 } } };
-  seed(data, searchPolicyPure.verificationStateFromEvidence(evidence, { required: true }), evidence);
+  const { data } = load({verifyResult: evidence});
+  seed(data, searchPolicyPure.verificationStateFromEvidence(null, { required: true }));
+  await data.verifyAiFood(0, {silent:true});
   assert.equal(data.aiFoodSaveDecision(0, 'food.text').allowed, true);
   data.updateAiFoodDraft(0, 'cal', '450');
   assert.equal(data._aiFoodVerification[0].state, 'invalidated');
@@ -80,15 +81,13 @@ test('successful re-verification restores save permission', async () => {
   assert.equal(data.db.health.foodLogs[0].cal, 420);
 });
 
-test('bulk save reports skipped verification reasons', () => {
-  const { data } = load();
+test('bulk save reports skipped verification reasons in an auto policy', () => {
+  const { data } = load({policy:{mode:'auto',fallback:'local-estimate'}});
   data._aiFoodResults = [{ name: '可保存', cal: 100 }, { name: '待核实', cal: 200 }];
   data._aiFoodDrafts = data._aiFoodResults.map(item => ({ ...item }));
   data._aiFoodEvidence = [null, null];
-  data._aiFoodVerification = [
-    { required: false, state: 'not-required', evidence: null },
-    { required: true, state: 'invalidated', evidence: null }
-  ];
+  data._aiFoodVerification = searchPolicyPure.createFoodVerificationStates(2,[1],{mode:'auto'});
+  data.updateAiFoodDraft(1,'cal','201');
   data._aiFoodSourceTask = 'food.text';
   data._aiFoodAdded = new Set();
   data.addAllAiFoods();

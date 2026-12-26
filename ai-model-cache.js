@@ -67,27 +67,33 @@ Object.assign(ai, {
             : item.referenceModel || null;
     },
 
+    async commitModelCatalog(next, options = {}) {
+        const base = this._catalogBase, snapshot = JSON.stringify(next), live = JSON.stringify(this.models || []);
+        const cfg = JSON.stringify(this.cfg), keys = JSON.stringify(this.keyMap || {});
+        const { commitCatalog } = await import('./src/features/profile/catalog-mutation.js');
+        if (base !== this._catalogBase || live !== JSON.stringify(this.models || []) || cfg !== JSON.stringify(this.cfg) || keys !== JSON.stringify(this.keyMap || {})) throw Error('目录或模型引用已变化，请刷新后重试');
+        return commitCatalog(this, window, JSON.parse(snapshot), { ...options, base });
+    },
+
     async persistModelCache() {
-        await this.idbSet(this.MODELS_KEY, JSON.stringify(this.models || []));
-        try { localStorage.setItem(this.MODELS_KEY, JSON.stringify(this.models || [])); } catch {}
-        try { window.dispatchEvent(new CustomEvent('ai:catalog-changed')); } catch {}
+        return this.commitModelCatalog(this.models || [], { legacy: true, strict: true });
     },
 
     async persistModelCandidates() {
-        const payload = JSON.stringify(this.modelCandidates || {});
-        await this.idbSet(this.CANDIDATES_KEY, payload);
-        try { localStorage.setItem(this.CANDIDATES_KEY, payload); } catch {}
-        try { window.dispatchEvent(new CustomEvent('ai:candidates-changed')); } catch {}
+        const candidates = this.modelCandidates || {};
+        if (typeof this._catalogCandidatesBase !== 'string') throw Error('模型目录需刷新');
+        this.modelCandidates = JSON.parse(this._catalogCandidatesBase);
+        try { return await this.commitModelCatalog(this.models || [], { strict: true, aux: { candidates } }); }
+        catch(e) { this._catalogCandidateDraft = candidates; throw e; }
     },
 
     replaceModelSnapshot(profileId, incoming = [], context = {}) {
         const helper = window.aiModelCatalogPure;
         if (!helper?.replaceDiscoveredModelsForProfile) return this.models || [];
-        this.models = helper.replaceDiscoveredModelsForProfile(this.models || [], incoming, {
+        return helper.replaceDiscoveredModelsForProfile(this.models || [], incoming, {
             ...context,
             profileId
         });
-        return this.models;
     },
 
     async clearCurrentModelCache(includeManual = false) {
@@ -106,20 +112,19 @@ Object.assign(ai, {
         return this.clearAllModelCache(includeManual);
     },
 
-    async migrateLegacyModelCache() {
+    async migrateLegacyModelCache(strict = false) {
         if (!(this.models || []).some(model => !model?.profileId)) return this.models || [];
         const helper = await this.loadModelCatalogPure();
         if (!helper?.migrateLegacyModelCatalog) return this.models || [];
-        this.models = helper.migrateLegacyModelCatalog(this.models || [], this.cfg.profiles || []);
-        await this.persistModelCache();
+        await this.commitModelCatalog(helper.migrateLegacyModelCatalog(this.models || [], this.cfg.profiles || []), { strict });
         return this.models;
     },
 
     async clearModelCache(profileId = '', includeManual = false) {
         const helper = await this.loadModelCatalogPure();
         if (!helper?.clearModelCatalog) return;
-        this.models = helper.clearModelCatalog(this.models || [], { profileId, includeManual });
-        await this.persistModelCache();
+        try { await this.commitModelCatalog(helper.clearModelCatalog(this.models || [], { profileId, includeManual }), { strict: true }); }
+        catch (e) { window.toast?.show?.(e.message, 'error'); return false; }
         this.renderModels?.(this.models, false);
         const statusEl = document.getElementById('aiFetchStatus');
         if (statusEl) statusEl.textContent = profileId ? '已清除当前连接的模型缓存' : '已清除全部模型缓存';
@@ -136,18 +141,18 @@ Object.assign(ai, {
         const normalizedProvider = this.normalizeProvider(provider || this.cfg.provider || 'openai');
         const targetProfileId = String(profileId || this.cfg.activeProfileId || '');
         const idx = (this.models || []).findIndex(model => {
-            const sameProfile = model.profileId
-                ? String(model.profileId) === targetProfileId
-                : this.normalizeProvider(model.provider) === normalizedProvider;
+            const sameProfile = String(model.profileId || '') === targetProfileId;
             return sameProfile && String(model.id || '') === String(id || '');
         });
-        if (idx < 0) return;
+        if (idx < 0 || !targetProfileId || this.findProfile(targetProfileId)?.provider !== normalizedProvider) return false;
         const nextEnabled = this.models[idx].enabled === false;
-        this.models[idx] = { ...this.models[idx], profileId: this.models[idx].profileId || targetProfileId, provider: normalizedProvider, enabled: nextEnabled };
-        await this.persistModelCache();
+        const next = this.models.map((m, i) => i === idx ? { ...m, enabled: nextEnabled } : m);
+        try { await this.commitModelCatalog(next, { strict: true }); }
+        catch (e) { window.toast?.show?.(e.message, 'error'); return false; }
         this.renderModels?.(this.models, false);
         const statusEl = document.getElementById('aiFetchStatus');
         if (statusEl) statusEl.textContent = nextEnabled ? '已启用' : '已隐藏';
+        return true;
     },
 
     mergeModelCache(existing = [], incoming = []) {

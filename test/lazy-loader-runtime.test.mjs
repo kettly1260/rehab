@@ -243,7 +243,7 @@ function createLoaderHarnessWithRealPrerequisites() {
     };
 }
 
-test('food-log waits for database, normalizer, and evidence UI before executing', async () => {
+test('food-log waits for database, normalizer, evidence UI, and diet calorie owner before executing', async () => {
     const harness = createLoaderHarnessWithRealPrerequisites();
     const load = harness.api.loadScript('food-log');
     await flushMicrotasks();
@@ -252,7 +252,8 @@ test('food-log waits for database, normalizer, and evidence UI before executing'
         'food-ai-normalizer-pure.js',
         'fooddb.js',
         'search-evidence-ui.js',
-        'search-policy-pure.js'
+        'search-policy-pure.js',
+        'data-ui-state.js'
     ]));
     assert.equal(harness.nodesFor('food-log').length, 0);
 
@@ -266,6 +267,13 @@ test('food-log waits for database, normalizer, and evidence UI before executing'
     assert.equal(harness.nodesFor('food-log').length, 0);
 
     harness.complete('fooddb');
+    await flushMicrotasks();
+    assert.equal(harness.nodesFor('food-log').length, 0);
+    harness.complete('data-ui-state');
+    await flushMicrotasks();
+    assert.equal(harness.nodesFor('health-diet').length, 1);
+    assert.equal(harness.nodesFor('food-log').length, 0);
+    harness.complete('health-diet');
     await flushMicrotasks();
     assert.equal(harness.nodesFor('food-log').length, 1);
 
@@ -286,12 +294,19 @@ test('food-log concurrent loads request fooddb only once', async () => {
     assert.equal(harness.nodesFor('food-ai-normalizer-pure').length, 1);
     assert.equal(harness.nodesFor('search-evidence-ui').length, 1);
     assert.equal(harness.nodesFor('search-policy-pure').length, 1);
+    assert.equal(harness.nodesFor('data-ui-state').length, 1);
+    assert.equal(harness.nodesFor('health-diet').length, 0);
     assert.equal(harness.nodesFor('food-log').length, 0);
 
     harness.complete('fooddb');
     harness.complete('food-ai-normalizer-pure');
     harness.complete('search-evidence-ui');
     harness.complete('search-policy-pure');
+    harness.complete('data-ui-state');
+    await flushMicrotasks();
+    assert.equal(harness.nodesFor('health-diet').length, 1);
+    assert.equal(harness.nodesFor('food-log').length, 0);
+    harness.complete('health-diet');
     await flushMicrotasks();
     assert.equal(harness.nodesFor('food-log').length, 1);
 
@@ -308,6 +323,11 @@ test('fooddb failure keeps food-log unloadable and retryable', async () => {
     harness.complete('food-ai-normalizer-pure');
     harness.complete('search-evidence-ui');
     harness.complete('search-policy-pure');
+    harness.complete('data-ui-state');
+    await flushMicrotasks();
+    assert.equal(harness.nodesFor('health-diet').length, 1);
+    harness.complete('health-diet');
+    await flushMicrotasks();
     harness.fail('fooddb');
     await assert.rejects(first, /Failed to load script: fooddb/);
     await flushMicrotasks();
@@ -325,6 +345,31 @@ test('fooddb failure keeps food-log unloadable and retryable', async () => {
     assert.equal(harness.nodesFor('food-log').length, 0);
 
     harness.complete('fooddb');
+    await flushMicrotasks();
+    assert.equal(harness.nodesFor('food-log').length, 1);
+    harness.complete('food-log');
+    await retry;
+    assert.equal(harness.api._loaded.has('food-log'), true);
+});
+
+test('diet owner failure prevents food-log execution and permits a single retry', async () => {
+    const harness = createLoaderHarnessWithRealPrerequisites();
+    const first = harness.api.loadScript('food-log');
+    await flushMicrotasks();
+    for (const name of ['fooddb', 'food-ai-normalizer-pure', 'search-evidence-ui', 'search-policy-pure', 'data-ui-state']) harness.complete(name);
+    await flushMicrotasks();
+    assert.equal(harness.nodesFor('health-diet').length, 1);
+    assert.equal(harness.nodesFor('food-log').length, 0);
+    harness.fail('health-diet');
+    await assert.rejects(first, /Failed to load script: health-diet/);
+    await flushMicrotasks();
+    assert.equal(harness.api._loaded.has('food-log'), false);
+    assert.equal(harness.api._loadingPromises.has('food-log'), false);
+    const retry = harness.api.loadScript('food-log');
+    await flushMicrotasks();
+    assert.equal(harness.nodesFor('health-diet').length, 2);
+    assert.equal(harness.nodesFor('food-log').length, 0);
+    harness.complete('health-diet');
     await flushMicrotasks();
     assert.equal(harness.nodesFor('food-log').length, 1);
     harness.complete('food-log');

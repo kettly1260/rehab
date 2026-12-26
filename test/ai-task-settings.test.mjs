@@ -656,3 +656,27 @@ test('unknown capability state saves directly and untrusted labels remain text-o
     await unknown._listeners.click();
     assert.equal(saves, 1, 'unknown capability must remain selectable without confirmation');
 });
+
+test('batch favorite canonical raw IDs with colon and empty set cannot resurrect legacy favorites', () => {
+    const storage = createMemoryStorage({
+        'rehab.ai.modelFavorites.v2': JSON.stringify(['p-a::team/model:v2','p-b::team/model:v2']),
+        'rehab_advice_settings': JSON.stringify({ starredModels: ['p-a::team/model:v2'] })
+    });
+    const { api } = loadTaskSettingsUi([], { storage });
+    assert.equal(api.favoriteKeys().size,2);
+    const r = api.setFavorites([['p-a','team/model:v2'],['p-b','team/model:v2']], false);
+    assert.equal(r.changed.length,2);
+    assert.deepEqual([...api.favoriteKeys()],[]);
+    assert.deepEqual(storage.writes,['rehab.ai.modelFavorites.v2']);
+    assert.equal(loadTaskSettingsUi([], { storage }).api.favoriteKeys().size,0);
+});
+
+test('favorite batch reports quota or failed readback rather than success',()=>{
+    for(const storage of [
+        {getItem:()=>null,setItem:()=>{throw Error('quota');}},
+        {getItem:()=>null,setItem:()=>{}}
+    ]) {
+        const {api}=loadTaskSettingsUi([], {storage});
+        assert.throws(()=>api.setFavorites([['a','model:v2']],true));
+    }
+});

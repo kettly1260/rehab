@@ -19,9 +19,9 @@ test('provider manager exposes archived restore and pending migration flows', ()
     assert.match(source, /migrationStatus: 'confirmed'/);
 });
 
-test('permanent provider deletion clears legacy credentials and repairs active profile', () => {
-    assert.match(source, /idbDelete\(root\.ai\.apiKeyKey\(profileId\)\)/);
-    assert.match(source, /localStorage\.removeItem\(root\.ai\.apiKeyKey\(profileId\)\)/);
+test('permanent provider deletion clears legacy credentials and repairs active profile', async () => {
+    assert.match(source, /deleteKeys: \[ai\.apiKeyKey\(profileId\)\]/);
+    assert.match(await readFile(new URL('../src/features/profile/catalog-mutation.js', import.meta.url), 'utf8'), /store\.delete\(key\)/);
     assert.match(source, /cfg\.activeProfileId === profileId/);
 });
 
@@ -50,7 +50,7 @@ test('manual model metadata normalizes known labels while preserving custom labe
                     ? { id: 'profile-a', provider: 'openai', baseUrl: 'https://api.example.test/v1' }
                     : null,
                 loadModelCatalogPure: async () => ({ normalizeCatalogModel }),
-                persistModelCache: async () => {}
+                commitModelCatalog: async function(next) { this.models = next; }
             },
             aiTaskSettings: { render: () => { pickerRefreshes += 1; } }
         }

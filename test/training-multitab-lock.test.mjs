@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { installSettlementFixture } from './workout-settlement-fixture.mjs';
 import { fileURLToPath } from 'node:url';
 import * as trainingDosePure from '../training-dose-pure.js';
 import * as trainingCompilerPure from '../training-compiler-pure.js';
@@ -439,6 +440,7 @@ function createTabEnv(bus, { confirmResult = true, confirmFn = null, useWebLocks
     windowObj.trainingDosePure = trainingDosePure;
     windowObj.trainingCompilerPure = trainingCompilerPure;
     windowObj.cardioPure = cardioPure;
+    installSettlementFixture(ctx, dataObj, localStorage);
     vm.createContext(ctx);
     if (loadCore) {
         dataObj.saveAndBackup = () => {};
@@ -1210,7 +1212,7 @@ test('Scenario 14: Legacy schemaVersion 1 strength normal finish() & manual stop
         assert.equal(tabA.workoutTabLock.hasOwnership(), true);
 
         tabA.workout.totalSec = 60;
-        tabA.workout.finish();
+        await tabA.workout.finish();
 
         assert.equal(tabA.data.db.history.length, 1, 'Legacy normal finish() must append 1 history record');
         assert.equal(tabA.data.db.history[0].finalizeId, expectedId1, 'Legacy history record must preserve non-null finalizeId');
@@ -1224,9 +1226,9 @@ test('Scenario 14: Legacy schemaVersion 1 strength normal finish() & manual stop
         // Duplicate finish() calls must write 0 extra entries
         tabA.workout._manualStopRequested = true;
         tabA.workout.totalSec = 60;
-        tabA.workout.finish();
+        await tabA.workout.finish();
         tabA.workout.totalSec = 60;
-        tabA.workout.finish();
+        await tabA.workout.finish();
         assert.equal(tabA.data.db.history.length, 1, 'Duplicate legacy finish() must not append duplicate history');
 
         // Re-injecting the original schema v1 snapshot must be blocked by finalized ledger
@@ -1264,7 +1266,7 @@ test('Scenario 14: Legacy schemaVersion 1 strength normal finish() & manual stop
         assert.equal(tabA.workoutTabLock.hasOwnership(), true);
         assert.equal(tabA.data.db.history.length, 1);
         assert.equal(tabA.workout._stopReason == null, true);
-        tabA.workout.stop();
+        await tabA.workout.stop();
 
         assert.equal(tabA.data.db.history.length, 2, 'Legacy manual stop() must append 1 history record');
         assert.equal(tabA.data.db.history[0].finalizeId, expectedId2, 'Manual stop history must preserve legacy finalizeId');
@@ -1275,7 +1277,7 @@ test('Scenario 14: Legacy schemaVersion 1 strength normal finish() & manual stop
 
         tabA.workout._manualStopRequested = true;
         tabA.workout.totalSec = 45;
-        tabA.workout.finish();
+        await tabA.workout.finish();
         assert.equal(tabA.data.db.history.length, 2, 'Duplicate finish() after manual stop must write 0 extra entries');
 
         bus.store.set('rehab_active_session', JSON.stringify(legacyStopSnap));

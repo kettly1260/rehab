@@ -6,7 +6,7 @@
             this.deleteWithUndo(this.db.history, id, {
                 save: function () {
                     const record = self.db.history.find(function (r) { return r && r.id === id; });
-                    if (record && window.storageCollections) {
+                    if (record && window.storageCollections && !self._storage?.snapshotCas) {
                         window.storageCollections.update(record).catch(function () {});
                     }
                     self.save();
@@ -421,8 +421,8 @@
         },
 
         renderContextAiCard(context) {
-            const hasStoredAi = !!(this.db?.aiProfiles?.length && (this.db.aiActiveId || this.db.aiProfiles[0]?.id));
-            const hasRuntimeAi = !!(window.ai && ai.cfg?.enabled);
+            const hasStoredAi = !!this.db?.aiProfiles?.some(p => p?.id);
+            const hasRuntimeAi = !!window.ai?.cfg?.profiles?.some(p => p?.id);
             if (!hasStoredAi && !hasRuntimeAi) return '';
             const prompts = this.contextAiPrompts(context);
             return '<div class="md-card context-ai-card" data-ai-card="' + context + '"><div class="context-ai-head"><div><span class="cardio-kicker">AI 建议</span><h3>' + this.contextAiTitle(context) + '</h3><small>' + this.contextAiDescription(context) + '</small></div><span class="context-ai-icon material-symbols-rounded">psychology</span></div><div class="context-ai-actions">' + prompts.map(function (p, i) { return '<button class="md-btn md-btn-tonal context-ai-btn" data-ai-ctx="' + context + '" data-ai-idx="' + i + '">' + p.label + '</button>'; }).join('') + '</div></div>';
@@ -479,12 +479,13 @@
         },
 
         async askContextAi(context, prompt) {
-            const hasStoredAi = !!(this.db?.aiProfiles?.length && (this.db.aiActiveId || this.db.aiProfiles[0]?.id));
-            if (!hasStoredAi && !(window.ai && ai.cfg?.enabled)) return alert('请先在设置中配置 AI');
             this.routineView = 'advice';
             const nav = document.querySelectorAll('.nav-item')[3];
             await ui.tab('ai-coach', nav);
-            if (!window.ai || !ai.cfg?.enabled) return alert('请先在设置中配置 AI');
+            const client = window.ai?.getTaskReadiness ? window.ai : await Promise.resolve(this.ensureAiRuntime?.()).catch(() => null);
+            const ready = client?.getTaskReadiness?.('advice.chat');
+            if (!ready) return alert('AI 模块尚未加载完成，请重试');
+            if (!ready.ready) return alert(client.taskUnavailableMessage?.(ready.primary) || '请先为此功能选择可用的供应商和模型');
             requestAnimationFrame(() => {
                 const input = document.getElementById('advicePrompt');
                 if (!input) return;

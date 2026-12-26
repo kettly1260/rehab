@@ -289,6 +289,11 @@ Object.assign(workout, {
     },
 
     async toggle({ planLaunch, workoutLaunch } = {}) {
+        if (!this.isPlaying && !window.cardio?.isRunning && window.workoutState?.readPendingSettlement?.()) {
+            if (planLaunch || workoutLaunch) window.workoutState.pendingSettlementNotice?.();
+            else await window.workoutState.retryPendingSettlement?.();
+            return false;
+        }
         if (planLaunch && workoutLaunch) return false;
         const explicit = planLaunch || workoutLaunch;
         const replacing = Boolean(planLaunch?.replacement);
@@ -633,7 +638,7 @@ Object.assign(workout, {
             this.isPlaying = false;
             if (this._countResolve) { this._countResolve(); this._countResolve = null; }
             this._manualStopRequested = true;
-            this.finish();
+            return this.finish();
         }
     },
     recordDiscomfort(discomfort) {
@@ -642,8 +647,90 @@ Object.assign(workout, {
             window.data.activeRun.discomfort = { ...discomfort };
         }
     },
-    finish() {
+    async finish() {
+        if (this._isFinishing) return false;
+        const pending = window.workoutState?.readPendingSettlement?.();
+        if (pending) {
+            const activeId = window.trainingRuntime?.getSession?.()?.runId || this._legacyRunId;
+            if (activeId && activeId !== pending.runId) return false;
+            return window.workoutState.retryPendingSettlement();
+        }
         const legacyRunId = this._legacyRunId || '';
+        if (window.trainingRuntime?.isYielded?.() || window.workoutTabLock?.isYielded?.()) {
+            this._manualStopRequested = false;
+            this._legacyRunId = '';
+            this.isPlaying = false;
+            this.isPaused = false;
+            return false;
+        }
+        if (!this.isPlaying && !this.isPaused && !this.timer && !this._manualStopRequested) return false;
+        const rtSession = window.trainingRuntime?.getSession?.() || null;
+        const finalizeId = rtSession?.runId || legacyRunId || (!rtSession ? this._lastLegacyRunId : '') ||
+            window.trainingRuntime?.getLastRunId?.() || data.generateRecordId('training-finalize');
+        if (window.workoutTabLock && !window.workoutTabLock.verify?.({ allowSelfReclaim: false })) {
+            if (rtSession && window.trainingRuntime?.yieldOwnership) window.trainingRuntime.yieldOwnership('lost-before-finish');
+            else { window.workoutTabLock.triggerYield?.('lost-before-finish'); this.haltPlaybackForYield(); }
+            return false;
+        }
+        // Finalized only after durable proof.
+        this._isFinishing = true;
+        try {
+            const duration = this.totalSec;
+            const manualStop = !!this._manualStopRequested;
+            const compiledNormalFinish = !!rtSession && !manualStop && window.trainingRuntime.hasCompletedWork?.();
+            const settlement = rtSession ? (window.trainingRuntime.readPlanTaskSettlement?.(rtSession.runId) || {}) : null;
+            const ctx = window.data?.activeRun || this.planContext || null;
+            const getWorkoutActions = () => {
+                if (Array.isArray(this._workoutActionsSnapshot) && this._workoutActionsSnapshot.length) return this._workoutActionsSnapshot;
+                const current = window.workoutEngine ? workoutEngine.currentActions?.() : null;
+                if (Array.isArray(current) && current.length) return current;
+                const projected = data._planActions?.();
+                if (Array.isArray(projected) && projected.length) return projected;
+                return data.activeRecords(data.db.actions || []).filter(a => !a.libOnly);
+            };
+            const record = structuredClone({
+                id: data.generateRecordId('history'), finalizeId,
+                sessionId: ctx?.sessionId || data._workoutSessionId || data.generateRecordId('session'),
+                date: new Date().toLocaleString(), dayKey: data.logicalDateKey?.() || new Date().toISOString().slice(0, 10),
+                duration, actions: getWorkoutActions(), actualSets: data.db.actualSetsBuffer || [],
+                manualStop, stopReason: this._stopReason || this._discomfort?.note || null,
+                discomfort: this._discomfort || null, updatedAt: Date.now(), deleted: false,
+                ...(ctx ? { __planCtx: ctx } : {})
+            });
+            const tooShort = duration < 20 && !compiledNormalFinish;
+            const entry = {
+                version: 1, kind: 'strength', runId: finalizeId, generation: window.workoutState.settlementGeneration(),
+                record, settlement, shortPlan: tooShort && !!ctx,
+                planProof: window.workoutState.settlementPlanProof(ctx),
+                projectionProof: ctx?.previousPlan ? JSON.stringify(data._planActions?.() || []) : null
+            };
+            // Persist pending intent before stopping.
+            const journalReady = tooShort && !ctx || window.workoutState.writePendingSettlement(entry);
+            this.stopSettlementPlayback();
+            if (tooShort && !ctx) {
+                window.workoutState?.clear?.();
+                window.trainingRuntime?.clearSession?.({ finalized: false });
+                window.workoutTabLock?.release?.({ reason: 'short-discard' });
+                this.cleanupSettlement();
+                this.speak('训练时间过短，无法记录');
+                alert('训练时间低于20秒，无法保存记录');
+                return false;
+            }
+            if (!journalReady) {
+                window.workoutState.journalFailureNotice();
+                return false;
+            }
+            return await window.workoutState.commitPendingSettlement(entry);
+        } catch (error) {
+            window.errorBus?.report?.('workout.finish', error);
+            window.workoutState?.pendingSettlementNotice?.('训练记录尚未保存，请重试。');
+            return false;
+        } finally {
+            this._isFinishing = false;
+        }
+    },
+
+    stopSettlementPlayback() {
         this._startGen = (this._startGen || 0) + 1;
         this._isStarting = false;
         this._runToken = (this._runToken || 0) + 1;
@@ -651,51 +738,9 @@ Object.assign(workout, {
             workoutEngine._runToken = (workoutEngine._runToken || 0) + 1;
             if (workoutEngine.state) workoutEngine.state._runToken = workoutEngine._runToken;
         }
-        if (window.trainingRuntime?.isYielded?.() || (typeof window !== 'undefined' && window.workoutTabLock?.isYielded?.())) {
-            this._manualStopRequested = false;
-            this._legacyRunId = '';
-            this.isPlaying = false;
-            this.isPaused = false;
-            return;
-        }
-        if (this._isFinishing || (!this.isPlaying && !this.isPaused && !this.timer && !this._manualStopRequested)) {
-            return;
-        }
-        const rtSession = window.trainingRuntime?.getSession?.() || null;
-        const finalizeId = rtSession?.runId
-            || legacyRunId
-            || (!rtSession ? (this._lastLegacyRunId || '') : '')
-            || window.trainingRuntime?.getLastRunId?.()
-            || '';
-        if (typeof window !== 'undefined' && window.workoutTabLock && !window.workoutTabLock.verify?.({ allowSelfReclaim: false })) {
-            if (rtSession && window.trainingRuntime?.yieldOwnership) {
-                window.trainingRuntime.yieldOwnership('lost-before-finish');
-            } else {
-                window.workoutTabLock.triggerYield?.('lost-before-finish');
-                this.haltPlaybackForYield();
-            }
-            return;
-        }
-        if (finalizeId && (window.trainingRuntime?.isFinalized?.(finalizeId) || (typeof window !== 'undefined' && window.workoutTabLock?.isFinalized?.(finalizeId)))) {
-            this._manualStopRequested = false;
-            this._legacyRunId = '';
-            if (window.trainingRuntime?.clearSession) window.trainingRuntime.clearSession({ finalized: true });
-            else window.workoutTabLock?.release?.({ reason: 'finalized' });
-            return;
-        }
-        const compiledNormalFinish = !!rtSession && !this._manualStopRequested && window.trainingRuntime.hasCompletedWork?.();
-        const taskSettlement = rtSession ? (window.trainingRuntime.readPlanTaskSettlement?.(rtSession.runId) || {}) : null;
-        let shouldMarkFinalized = false;
-        this._isFinishing = true;
-        try {
-            const duration = this.totalSec;
-            const manualStop = !!this._manualStopRequested;
-            window.errorBus?.event?.('workout', 'finish:start', { mode: this.mode, duration, manualStop });
-            this._manualStopRequested = false;
-            this.totalSec = 0;
-            this.isPlaying = false;
-            this.isPaused = false;
-            this.updateStateClasses();
+        this._manualStopRequested = false;
+        this.isPlaying = false;
+        this.isPaused = false;
         clearInterval(this.timer); clearInterval(this.sessionInt);
         this.timer = null; this.sessionInt = null;
         clearInterval(this._speechWatchdog); clearInterval(this._audioKeepAliveInt);
@@ -704,127 +749,30 @@ Object.assign(workout, {
         this.cancelTrainingSpeech?.();
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
         this.releaseWakeLock();
-        try { window.dispatchEvent(new CustomEvent('workout:state', { detail: { status: 'stopped', phase: 'completed', action: null, set: 0, rep: 0 } })); } catch {}
         this._phaseLeft = null;
         this._lastActiveAt = null;
-        if (window.workoutEngine) workoutEngine.state = null;
         this._countResolve = null;
         this._speakResolve = null;
-        document.getElementById('playIcon').innerText = 'play_arrow';
-        document.getElementById('stopBtn').classList.add('hidden');
-        if (window.workoutState) workoutState.clear();
-        workout._nextActionName = ''; workout._totalSetsAll = 0; workout._doneSetsAll = 0;
+        const icon = document.getElementById('playIcon');
+        if (icon) icon.innerText = 'play_arrow';
+        document.getElementById('stopBtn')?.classList.add('hidden');
+        this.updateStateClasses();
         const bar = document.getElementById('globalTrainingBar');
         if (bar) { bar.classList.add('hidden'); bar.querySelector('span').style.width = '0%'; }
-        const getWorkoutActions = () => {
-            if (Array.isArray(this._workoutActionsSnapshot) && this._workoutActionsSnapshot.length > 0) {
-                return this._workoutActionsSnapshot.map(a => ({ ...a }));
-            }
-            if (window.workoutEngine?.currentActions) {
-                const acts = window.workoutEngine.currentActions();
-                if (Array.isArray(acts) && acts.length > 0) return [...acts];
-            }
-            if (typeof data?._planActions === 'function') {
-                const acts = data._planActions();
-                if (Array.isArray(acts) && acts.length > 0) return [...acts];
-            }
-            return data?.activeRecords ? data.activeRecords(data.db.actions || []).filter(a => !a.libOnly) : [];
-        };
-        const buildHistoryRecord = () => {
-            const sid = window.data?.activeRun?.sessionId || this.planContext?.sessionId || window.data?._workoutSessionId || (window.data?.generateRecordId ? window.data.generateRecordId('session') : ('sess_' + Date.now()));
-            return {
-                id: data.generateRecordId ? data.generateRecordId('history') : ('hist_' + Date.now()),
-                finalizeId: finalizeId || undefined,
-                sessionId: sid,
-                date: new Date().toLocaleString(),
-                dayKey: data.logicalDateKey ? data.logicalDateKey() : new Date().toISOString().slice(0, 10),
-                duration,
-                actions: getWorkoutActions(),
-                actualSets: data.db.actualSetsBuffer ? [...data.db.actualSetsBuffer] : [],
-                manualStop,
-                stopReason: this._stopReason || this._discomfort?.note || null,
-                discomfort: this._discomfort ? { ...this._discomfort } : null,
-                updatedAt: Date.now(),
-                deleted: false
-            };
-        };
-        const attachPlanContext = (historyRecord) => {
-            const ctx = window.data?.activeRun || this.planContext || null;
-            if (ctx) {
-                historyRecord.__planCtx = JSON.parse(JSON.stringify(ctx));
-            }
-            return historyRecord;
-        };
-        const hasPlan = !!(window.data?.activeRun || this.planContext);
-        if (duration < 20 && !compiledNormalFinish) {
-            if (hasPlan) {
-                const historyRecord = attachPlanContext(buildHistoryRecord());
-                historyRecord.planShortRun = true;
-                if (!historyRecord._planHandled) {
-                    window.data?.handlePlanWorkoutFinished?.(historyRecord, taskSettlement);
-                    historyRecord._planHandled = true;
-                }
-                data.db.actualSetsBuffer = [];
-                data.saveAndBackup();
-                this.resetMainPanel();
-                this._stopReason = null;
-                this._discomfort = null;
-                this.planContext = null;
-                this._workoutActionsSnapshot = null;
-                if (window.data) window.data._activeWorkoutIntentFilter = null;
-                if (!manualStop) {
-                    window.toast?.show?.('计划动作已完成，未保存过短训练记录', 'success');
-                } else {
-                    window.toast?.show?.('训练已停止并更新计划状态', 'info');
-                }
-                return;
-            }
-            window.errorBus?.event?.('workout', 'finish:tooShort', { duration, manualStop });
-            this._stopReason = null;
-            this._discomfort = null;
-            this._workoutActionsSnapshot = null;
-            this.speak("训练时间过短，无法记录");
-            alert("训练时间低于20秒，无法保存记录");
-            data.save();
-            return;
-        }
-        this.speak("训练完成");
-        window.haptics?.success?.();
-        const historyRecord = attachPlanContext(buildHistoryRecord());
-        if (data.history) {
-            data.history.append(historyRecord);
-        } else {
-            data.db.history.unshift(historyRecord);
-        }
-        shouldMarkFinalized = !manualStop;
-        if (finalizeId) {
-            shouldMarkFinalized = true;
-            if (legacyRunId) this._lastLegacyRunId = legacyRunId;
-            if (window.trainingRuntime?.markFinalized) window.trainingRuntime.markFinalized(finalizeId);
-            else window.workoutTabLock?.markFinalized?.(finalizeId);
-        }
-        window.errorBus?.event?.('workout', 'finish:recorded', { duration, manualStop, actionCount: historyRecord.actions.length, actualSetCount: historyRecord.actualSets.length });
-        if (!historyRecord._planHandled) {
-            window.data?.handlePlanWorkoutFinished?.(historyRecord, taskSettlement);
-            historyRecord._planHandled = true;
-        }
-        data.db.actualSetsBuffer = [];
-        data.saveAndBackup();
+        try { window.dispatchEvent(new CustomEvent('workout:state', { detail: { status: 'idle', phase: 'settlement-pending' } })); } catch {}
+    },
+
+    cleanupSettlement() {
+        this.totalSec = 0;
+        if (window.workoutEngine) workoutEngine.state = null;
+        this._nextActionName = ''; this._totalSetsAll = 0; this._doneSetsAll = 0;
         this.resetMainPanel();
         this._stopReason = null;
         this._discomfort = null;
         this.planContext = null;
         this._workoutActionsSnapshot = null;
+        this._legacyRunId = '';
         if (window.data) window.data._activeWorkoutIntentFilter = null;
-        } finally {
-            if (window.trainingRuntime?.clearSession) {
-                window.trainingRuntime.clearSession({ finalized: shouldMarkFinalized });
-            } else {
-                window.workoutTabLock?.release?.({ reason: shouldMarkFinalized ? 'finalized' : 'finish' });
-            }
-            this._legacyRunId = '';
-            this._isFinishing = false;
-        }
     },
 
     openSetReview(actionName, setIdx, plannedReps) {

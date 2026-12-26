@@ -159,10 +159,13 @@ test('runtime cache methods replace and clear the active profile catalog', async
     ]);
     assert.equal(isolated.length, 2);
 
-    context.ai.replaceModelSnapshot('p1', [{ id: 'fresh' }], {
+    const next = context.ai.replaceModelSnapshot('p1', [{ id: 'fresh' }], {
         provider: 'openai', baseUrl: 'https://one.example/v1'
     });
-    assert.deepEqual(context.ai.models.map(model => `${model.profileId}::${model.id}`), ['p1::fresh', 'p2::other']);
+    assert.deepEqual(context.ai.models.map(model => `${model.profileId}::${model.id}`), ['p1::old', 'p2::other']);
+    assert.deepEqual(Array.from(next, model => `${model.profileId}::${model.id}`), ['p1::fresh','p2::other']);
+    context.ai.models = next;
+    context.ai.commitModelCatalog = async value => { persisted.push(value); context.ai.models = value; };
 
     await context.ai.clearCurrentModelCache();
     assert.deepEqual(context.ai.models.map(model => model.id), ['other']);
@@ -201,8 +204,38 @@ test('runtime migration leaves ambiguous provider-only cache unbound', async () 
     };
     vm.runInNewContext(source, context);
 
+    context.ai.commitModelCatalog = async value => { context.ai.models = value; };
     await context.ai.migrateLegacyModelCache();
     assert.equal(context.ai.models[0].profileId, 'claude-main');
     assert.equal(context.ai.models[1].profileId, '');
     assert.equal(context.ai.models[1].migrationStatus, 'needs-refresh');
+});
+
+test('observed image transport is exact endpoint data, not a strong visual probe and survives rediscovery/reload', async () => {
+    const { withObservedModelTransport, capabilitiesForEndpoint, visionInputStatusForEndpoint } = await import('../ai-model-catalog-pure.mjs');
+    const p = { id: 'p1', provider: 'openai', baseUrl: 'https://a.test/v1' };
+    const m = normalizeCatalogModel({ id: 'model', capabilities: { text: true } }, { profileId: p.id, provider: p.provider, baseUrl: p.baseUrl });
+    assert.equal(capabilitiesForEndpoint(m,p).vision, undefined);
+    const observed = withObservedModelTransport(m,p,{vision:true},'2026-12-26T00:00:00.000Z');
+    assert.equal(capabilitiesForEndpoint(observed,p).vision, true);
+    assert.equal(visionInputStatusForEndpoint(observed,p).status,'observed');
+    assert.match(visionInputStatusForEndpoint(observed,p).label,/未做专项读图校验/);
+    assert.equal(observed.connectionChecks,undefined);
+    const reloaded = normalizeCatalogModel(JSON.parse(JSON.stringify(observed)), observed);
+    const refreshed = replaceDiscoveredModelsForProfile([reloaded],[{id:'model'}], {profileId:p.id,provider:p.provider,baseUrl:p.baseUrl})[0];
+    assert.equal(visionInputStatusForEndpoint(refreshed,p).status,'observed');
+    assert.equal(capabilitiesForEndpoint(refreshed,{...p,baseUrl:'https://same-name.test/v1'}).vision,undefined);
+    assert.equal(capabilitiesForEndpoint({...observed,id:'model-2'},p).vision,undefined);
+    assert.equal(capabilitiesForEndpoint(observed,{...p,id:'p2'}).vision,undefined);
+    assert.equal(capabilitiesForEndpoint(observed,{...p,provider:'claude'}).vision,undefined);
+    const negative = {...observed,capabilities:{text:true,vision:false}};
+    assert.equal(capabilitiesForEndpoint(negative,p).vision,false);
+    assert.equal(visionInputStatusForEndpoint(negative,p).status,'unsupported');
+    const manual = {...observed,manualCapabilities:{vision:false}};
+    assert.equal(capabilitiesForEndpoint(manual,p).vision,false);
+    const probeFailed = {...observed,connectionChecks:{image:{status:'not-verified'}}};
+    assert.equal(capabilitiesForEndpoint(probeFailed,p).vision,undefined);
+    assert.equal(visionInputStatusForEndpoint(probeFailed,p).status,'probe-failed');
+    const probeVerified = {...observed,connectionChecks:{image:{status:'verified'}}};
+    assert.equal(visionInputStatusForEndpoint(probeVerified,p).status,'verified');
 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import {installGoalReceiptFixture} from './helpers/goal-receipt-fixture.mjs';
 import { manualFallbackTarget } from '../ai-routing-pure.mjs';
 import * as aiJsonPure from '../ai-json-pure.mjs';
 
@@ -83,6 +84,9 @@ function createHarness() {
     sandbox.window.aiJsonPure = aiJsonPure.default || aiJsonPure;
     sandbox.aiJsonPure = sandbox.window.aiJsonPure;
     vm.runInContext(aiApiSource, sandbox);
+    vm.runInContext(readFileSync(new URL('../src/features/profile/goal-draft-mirror.js', import.meta.url), 'utf8'), sandbox);
+    vm.runInContext(readFileSync(new URL('../src/features/profile/goal-draft-scope.js', import.meta.url), 'utf8'), sandbox);
+    vm.runInContext(readFileSync(new URL('../src/features/profile/goal-draft-receipt.js', import.meta.url), 'utf8'), sandbox);
     vm.runInContext(goalPlanSource, sandbox);
     sandbox.window.ai = sandbox.ai;
 
@@ -94,6 +98,7 @@ function createHarness() {
         save() { saveCalls += 1; },
         renderHistory() { renderCalls += 1; }
     };
+    installGoalReceiptFixture(data);
     return {
         sandbox,
         data,
@@ -130,7 +135,7 @@ test('goal.body carries a safe request-scoped override without changing result s
     assert.equal(harness.data.db.health.bodyPlan.fast.weeklyLoss, 0.8);
     assert.equal(harness.data.db.health.bodyPlan.fast.pace, 'fast');
     assert.deepEqual(Array.from(harness.data.db.health.bodyPlan.tips), ['保持记录']);
-    assert.equal(harness.saveCalls(), 1);
+    assert.equal(harness.saveCalls(), 2);
     assert.equal(harness.renderCalls(), 1);
     assert.equal(setTaskRouteCalls, 0);
 });
@@ -192,7 +197,7 @@ test('goal.body fallback action retries once with current form values and never 
     assert.match(runCalls[1].messages[1].content, /身高：176 cm/);
     assert.equal(harness.data.db.health.bodyPlan.meta.currentWeight, 79);
     assert.equal(harness.data.db.health.bodyPlan.meta.targetWeight, 70);
-    assert.equal(harness.saveCalls(), 1);
+    assert.equal(harness.saveCalls(), 3);
     assert.equal(setTaskRouteCalls, 0);
 });
 
@@ -227,7 +232,7 @@ test('goal.body JSON parse failure may expose only its configured safe manual fa
         modelId: 'parsed-backup'
     });
     assert.equal(setTaskRouteCalls, 0);
-    assert.equal(harness.saveCalls(), 1);
+    assert.equal(harness.saveCalls(), 2);
 });
 
 test('bodyGoalPlan gives structured JSON failures an explicit code and safe goal fallback', async () => {
@@ -280,6 +285,8 @@ test('goal.body rejects unsafe or cross-task fallback targets', async () => {
 
         assert.equal(harness.toastCalls.length, 0);
         assert.equal(harness.alerts.length, 1);
-        assert.equal(harness.saveCalls(), 0);
+        assert.equal(harness.saveCalls(), 1);
+        assert.equal(harness.data.db.health.bodyPlan, undefined);
+        assert.equal(harness.data.db.health.bodyGoalDrafts[0].intent.targetWeight, 72);
     }
 });

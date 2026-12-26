@@ -93,6 +93,8 @@ function createCompletionHarness({
         workoutSystem: { isPlaying: false },
         cardio: { isRunning: false },
         localStorage: {
+            length: 0,
+            key() { return null; },
             getItem() { return null; },
             setItem() {},
             removeItem() {}
@@ -172,6 +174,7 @@ function createCompletionHarness({
         window: windowObj,
         document: documentObj,
         navigator: navigatorObj,
+        localStorage: windowObj.localStorage,
         toast,
         URL,
         Object,

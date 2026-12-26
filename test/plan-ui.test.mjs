@@ -22,6 +22,15 @@ function loadPlanUi() {
       return 1;
     }
   };
+  const localValues = new Map();
+  sandbox.window.localStorage = {
+    get length() { return localValues.size; },
+    key(i) { return [...localValues.keys()][i] ?? null; },
+    getItem(k) { return localValues.get(k) ?? null; },
+    setItem(k, v) { localValues.set(k, String(v)); },
+    removeItem(k) { localValues.delete(k); }
+  };
+  sandbox.structuredClone = structuredClone;
   sandbox.window.workout = {
     isPlaying: false,
     setMode() {},
@@ -36,6 +45,7 @@ function loadPlanUi() {
   // First-paint V6 renderers live on dataTodayViewCore; plan-ui only owns interactions.
   vm.runInNewContext(coreCode, sandbox);
   vm.runInNewContext(code, sandbox);
+  vm.runInContext(readFileSync(new URL('../src/features/plan-studio/manual-completion.js', import.meta.url), 'utf8'), sandbox);
   const api = Object.assign(
     {},
     sandbox.window.dataTodayViewCore || {},
@@ -383,7 +393,7 @@ test('editing a saved plan task updates action identity and locks the task', () 
   assert.equal(ctx.saved, true);
 });
 
-test('manual plan task completion records a plan completion without workout duration', () => {
+function manualPlanFixture() {
   const api = loadPlanUi();
   const task = {
     id: 'task-1',
@@ -393,27 +403,43 @@ test('manual plan task completion records a plan completion without workout dura
     spec: { sets: 2, reps: 10, work: 3 }
   };
   const plan = { id: 'plan-1', type: 'rehab', title: '康复计划', items: [task] };
-  const appended = [];
-  const statuses = [];
+  const statuses = [], feedback = [];
   const ctx = {
     ...createContext(api, [plan]),
     findTask() { return { plan, task }; },
     generateRecordId(prefix) { return `${prefix}-manual`; },
-    updateItemStatus(planId, taskId, status) {
+    updateItemStatus(planId, taskId, status, extra, options) {
+      assert.equal(options.save, false, 'No separate status-only write');
       statuses.push([planId, taskId, status]);
+      Object.assign(task,{status,doneSets:Math.max(Number(task.doneSets||0),Number(task.spec?.sets||1))},extra);
     },
-    history: {
-      append(record) { appended.push(record); }
+    history: { append() { assert.fail('No direct history prewrite'); } },
+    DB_KEY: 'fixture-db',
+    _readyState: 'ready',
+    _storageMode: 'localStorage',
+    save() {},
+    async flush() {
+      if (this.failFlush) throw new Error('injected write error');
+      api.__testWindow.localStorage.setItem(this.DB_KEY, JSON.stringify(this.db));
     },
-    openPlanFeedback() {},
+    openPlanFeedback(...args) { feedback.push(args); },
+    refreshPlanTaskDrawer() {},
     render() {}
   };
+  ctx.db.history=[];
+  api.__testWindow.localStorage.setItem(ctx.DB_KEY,JSON.stringify(ctx.db));
+  return {api,ctx,task,statuses,feedback,storage:api.__testWindow.localStorage};
+}
 
-  api.markPlanTaskDone.call(ctx, 'plan-1', 'task-1');
-
+test('manual plan task completion records a plan completion without workout duration', async () => {
+  const {api,ctx,statuses,feedback,storage}=manualPlanFixture();
+  assert.equal(await api.markPlanTaskDone.call(ctx, 'plan-1', 'task-1'),true);
   assert.deepEqual(statuses, [['plan-1', 'task-1', 'done']]);
-  assert.equal(appended.length, 1);
-  const record = appended[0];
+  const durable=JSON.parse(storage.getItem(ctx.DB_KEY));
+  assert.equal(durable.history.length, 1);
+  const record = durable.history[0];
+  assert.equal(durable.dailyPlans[0].items[0].manualCompletionId,record.id);
+  assert.deepEqual(feedback,[['plan-1','task-1']]);
   assert.equal(record.duration, 0);
   assert.equal(record.plan, true);
   assert.equal(record.planManualDone, true);
@@ -421,4 +447,107 @@ test('manual plan task completion records a plan completion without workout dura
   assert.equal(record.planTaskId, 'task-1');
   assert.equal(record.actions.length, 1);
   assert.equal(record.actions[0].plan, true);
+});
+
+
+test('manual plan rejection retains exact receipt and defers feedback; retry writes one zero-duration receipt', async () => {
+  const {ctx,statuses,feedback,storage,task}=manualPlanFixture();
+  ctx.failFlush=true;
+  assert.equal(await ctx.markPlanTaskDone('plan-1','task-1'),false);
+  assert.deepEqual(feedback,[]);
+  const key=Array.from({length:storage.length},(_,i)=>storage.key(i)).find(k=>k.startsWith('rehab:manual-plan-pending:v1:'));
+  const intent=JSON.parse(storage.getItem(key));
+  assert.equal(task.manualCompletionId,intent.record.id);
+  assert.equal(JSON.parse(storage.getItem(ctx.DB_KEY)).history.length,0);
+  ctx.failFlush=false;
+  assert.equal(await ctx.markPlanTaskDone('plan-1','task-1'),true);
+  const durable=JSON.parse(storage.getItem(ctx.DB_KEY));
+  assert.equal(durable.history.length,1);
+  assert.equal(durable.history[0].id,intent.record.id);
+  assert.equal(durable.history[0].duration,0);
+  assert.equal(storage.getItem(key),null);
+  assert.equal(statuses.length,1);
+  assert.equal(feedback.length,1);
+  assert.equal(await ctx.markPlanTaskDone('plan-1','task-1'),true);
+  assert.equal(JSON.parse(storage.getItem(ctx.DB_KEY)).history.length,1);
+});
+
+test('manual completion journal quota error leaves task editable and does not save status or receipt', async () => {
+  const {ctx,statuses,feedback,storage,task}=manualPlanFixture();
+  const set=storage.setItem;
+  storage.setItem=(k,v)=>{ if(k.startsWith('rehab:manual-plan-pending:v1:')) throw new Error('quota'); set(k,v); };
+  assert.equal(await ctx.markPlanTaskDone('plan-1','task-1'),false);
+  assert.equal(task.status,undefined);
+  assert.deepEqual(statuses,[]);
+  assert.deepEqual(feedback,[]);
+  storage.setItem=set;
+  assert.equal(await ctx.markPlanTaskDone('plan-1','task-1'),true);
+  assert.equal(JSON.parse(storage.getItem(ctx.DB_KEY)).history.length,1);
+});
+
+test('manual pending replay refuses a task edit and retains exact intent without creating another receipt', async () => {
+  const {ctx,feedback,storage,task}=manualPlanFixture();
+  ctx.failFlush=true;
+  assert.equal(await ctx.markPlanTaskDone('plan-1','task-1'),false);
+  const key=Array.from({length:storage.length},(_,i)=>storage.key(i)).find(k=>k.startsWith('rehab:manual-plan-pending:v1:'));
+  const intent=storage.getItem(key);
+  task.spec={...task.spec,reps:99};
+  ctx.failFlush=false;
+  assert.equal(await ctx.markPlanTaskDone('plan-1','task-1'),false);
+  assert.equal(storage.getItem(key),intent);
+  assert.equal(JSON.parse(storage.getItem(ctx.DB_KEY)).history.length,0);
+  assert.equal(task.spec.reps,99);
+  assert.deepEqual(feedback,[]);
+});
+
+test('manual completion crash after durable write replays journal without another mutation or receipt', async () => {
+  const {ctx,feedback,storage}=manualPlanFixture();
+  ctx.failFlush=true;
+  assert.equal(await ctx.markPlanTaskDone('plan-1','task-1'),false);
+  const key=Array.from({length:storage.length},(_,i)=>storage.key(i)).find(k=>k.startsWith('rehab:manual-plan-pending:v1:'));
+  const intent=storage.getItem(key);
+  ctx.failFlush=false;
+  assert.equal(await ctx.markPlanTaskDone('plan-1','task-1'),true);
+  storage.setItem(key,intent);
+  ctx.failFlush=true;
+  assert.equal(await ctx.markPlanTaskDone('plan-1','task-1'),true);
+  assert.equal(JSON.parse(storage.getItem(ctx.DB_KEY)).history.length,1);
+  assert.equal(storage.getItem(key),null);
+  assert.equal(feedback.length,2);
+});
+
+
+test('pending manual completion blocks only selected exact plan/task IDs, including continuous launch', async () => {
+  const api=loadPlanUi(), spec={sets:1,reps:12,work:0};
+  const one={id:'one',name:'待保存动作',status:'todo',category:'main',spec};
+  const two={id:'two',name:'未涉及动作',status:'todo',category:'main',spec};
+  const plan={id:'p',type:'custom',items:[one,two],pendingCooldowns:[]};
+  const calls=[];
+  const ctx={
+    ...createContext(api,[plan]),
+    findTask(planId,taskId) { return {plan: planId===plan.id?plan:null,task: plan.items.find(t=>t.id===taskId)}; },
+    updateItemStatus(_p,id,status) { const selected=plan.items.find(t=>t.id===id); assert.ok(selected); selected.status=status; calls.push(['status',id,status]); },
+    _planActions(){return []}, _replacePlanActions(){calls.push(['replace']);},
+    closePlanTaskDrawer(){calls.push(['close']);}, save(){calls.push(['save']);},
+    renderWorkoutPlanCard(){}, renderActions(){}, updatePlanWorkoutBanner(){}
+  };
+  const storage=api.__testWindow.localStorage;
+  const pending=(id,planId,taskId)=>storage.setItem('rehab:manual-plan-pending:v1:'+id,JSON.stringify({
+    version:1,planId,taskId,record:{id}
+  }));
+  // Pending task includes exact plan and task; stale unrelated IDs cannot block.
+  pending('a','p','one');
+  pending('b','other-plan','two');
+  pending('c','p','removed-task');
+  api.__testWindow.workout={isPlaying:false,setMode(){},toggle(){this.isPlaying=true;}};
+  assert.equal(await ctx.runPlanTask('p','one'),false);
+  assert.equal(await ctx.runPlanTask('p','one',{continuous:true}),false);
+  assert.deepEqual(calls,[]);
+  assert.equal(one.status,'todo');assert.equal(two.status,'todo');
+  await ctx.runPlanTask('p','two');
+  assert.equal(two.status,'in-progress');
+  assert.equal(one.status,'todo');
+  assert.equal(ctx.activeRun.taskId,'two');
+  assert.deepEqual(calls.filter(c=>c[0]==='status'),[['status','two','in-progress']]);
+  assert.ok(storage.getItem('rehab:manual-plan-pending:v1:a'));
 });

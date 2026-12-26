@@ -75,7 +75,10 @@ test('Coach cold-starts offline from a fresh Today-only install and displays sav
             return Promise.all(paths.map(async id => [id, Boolean(await cache.match(id))]));
         }, { version: releaseVersion, paths: [
             'advice-panel.js?v=' + releaseVersion, 'src/features/coach/tide-conversations.js',
-            'src/features/coach/session-data.js', 'src/features/coach/coach-paged-list.js',
+            'src/features/coach/session-data.js', 'storage/coach-index-read.js', 'src/features/coach/coach-paged-list.js',
+            'src/features/coach/turn-persistence.js', 'storage/working-row-commit.js',
+            'storage/staged-snapshot.js', 'storage/staged-facade.js',
+            'storage/migration-handoff.js', 'storage/legacy-migration-native.js',
             'lib/virtual-core.umd.js?v=' + releaseVersion
         ] });
         for (const [id, present] of prefetched) assert.equal(present, !id.includes('virtual-core'), id);
@@ -90,6 +93,9 @@ test('Coach cold-starts offline from a fresh Today-only install and displays sav
         await coach.getByText('Offline fixture local history', { exact: true }).waitFor();
         assert.equal(await coach.evaluate(() => navigator.onLine), false);
         assert.equal(await coach.evaluate(() => Boolean(navigator.serviceWorker.controller)), true);
+        // First Coach send's durable helper and native row transaction are
+        // available from the actual worker-controlled offline release.
+        assert.deepEqual(await coach.evaluate(async()=>{const [turn,row,stage,handoff]=await Promise.all([import('/src/features/coach/turn-persistence.js'),import('/storage/working-row-commit.js'),import('/storage/staged-snapshot.js'),import('/storage/migration-handoff.js')]);return [typeof turn.createCoachTurnPersistence,typeof row.commitWorkingRows,typeof stage.prepareSyncStorage,typeof handoff.runStorageMigration];}), ['function','function','function','function']);
         assert.deepEqual(cdpFailures, []);
         assert.deepEqual(external, []);
         console.log('Offline Coach on isolated preview ' + preview.id + '; unchanged release v' + releaseVersion);

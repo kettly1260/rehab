@@ -88,7 +88,7 @@
                 deleted: false
             };
             this.db.actions.push(a);
-            this.db.libraryView = 'actions';
+            this.rememberLibraryPreference?.('libraryView', 'actions');
             this.saveAndBackup?.() || this.save();
             window.haptics?.light?.();
             if (window.toast?.show) toast.show(`"${name}" 已存入动作库`, 'success');
@@ -103,7 +103,7 @@
                 window.trainingUi.openActionPicker({ context: { kind: 'free' } });
                 return;
             }
-            this.db.libraryView = 'routines';
+            this.rememberLibraryPreference?.('libraryView', 'routines');
             this.showWorkoutLibrary?.();
         },
 

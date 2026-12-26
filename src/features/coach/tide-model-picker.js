@@ -236,6 +236,7 @@ export function openTideModels(root, data, trigger) {
                 profileName: profile?.name, provider: effective.provider, modelId: effective.model,
                 displayName: effective.model,
                 capabilities: effective.capabilities || {},
+                visionInputStatus: effective.visionInputStatus,
                 capabilityState: effective.capabilityState,
                 unavailable: !profile || effective.enabled === false || !ai.hasProfileCredentials?.(profile),
                 unavailableReason: effective.unavailableReason });
@@ -285,7 +286,7 @@ export function openTideModels(root, data, trigger) {
         starFilter.setAttribute('aria-pressed', String(onlyStarred));
         const effective = current();
         const favorites = settings?.favoriteKeys?.() || new Set();
-        const older = new Set(data?.adviceStarredModels || []);
+        const older = new Set(settings?.favoriteKeys ? [] : data?.adviceStarredModels || []);
         const isFavorite = item => favorites.has(key(item)) || older.has(key(item)) || older.has(item.provider + '::' + item.modelId);
         const recent = new Map((settings?.recentKeysForTask?.(task) || []).map((entry, i) => [entry, i]));
         const query = search.value.trim().toLowerCase();
@@ -322,12 +323,14 @@ export function openTideModels(root, data, trigger) {
             mark.setAttribute('aria-hidden', 'true');
             host.aiModelVisual?.mountModelBadge?.(mark, avatar);
             const labels = add(make('span', 'coModelTitleRow'), make('strong', '', name));
-            const badges = [
-                row.capabilities?.vision ? '视觉' : '',
-                row.capabilities?.reasoning ? '推理' : '',
-                statusLabel
-            ];
-            for (const label of badges.filter(Boolean)) labels.append(make('span', 'coModelBadge', label));
+            const visionStatus = row.visionInputStatus;
+            const visionLabel = visionStatus?.badge || (row.capabilities?.vision ? '视觉' : '');
+            if (visionLabel) {
+                const stamp = make('span', 'coModelBadge', visionLabel);
+                if (visionStatus?.label) stamp.title = visionStatus.label;
+                labels.append(stamp);
+            }
+            for (const label of [row.capabilities?.reasoning ? '推理' : '', statusLabel].filter(Boolean)) labels.append(make('span', 'coModelBadge', label));
             const metadata = [profileLabels.get(row.profileId) || row.profileName || row.provider, row.modelId].filter(Boolean).join(' · ');
             choose.append(mark, add(make('span', 'coModelMain'), labels, note(metadata)));
             if (selected) {

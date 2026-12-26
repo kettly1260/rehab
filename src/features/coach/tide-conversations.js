@@ -4,16 +4,18 @@ import { createCoachPagedList } from './coach-paged-list.js';
 const SESSION_KEY = 'rehab-coach-active-session-v1';
 const PAGE = 30;
 const titleNew = '新对话';
-const stamp = msg => {
+const stamp = (msg, unsaved = false) => {
     let attachmentKey = '';
     try { attachmentKey = JSON.stringify(msg.attachments || []); } catch {}
-    return JSON.stringify([msg.content, msg.updatedAt, msg.pending, msg.error, msg.stopped, msg.model, msg.versionActive, msg.versionPinned, msg.versionGroup?.map(x => [x.id, x.versionActive, x.versionPinned]), attachmentKey]);
+    return JSON.stringify([unsaved, msg.content, msg.updatedAt, msg.pending, msg.error, msg.stopped, msg.model, msg.versionActive, msg.versionPinned, msg.versionGroup?.map(x => [x.id, x.versionActive, x.versionPinned]), attachmentKey]);
 };
 
 export function createTideConversations(root, data, host) {
     const doc = root.ownerDocument;
     const working = () => data.db?.health?.aiAdviceChat || [];
-    const repo = createCoachSessionRepository({ getStore: () => data.advice?.store || host.dataStore?.advice?.store, getWorkingSet: working });
+    const reads = new AbortController();
+    const repo = createCoachSessionRepository({ getStore: () => data.advice?.store || host.dataStore?.advice?.store, getWorkingSet: working,
+        getStorage: store => store === host.adviceCollections ? host.storageIdb : null, key: data.DB_KEY });
     let active = LEGACY_COACH_SESSION_ID;
     try { active = host.sessionStorage.getItem(SESSION_KEY) || active; } catch {}
     let list, scroller, observer, top, back, more, timeline, renderer, currentEmpty;
@@ -69,7 +71,9 @@ export function createTideConversations(root, data, host) {
         const idx = data.findAdviceMessageIndexById?.(msg.id);
         const view = { ...msg, idx: Number.isInteger(idx) ? idx : -1, showDateMeta: true,
             versionGroup: msg.role === 'assistant' && msg.versionGroup?.length > 1 ? msg.versionGroup : null };
-        row.innerHTML = data.renderAdviceMessage(view, false, '');
+        const currentNewest = !lastPage?.hasNewer && String(lastPage?.newestId ?? '') === String(msg.id);
+        const liveNewest = String(data._activeAdvicePendingId || '') === String(msg.id);
+        row.innerHTML = data.renderAdviceMessage(view, currentNewest || liveNewest, '');
         const versions = [
             ['上一个版本', 'cycleAdviceVersion', -1], ['下一个版本', 'cycleAdviceVersion', 1],
             ['星标版本', 'pinAdviceVersion', msg.id], ['取消星标版本', 'pinAdviceVersion', msg.id],
@@ -97,17 +101,17 @@ export function createTideConversations(root, data, host) {
         return row;
     }
     async function hydrateAction(id, action) {
-        if (!allowSwitch() || disposed) return;
+        if (hasLive() || disposed) return;
         const epoch = seq, selected = active;
         try {
-            const result = await repo.getPage(selected, { aroundId: id, limit: PAGE });
+            const result = await repo.getPage(selected, { aroundId: id, limit: PAGE, signal: reads.signal });
             if (!valid(epoch) || !result.targetFound || !result.records.some(r => String(r.id) === String(id))) return;
             const current = working();
             const ids = new Set(current.map(r => String(r.id)));
             // In-memory enrichment only; existing mutation paths stay authoritative.
             for (const row of result.records) if (!ids.has(String(row.id))) current.push(row);
             data[action]?.(-1, id);
-        } catch { host.toast?.show?.('找不到这条本地消息，请稍后重试。', 'info'); }
+        } catch { if (valid(epoch)) host.toast?.show?.('找不到这条本地消息，请稍后重试。', 'info'); }
     }
     async function versionAction(row, action, arg) {
         if (hasLive() || disposed) return;
@@ -156,7 +160,14 @@ export function createTideConversations(root, data, host) {
         back = mark('button', '加载较新消息'); back.type = 'button'; back.className = 'tc-pill tc-page-newer';
         back.addEventListener('click', () => void page('newer'));
         list.replaceChildren(top, timeline, back);
-        renderer = createCoachPagedList({ viewport: scroller, container: timeline, renderRow: rowOf, batchSize: PAGE, nearBottom: 48 });
+        renderer = createCoachPagedList({ viewport: scroller, container: timeline, renderRow: rowOf, batchSize: PAGE, nearBottom: 48,
+            shouldFollow: () => data._adviceSending || data._adviceUserScrollPaused ? !!data._adviceFollowStream && !data._adviceUserScrollPaused && !data._adviceTouchActive : undefined,
+            patchRow: (row,next,previous) => {
+                // Streaming DOM owns its tail; an asynchronous store refresh
+                // must not replace the active renderer or focused text.
+                return Boolean(next.pending && previous.pending && String(next.id) === String(data._activeAdvicePendingId));
+            } });
+        data.bindAdviceScrollListener?.();
         scroller?.addEventListener('wheel', scrollIntent, { passive: true });
         scroller?.addEventListener('touchmove', scrollIntent, { passive: true });
         scroller?.addEventListener('keydown', scrollIntent);
@@ -181,10 +192,10 @@ export function createTideConversations(root, data, host) {
     function resetTo(result, messageId) {
         const rows = result.records || [];
         lastPage = { ...result };
-        mounted = new Map(rows.map(x => [String(x.id), stamp(x)]));
+        mounted = new Map(rows.map(x => [String(x.id), stamp(x, data._adviceUnsavedReplies?.has(x.id))]));
         currentEmpty?.remove();
         currentEmpty = null;
-        renderer.setItems(rows);
+        renderer.setItems(rows, { follow: !data._adviceUserScrollPaused && (!data._adviceSending || data._adviceFollowStream) });
         if (!rows.length) {
             currentEmpty = mark('div');
             currentEmpty.innerHTML = data.renderAdviceMessages([], 0);
@@ -209,7 +220,7 @@ export function createTideConversations(root, data, host) {
         const epoch = seq, selected = active;
         const refreshId = ++refreshSerial;
         try {
-            const result = await repo.getPage(selected, { limit: PAGE, edge, ...(requested !== '' ? { aroundId: requested } : {}) });
+            const result = await repo.getPage(selected, { limit: PAGE, edge, signal: reads.signal, ...(requested !== '' ? { aroundId: requested } : {}) });
             if (!valid(epoch) || refreshId !== refreshSerial || active !== selected || list !== target || !renderer) return false;
             const rows = result.records || [];
             if (force || requested !== '' || !lastPage || !mounted.size) {
@@ -223,9 +234,27 @@ export function createTideConversations(root, data, host) {
             }
             const added = [];
             for (const row of rows) {
-                const id = String(row.id), next = stamp(row);
+                const id = String(row.id), next = stamp(row, data._adviceUnsavedReplies?.has(row.id));
                 if (mounted.has(id)) {
-                    if (mounted.get(id) !== next) { mounted.set(id, next); renderer.update(row); }
+                    if (mounted.get(id) !== next) {
+                        // Updating the final reply may change its heading or
+                        // controls. Restore the visible paragraph, rather than
+                        // merely the outer row, when replacing live content.
+                        const oldNode = renderer.getMountedNode(id);
+                        const reading = oldNode?.classList.contains('is-streaming') && !row.pending
+                            ? data._captureAdviceStreamAnchor?.(oldNode.querySelector('.advice-bubble-content'))
+                            : null;
+                        mounted.set(id, next);
+                        renderer.update(row);
+                        if (reading) {
+                            const restoreReading = () => data._restoreAdviceStreamAnchor?.(
+                                renderer?.getMountedNode(id)?.querySelector('.advice-bubble-content'), reading);
+                            restoreReading();
+                            // Final chrome and markdown can settle on the next
+                            // layout frame. The anchor's epoch rejects gestures.
+                            host.requestAnimationFrame(restoreReading);
+                        }
+                    }
                 } else if (!historySelection && result.newestId !== lastPage.newestId) added.push(row);
             }
             // A deleted/superseded visible row must not remain selectable or appear in context.
@@ -237,7 +266,7 @@ export function createTideConversations(root, data, host) {
                 return;
             }
             if (added.length) {
-                for (const row of added) mounted.set(String(row.id), stamp(row));
+                for (const row of added) mounted.set(String(row.id), stamp(row, data._adviceUnsavedReplies?.has(row.id)));
                 renderer.append(added);
             }
             if (!historySelection) {
@@ -271,7 +300,7 @@ export function createTideConversations(root, data, host) {
         const epoch = seq, selected = active, target = list;
         paging = true; setPagingState();
         try {
-            const result = await repo.getPage(selected, { limit: PAGE, ...(older ? { beforeId: lastPage.oldestId } : { afterId: lastPage.newestId }) });
+            const result = await repo.getPage(selected, { limit: PAGE, signal: reads.signal, ...(older ? { beforeId: lastPage.oldestId } : { afterId: lastPage.newestId }) });
             if (!valid(epoch) || selected !== active || target !== list) return false;
             const rows = (result.records || []).filter(r => !mounted.has(String(r.id)));
             if (older) {
@@ -285,7 +314,7 @@ export function createTideConversations(root, data, host) {
                 historySelection = lastPage.hasNewer;
                 if (!historySelection) positionId = '';
             }
-            for (const row of rows) mounted.set(String(row.id), stamp(row));
+            for (const row of rows) mounted.set(String(row.id), stamp(row, data._adviceUnsavedReplies?.has(row.id)));
             return rows.length > 0;
         } catch {
             if (valid(epoch)) host.toast?.show?.('本地历史暂时无法读取，请重试。', 'info');
@@ -295,7 +324,7 @@ export function createTideConversations(root, data, host) {
     async function updateSessions() {
         const epoch = seq;
         try {
-            const next = await repo.listSessions();
+            const next = await repo.listSessions({signal: reads.signal});
             if (!valid(epoch)) return;
             sessions = (Array.isArray(next) ? next : []).map(s => ({ ...s, id: s.id || s.sessionId, title: (s.id || s.sessionId) === LEGACY_COACH_SESSION_ID ? '旧聊天历史' : s.title }));
             notify();
@@ -329,6 +358,18 @@ export function createTideConversations(root, data, host) {
     }
     async function navigateEdge(edge) {
         if (disposed || !list?.isConnected) return false;
+        if (edge === 'latest') {
+            data.resumeStreamFromScroll?.();
+            data._adviceUserScrollPaused = false;
+            data.hideAdviceNewMessageButton?.();
+            if (data._adviceSending && lastPage && !lastPage.hasNewer && !historySelection && !renderer?.getState().hasNewer) {
+                // Current newest page already owns the live stream. Scroll it
+                // directly instead of replacing the stream's DOM again.
+                const viewport = data._adviceScrollContainer?.() || scroller;
+                data._adviceSetScrollY?.(viewport,data._adviceMaxScrollY?.(viewport),false,true);
+                return true;
+            }
+        } else data.pauseStreamForScroll?.();
         const epoch = ++seq;
         paging = false;
         positionId = '';
@@ -345,15 +386,10 @@ export function createTideConversations(root, data, host) {
                 else viewport.scrollTop = max;
                 return;
             }
-            const first = renderer?.getState().firstId;
-            const node = first == null ? null : renderer?.getMountedNode?.(first);
-            if (!node) return;
-            const viewportTop = viewport === doc.scrollingElement ? 0 : viewport.getBoundingClientRect().top + viewport.clientTop;
-            const top = Math.max(viewportTop, root.querySelector('.tc-bar')?.getBoundingClientRect().bottom ?? viewportTop) + 8;
-            const current = data._adviceCurrentScrollY?.(viewport) ?? viewport.scrollTop;
-            const position = current + node.getBoundingClientRect().top - top;
-            if (data._adviceSetScrollY) data._adviceSetScrollY(viewport, position, false);
-            else viewport.scrollTop = Math.max(0, position);
+            // The oldest page is the actual beginning of the session. Align
+            // to scrollTop zero, not to an offset below its header/sentinel.
+            if (data._adviceSetScrollY) data._adviceSetScrollY(viewport, 0, false);
+            else viewport.scrollTop = 0;
         };
         align();
         host.requestAnimationFrame(align);
@@ -361,7 +397,7 @@ export function createTideConversations(root, data, host) {
     }
     function toLatest() { return navigateEdge('latest'); }
     function toOldest() { return navigateEdge('oldest'); }
-    function dispose() { disposed = true; seq += 1; reset(); }
+    function dispose() { disposed = true; seq += 1; reads.abort('coach-view-disposed'); reset(); }
     return {
         repo, currentSessionId, sessionLabel, focusTarget: () => focusTarget, onSessions(cb) { onSessions = cb; notify(); },
         refresh, updateSessions, switchTo, newSession: () => switchTo(newCoachSessionId()), toLatest, toOldest, page, dispose,

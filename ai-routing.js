@@ -39,6 +39,9 @@
         ) || null;
     }
 
+    const supportedProviders = new Set(['openai', 'openai-chat', 'openai-compatible', 'openai-responses', 'claude', 'gemini', 'acp']);
+    function protocolSupported(provider) { return supportedProviders.has(normalizeProvider(provider)); }
+
     function pluginEnabled(provider = '') {
         return ai.isProviderPluginEnabled ? ai.isProviderPluginEnabled(provider) : true;
     }
@@ -69,11 +72,11 @@
     }
 
     function defaultPrimary() {
-        const profile = profileForId(ai.cfg.activeProfileId)
-            || ai.cfg.profiles?.find(item => item.enabled !== false && item.archived !== true && pluginEnabled(item.provider))
-            || null;
-        const modelId = String(profile?.model || ai.cfg.model || '').trim();
-        return profile?.id && modelId && pluginEnabled(profile.provider) ? { profileId: profile.id, modelId } : null;
+        // Default means the explicitly selected profile/model. Never borrow a
+        // stale global model ID or another profile's model/capabilities.
+        const profile = profileForId(ai.cfg.activeProfileId);
+        const modelId = String(profile?.model || '').trim();
+        return profile?.id && modelId ? { profileId: profile.id, modelId } : null;
     }
 
     Object.assign(ai, {
@@ -146,7 +149,7 @@
             const seen = new Set();
             const add = (profile, modelId, model = null) => {
                 if (!profile?.id || !profile.baseUrl || profile.enabled === false || profile.archived === true
-                    || !modelId || model?.enabled === false || !profileUsable(profile)) return;
+                    || !modelId || model?.enabled === false || !protocolSupported(profile.provider) || !profileUsable(profile)) return;
                 const capabilities = capabilitiesFor(model, profile);
                 const key = `${profile.id}::${modelId}`;
                 if (seen.has(key)) return;
@@ -163,6 +166,7 @@
                     label: `${profile.name || profile.id} · ${model?.displayName || modelId}`,
                     family: typeof model?.family === 'string' && model.family.trim() ? model.family.trim() : '其他',
                     capabilities,
+                    visionInputStatus: window.aiModelCatalogPure?.visionInputStatusForEndpoint?.(model, profile),
                     capabilityState: capabilityStateFor(definition, capabilities),
                     sizeTier: model?.sizeTier || 'unknown',
                     iconKey: model?.iconKey || model?.vendor || '',
@@ -191,7 +195,7 @@
                 : { ...this.getTaskRoute(taskId), ...(override || {}) };
             const target = route.primary || defaultPrimary();
             const profile = profileForId(target?.profileId);
-            const modelId = target?.modelId || profile?.model || this.cfg.model || '';
+            const modelId = target?.modelId || profile?.model || '';
             const model = modelForTarget(profile?.id, modelId);
             const network = this.getTaskNetworkPolicy?.(taskId, route);
             const capabilities = capabilitiesFor(model, profile);
@@ -202,6 +206,8 @@
                 : null;
             const unavailableReason = !profile || !profile.baseUrl ? 'connection'
                 : profile.archived === true || profile.enabled === false ? 'connection-disabled'
+                : !protocolSupported(profile.provider) ? 'unsupported-provider'
+                : !pluginEnabled(profile.provider) ? 'plugin-disabled'
                 : !profileUsable(profile) ? 'credentials'
                 : !model ? 'model-unavailable' : model.enabled === false ? 'model-disabled'
                 : capabilityState.status === 'incompatible' ? 'incompatible' : '';
@@ -212,11 +218,12 @@
                 provider: normalizeProvider(profile?.provider || this.cfg.provider || 'openai'),
                 model: modelId,
                 modelId,
-                baseUrl: profile?.baseUrl || this.cfg.baseUrl || '',
+                baseUrl: profile?.baseUrl || '',
                 acpCwd: profile?.acpCwd || '',
                 extraVisionKeywords: profile?.extraVisionKeywords || this.cfg.extraVisionKeywords || '',
                 reasoningDepth: route.reasoningDepth || 'auto',
                 capabilities,
+                visionInputStatus: window.aiModelCatalogPure?.visionInputStatusForEndpoint?.(model, profile),
                 capabilityState,
                 unavailableReason,
                 customReasoningOverride,
@@ -242,33 +249,65 @@
         },
 
         async rememberModelTransport(effective = {}, evidence = {}) {
-            if (evidence.text !== true && evidence.streaming !== true) return false;
+            if (evidence.text !== true && evidence.streaming !== true && evidence.vision !== true) return false;
             const helper = window.aiModelCatalogPure;
-            if (!helper?.withObservedModelTransport || !helper?.endpointFingerprint || !this.persistModelCache) return false;
+            if (!helper?.withObservedModelTransport || !helper?.endpointFingerprint || !this.commitModelCatalog) return false;
             const profile = profileForId(effective.profileId);
             const modelId = effective.modelId || effective.model;
             const model = profile && modelForTarget(profile.id, modelId);
             if (!model || model.enabled === false || profile.enabled === false || profile.archived === true
                 || normalizeProvider(profile.provider) !== effective.provider
-                || helper.endpointFingerprint(profile.baseUrl) !== helper.endpointFingerprint(effective.baseUrl)) return false;
+                || helper.endpointFingerprint(profile.baseUrl) !== helper.endpointFingerprint(effective.baseUrl)
+                || (effective.apiKey !== undefined && this.apiKeyFor?.(profile.id) !== effective.apiKey)) return false;
             const saved = helper.withObservedModelTransport(model, profile, {
-                text: evidence.text === true, streaming: evidence.streaming === true
+                text: evidence.text === true, streaming: evidence.streaming === true, vision: evidence.vision === true
             });
             if (saved === model) return false;
-            this.models = this.models.map(item => item === model ? saved : item);
-            try { await this.persistModelCache(); }
-            catch (error) {
-                this.models = this.models.map(item => item === saved ? model : item);
-                throw error;
-            }
+            try { await this.commitModelCatalog(this.models.map(item => item === model ? saved : item), { strict: true }); }
+            catch (_) { return false; }
             return true;
+        },
+
+        taskUnavailableMessage(effective = {}) {
+            return ({
+                'runtime-unready': 'AI 模块尚未加载完成，请重试',
+                connection: '请先为此功能选择可用的供应商和模型',
+                'connection-disabled': '此功能的供应商已停用或归档，请切换连接',
+                'plugin-disabled': '所选供应商插件未启用，请检查对应设置',
+                'unsupported-provider': '所选供应商接口协议不受支持，请检查连接设置',
+                credentials: '所选供应商缺少凭据，请检查对应连接',
+                'model-unavailable': '所选模型尚未加入目录或已删除，请刷新模型目录或重新选择',
+                'model-disabled': '所选模型已停用，请重新选择',
+                incompatible: '所选模型不支持此功能所需的能力'
+            })[effective?.unavailableReason] || '此功能尚未配置可用模型，请检查任务模型设置';
         },
 
         getTaskRequestSequence(taskId = '', override = null) {
             const helper = pure();
             const effective = this.resolveTaskConfig(taskId, override);
-            const targets = helper?.buildFallbackSequence ? helper.buildFallbackSequence(effective.route) : [effective.route.primary].filter(Boolean);
-            return targets.map(target => this.resolveTaskConfig(taskId, target));
+            const route = effective.route || {};
+            const targets = helper?.buildFallbackSequence ? helper.buildFallbackSequence(route) : [];
+            // Capture the route once, including an explicit empty fallback
+            // list on retries. Re-resolving candidates must not resurrect
+            // stored fallbacks, mode, or the default profile.
+            const alternatives = route.primary ? targets.slice(1) : targets;
+            return [effective, ...alternatives.map(target => ({
+                ...this.resolveTaskConfig(taskId, { ...target, fallbackMode: route.fallbackMode, fallbacks: route.fallbacks || [] }),
+                route
+            }))];
+        },
+
+        getTaskReadiness(taskId = '', override = null) {
+            const sequence = this.getTaskRequestSequence(taskId, override);
+            const primary = sequence[0] || null;
+            const candidate = primary?.enabled === true ? primary
+                : primary?.route?.fallbackMode === 'automatic'
+                    ? sequence.slice(1).find(item => item.enabled === true) || null : null;
+            return {
+                ready: !!candidate, primary, candidate,
+                reason: candidate ? '' : primary?.unavailableReason || 'connection',
+                automaticFallback: !!candidate && candidate !== primary
+            };
         }
     });
 })();

@@ -9,7 +9,7 @@ const data = {
         rate: 1.1,
         voice: { priority: 'online-first', engines: [], cache: true, timeoutMs: 4000 },
         cardio: { weight: 70, target: 30, type: 'walk' },
-        health: { weights: [], foodLogs: [], exerciseLogs: [], reports: [], rehabWeekly: [], prescriptionActions: [], goalType: 'loss', bodyPlan: null, weightPlan: null, dietGoal: null, aiAdviceChat: [], weeklyGoalSessions: 5 },
+        health: { weights: [], foodLogs: [], exerciseLogs: [], reports: [], rehabWeekly: [], prescriptionActions: [], goalType: 'loss', bodyPlan: null, weightPlan: null, dietGoal: null, bodyGoalDrafts: [], aiAdviceChat: [], weeklyGoalSessions: 5 },
         aiProfiles: [],
         aiActiveId: '',
         aiRequestTimeoutMs: 300000,
@@ -39,8 +39,7 @@ const data = {
     weightRecordAnchorKey: '',
     weightRecordGranularity: '',
     selectedCalendarDate: null,
-    adviceModel: '__current__',
-    historyColors: ['#2563eb', '#7c3aed', '#059669', '#f59e0b', '#e11d48', '#0891b2', '#9333ea', '#ea580c']
+    adviceModel: '__current__'
 };
 
 function dataModules() {

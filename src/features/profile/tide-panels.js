@@ -116,15 +116,29 @@ export function profilePanels({ data, host, doc, content, elements, jump, isCurr
             }
             if (section === 'health-profile' || section === 'prescriptions' || section === 'goals') {
                 if (!changed && content.firstElementChild?.getAttribute('data-tide-pane-owner') === section
-                    && !content.querySelector('[data-tide-refresh="true"]')) return;
+                    && !content.querySelector('[data-tide-refresh="true"]')
+                    && (section !== 'goals' || host.goalDraftMirror?.prepared(data()))) return;
                 const props = { host, data, jump, call };
+                const prepareGoal = async () => {
+                    await host.goalDraftMirror.prepare(data());
+                    if (!host.goalDraftMirror.prepared(data())) await host.goalDraftMirror.prepare(data());
+                };
                 const showRoom = (kit, render) => {
                     const room = render(model, props, kit(props));
                     room.setAttribute('data-tide-pane-owner', section);
                     content.replaceChildren(room);
                 };
                 const cached = healthRooms.get(section);
-                if (cached) { showRoom(cached[0], cached[1]); return; }
+                if (cached) {
+                    if (section !== 'goals' || host.goalDraftMirror?.prepared(data())) { showRoom(cached[0], cached[1]); return; }
+                    const wait = detail('正在核对目标草稿…');
+                    wait.dataset.tidePaneOwner = section;
+                    content.replaceChildren(wait);
+                    prepareGoal().finally(() => {
+                        if (wait.isConnected && isCurrent()) showRoom(cached[0], cached[1]);
+                    });
+                    return;
+                }
                 const load = () => {
                     const wait = detail('正在加载档案…');
                     wait.dataset.tidePaneOwner = section;
@@ -132,7 +146,12 @@ export function profilePanels({ data, host, doc, content, elements, jump, isCurr
                     const leaf = section === 'health-profile' ? import('./tide-health.js').then(m => m.healthPage)
                         : section === 'prescriptions' ? import('./tide-rx.js').then(m => m.prescriptionPage)
                         : import('./tide-goals.js').then(m => m.goalPage);
-                    Promise.all([host.loadAppCss('68-tide-health'), loadEditors(), leaf]).then(([, m, render]) => {
+                    const goalRuntime = section === 'goals' ? host.loadAppScript('goal-plan').then(async () => {
+                        data()?.refreshModules?.();
+                        if (!data()?.bodyPlanFormState) throw new Error('Goal runtime unavailable');
+                        await prepareGoal();
+                    }) : null;
+                    Promise.all([host.loadAppCss('68-tide-health'), loadEditors(), leaf, goalRuntime]).then(([, m, render]) => {
                         healthRooms.set(section, [m.paneKit, render]);
                         if (!wait.isConnected || !isCurrent()) return;
                         showRoom(m.paneKit, render);
