@@ -205,6 +205,36 @@
 .th-glass-hint { margin: 0; font-size: 0.77rem; line-height: 1.5; color: var(--th-muted); }
 .th-glass-status { margin: 0; min-height: 1em; font-size: 0.78rem; color: var(--th-accent); }
 
+.th-glass-inbox-list { display: flex; flex-direction: column; gap: 6px; }
+.th-glass-inbox-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--th-border);
+  background: rgb(255 255 255 / 38%);
+}
+[data-theme-mode="dark"] .th-glass-inbox-row { background: rgb(255 255 255 / 6%); }
+.th-glass-inbox-row strong { display: block; font-size: 0.8rem; color: var(--th-ink); }
+.th-glass-inbox-row small { display: block; font-size: 0.7rem; color: var(--th-muted); margin-top: 1px; }
+.th-glass-pill {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--th-muted);
+  background: rgb(148 163 184 / 18%);
+}
+.th-glass-pill.is-ok { color: #047857; background: rgb(16 185 129 / 16%); }
+.th-glass-pill.is-warn { color: #b45309; background: rgb(245 158 11 / 18%); }
+.th-glass-pill.is-danger { color: #be123c; background: rgb(244 63 94 / 18%); }
+[data-theme-mode="dark"] .th-glass-pill.is-ok { color: #6ee7b7; }
+[data-theme-mode="dark"] .th-glass-pill.is-warn { color: #fcd34d; }
+[data-theme-mode="dark"] .th-glass-pill.is-danger { color: #fda4af; }
+
 .th-glass-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .th-glass-btn {
   display: inline-flex;

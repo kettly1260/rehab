@@ -4,9 +4,12 @@ import {
     applyExternalHealthMerge,
     buildPluginPairingConfig,
     decodeBridgeHashPayload,
+    formatSourceLabel,
+    isCloudSyncConfigured,
     normalizeHealthBridgePrefs,
     parseExternalHealthText,
-    planExternalHealthMerge
+    planExternalHealthMerge,
+    summarizeHealthBridgeState
 } from './health-import-pure.js';
 
 const SHARE_CACHE_NAME = 'rehab-share-inbox-v1';
@@ -45,11 +48,36 @@ function getPrefs(data) {
     return normalizeHealthBridgePrefs(data?.db?.prefs?.healthBridge);
 }
 
-function savePrefs(data, next) {
+function fmtShortTime(ts) {
+    if (!ts) return '未检查';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '未检查';
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function formatInboxRowMeta(src) {
+    if (src.status === 'error') return `${fmtShortTime(src.checkedAt)} · ${src.lastError || '请求失败'}`;
+    if (src.status === 'empty') return `${fmtShortTime(src.checkedAt)} · 请在插件内上传到 ${src.path}`;
+    if (!src.checkedAt) return src.path;
+    const extra = src.remoteWeights > 0
+        ? ` · 远端 ${src.remoteWeights} 条` + (src.latestWeightKg > 0 ? `（最新 ${src.latestWeightKg} kg）` : '')
+        : '';
+    return `${fmtShortTime(src.checkedAt)}${extra}`;
+}
+
+function emitBridgeUpdated(host, detail = {}) {
+    try {
+        host.dispatchEvent?.(new host.CustomEvent('rehab:health-bridge-updated', { detail }));
+    } catch {}
+}
+
+function savePrefs(host, data, next) {
     if (!data?.db) return;
     data.db.prefs = data.db.prefs || {};
     data.db.prefs.healthBridge = normalizeHealthBridgePrefs(next);
     data.save?.({ render: false, sync: false });
+    emitBridgeUpdated(host, { reason: 'prefs' });
 }
 
 function commitAndNotify(host, data, summary, sourceLabel) {
@@ -84,34 +112,51 @@ async function consumeSharedInboxFile(host) {
     }
 }
 
-export async function checkHealthBridgeInbox({ host = globalThis, data = host.data, silent = true } = {}) {
+export async function checkHealthBridgeInbox({ host = globalThis, data = host.data, silent = true, force = false } = {}) {
     if (inboxCheckInFlight) return inboxCheckInFlight;
     const prefs = getPrefs(data);
-    if (prefs.mode === 'local-only' || !prefs.autoPullInbox) return { skipped: 'local-only' };
-    const sync = host.sync;
-    if (!sync?.isIsolatedSpace?.() || !sync?.syncReq) return { skipped: 'no-cloud' };
+    if (!isCloudSyncConfigured(data?.cfg)) return { skipped: 'no-cloud' };
+    if (prefs.mode === 'local-only') return { skipped: 'local-only' };
+    if (silent && !prefs.autoPullInbox) return { skipped: 'auto-disabled' };
     if (host.navigator?.onLine === false) return { skipped: 'offline' };
 
     inboxCheckInFlight = (async () => {
+        if (!host.sync?.syncReq && typeof host.loadAppScript === 'function') {
+            try { await host.loadAppScript('sync'); } catch {}
+        }
+        const sync = host.sync;
+        if (!sync?.syncReq || (sync.isIsolatedSpace && !sync.isIsolatedSpace())) {
+            return { skipped: 'no-cloud' };
+        }
         const nextCursors = { ...prefs.inboxCursors };
         let anyMerged = false;
+        let anyFound = false;
         let totalAdded = 0;
         let lastError = '';
         for (const sourceApp of INBOX_SOURCES) {
+            const prev = nextCursors[sourceApp] || {};
+            const now = Date.now();
             try {
                 const res = await sync.syncReq('GET', `inbox/${sourceApp}.json`);
-                if (res.status === 404) continue;
-                if (!res.ok) { lastError = `HTTP ${res.status}`; continue; }
+                if (res.status === 404) {
+                    nextCursors[sourceApp] = { ...prev, checkedAt: now, status: 'empty', lastError: '' };
+                    continue;
+                }
+                if (!res.ok) {
+                    lastError = `HTTP ${res.status}`;
+                    nextCursors[sourceApp] = { ...prev, checkedAt: now, status: 'error', lastError };
+                    continue;
+                }
+                anyFound = true;
                 const etag = res.headers.get('ETag') || '';
-                const prev = nextCursors[sourceApp];
-                if (etag && prev?.etag && prev.etag === etag) {
-                    nextCursors[sourceApp] = { ...prev, checkedAt: Date.now() };
+                if (!force && etag && prev.etag && prev.etag === etag) {
+                    nextCursors[sourceApp] = { ...prev, checkedAt: now, status: prev.lastSyncedAt ? 'up-to-date' : 'synced', lastError: '' };
                     continue;
                 }
                 const text = await res.text();
                 const parsed = parseExternalHealthText(text, `${sourceApp}.json`);
-                if (parsed.exportedAt && prev?.exportedAt && prev.exportedAt === parsed.exportedAt) {
-                    nextCursors[sourceApp] = { etag, exportedAt: parsed.exportedAt, checkedAt: Date.now() };
+                if (!force && parsed.exportedAt && prev.exportedAt && prev.exportedAt === parsed.exportedAt) {
+                    nextCursors[sourceApp] = { ...prev, etag, exportedAt: parsed.exportedAt, checkedAt: now, status: prev.lastSyncedAt ? 'up-to-date' : 'synced', lastError: '' };
                     continue;
                 }
                 const plan = planExternalHealthMerge(data.db, parsed, {
@@ -119,19 +164,42 @@ export async function checkHealthBridgeInbox({ host = globalThis, data = host.da
                     crossSourceDedup: prefs.crossSourceDedup
                 });
                 const summary = applyExternalHealthMerge(data.db, plan);
-                nextCursors[sourceApp] = { etag, exportedAt: parsed.exportedAt || '', checkedAt: Date.now() };
+                const latest = [...(parsed.weights || [])].sort((a, b) => (Number(b.measuredAt || 0) - Number(a.measuredAt || 0)) || String(b.date || '').localeCompare(String(a.date || '')))[0];
+                nextCursors[sourceApp] = {
+                    ...prev,
+                    etag,
+                    exportedAt: parsed.exportedAt || '',
+                    checkedAt: now,
+                    lastSyncedAt: now,
+                    status: 'synced',
+                    remoteWeights: parsed.weights?.length || 0,
+                    remoteWorkouts: parsed.workouts?.length || 0,
+                    lastAddedWeights: summary.addedWeights,
+                    lastEnrichedWeights: summary.enrichedWeights,
+                    lastAddedWorkouts: summary.addedWorkouts,
+                    latestWeightDate: latest?.date || '',
+                    latestWeightKg: Number(latest?.weight || 0),
+                    lastError: ''
+                };
                 if (summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts > 0) {
                     anyMerged = true;
                     totalAdded += summary.addedWeights + summary.addedWorkouts;
-                    commitAndNotify(host, data, summary, parsed.sourceLabel);
+                    commitAndNotify(host, data, summary, parsed.sourceLabel || formatSourceLabel(sourceApp));
                 }
             } catch (err) {
                 lastError = err?.message || String(err);
+                nextCursors[sourceApp] = { ...prev, checkedAt: now, status: 'error', lastError };
             }
         }
-        savePrefs(data, { ...prefs, inboxCursors: nextCursors });
+        savePrefs(host, data, { ...prefs, inboxCursors: nextCursors });
+        emitBridgeUpdated(host, { ok: !lastError, anyMerged, totalAdded, error: lastError });
         if (!silent && !anyMerged) {
-            host.toast?.show?.(lastError ? `收件箱检查失败：${lastError}` : '云端收件箱暂无新数据', lastError ? 'error' : 'info');
+            const msg = lastError
+                ? `收件箱检查失败：${lastError}`
+                : !anyFound
+                    ? '已检查：云端收件箱暂无文件（请先在插件中上传）'
+                    : '已检查：云端收件箱已是最新，无新增记录';
+            host.toast?.show?.(msg, lastError ? 'error' : 'info');
         }
         return { ok: !lastError, anyMerged, totalAdded, error: lastError };
     })().finally(() => { inboxCheckInFlight = null; });
@@ -277,7 +345,7 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
         confirmBtn.disabled = totalChanges === 0;
         confirmBtn.addEventListener('click', () => {
             const summary = applyExternalHealthMerge(data.db, plan);
-            savePrefs(data, { ...prefs, includeWorkouts, crossSourceDedup });
+            savePrefs(host, data, { ...prefs, includeWorkouts, crossSourceDedup });
             commitAndNotify(host, data, summary, plan.sourceLabel);
             closeHealthImportSheet();
         });
@@ -306,7 +374,7 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             btn.setAttribute('aria-pressed', String(prefs.mode === value));
             btn.addEventListener('click', () => {
                 prefs = { ...prefs, mode: value };
-                savePrefs(data, prefs);
+                savePrefs(host, data, prefs);
                 renderSettings();
             });
             seg.append(btn);
@@ -314,7 +382,8 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
         settingsBox.append(seg);
 
         const panel = el(doc, 'div', 'th-glass-card th-glass-settings-card');
-        const cloudReady = !!host.sync?.isIsolatedSpace?.();
+        const summaryState = summarizeHealthBridgeState(prefs, data?.cfg);
+        const cloudReady = summaryState.cloudReady;
 
         if (prefs.mode === 'local-only') {
             panel.append(el(doc, 'p', 'th-glass-hint', '纯本地模式：完全不访问 WebDAV / S3。配合插件「纯本地通知直达」模式，数据仅通过浏览器 #bridge= 锚点传入。'));
@@ -324,7 +393,7 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             directBox.checked = prefs.directMergeFromHash;
             directBox.addEventListener('change', () => {
                 prefs = { ...prefs, directMergeFromHash: directBox.checked };
-                savePrefs(data, prefs);
+                savePrefs(host, data, prefs);
             });
             directRow.append(el(doc, 'span', '', '点通知打开后自动静默合并（免确认）'), directBox);
             panel.append(directRow);
@@ -358,10 +427,21 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             autoBox.checked = prefs.autoPullInbox;
             autoBox.addEventListener('change', () => {
                 prefs = { ...prefs, autoPullInbox: autoBox.checked };
-                savePrefs(data, prefs);
+                savePrefs(host, data, prefs);
             });
             autoRow.append(el(doc, 'span', '', '启动及切回前台时自动检查云端收件箱'), autoBox);
             panel.append(autoRow);
+
+            const inboxList = el(doc, 'div', 'th-glass-inbox-list');
+            for (const src of summaryState.sources) {
+                const row = el(doc, 'div', 'th-glass-inbox-row');
+                const left = el(doc, 'div');
+                left.append(el(doc, 'strong', '', src.label), el(doc, 'small', '', formatInboxRowMeta(src)));
+                const pill = el(doc, 'span', 'th-glass-pill' + (src.tone ? ` is-${src.tone}` : ''), src.statusLabel);
+                row.append(left, pill);
+                inboxList.append(row);
+            }
+            panel.append(inboxList);
 
             const btns = el(doc, 'div', 'th-glass-actions');
             const checkBtn = el(doc, 'button', 'th-glass-btn th-glass-btn-primary');
@@ -370,9 +450,10 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             checkBtn.addEventListener('click', async () => {
                 checkBtn.disabled = true;
                 statusLine.textContent = '正在检查云端收件箱...';
-                const res = await checkHealthBridgeInbox({ host, data, silent: false });
-                statusLine.textContent = res.error ? `检查失败：${res.error}` : (res.anyMerged ? '已合并最新数据。' : '收件箱已是最新。');
-                checkBtn.disabled = false;
+                const res = await checkHealthBridgeInbox({ host, data, silent: false, force: true });
+                prefs = getPrefs(data);
+                renderSettings();
+                statusLine.textContent = res.error ? `检查失败：${res.error}` : (res.anyMerged ? '已合并最新数据。' : '已完成检查。');
             });
             const pairBtn = el(doc, 'button', 'th-glass-btn');
             pairBtn.type = 'button';

@@ -70,7 +70,14 @@ export function tideWeightModel(data, snapshot, state) {
         goal && last && Math.abs(goal - last.weight) > .5 ? Math.sign(goal - last.weight) : 0;
     const aligned = delta !== null && Math.abs(delta) >= .05 && direction === Math.sign(delta);
     if (aligned) tone = direction > 0 ? '符合增重方向' : '符合减重方向';
-    return { raw, points, range, granularity, recordRange, recordPeriod, records, canAdvance, last, previous, height, goal, bmi, bmiLabel, delta, rate, tone, aligned };
+    const hb = data.db?.prefs?.healthBridge || {};
+    const c = hb.inboxCursors || {};
+    const ready = data.cfg?.solSyncSpace === 'isolated-v2' && (data.cfg.mode === 's3' || data.cfg.mode === 'webdav');
+    const st = k => ({ synced: '已获取', 'up-to-date': '最新', empty: '暂无', error: '失败' })[c[k]?.status] || '未查';
+    const bridgeSummary = hb.mode === 'local-only' ? '同步桥：纯本地 PWA 模式'
+        : !ready ? '同步桥：未配置云端（支持文件导入 / 本地通知）'
+            : '同步桥：Zepp ' + st('zepp-life') + ' · 欢太 ' + st('heytap-health');
+    return { raw, points, range, granularity, recordRange, recordPeriod, records, canAdvance, last, previous, height, goal, bmi, bmiLabel, delta, rate, tone, aligned, bridgeSummary };
 }
 
 const sourceLabel = src => src === 'mi-scale' ? '小米体重秤' : src === 'zepp-life' ? 'Zepp Life' : src === 'heytap-health' ? '欢太健康' : '';
@@ -88,7 +95,8 @@ export function tideWeightHero(model, quick, scaleEnabled) {
         quick('add-weight', '记录体重', 'monitor_weight', true) +
         quick('import-health', '导入 / 同步', 'sync') +
         (scaleEnabled ? quick('scan-weight', '蓝牙秤读取', 'bluetooth') : '') +
-        quick('report', '体重周期报告', 'assignment') + quick('weight-ai', '问 AI 体重趋势', 'auto_awesome') + '</div>';
+        quick('report', '体重周期报告', 'assignment') + quick('weight-ai', '问 AI 体重趋势', 'auto_awesome') + '</div>' +
+        (model.bridgeSummary ? '<p class="tr-weight-bridge-status">' + escape(model.bridgeSummary) + '</p>' : '');
 }
 
 export function tideWeightChartWindow(points, state) {

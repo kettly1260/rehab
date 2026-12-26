@@ -28,10 +28,21 @@ export function normalizeHealthBridgePrefs(raw) {
     if (src.inboxCursors && typeof src.inboxCursors === 'object') {
         for (const [k, v] of Object.entries(src.inboxCursors)) {
             if (!v || typeof v !== 'object') continue;
+            const st = String(v.status || '');
             cursors[k] = {
                 etag: String(v.etag || ''),
                 exportedAt: String(v.exportedAt || ''),
-                checkedAt: Number(v.checkedAt || 0)
+                checkedAt: Number(v.checkedAt || 0),
+                lastSyncedAt: Number(v.lastSyncedAt || 0),
+                status: ['synced', 'up-to-date', 'empty', 'error'].includes(st) ? st : '',
+                remoteWeights: Number(v.remoteWeights || 0),
+                remoteWorkouts: Number(v.remoteWorkouts || 0),
+                lastAddedWeights: Number(v.lastAddedWeights || 0),
+                lastEnrichedWeights: Number(v.lastEnrichedWeights || 0),
+                lastAddedWorkouts: Number(v.lastAddedWorkouts || 0),
+                latestWeightDate: String(v.latestWeightDate || ''),
+                latestWeightKg: Number(v.latestWeightKg || 0),
+                lastError: String(v.lastError || '')
             };
         }
     }
@@ -42,6 +53,56 @@ export function normalizeHealthBridgePrefs(raw) {
         crossSourceDedup: src.crossSourceDedup !== false,
         directMergeFromHash: src.directMergeFromHash === true,
         inboxCursors: cursors
+    };
+}
+
+export function isCloudSyncConfigured(cfg) {
+    return Boolean(cfg && cfg.solSyncSpace === 'isolated-v2' && (cfg.mode === 's3' || cfg.mode === 'webdav'));
+}
+
+const BRIDGE_STATUS_META = {
+    synced: ['已获取', 'ok'],
+    'up-to-date': ['已是最新', 'ok'],
+    empty: ['云端暂无文件', 'warn'],
+    error: ['拉取失败', 'danger']
+};
+
+export function summarizeHealthBridgeState(prefsRaw, cfg) {
+    const prefs = normalizeHealthBridgePrefs(prefsRaw);
+    const cloudReady = isCloudSyncConfigured(cfg);
+    const modeLabel = prefs.mode === 'local-only'
+        ? '纯本地 PWA'
+        : !cloudReady
+            ? '待配置云端'
+            : prefs.autoPullInbox
+                ? '云端收件箱自动'
+                : '云端收件箱（手动）';
+    const sources = ['zepp-life', 'heytap-health'].map((key) => {
+        const cur = prefs.inboxCursors[key] || {};
+        const [statusLabel, tone] = BRIDGE_STATUS_META[cur.status] || ['尚未检查', ''];
+        return {
+            key,
+            label: formatSourceLabel(key),
+            path: `inbox/${key}.json`,
+            status: cur.status || '',
+            statusLabel,
+            tone,
+            checkedAt: Number(cur.checkedAt || 0),
+            lastSyncedAt: Number(cur.lastSyncedAt || 0),
+            remoteWeights: Number(cur.remoteWeights || 0),
+            remoteWorkouts: Number(cur.remoteWorkouts || 0),
+            latestWeightDate: cur.latestWeightDate || '',
+            latestWeightKg: Number(cur.latestWeightKg || 0),
+            lastAddedWeights: Number(cur.lastAddedWeights || 0),
+            lastError: cur.lastError || ''
+        };
+    });
+    return {
+        mode: prefs.mode,
+        modeLabel,
+        cloudReady,
+        autoPullActive: prefs.mode !== 'local-only' && cloudReady && prefs.autoPullInbox,
+        sources
     };
 }
 

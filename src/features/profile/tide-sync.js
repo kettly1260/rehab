@@ -47,6 +47,32 @@ export function mountSync({ host, content, jump, retainedForm }) {
     const statusBadge = tag('');
     const connectionState = tag('');
     const statusLine = state('pfSyncState');
+    const bridgeBadge = tag('');
+    const zeppTag = tag('');
+    const heytapTag = tag('');
+    const zeppRow = row('Zepp Life', 'inbox/zepp-life.json', 'sync', 'rehab', zeppTag);
+    const heytapRow = row('欢太健康', 'inbox/heytap-health.json', 'sync', 'rehab', heytapTag);
+    const bridgeNote = note('');
+    const bridgeCheck = act('pfBridgeCheckBtn', '立即检查健康收件箱', async () => {
+        bridgeCheck.disabled = true;
+        bridgeNote.textContent = '正在检查云端收件箱…';
+        try {
+            const m = await import('../records/tide-health-import.js');
+            const r = await m.checkHealthBridgeInbox({ host, data, silent: false, force: true });
+            bridgeNote.textContent = r?.error ? `检查失败：${r.error}` : r?.anyMerged ? '已合并最新健康数据。' : '已完成检查。';
+        } catch { bridgeNote.textContent = '收件箱检查失败，请稍后重试。'; }
+        bridgeCheck.disabled = false;
+        paintBridge();
+    }, 'accent');
+    const bridgeOpen = act('pfBridgeOpenBtn', '导入与同步设置', async () => {
+        try {
+            const m = await import('../records/tide-health-import.js');
+            m.openHealthImportSheet?.({ host, data, trigger: bridgeOpen });
+        } catch {}
+    });
+    const bridgeCard = card('健康数据同步桥（Zepp Life / 欢太健康）', '打开或切回前台自动检查隔离收件箱，不修改主同步清单。',
+        zeppRow, heytapRow, bridgeNote, actions(bridgeCheck, bridgeOpen));
+    bridgeCard.querySelector('.pfRowTitleLine')?.append(bridgeBadge);
     const liveConnection = row('浏览器连接状态', '设备离线时保留本机记录；这里不主动探测远端。', 'cloud', 'rehab', connectionState);
     const overview = card('数据状态与同步健康（Local-first）', '本地保存成功不等于云端已经同步成功。', stats, statusLine, liveConnection);
     overview.querySelector('.pfRowTitleLine')?.append(statusBadge);
@@ -128,7 +154,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
     const diagnostic = el('pre', 'pfMonoBox', '');
     const health = state('syncPwaHealth');
     const queue = state('pfSyncQueueStatus');
-    const page = box('pfSectionGroup', overview, cfg,
+    const page = box('pfSectionGroup', overview, bridgeCard, cfg,
         card('同步操作', '旧空间仍只读；已保存目标才可执行相应操作。', isolated, legacy, operation),
         card('同步诊断与恢复路径', '技术详情按需展开，不含凭据、服务器地址、文件名或健康正文。', queue,
             fold('展开脱敏技术诊断详情', diagnostic),
@@ -179,16 +205,48 @@ export function mountSync({ host, content, jump, retainedForm }) {
             lastAttemptAt: configured ? meta.lastAttemptAt || null : null,
             lastSuccessAt: configured ? meta.lastSuccessAt || null : null }, null, 2);
     }
+    const BRIDGE_LABELS = { synced: ['已获取', 'ok'], 'up-to-date': ['已是最新', 'ok'], empty: ['暂无文件', 'warn'], error: ['拉取失败', 'danger'] };
+    function paintBridge() {
+        const hb = data.db?.prefs?.healthBridge || {};
+        const curs = hb.inboxCursors || {};
+        const mode = data.cfg.mode || 'none';
+        const ready = data.cfg.solSyncSpace === 'isolated-v2' && (mode === 's3' || mode === 'webdav');
+        const mLabel = hb.mode === 'local-only' ? '纯本地 PWA' : !ready ? '待配云端' : hb.autoPullInbox === false ? '手动检查' : '自动检查';
+        bridgeBadge.textContent = mLabel;
+        bridgeBadge.className = 'pfTagBadge ' + (hb.mode === 'local-only' ? '' : ready ? 'ok' : 'warn');
+        const fmt = ts => {
+            if (!ts) return '未检查';
+            const d = new Date(ts);
+            const p = n => String(n).padStart(2, '0');
+            return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+        };
+        for (const [key, rNode, tNode] of [['zepp-life', zeppRow, zeppTag], ['heytap-health', heytapRow, heytapTag]]) {
+            const c = curs[key] || {};
+            const [lbl, tone] = BRIDGE_LABELS[c.status] || ['未检查', ''];
+            tNode.textContent = lbl;
+            tNode.className = 'pfTagBadge ' + tone;
+            const sub = rNode.querySelector('small');
+            if (sub) {
+                sub.textContent = c.status === 'error' ? `${fmt(c.checkedAt)} · ${c.lastError || '失败'}`
+                    : c.status === 'empty' ? `${fmt(c.checkedAt)} · 云端暂无 inbox/${key}.json`
+                        : c.checkedAt ? `${fmt(c.checkedAt)}${c.remoteWeights > 0 ? ` · ${c.remoteWeights} 条体重` : ''}${c.latestWeightKg > 0 ? `（最新 ${c.latestWeightKg} kg）` : ''}`
+                            : `inbox/${key}.json`;
+            }
+        }
+        bridgeCheck.disabled = !ready || host.navigator.onLine === false || hb.mode === 'local-only';
+    }
     const reconnect = () => {
         host.syncUi?.renderSpaceControls?.(data.cfg);
         showMode();
         paint();
+        paintBridge();
         const monitor = doc.getElementById('syncStatus');
         const observer = monitor && new host.MutationObserver(paint);
         observer?.observe(monitor, { attributes: true, attributeFilter: ['data-state', 'data-detail'], childList: true });
         const events = serviceKit(host);
         events.bindSecrets(page);
-        for (const name of ['online', 'offline']) events.listen(host, name, paint);
+        for (const name of ['online', 'offline']) events.listen(host, name, () => { paint(); paintBridge(); });
+        for (const name of ['rehab:health-bridge-updated', 'rehab:health-imported']) events.listen(host, name, paintBridge);
         return () => { observer?.disconnect(); events.dispose(); };
     };
     content.replaceChildren(page);

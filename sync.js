@@ -1244,6 +1244,7 @@ const sync = {
                 if (manifest.snapshotPath && local?.solScope === this._scope && local?.appliedManifest === hash) {
                     await this.assertCaptureTrusted(captured);
                     this.setStatus('cloud', '清单未变化，无需重复拉取');
+                    this.triggerHealthBridgeCheck?.();
                     return { ok: true, unchanged: true };
                 }
                 const snapshot = await this.readSnapshot(manifest);
@@ -1283,6 +1284,7 @@ const sync = {
                 data.render();
                 this.setStatus('cloud', '拉取完成');
                 this.debugEvent('pull:success', { elapsedMs: Date.now() - started });
+                this.triggerHealthBridgeCheck?.();
                 return { ok: true };
             }, true);
         } catch (e) {
@@ -1292,6 +1294,13 @@ const sync = {
             if (options.rethrow) throw e;
             return { ok: false, reason: e.message };
         }
+    },
+
+    triggerHealthBridgeCheck() {
+        if (typeof window === 'undefined' || data.db?.prefs?.healthBridge?.mode === 'local-only') return;
+        import('./src/features/records/tide-health-import.js')
+            .then(m => m.checkHealthBridgeInbox?.({ host: window, data, silent: true }))
+            .catch(() => {});
     },
 
     async verifyRemote() {

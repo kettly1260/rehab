@@ -545,6 +545,9 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             event.stopPropagation();
         }
     });
+    for (const ev of ['rehab:health-bridge-updated', 'rehab:health-imported']) {
+        scope.listen(host, ev, () => schedule());
+    }
     scope.listen(outlet, 'keydown', event => {
         const point = event.target.closest?.('[data-rc-weight-point]');
         if (point && ['Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {

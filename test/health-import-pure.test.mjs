@@ -5,9 +5,11 @@ import {
     buildPluginPairingConfig,
     decodeBridgeHashPayload,
     encodeBridgeHashPayload,
+    isCloudSyncConfigured,
     normalizeHealthBridgePrefs,
     parseExternalHealthText,
-    planExternalHealthMerge
+    planExternalHealthMerge,
+    summarizeHealthBridgeState
 } from '../src/features/records/health-import-pure.js';
 
 test('parses unified rehab-health-bridge-v1 JSON for both Zepp Life and HeyTap', () => {
@@ -184,4 +186,31 @@ test('normalizes pure-local prefs and builds safe pairing config', () => {
     );
     assert.equal(davNoSecret.autoSyncMode, 'cloud-inbox');
     assert.equal(davNoSecret.dav.pass, undefined);
+});
+
+test('summarizes cloud inbox status accurately for empty, synced, error, and local-only modes', () => {
+    assert.equal(isCloudSyncConfigured({ mode: 'webdav', solSyncSpace: 'isolated-v2' }), true);
+    assert.equal(isCloudSyncConfigured({ mode: 'webdav', solSyncSpace: 'legacy-readonly' }), false);
+    assert.equal(isCloudSyncConfigured({ mode: 'none', solSyncSpace: 'isolated-v2' }), false);
+
+    const state = summarizeHealthBridgeState(
+        {
+            mode: 'auto',
+            inboxCursors: {
+                'zepp-life': { status: 'synced', checkedAt: 1798243200000, lastSyncedAt: 1798243200000, remoteWeights: 12, latestWeightKg: 68.4 },
+                'heytap-health': { status: 'error', checkedAt: 1798243200000, lastError: 'HTTP 403' }
+            }
+        },
+        { mode: 'webdav', solSyncSpace: 'isolated-v2' }
+    );
+    assert.equal(state.cloudReady, true);
+    assert.equal(state.autoPullActive, true);
+    assert.equal(state.sources[0].statusLabel, '已获取');
+    assert.equal(state.sources[0].remoteWeights, 12);
+    assert.equal(state.sources[1].statusLabel, '拉取失败');
+    assert.equal(state.sources[1].lastError, 'HTTP 403');
+
+    const localOnly = summarizeHealthBridgeState({ mode: 'local-only' }, { mode: 's3', solSyncSpace: 'isolated-v2' });
+    assert.equal(localOnly.autoPullActive, false);
+    assert.equal(localOnly.modeLabel, '纯本地 PWA');
 });
