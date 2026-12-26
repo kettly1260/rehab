@@ -105,8 +105,17 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
             const label = isManual ? data.exerciseLabel(record.type, record) : (data.historyNames?.(record) || []).join('、') || '训练记录';
             const time = isManual ? record.minutes : minutes(Number(record.duration || record.totalSec) || 0);
             const load = isManual && record.type === 'strength' ? ' · ' + (data.strengthLoadLabel?.(record) || '') + ' × ' + (record.sets ?? 0) + ' × ' + (record.repsPerSet ?? 0) : '';
+            const imported = isManual ? record.importedMetrics : null;
+            const note = String(record.note || '');
+            const metrics = imported ? [imported.sourceLabel,
+                imported.avgHeartRate > 0 ? '均心率 ' + imported.avgHeartRate : '',
+                imported.maxHeartRate > 0 ? '最大心率 ' + imported.maxHeartRate : '',
+                imported.vo2Max > 0 ? 'VO2max ' + imported.vo2Max : '',
+                imported.strengthSetsCount > 0 ? imported.strengthSetsCount + ' 组' : ''
+            ].filter(part => part && !note.split(' · ').includes(part)) : [];
+            const metadata = [note, ...metrics].filter(Boolean).join(' · ');
             return '<div class="tr-row">' + icon(isManual ? 'directions_walk' : 'fitness_center') + '<span><strong>' +
-                escape(label) + '</strong><small>' + escape(time + ' 分钟' + load + (record.note ? ' · ' + record.note : '')) +
+                escape(label) + '</strong><small>' + escape(time + ' 分钟' + load + (metadata ? ' · ' + metadata : '')) +
                 '</small></span>' + recordActions(record, type) + '</div>';
         }).join('');
         const historyLink = isManual ? '' : '<button type="button" class="tr-text" data-rc-go="calendar">查看全部记录</button>';

@@ -157,3 +157,13 @@ test('goal draft restore is per direction, old backups cannot erase new drafts, 
     const replaced = buildLocalRestoreSnapshot(db, newDb, 'replace');
     assert.deepEqual(replaced.health.bodyGoalDrafts, [newA]);
 });
+
+test('restores a device workout with its separate user note and imported metrics intact', () => {
+    const workout = { id: 'synthetic-watch-record', source: 'heytap-health', sourceId: 'heytap:e:fixture',
+        note: '用户备注', type: 'walk', minutes: 15, updatedAt: 20,
+        importedMetrics: { sourceLabel: '欢太健康', avgHeartRate: 103, maxHeartRate: 120 } };
+    for (const mode of ['replace', 'merge']) {
+        const restored = buildLocalRestoreSnapshot({health: {exerciseLogs: []}}, {health: {exerciseLogs: [workout]}}, mode);
+        assert.deepEqual(restored.health.exerciseLogs, [workout]);
+    }
+});

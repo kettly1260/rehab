@@ -478,7 +478,7 @@ export function planExternalHealthMerge(db, parsed, options = {}) {
             batchExIds.add(wk.sourceId);
             const existing = activeExBySourceId.get(wk.sourceId);
             if (existing) {
-                if (needsWorkoutRepair(existing, wk)) {
+                if (Object.keys(workoutRepairPatch(existing, wk, parsed.sourceLabel)).length) {
                     updatedWorkouts.push({ targetId: existing.id, workout: wk });
                 } else {
                     skippedWorkouts += 1;
@@ -533,29 +533,36 @@ function mapRehabExerciseType(sportType, sportName = '') {
     return 'custom';
 }
 
-function buildWorkoutNote(sourceLabel, wk) {
-    const noteParts = [sourceLabel];
-    if (wk.avgHeartRate > 0) noteParts.push(`均心率 ${wk.avgHeartRate}`);
-    if (wk.maxHeartRate > 0) noteParts.push(`最大心率 ${wk.maxHeartRate}`);
-    if (wk.vo2Max > 0) noteParts.push(`VO2max ${wk.vo2Max}`);
-    if (wk.strengthSetsCount > 0) noteParts.push(`${wk.strengthSetsCount} 组`);
-    return noteParts.join(' · ');
+// Imported device metrics and user-authored notes have independent ownership.
+function importedWorkoutMetrics(existing, wk, sourceLabel) {
+    const previous = existing?.importedMetrics || {};
+    const next = { ...previous, sourceLabel };
+    for (const key of ['avgHeartRate', 'maxHeartRate', 'vo2Max', 'strengthSetsCount']) {
+        if (wk[key] > 0) next[key] = wk[key];
+    }
+    return Object.keys(next).some(key => next[key] !== previous[key]) ? next : null;
 }
 
-function needsWorkoutRepair(existing, wk) {
+function workoutRepairPatch(existing, wk, sourceLabel) {
+    const patch = {};
     const mappedType = mapRehabExerciseType(wk.sportType, wk.sportName);
-    const distKm = wk.distanceMeters > 0 ? Math.round(wk.distanceMeters / 10) / 100 : 0;
-    const cal = wk.caloriesKcal || 0;
-    const sportName = wk.sportName || '';
     const existingType = String(existing.type || '');
-    return existingType === 'cardio'
-        || (!VALID_REHAB_EXERCISE_TYPES.has(existingType) && existingType !== 'custom')
-        || !(Number(existing.minutes) > 0)
-        || (!existing.customName && !!sportName)
-        || (!existing.calories && cal > 0)
-        || (!existing.distance && distKm > 0)
-        || (existingType === 'custom' && mappedType !== 'custom')
-        || (wk.avgHeartRate > 0 && !String(existing.note || '').includes('心率'));
+    if ((!VALID_REHAB_EXERCISE_TYPES.has(existingType) && existingType !== 'custom')
+        || (existingType === 'custom' && mappedType !== 'custom')) {
+        patch.type = mappedType;
+    }
+    if (!existing.customName && wk.sportName) patch.customName = wk.sportName;
+    if (!existing.name && wk.sportName) patch.name = wk.sportName;
+    if (!(Number(existing.minutes) > 0) && wk.durationMin > 0) {
+        patch.minutes = Math.max(1, Math.round(wk.durationMin));
+        patch.duration = Math.round(wk.durationMin);
+    }
+    const distKm = Math.round((wk.distanceMeters || 0) / 10) / 100;
+    if (!existing.distance && distKm > 0) patch.distance = distKm;
+    if (!existing.calories && wk.caloriesKcal > 0) patch.calories = wk.caloriesKcal;
+    const metrics = importedWorkoutMetrics(existing, wk, sourceLabel);
+    if (metrics) patch.importedMetrics = metrics;
+    return patch;
 }
 
 export function repairLegacyImportedExercises(db, nowTs = Date.now()) {
@@ -654,23 +661,11 @@ export function applyExternalHealthMerge(db, plan, nowTs = Date.now()) {
     let updatedWorkouts = 0;
     const updateExMap = new Map((plan.updatedWorkouts || []).map(item => [item.targetId, item.workout]));
     for (const row of db.health.exerciseLogs) {
-        if (!row || !updateExMap.has(row.id)) continue;
+        if (!row || row.deleted || !updateExMap.has(row.id)) continue;
         const wk = updateExMap.get(row.id);
-        const distKm = wk.distanceMeters > 0 ? Math.round(wk.distanceMeters / 10) / 100 : 0;
-        const mins = Math.max(1, Math.round(wk.durationMin || 0));
-        const sportName = wk.sportName || row.customName || row.name || '运动';
-        row.type = mapRehabExerciseType(wk.sportType, sportName);
-        row.customName = sportName;
-        row.name = sportName;
-        if (mins > 0 && (!(Number(row.minutes) > 0) || Number(wk.durationMin || 0) > 0)) {
-            row.minutes = mins;
-            row.duration = Math.round(wk.durationMin || 0);
-        }
-        if (distKm > 0) row.distance = distKm;
-        if (wk.caloriesKcal > 0) row.calories = wk.caloriesKcal;
-        if (wk.strengthSetsCount > 0) row.sets = wk.strengthSetsCount;
-        row.note = buildWorkoutNote(plan.sourceLabel, wk);
-        row.updatedAt = nowTs;
+        const patch = workoutRepairPatch(row, wk, plan.sourceLabel);
+        if (!Object.keys(patch).length) continue;
+        Object.assign(row, patch, { updatedAt: nowTs });
         updatedWorkouts += 1;
     }
 
@@ -693,7 +688,8 @@ export function applyExternalHealthMerge(db, plan, nowTs = Date.now()) {
             repsPerSet: 0,
             source: wk.source,
             sourceId: wk.sourceId,
-            note: buildWorkoutNote(plan.sourceLabel, wk),
+            note: '',
+            importedMetrics: importedWorkoutMetrics(null, wk, plan.sourceLabel),
             createdAt: wk.startTimeMs ? new Date(wk.startTimeMs).toISOString() : new Date(nowTs).toISOString(),
             updatedAt: nowTs,
             deleted: false

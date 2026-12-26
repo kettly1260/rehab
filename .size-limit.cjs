@@ -245,7 +245,7 @@ module.exports = [
   // P1b: session/IME/ACK safety and bounded Unicode-aware live reveal: 194,786 B; reviewed 194.8 KB cap (first paint unchanged).
   // Boot-only foreign workout mirror: measured 194,881 B; actual lock probe is a separate lazy 623 B module.
   // Explicit local HEIF metadata bounds, single-flight retryable decoder, JPEG output; lazy AI only.
-  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '196.4 KB' },
+  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '196.6 KB' }, // +0.2 KB: preserve device metrics in existing scoped Coach exercise context
   // Rehab policy: parsePrescriptionDose partial-dose & rest-clause parsing, conditional precaution distinction, fromAiPayload confirmation guard, and mustKeep/routine uncapped retention.
   // Sol: the checkpoint already measured ~14.0 KB; version-bound dose and undo checks keep it below 14.7 KB.
   { name: 'rehab-policy', path: 'rehab-policy.js', limit: '14.7 KB' },

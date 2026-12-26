@@ -275,9 +275,55 @@ test('repairs legacy cardio/0-min workouts on boot and on re-import idempotently
     assert.equal(summary.updatedWorkouts, 1);
     assert.equal(db.health.exerciseLogs[0].calories, 310);
     assert.equal(db.health.exerciseLogs[0].distance, 5.1);
-    assert.match(db.health.exerciseLogs[0].note, /均心率 152/);
+    assert.equal(db.health.exerciseLogs[0].note, '欢太健康');
+    assert.equal(db.health.exerciseLogs[0].importedMetrics.avgHeartRate, 152);
 
     const plan2 = planExternalHealthMerge(db, parsed, { includeWorkouts: true });
     assert.equal(plan2.newWorkouts.length, 0);
     assert.equal(plan2.updatedWorkouts.length, 0);
+});
+
+test('same-source workout refresh preserves user notes, repairs missing fields and never resurrects tombstones', () => {
+    const source = 'heytap-health';
+    const note = '  用户手写备注：髋部感受，心率仅作参考\n下一行  ';
+    const workout = { source, sourceId: 'heytap:e:walk', date: '2026-12-26',
+        sportType: 'walk', sportName: '步行', durationMin: 30, distanceMeters: 5100,
+        caloriesKcal: 140, avgHeartRate: 103, maxHeartRate: 120 };
+    const legacy = { ...workout, sourceId: 'heytap:e:legacy' };
+    const deleted = { ...workout, sourceId: 'heytap:e:deleted' };
+    const db = { health: { weights: [], exerciseLogs: /** @type {any[]} */ ([
+        { id: 'walk', source, sourceId: workout.sourceId, type: 'walk', customName: '用户名称', name: '用户名称',
+            minutes: 15, duration: 15, distance: 2, calories: 100, note, updatedAt: 1 },
+        { id: 'legacy', source, sourceId: legacy.sourceId, type: 'cardio', duration: 25, note: '旧记录手写', updatedAt: 1 },
+        { id: 'deleted', source, sourceId: deleted.sourceId, type: 'walk', deleted: true, note: '删除记录', updatedAt: 1 }
+    ]) } };
+    const parsed = { sourceApp: source, sourceLabel: '欢太健康', users: [], weights: [], workouts: [workout, legacy, deleted] };
+    const plan = planExternalHealthMerge(db, parsed);
+    assert.equal(plan.newWorkouts.length, 0);
+    assert.equal(plan.updatedWorkouts.length, 2);
+    applyExternalHealthMerge(db, plan, 2);
+    const [row, old, tomb] = db.health.exerciseLogs;
+    assert.equal(row.note, note);
+    assert.equal(row.customName, '用户名称');
+    assert.equal(row.minutes, 15);
+    assert.equal(row.distance, 2);
+    assert.equal(row.calories, 100);
+    assert.deepEqual(row.importedMetrics, { sourceLabel: '欢太健康', avgHeartRate: 103, maxHeartRate: 120 });
+    assert.equal(old.note, '旧记录手写');
+    assert.equal(old.type, 'walk');
+    assert.equal(old.importedMetrics.avgHeartRate, 103);
+    assert.equal(tomb.deleted, true);
+    assert.equal(tomb.note, '删除记录');
+    assert.equal(tomb.updatedAt, 1);
+    const before = JSON.stringify(db);
+    const repeat = planExternalHealthMerge(db, parsed);
+    assert.equal(repeat.updatedWorkouts.length, 0);
+    applyExternalHealthMerge(db, repeat, 3);
+    assert.equal(JSON.stringify(db), before);
+    const refreshed = { ...parsed, workouts: [{ ...workout, avgHeartRate: 111, maxHeartRate: 0 }] };
+    applyExternalHealthMerge(db, planExternalHealthMerge(db, refreshed), 4);
+    assert.equal(row.note, note);
+    assert.equal(row.importedMetrics.avgHeartRate, 111);
+    assert.equal(row.importedMetrics.maxHeartRate, 120);
+    assert.equal(db.health.exerciseLogs.length, 3);
 });

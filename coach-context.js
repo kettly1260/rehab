@@ -731,6 +731,14 @@ Object.assign(advicePanel, {
                     if (e.sets || e.repsPerSet) details.push(`${Number(e.sets || 0)}组${e.repsPerSet ? `×${Number(e.repsPerSet || 0)}次` : ''}`);
                 }
                 if (e.note) details.push(`备注：${e.note}`);
+                const m = e.importedMetrics;
+                if (m) {
+                    const fields = [m.sourceLabel, m.avgHeartRate > 0 ? '均心率 ' + m.avgHeartRate : '',
+                        m.maxHeartRate > 0 ? '最大心率 ' + m.maxHeartRate : '', m.vo2Max > 0 ? 'VO2max ' + m.vo2Max : '',
+                        m.strengthSetsCount > 0 ? m.strengthSetsCount + ' 组' : '']
+                        .filter(part => part && !String(e.note || '').split(' · ').includes(part));
+                    if (fields.length) details.push(fields.join(' · '));
+                }
                 return `- ${e.date}｜${label}｜${details.join('｜')}`;
             }).join('\n');
 

@@ -261,3 +261,67 @@ test('Records touch: single Tide subnav, no stashed legacy content, full history
         await new Promise(resolve => http.server.close(resolve));
     }
 });
+
+test('Device inbox refresh preserves an edited exercise note while displaying structured heart rate', async () => {
+    const http = await startServer();
+    const { browser } = await launchAuditBrowser(loadPlaywright().chromium);
+    try {
+        const { context, page, errors } = await openRecords(browser, http.base, { width: 390, height: 844 }, '/records/training');
+        try {
+            await page.evaluate(() => {
+                const today = data.logicalDateKey();
+                (/** @type {any} */ (data.db.health)).exerciseLogs = [{
+                    id: 'synthetic-device-walk', date: today, type: 'walk', customName: '步行', name: '步行',
+                    source: 'heytap-health', sourceId: 'heytap:e:synthetic', minutes: 15, duration: 15,
+                    distance: 2, calories: 100, note: '初始备注', updatedAt: 1
+                }];
+                data.renderRecordsPage();
+            });
+            await page.getByRole('button', { name: '编辑运动记录' }).click();
+            const editor = page.locator('input[oninput="data._editingExerciseDraft.note=this.value"]');
+            await editor.fill('自定义测试备注');
+            await page.evaluate(() => data.saveEditManualExercise('synthetic-device-walk'));
+            await page.getByText(/自定义测试备注/).first().waitFor();
+            const result = await page.evaluate(async () => {
+                const { checkHealthBridgeInbox } = await import(location.origin + '/src/features/records/tide-health-import.js');
+                const row = data.db.health.exerciseLogs[0];
+                const payload = JSON.stringify({
+                    schema: 'rehab-health-bridge-v1', sourceApp: 'heytap-health',
+                    exportedAt: new Date().toISOString(), users: [], weights: [],
+                    workouts: [{ sourceId: row.sourceId, date: row.date, sportType: 'walk', sportName: '步行',
+                        durationMin: 30, distanceMeters: 5000, caloriesKcal: 250, avgHeartRate: 103 }]
+                });
+                const facade = {
+                    db: data.db, cfg: { mode: 'webdav', solSyncSpace: 'isolated-v2' },
+                    save: () => {}, saveAndBackup: () => {}, renderHistory: () => {}
+                };
+                const host = {
+                    data: facade, navigator: { onLine: true },
+                    sync: { syncReq: async (_method, file) => file.includes('heytap')
+                        ? new Response(payload, { status: 200 }) : new Response(null, { status: 404 }) },
+                    dispatchEvent: event => window.dispatchEvent(event), CustomEvent
+                };
+                facade.db.prefs.healthBridge = { mode: 'auto', autoPullInbox: true };
+                const first = await checkHealthBridgeInbox({ host, data: facade, force: true });
+                const second = await checkHealthBridgeInbox({ host, data: facade, force: true });
+                data.renderRecordsPage();
+                return { first, second, row, count: data.db.health.exerciseLogs.length };
+            });
+            assert.equal(result.first.totalAdded, 1);
+            assert.equal(result.second.totalAdded, 0);
+            assert.equal(result.row.note, '自定义测试备注');
+            assert.equal(result.row.minutes, 15);
+            assert.equal(result.row.importedMetrics.avgHeartRate, 103);
+            assert.equal(result.count, 1);
+            const display = page.locator('.tr-row').filter({ hasText: '自定义测试备注' });
+            await display.first().waitFor();
+            assert.match(await display.first().textContent(), /均心率 103/);
+            await page.getByRole('button', { name: '编辑运动记录' }).click();
+            assert.equal(await editor.inputValue(), '自定义测试备注');
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+    } finally {
+        await browser.close();
+        await new Promise(resolve => http.server.close(resolve));
+    }
+});

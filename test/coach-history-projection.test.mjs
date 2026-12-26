@@ -113,3 +113,18 @@ test('all four disabled blocks automatic health profile and previous discussion'
     const msgs=api.buildAdviceMessages('全部历史综合分析','gpt-4o');
     assert.doesNotMatch(payload(msgs),/456 岁|PRIVATE_ALL_DISABLED|PRIVATE_CHAT_FOR_SCOPE/);
 });
+
+test('device workout metrics keep existing training context without leaking into question-only mode', () => {
+    const api = host();
+    api.db.health.exerciseLogs = /** @type {any[]} */ ([
+        { id: 'watch', date: today, type: 'walk', minutes: 15, note: 'SYNTHETIC_NOTE',
+            importedMetrics: { sourceLabel: 'SYNTHETIC_WATCH', avgHeartRate: 103, maxHeartRate: 120 } }
+    ]);
+    const before = JSON.stringify(api.db);
+    const normal = payload(api.buildAdviceMessages('分析今天的训练与运动', 'gpt-4o', { contextMode: 'auto' }));
+    assert.match(normal, /SYNTHETIC_NOTE/);
+    assert.match(normal, /SYNTHETIC_WATCH.*均心率 103.*最大心率 120/);
+    const noContext = payload(api.buildAdviceMessages('分析今天的训练与运动', 'gpt-4o', { contextMode: 'none' }));
+    assert.doesNotMatch(noContext, /SYNTHETIC_NOTE|SYNTHETIC_WATCH|均心率 103/);
+    assert.equal(JSON.stringify(api.db), before);
+});
