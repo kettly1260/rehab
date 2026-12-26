@@ -93,6 +93,7 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
         await page.waitForFunction(() => window.data?._readyState === 'ready' && Boolean(window.ui?.tab) && Boolean(window.rehabV7));
         await page.locator('.nav-item[onclick*="\'workout\'"]').click();
         await page.waitForFunction(() => Boolean(window.trainingDosePure) && Boolean(window.trainingRuntime));
+        await page.waitForFunction(() => window.data._storageMode === 'idb' && !window.data._storageMigrationPromise);
 
         // Seed library actions: 1 timed-set (2s work, 15s set rest, Set2 8s work) + 1 manual-reps (1 rep)
         await page.evaluate(() => {
@@ -224,23 +225,66 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
         await page.waitForTimeout(1500);
         assert.equal(await page.locator('[data-testid="training-runtime-confirm-step"]').isVisible(), true, 'T18: manual-reps must not auto-advance without user click');
 
-        // Confirm manual step -> completes workout cleanly (short compiled run writes exactly 1 history entry!)
+        // Hold the initial durable read to reproduce the stop-before-ACK window.
+        // The actual settlement implementation and native transaction still run.
+        const runId = await page.evaluate(async () => {
+            const run = window.trainingRuntime.getSession().runId;
+            const state = window.workoutState;
+            await window.loadAppScript('src/features/workout/settlement-commit');
+            const read = state.durableSettlement.bind(state);
+            window.__runtimeSettlementGate = { entered: false, release: null };
+            state.durableSettlement = async (entry) => {
+                if (entry.runId === run && !window.__runtimeSettlementGate.entered) {
+                    window.__runtimeSettlementGate.entered = true;
+                    await new Promise(resolve => { window.__runtimeSettlementGate.release = resolve; });
+                }
+                return read(entry);
+            };
+            return run;
+        });
+        assert.ok(runId);
         await page.locator('[data-testid="training-runtime-confirm-step"]').click();
-        await page.waitForFunction(() => !window.workout?.isPlaying, { timeout: 5000 });
+        await page.waitForFunction(() => window.__runtimeSettlementGate?.release && !window.workout.isPlaying && window.workoutState._settlementSaving, null, { timeout: 5000 });
+        const pending = await page.evaluate(async (id) => ({
+            live: window.data.db.history.filter(row => !row.deleted).length,
+            native: (await window.storageCollections.getAll()).filter(row => row.finalizeId === id).length,
+            pending: window.workoutState.readPendingSettlement()?.runId,
+            lock: JSON.parse(localStorage.getItem('rehab_training_tab_lock') || 'null')?.runId,
+            success: !!document.querySelector('#tide-workout-summary[open]'),
+            duplicate: await window.workout.finish()
+        }), runId);
+        assert.deepEqual(pending, {live:0, native:0, pending:runId, lock:runId, success:false, duplicate:false},
+            'playback may stop before native ACK; retain pending intent and never show completion or create a duplicate');
+        console.log('P05 stop-before-ACK: live/native=0, pending=yes, completion=no, duplicate blocked');
+        await page.evaluate(() => window.__runtimeSettlementGate.release());
 
-        // Calling finish() twice must not duplicate history entry (T20 finalizeId idempotency)
-        const historyCheck = await page.evaluate(() => {
-            window.workout?.finish?.();
-            const list = (window.data?.db?.history || []).filter((h) => h && !h.deleted);
+        // A completed workout requires native receipt and the real Tide summary,
+        // not merely an idle timer. Only then test repeated finish idempotency.
+        const summary = page.locator('#tide-workout-summary');
+        await summary.waitFor();
+        await page.waitForFunction(() => !window.workout._isFinishing && !window.workoutState._settlementSaving &&
+            !window.workoutState.readPendingSettlement() && !localStorage.getItem('rehab_training_tab_lock'), null, { timeout: 10000 });
+        const historyCheck = await page.evaluate(async (id) => {
+            const first = await window.workout.finish();
+            const second = await window.workout.finish();
+            const list = window.data.db.history.filter(h => h && !h.deleted);
+            const native = (await window.storageCollections.getAll()).filter(row => row && !row.deleted);
             return {
                 count: list.length,
-                hasFinalizeId: Boolean(list[0]?.finalizeId),
-                tabLockCleared: !localStorage.getItem('rehab_training_tab_lock')
+                nativeCount: native.length,
+                liveRunId: list[0]?.finalizeId,
+                nativeRunId: native[0]?.finalizeId,
+                identicalReceipt: JSON.stringify(list[0]) === JSON.stringify(native[0]),
+                finalized: await window.workoutTabLock.isFinalizedAsync(id),
+                tabLockCleared: !localStorage.getItem('rehab_training_tab_lock'),
+                journalCleared: !localStorage.getItem('rehab_active_session'),
+                first, second
             };
-        });
-        assert.equal(historyCheck.count, 1, 'exactly 1 history entry should be saved');
-        assert.equal(historyCheck.hasFinalizeId, true, 'history entry must contain finalizeId');
-        assert.equal(historyCheck.tabLockCleared, true, 'tab lock must be released after finish');
+        }, runId);
+        assert.deepEqual(historyCheck, {count:1, nativeCount:1, liveRunId:runId, nativeRunId:runId,
+            identicalReceipt:true, finalized:true, tabLockCleared:true, journalCleared:true, first:false, second:false},
+            'exactly one matching durable receipt must survive repeated finish calls');
+        console.log('P05 durable ACK: live/native=1, matching run/receipt, ledger complete, repeated finish blocked');
 
         // Tab switch + reload persistence check
         await page.evaluate(async () => {
@@ -248,8 +292,6 @@ test('P05 runtime: rest +/-/0 single-advance, pause & edit remaining suffix, jou
             await window.data.flush?.();
         });
         // The Tide completion sheet owns navigation until dismissed.
-        const summary = page.locator('#tide-workout-summary');
-        await summary.waitFor();
         await summary.getByRole('button', { name: '查看训练记录', exact: true }).click();
         await summary.waitFor({ state: 'hidden' });
         await page.reload({ waitUntil: 'domcontentloaded' });
