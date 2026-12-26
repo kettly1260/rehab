@@ -1,0 +1,30 @@
+/* --- Tide Records Weight Range --- */
+@layer v7 {
+.tr-weight-range-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tr-weight-range-row .tr-choices { flex: 1; min-width: 0; gap: 4px; }
+.tr-weight-range-row .tr-choices button { padding-inline: 8px; }
+.tr-weight-range-row .tr-choices button[aria-pressed="true"] { outline: 1px solid var(--tide-accent); outline-offset: -5px; }
+.tr-weight-range-row .tr-weight-custom, .tr-weight-interval-form .tr-weight-interval-apply {
+    flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    padding-inline: 10px; font-size: .8125rem; font-weight: 620; white-space: nowrap;
+}
+.tr-weight-custom .material-symbols-rounded { font-size: 18px; }
+.tr-weight-range-row .tr-weight-custom[aria-pressed="true"],
+.tr-weight-range-row .tr-weight-custom[aria-expanded="true"] {
+    background: var(--tide-nav-active); color: var(--tide-accent); border-color: var(--tide-accent);
+}
+.tr-weight-interval-summary { color: var(--tide-dim); font-size: .78rem; overflow-wrap: anywhere; }
+.tide-weight-form.tr-weight-interval-form {
+    gap: 8px; overflow: visible; padding: 10px; border: 1px solid var(--tide-line);
+    border-radius: 16px; background: var(--tide-inlay);
+}
+.tr-weight-interval-dates, .tr-weight-interval-actions { display: grid; gap: 8px; align-items: end; min-width: 0; }
+.tr-weight-interval-dates { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.tr-weight-interval-actions { grid-template-columns: minmax(0,1fr) auto; }
+.tr-weight-interval-form.tide-weight-form label { gap: 4px; font-size: .78rem; color: var(--tide-dim); font-weight: 400; }
+.tr-weight-interval-form input { box-sizing: border-box; color-scheme: inherit; }
+.tr-weight-interval-form .tr-weight-interval-apply { background: var(--tide-nav-active); color: var(--tide-accent); border-color: var(--tide-accent); }
+.tr-weight-interval-form small { color: var(--tide-dim); font-size: .75rem; }
+.tr-weight-interval-error { margin: 0; color: var(--tide-error); font-size: .8rem; }
+@media (max-width: 340px) { .tr-weight-interval-form .tr-weight-interval-dates { grid-template-columns: 1fr; } }
+}

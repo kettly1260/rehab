@@ -4,8 +4,9 @@ import {
 import { escape, icon, empty, pretty, meals, minutes, choices, section, trend, timeline, rhythm, reports } from './tide-journal.js';
 
 import { contextAdvice, dietRecords, secondaryHero } from './tide-ledger.js';
-import { changeTideWeightChart, createTideWeightState, nextWeightRecordAnchor, tideWeightHero, tideWeightModel,
+import { changeTideWeightChart, createTideWeightState, tideWeightHero, tideWeightModel,
     tideWeightSections } from './tide-weight.js';
+import { handleWeightRangeControl, bindWeightInterval, nextWeightRecordAnchor, weightTrendFocus } from './tide-weight-range.js';
 
 const weekMonth = [['week', '本周'], ['month', '本月']];
 
@@ -138,12 +139,12 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         if (htmlCache.get(node) === markup) return false;
         const active = outlet.ownerDocument.activeElement;
         const key = node.contains(active) && ['rcPeriod', 'rcKind', 'rcFilter', 'rcRange', 'rcMetric', 'rcMonthShift', 'rcCalendarDay', 'rcTrainingLens', 'rcRehabWeek', 'rcAction', 'rcReport', 'rcWeightRange', 'rcWeightGranularity',
-            'rcWeightRecordRange', 'rcWeightShift', 'rcWeightFold', 'rcWeightChart', 'rcWeightPoint']
+            'rcWeightRecordRange', 'rcWeightShift', 'rcWeightFold', 'rcWeightChart', 'rcWeightPoint', 'rcWeightCustom', 'rcWeightDate']
             .find(key => active.dataset?.[key]);
         const value = key && active.dataset[key];
         node.innerHTML = markup;
         htmlCache.set(node, markup);
-        if (value) Array.from(node.querySelectorAll('button,[data-rc-weight-point]')).find(button => button.dataset[key] === value)?.focus({ preventScroll: true });
+        if (value) Array.from(node.querySelectorAll('button,[data-rc-weight-point],[data-rc-weight-date]')).find(button => button.dataset[key] === value)?.focus({ preventScroll: true });
         return true;
     }
 
@@ -420,9 +421,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         }
         if (code === 'report') return openReport(trigger);
         if (code === 'weight-ai') {
-            const first = weightModel?.raw[0]?.date;
-            const last = weightModel?.raw.at(-1)?.date;
-            const focus = first && last ? first + ' 至 ' + last + '（' + weightModel.raw.length + ' 条测量）' : '我已记录的体重';
+            const focus = weightTrendFocus(weightModel);
             if (!(await host.appRoute?.apply?.({ page: 'ai-coach' }))) return;
             const input = outlet.ownerDocument.getElementById('advicePrompt');
             if (input && !input.value.trim()) {
@@ -464,9 +463,8 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
 
     function weightControl(key) {
         if (!weightModel) return;
-        if (key.rcWeightRange) data.setWeightTrendRange?.(key.rcWeightRange);
-        else if (key.rcWeightGranularity) data.setWeightTrendGranularity?.(key.rcWeightGranularity);
-        else if (key.rcWeightRecordRange) {
+        if (handleWeightRangeControl(key, data, weightState, weightModel, now())) { schedule(); return; }
+        if (key.rcWeightRecordRange) {
             weightState.expanded = Object.create(null);
             weightState.allMonths = false;
             data.weightRecordAnchorKey = data.latestWeightDateKey?.() || now();
@@ -534,6 +532,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
     }
 
     scope.listen(outlet, 'rehab:records-render', schedule);
+    bindWeightInterval(scope, outlet, weightState, now, () => state.view === 'weight', render);
     scope.listen(outlet, 'change', event => {
         if (event.target === dateInput) changeDate(dateInput.value);
         else if (event.target.matches?.('[data-rc-pick]')) pickPoint(event.target.value);

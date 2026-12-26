@@ -35,7 +35,7 @@ async function metric(page,n) {
 
 test('Q1 actual Records projection invalidates on same-length row edit, day cutoff, route and native restore generation', {timeout:100000}, async () => {
     const {browser}=await launchAuditBrowser(chromium);
-    const ctx=await browser.newContext({viewport:{width:390,height:844},timezoneId:'Asia/Shanghai',serviceWorkers:'block'});
+    const ctx=await browser.newContext({viewport:{width:390,height:844},timezoneId:'Asia/Shanghai',locale:'zh-CN',serviceWorkers:'block'});
     const external=[], errors=[];
     try {
         await ctx.route('**/*',async route=>{
@@ -56,7 +56,9 @@ test('Q1 actual Records projection invalidates on same-length row edit, day cuto
             const tx=db.transaction(['kv','history','ai_messages'],'readwrite'),done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error);});
             tx.objectStore('kv').put({schemaVersion:3,lastModified:7,deviceId:'q1-synthetic',actions:[],routines:[],dailyPlans:[],health:{
                 height:175,dietGoal:{goalType:'loss',targetWeight:68,dailyCal:2100},
-                weights:[{id:'older',date:'2026-12-24',weight:74,updatedAt:1},{id:'previous',date:'2026-12-25',weight:72,updatedAt:2},{id:'new',date:'2026-12-26',weight:70,updatedAt:3}],
+                weights:[{id:'sep',date:'2026-09-01',weight:90,updatedAt:1},{id:'oct',date:'2026-10-31',weight:85,updatedAt:1},
+                    {id:'nov1',date:'2026-11-01',weight:84,updatedAt:1},{id:'nov24',date:'2026-11-24',weight:80,updatedAt:1},{id:'nov30',date:'2026-11-30',weight:78,updatedAt:1,source:'heytap-health'},
+                    {id:'older',date:'2026-12-24',weight:74,updatedAt:1},{id:'previous',date:'2026-12-25',weight:72,updatedAt:2},{id:'new',date:'2026-12-26',weight:70,updatedAt:3}],
                 foodLogs:[{id:'food',date:'2026-12-25',name:'Q1独立饮食',meal:'lunch',cal:321,updatedAt:3}],exerciseLogs:[],aiAdviceChat:[]}
             },'rehab_pro_universal_db');
             tx.objectStore('kv').put({mode:'none',s3:{},dav:{}},'rehab_pro_universal_cfg');
@@ -85,6 +87,80 @@ test('Q1 actual Records projection invalidates on same-length row edit, day cuto
         await view(page,'overview');await view(page,'diet');
         assert.match(await page.locator('#recordsTideRoot').innerText(),/饮食/);
         await view(page,'weight');await metric(page,70);
+        // Real DOM interactions: arbitrary historical end + exact inclusive duration,
+        // explicit date pair, no samples, no auto-snap, and existing preset reset.
+        const custom=page.locator('[data-rc-weight-custom]');
+        const field=key=>page.locator('[data-rc-weight-date="'+key+'"]');
+        const form=page.locator('[data-rc-weight-interval]');
+        const summary=page.locator('.tr-weight-interval-summary');
+        const count=page.locator('.tr-weight-figure [data-rc-weight-point]');
+        const apply=async()=>{await form.getByRole('button',{name:'查看趋势'}).click();await form.waitFor({state:'hidden'});};
+        for(const [days,start,total,delta] of [[7,'2026-11-24',2,'-2.00 kg'],[30,'2026-11-01',3,'-6.00 kg'],[90,'2026-09-02',4,'-7.00 kg'],[11,'2026-11-20',2,'-2.00 kg']]) {
+            await custom.click();
+            await field('end').fill('2026-11-30');
+            await field('days').fill(String(days));
+            assert.equal(await field('start').inputValue(),start);
+            await apply();
+            assert.match(await summary.innerText(),new RegExp(start+' 至 2026-11-30 · '+days+' 天'));
+            assert.equal(await count.count(),total);
+            assert.match(await page.locator('.tr-weight-stage').innerText(),new RegExp(delta));
+            assert.equal(await point(page,'2026-12-26 70.00 kg').count(),0);
+        }
+        await custom.click();
+        for(const width of [280,390,820]){
+            await page.setViewportSize({width,height:844});
+            const layout=await form.evaluate(el=>{
+                const box=el.getBoundingClientRect();
+                return [...el.querySelectorAll('input,button')].every(v=>{const r=v.getBoundingClientRect();return r.left>=box.left-1&&r.right<=box.right+1&&r.width>0;});
+            });
+            assert.equal(layout,true,'custom date controls fit '+width+'px');
+        }
+        await page.setViewportSize({width:390,height:844});
+        if(process.env.REHAB_WEIGHT_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.REHAB_WEIGHT_SCREENSHOT_DIR,'weight-interval-editor.png')});
+        await field('start').fill('2026-11-25');await field('end').fill('2026-11-01');
+        await form.getByRole('button',{name:'查看趋势'}).click();
+        assert.match(await form.locator('[role="status"]').innerText(),/有效起止日期/);
+        assert.equal(await summary.innerText(),'2026-11-20 至 2026-11-30 · 11 天');
+        await field('start').fill('2025-01-01');await field('end').fill('2025-01-07');await apply();
+        assert.equal(await count.count(),0);
+        assert.match(await page.locator('.tr-weight-figure').innerText(),/该时间范围暂无测量记录/);
+        assert.equal(await summary.innerText(),'2025-01-01 至 2025-01-07 · 7 天');
+        await custom.click();await field('start').fill('2026-11-24');await field('end').fill('2026-11-24');await apply();
+        assert.equal(await count.count(),1);
+        assert.match(await page.locator('.tr-weight-stage').innerText(),/样本不足/);
+        await custom.click();await field('end').fill('2026-11-30');await field('days').fill('30');await apply();
+        if(process.env.REHAB_WEIGHT_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.REHAB_WEIGHT_SCREENSHOT_DIR,'weight-interval-applied.png')});
+        assert.match(await page.locator('.tr-weight-readout').innerText(),/欢太健康/);
+        // The v555 bridge refreshes an active historical chart without changing its selected dates.
+        await page.evaluate(()=>{
+            const d=window.data;
+            d.db.health.weights.push({id:'sync-probe',date:'2026-11-28',weight:79,source:'zepp-life',updatedAt:10});
+            window.dispatchEvent(new CustomEvent('rehab:health-bridge-updated'));
+        });
+        await page.waitForFunction(()=>document.querySelectorAll('.tr-weight-figure [data-rc-weight-point]').length===4);
+        assert.equal(await summary.innerText(),'2026-11-01 至 2026-11-30 · 30 天');
+        await page.evaluate(()=>{
+            const d=window.data;
+            d.db.health.weights=d.db.health.weights.filter(r=>r.id!=='sync-probe');
+            window.dispatchEvent(new CustomEvent('rehab:health-imported'));
+        });
+        await page.waitForFunction(()=>document.querySelectorAll('.tr-weight-figure [data-rc-weight-point]').length===3);
+
+        await page.locator('[data-rc-weight-granularity="month"]').click();
+        await page.waitForFunction(()=>document.querySelector('[data-rc-weight-granularity="month"]')?.getAttribute('aria-pressed')==='true');
+        assert.match(await page.locator('.tr-weight-stage').innerText(),/-6.00 kg/);
+        await page.locator('[data-rc-weight-range="month"]').click();
+        await summary.waitFor({state:'hidden'});
+        assert.equal(await custom.getAttribute('aria-pressed'),'false');
+        await metric(page,70);
+        await page.evaluate(()=>window.theme.setMode('dark'));
+        await custom.click();
+        await form.waitFor({state:'visible'});
+        assert.equal(await field('end').evaluate(el=>getComputedStyle(el).color!==getComputedStyle(el).backgroundColor),true);
+        if(process.env.REHAB_WEIGHT_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.REHAB_WEIGHT_SCREENSHOT_DIR,'weight-interval-dark.png')});
+        await custom.click();
+        await form.waitFor({state:'hidden'});
+        await page.evaluate(()=>window.theme.setMode('light'));
         const old=await page.evaluate(async()=>{
             const d=window.data,idb=window.storageIdb,{captureLocalRestoreFence}=await import('/storage/local-restore-generation.js');
             const f=await captureLocalRestoreFence(idb,d.DB_KEY,d.CFG_KEY);

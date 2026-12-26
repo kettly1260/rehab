@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { recordsSnapshot, recordsWeightSnapshot } from '../src/features/records/snapshot.js';
 import { tideWeightModel, createTideWeightState, changeTideWeightChart, tideWeightSections, tideWeightHero } from '../src/features/records/tide-weight.js';
+import { editWeightIntervalDraft, resolveWeightInterval, weightIntervalDays, tideWeightChartWindow } from '../src/features/records/tide-weight-range.js';
 
 const context = { window: {} };
 for (const name of ['data-utils.js', 'health-weight.js']) runInNewContext(readFileSync(new URL('../' + name, import.meta.url), 'utf8'), context);
@@ -106,4 +107,52 @@ test('same-length direct edits, replacement restore, logical-day change and goal
     assert.equal(rollover.last.id,'next');assert.equal(rollover.previous.id,'restore');
     assert.equal(sorts(),4);
     assert.equal(Object.hasOwn(data,'weightProjection'),false);
+});
+
+test('custom calendar intervals remain exact across leap days, invalid dates and sparse history', () => {
+    const draft = { start: '', end: '2024-03-02', days: '' };
+    editWeightIntervalDraft(draft, 'days', '7');
+    assert.deepEqual(draft, { start:'2024-02-25', end:'2024-03-02', days:'7' });
+    assert.equal(weightIntervalDays('2024-02-29','2024-03-01'),2);
+    assert.equal(weightIntervalDays('2025-02-29','2025-03-01'),0);
+    assert.equal(resolveWeightInterval(draft,'2024-03-01'),null);
+    for (const bad of ['0','-1','1.5','Infinity','']) {
+        editWeightIntervalDraft(draft,'days',bad);
+        assert.equal(resolveWeightInterval(draft,'2026-12-26'),null);
+    }
+    editWeightIntervalDraft(draft,'days','7');
+    const {data,sorts}=owner([
+        {id:'before',date:'2024-02-24',weight:99},
+        {id:'start',date:'2024-02-25',weight:81},
+        {id:'middle',date:'2024-02-29',weight:80},
+        {id:'end',date:'2024-03-02',weight:78},
+        {id:'after',date:'2024-03-03',weight:60},
+        {id:'deleted',date:'2024-03-01',weight:120,deleted:true},
+        {id:'latest',date:'2026-12-26',weight:70}
+    ]);
+    const state=createTideWeightState();
+    state.customRange=resolveWeightInterval(draft,'2026-12-26');
+    const model=tideWeightModel(data,q(data),state);
+    assert.deepEqual(Array.from(model.raw,r=>r.id),['start','middle','end']);
+    assert.equal(model.delta,-3);
+    assert.equal(model.rate,-.5);
+    assert.equal(model.last.weight,70,'latest metric remains global');
+    assert.equal(sorts(),1);
+    assert.equal(tideWeightChartWindow(model.points,state,model.interval).first,Date.parse('2024-02-25T00:00:00Z'));
+    assert.equal(tideWeightChartWindow(model.points,state,model.interval).last,Date.parse('2024-03-02T00:00:00Z'));
+    for (const granularity of ['week','month']) {
+        state.customGranularity=granularity;
+        const aggregate=tideWeightModel(data,q(data),state);
+        assert.equal(aggregate.delta,-3,'aggregation never changes measured interval delta');
+        assert.equal(aggregate.raw.length,3);
+    }
+    state.customRange={start:'2025-01-01',end:'2025-01-07',days:7};
+    const empty=tideWeightModel(data,q(data),state);
+    assert.equal(empty.raw.length,0);
+    assert.equal(empty.delta,null);
+    assert.match(tideWeightSections(empty,state).trend,/该时间范围暂无测量记录/);
+    state.customRange={start:'2024-02-29',end:'2024-02-29',days:1};
+    const one=tideWeightModel(data,q(data),state);
+    assert.equal(one.raw.length,1);
+    assert.equal(one.delta,null);
 });

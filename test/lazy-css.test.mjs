@@ -35,7 +35,7 @@ test('records cold overview skips health profile CSS and training renders while 
     });
     const loadCss = name => {
         requests.push(name);
-        return pendingCss;
+        return name === '42-health-profile' ? pendingCss : Promise.resolve();
     };
     const window = { loadAppCss: loadCss, __rehabHealthCssIntentBound: true };
     const data = {
@@ -52,14 +52,14 @@ test('records cold overview skips health profile CSS and training renders while 
 
     try {
         const coldEntry = ensureCss('records');
-        assert.deepEqual(requests, [], 'cold overview does not request health profile CSS');
+        assert.deepEqual(requests, ['66-tide-weight-range'], 'cold Records loads compact range styles, not health profile CSS');
         await coldEntry;
         data.syncRecordsRouteDom();
         data.scrollToHealthView('diet');
-        assert.deepEqual(requests, [], 'diet navigation does not request it either');
+        assert.deepEqual(requests, ['66-tide-weight-range'], 'diet navigation does not request health profile CSS');
 
         data.scrollToHealthView('training');
-        assert.deepEqual(requests, ['42-health-profile']);
+        assert.deepEqual(requests, ['66-tide-weight-range','42-health-profile']);
         assert.deepEqual(rendered, ['overview', 'diet', 'training'], 'training renders before CSS settles');
     } finally {
         cssGate.finish();
@@ -112,4 +112,13 @@ test('lazy health profile CSS uses the same versioned path as service worker pre
     assert.equal(indexVersion, swVersion);
     assert.ok(swVersion);
     assert.match(swVersion, /^\d+$/);
+});
+
+test('custom weight range CSS stays on the Records route and is versioned for offline use', () => {
+    const html = readRootFile('index.html');
+    const cssDeps=extractBlock(html, 'const CSS_DEPS = {', 'const _loaded');
+    assert.match(cssDeps, /records:\s*\['66-tide-weight-range'\]/);
+    assert.doesNotMatch(cssDeps, /profile:[^\n]*66-tide-weight-range/);
+    assert.equal(html.match(/css-src\/\$\{name\}\.css\?v=(\d+)/)?.[1],readRootFile('sw.js').match(/css-src\/66-tide-weight-range\.css\?v=(\d+)/)?.[1]);
+    assert.doesNotMatch(readRootFile('build/generated.css'), /\.tr-weight-interval-form /);
 });

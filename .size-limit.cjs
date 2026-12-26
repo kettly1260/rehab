@@ -114,6 +114,8 @@ module.exports = [
   { name: 'tide-provider-capability-editor', path: 'src/features/profile/provider-capability-editor.js', limit: '4.9 KB' },
   { name: 'tide-prompt-editor', path: 'src/features/profile/tide-prompt-editor.js', limit: '4.7 KB' },
   { name: 'tide-records-weight', path: 'src/features/records/tide-weight.js', limit: '6.2 KB' },
+  { name: 'tide-records-weight-range', path: 'src/features/records/tide-weight-range.js', limit: '2.8 KB' },
+  { name: 'tide-records-weight-range-css', path: 'css-src/66-tide-weight-range.css', limit: '0.8 KB' },
   { name: 'tide-workout-launch', path: 'src/features/workout/tide-launch.js', limit: '1.1 KB' },
   { name: 'tide-workout-library-sheet', path: 'src/features/workout/tide-library-sheet.js', limit: '1.2 KB' },
   { name: 'food-evidence-runtime', path: ['food-evidence-pure.mjs', 'food-evidence.js'], limit: '3.6 KB' },

@@ -213,12 +213,16 @@ test('Records touch: single Tide subnav, no stashed legacy content, full history
 
                 await tab('weight').tap();
                 await page.waitForURL(/#\/records\/weight$/);
-                const weightCard = await page.locator('#records [data-weight-panel="trend"]').elementHandle();
+                const trendCard = page.locator('#records .tr-section').filter({ has: page.getByRole('heading', { name: '体重变化趋势', exact: true }) });
+                await trendCard.waitFor();
+                const weightCard = await trendCard.elementHandle();
                 assert.ok(weightCard);
-                await page.locator('#records [data-weight-panel="trend"] h2').tap();
+                await trendCard.getByRole('heading', { name: '体重变化趋势' }).tap();
                 assert.equal(await weightCard.evaluate(element => element.isConnected), true);
                 await weightCard.dispose();
-                assert.equal(await page.locator('#records [data-weight-panel]').count(), 2);
+                assert.equal(await trendCard.locator('.tr-weight-figure').count(), 1);
+                assert.equal(await page.getByRole('heading', { name: '体重记录账本', exact: true }).count(), 1);
+                assert.equal(await page.getByRole('heading', { name: '阶段指标与参考', exact: true }).count(), 1);
                 assert.equal(await page.locator('#records .weight-trend-card, #records .weight-record-card').count(), 0);
 
                 await tab('training').tap();

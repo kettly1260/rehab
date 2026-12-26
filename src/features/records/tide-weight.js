@@ -1,5 +1,6 @@
 import { escape, icon, empty, pretty, choices, section } from './tide-journal.js';
-import { recordsDate, recordAmount, shortRecordsDate, shiftRecordsDay, shiftRecordsMonth } from './snapshot.js';
+import { renderWeightIntervalControls, tideWeightChartWindow, weightTrendSelection } from './tide-weight-range.js';
+import { recordsDate, recordAmount, shortRecordsDate } from './snapshot.js';
 
 const DAY = 86400000;
 const trendRanges = [['week', '7天'], ['month', '30天'], ['quarter', '90天'], ['year', '1年'], ['all', '全部']];
@@ -15,17 +16,9 @@ const control = (key, value, label, glyph, disabled = false) =>
 const savedWeight = row => row && recordAmount(row.weight) && recordsDate(row.date);
 
 export function createTideWeightState() {
-    return { selected: '', low: 0, high: 1, series: '', expanded: Object.create(null), allMonths: false };
-}
-
-export function nextWeightRecordAnchor(anchor, range, step) {
-    if (!recordsDate(anchor) || !['week', 'month', 'year'].includes(range) || ![-1, 1].includes(step)) return anchor;
-    if (range === 'week') return shiftRecordsDay(anchor, step * 7);
-    const month = shiftRecordsMonth(anchor.slice(0, 7), step * (range === 'year' ? 12 : 1));
-    if (!month) return anchor;
-    const nextMonth = shiftRecordsMonth(month, 1);
-    const last = nextMonth ? dateAt(time(nextMonth + '-01') - DAY).slice(-2) : '31';
-    return month + '-' + String(Math.min(Number(anchor.slice(-2)), Number(last))).padStart(2, '0');
+    return { selected: '', low: 0, high: 1, series: '', expanded: Object.create(null), allMonths: false,
+        customRange: /** @type {{start:string,end:string,days:number}|null} */ (null),
+        rangeDraft: { start: '', end: '', days: '' }, rangeOpen: false, rangeError: '', customGranularity: 'record' };
 }
 
 const sourceLabel = src => src === 'mi-scale' ? '小米体重秤' : src === 'zepp-life' ? 'Zepp Life' : src === 'heytap-health' ? '欢太健康' : '';
@@ -35,16 +28,14 @@ export function tideWeightModel(data, snapshot, state) {
     // direct row edit, restore, or date change always reads fresh source rows.
     const rows = data.sortedWeights();
     const projection = { rows, ordered: rows.every((row, i) => typeof row.date === 'string' && (!i || rows[i - 1].date <= row.date)) };
-    const range = data.normalizeWeightTrendRange();
-    const raw = data.weightTrendPointsForRange(range, projection).filter(savedWeight);
-    const granularity = data.normalizeWeightGranularity('trend', range);
+    const { interval, range, raw, granularity } = weightTrendSelection(data, state, projection, savedWeight);
     const points = data.weightChartPointsForDisplay(raw, granularity)
         .filter(savedWeight).map((row, index) => ({
             key: String(index), date: row.date, time: time(row.date), value: Number(row.weight), note: row.note || '',
             source: granularity === 'record' ? (sourceLabel(row.source) || '原始测量') :
                 (granularity === 'week' ? '周均值' : '月均值') + (row.count > 0 ? '（' + row.count + ' 次）' : '')
         })).sort((a, b) => a.time - b.time);
-    const series = [range, granularity, raw[0]?.date, raw.at(-1)?.date].join('/');
+    const series = [range, granularity, interval?.start, interval?.end, raw[0]?.date, raw.at(-1)?.date].join('/');
     if (state.series !== series) {
         state.series = series;
         state.selected = '';
@@ -61,8 +52,10 @@ export function tideWeightModel(data, snapshot, state) {
     const goal = snapshot.target.weight || null;
     const bmi = height && last ? last.weight / (height / 100) ** 2 : null;
     const bmiLabel = bmi === null ? '' : data.bmiCategory?.(bmi)?.label || '';
-    const firstPoint = points[0];
-    const lastPoint = points.at(-1);
+    // A custom period reports the actual measured change, independent of chart aggregation.
+    const statistics = interval ? raw.map(row => ({ value: Number(row.weight), time: time(row.date) })) : points;
+    const firstPoint = statistics[0];
+    const lastPoint = statistics.at(-1);
     const hasTrend = firstPoint && lastPoint && lastPoint.time > firstPoint.time;
     const delta = hasTrend ? lastPoint.value - firstPoint.value : null;
     const rate = delta === null ? null : delta / ((lastPoint.time - firstPoint.time) / DAY);
@@ -79,7 +72,7 @@ export function tideWeightModel(data, snapshot, state) {
     const bridgeSummary = hb.mode === 'local-only' ? '同步桥：纯本地 PWA 模式'
         : !ready ? '同步桥：未配置云端（支持文件导入 / 本地通知）'
             : '同步桥：Zepp ' + st('zepp-life') + ' · 欢太 ' + st('heytap-health');
-    return { raw, points, range, granularity, recordRange, recordPeriod, records, canAdvance, last, previous, height, goal, bmi, bmiLabel, delta, rate, tone, aligned, bridgeSummary };
+    return { raw, points, range, interval, today: data.logicalDateKey(), granularity, recordRange, recordPeriod, records, canAdvance, last, previous, height, goal, bmi, bmiLabel, delta, rate, tone, aligned, bridgeSummary };
 }
 
 export function tideWeightHero(model, quick, scaleEnabled) {
@@ -99,16 +92,6 @@ export function tideWeightHero(model, quick, scaleEnabled) {
         (model.bridgeSummary ? '<button type="button" class="tr-text tr-rx-status tr-weight-bridge-status" data-rc-action="import-health">' + escape(model.bridgeSummary) + ' ›</button>' : '');
 }
 
-export function tideWeightChartWindow(points, state) {
-    const first = points[0]?.time || 0;
-    const last = points.at(-1)?.time || first;
-    const span = last - first || DAY;
-    const start = first + span * state.low;
-    const end = first + span * state.high;
-    const visible = points.filter(p => p.time >= start - 1 && p.time <= end + 1);
-    return { first, last, span, start, end, visible };
-}
-
 /** @param {ReturnType<typeof tideWeightModel>} model @param {ReturnType<typeof createTideWeightState>} state
  * @param {string} command @param {number|string|null} [amount] @param {number|null} [center] */
 export function changeTideWeightChart(model, state, command, amount = null, center = null) {
@@ -123,7 +106,7 @@ export function changeTideWeightChart(model, state, command, amount = null, cent
     if (command === 'select') {
         const point = points[clamp(active + Number(amount), 0, points.length - 1)];
         state.selected = point.key;
-        const { first, span } = tideWeightChartWindow(points, state);
+        const { first, span } = tideWeightChartWindow(points, state, model.interval);
         const pos = (point.time - first) / span;
         const size = state.high - state.low;
         if (pos < state.low || pos > state.high) {
@@ -132,7 +115,7 @@ export function changeTideWeightChart(model, state, command, amount = null, cent
         }
         return;
     }
-    const { first, last, span } = tideWeightChartWindow(points, state);
+    const { first, last, span } = tideWeightChartWindow(points, state, model.interval);
     if (last === first) return;
     let size = state.high - state.low;
     if (command === 'reset') { state.low = 0; state.high = 1; return; }
@@ -144,7 +127,7 @@ export function changeTideWeightChart(model, state, command, amount = null, cent
         state.low = clamp(focus - size / 2, 0, 1 - size);
     } else return;
     state.high = state.low + size;
-    const { visible } = tideWeightChartWindow(points, state);
+    const { visible } = tideWeightChartWindow(points, state, model.interval);
     if (visible.length && !visible.some(p => p.key === state.selected)) state.selected = visible.at(-1).key;
 }
 
@@ -153,7 +136,7 @@ function tideWeightPlot(model, state) {
     const plotTitle = granularity === 'record' ? '原始测量轨迹' : granularity === 'week' ? '周均值趋势' : '月均值趋势';
     const note = granularity === 'record' ? '按真实日期间隔排布，未测量日期不补齐' :
         (granularity === 'week' ? '按周一为始周均值聚合' : '按自然月均值聚合');
-    const { first, last, start, end, visible } = tideWeightChartWindow(points, state);
+    const { first, last, start, end, visible } = tideWeightChartWindow(points, state, model.interval);
     const active = points.find(p => p.key === state.selected) || visible.at(-1) || points.at(-1);
     const meta = '<div class="tr-weight-plot-meta"><div><h3>体重趋势（' + plotTitle + '）</h3><small>' + note +
         '</small></div><div class="tr-weight-readout" aria-live="polite"><strong>' +
@@ -174,7 +157,7 @@ function tideWeightPlot(model, state) {
         '" y2="' + y(n) + '"/><text x="32" y="' + (Number(y(n)) + 3.5) + '" text-anchor="end">' + pretty(n, 1) + '</text>').join('');
     const times = allOnOneDay ? [first] : [start, (start + end) / 2, end];
     const ticks = times.map((ts, i) => '<text x="' + x(ts) + '" y="142" text-anchor="' +
-        (times.length === 1 || i === 1 ? 'middle' : i === 0 ? 'start' : 'end') + '">' + shortRecordsDate(dateAt(ts)) + '</text>').join('');
+        (times.length === 1 || i === 1 ? 'middle' : i === 0 ? 'start' : 'end') + '">' + (model.interval && dateAt(first).slice(0,4) !== dateAt(last).slice(0,4) ? dateAt(ts) : shortRecordsDate(dateAt(ts))) + '</text>').join('');
     const marker = goal ? '<line class="tr-weight-goal" x1="38" x2="346" y1="' + y(goal) + '" y2="' + y(goal) + '"/>' : '';
     let lines = '', fill = '', chunk = [];
     const finish = () => {
@@ -212,7 +195,7 @@ function tideWeightPlot(model, state) {
             control('chart', 'in', '放大时间范围', 'add', size <= .181) +
             control('chart', 'right', '图表向右平移', 'chevron_right', state.high >= .999) +
             control('chart', 'reset', '重置图表缩放范围', 'restart_alt', size >= .999)) + '</div>';
-    const single = allOnOneDay ? empty('仅有一个测量日期，新增另一天的测量后显示连续趋势。') :
+    const single = points[0]?.time === points.at(-1)?.time ? empty(granularity === 'record' ? '仅有一个测量日期，新增另一天的测量后显示连续趋势。' : '当前粒度仅有一个数据点，可切换为原始记录查看。') :
         !visible.length ? empty('当前缩放区间没有测量，平移或重置可返回完整趋势。') : '';
     return '<figure class="tr-weight-figure">' + meta + '<div class="tr-weight-canvas" data-rc-weight-canvas>' +
         svg + single + '</div><div class="tr-weight-legend" aria-label="图例"><span>' + (granularity === 'record' ? '测量体重' : '周期均值') +
@@ -230,11 +213,10 @@ function recordRow(row) {
 }
 
 export function tideWeightSections(model, state) {
-    const trendControls = choices('rc-weight-range', trendRanges, model.range, '趋势范围') +
-        (['year', 'all'].includes(model.range) ? choices('rc-weight-granularity', granularities, model.granularity, '体重数据粒度') : '');
+    const trendControls = renderWeightIntervalControls(model, state, trendRanges, granularities);
     const stageRows = [
         ['BMI 指数', model.bmi === null ? '—' : pretty(model.bmi, 1), model.bmi === null ? (model.height ? '待记录体重' : '未设身高') : model.bmiLabel || '身高 ' + pretty(model.height) + ' cm'],
-        ['区间变化', model.delta === null ? '—' : signed(model.delta, 2) + ' kg', model.tone],
+        ['区间变化', model.delta === null ? '—' : signed(model.delta, 2) + ' kg', model.tone + (model.interval && model.goal && model.rate !== null ? ' · 日均 ' + signed(model.rate, 3) + ' kg' : '')],
         model.goal ? ['目标体重', pretty(model.goal, 1) + ' kg', model.last ? '当前较目标 ' + signed(model.last.weight - model.goal, 1) + ' kg' : '已设置目标']
             : ['日均速率', model.rate === null ? '—' : signed(model.rate, 3) + ' kg/天', '未设目标体重']
     ];

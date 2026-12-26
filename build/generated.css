@@ -427,22 +427,9 @@ input[type="time"],
 }
 @layer components {
 /* --- Page Header --- */
-.page-header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 16px 20px 8px;
-}
-.page-header .material-symbols-rounded {
-    font-size: 24px;
-    color: var(--md-sys-primary);
-    font-variation-settings: 'FILL' 1;
-}
-.page-header h2 {
-    font-size: 20px;
-    font-weight: 700;
-    color: var(--md-sys-on-surface);
-}
+
+
+
 
 }
 @layer components {
@@ -11214,10 +11201,7 @@ details[open] .advice-evidence-arrow { transform: rotate(180deg); }
 
 
 /* Static today shell placeholders (no shimmer / continuous animation) */
-.today-shell-skeleton,
-.today-quick-skeleton {
-    opacity: 0.92;
-}
+
 .record-quick-btn.is-placeholder {
     cursor: default;
     pointer-events: none;

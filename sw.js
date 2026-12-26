@@ -288,6 +288,8 @@ const ASSETS = [
     'src/features/records/tide-training-lenses.js',
     'src/features/records/tide-weight-sheet.js',
     'src/features/records/tide-weight.js',
+    'src/features/records/tide-weight-range.js',
+    'css-src/66-tide-weight-range.css?v=555',
     'src/features/records/health-import-pure.js',
     'src/features/records/tide-health-import.js',
     'css-src/66-tide-health-import.css?v=555',
