@@ -59,10 +59,6 @@ object RehabBridgeSerializer {
         return if (prettyPrint) root.toString(2) else root.toString()
     }
 
-    /**
-     * Encodes recent delta records into a URL-safe base64 JSON fragment for pure-local
-     * `#bridge=<base64url>` handoff into Rehab PWA. Returns null if even 1 record exceeds maxBytes.
-     */
     fun buildCompactHashPayload(
         sourceApp: String,
         weights: List<WeightRecord>,
@@ -150,6 +146,9 @@ object RehabBridgeSerializer {
             put("sportType", wk.sportType)
             put("sportName", wk.sportName)
             wk.avgHeartRate?.let { if (it > 0) put("avgHeartRate", it) }
+            wk.maxHeartRate?.let { if (it > 0) put("maxHeartRate", it) }
+            wk.vo2Max?.let { if (it > 0) put("vo2Max", it) }
+            wk.totalSteps?.let { if (it > 0) put("totalSteps", it) }
             wk.strengthSetsCount?.let { if (it > 0) put("strengthSetsCount", it) }
         }
     }

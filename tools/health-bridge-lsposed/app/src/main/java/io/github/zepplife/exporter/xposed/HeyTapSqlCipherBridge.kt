@@ -12,7 +12,6 @@ import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import io.github.zepplife.exporter.config.BridgeConfigStore
 import io.github.zepplife.exporter.export.ExportFileResult
-import io.github.zepplife.exporter.export.ExportFormatUtils
 import io.github.zepplife.exporter.export.HeyTapDataExporter
 import io.github.zepplife.exporter.export.RehabBridgeSerializer
 import io.github.zepplife.exporter.sync.AutoSyncManager
@@ -26,8 +25,9 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Hooks HeyTap Health's SQLCipher SQLiteDatabase in both :SportDaemonService and main process.
- * Executes read-only exports inside the process holding the decrypted DB handle and bridges
- * results back to the UI process via package-private BroadcastReceiver with nonce correlation.
+ * Executes read-only exports inside the process holding the health/sport DB tables (NEVER
+ * short-circuiting on unrelated auxiliary DBs in the main process) and bridges results via
+ * package-private BroadcastReceiver with nonce correlation.
  */
 object HeyTapSqlCipherBridge {
     private const val TAG = "HealthBridgeHeyTap"
@@ -55,6 +55,9 @@ object HeyTapSqlCipherBridge {
     private var receiverRegistered = false
 
     @Volatile
+    private var currentProcessLabel = "unknown"
+
+    @Volatile
     private var appContextRef: WeakReference<Context>? = null
 
     val autoSyncHooks = AutoSyncManager.SourceHooks(
@@ -68,40 +71,48 @@ object HeyTapSqlCipherBridge {
     )
 
     fun installHooks(classLoader: ClassLoader, isDaemonProcess: Boolean) {
-        if (!hookedClassLoader) {
-            hookedClassLoader = true
-            try {
-                val dbClass = XposedHelpers.findClass(SQLCIPHER_DB_CLASS, classLoader)
-                XposedBridge.hookAllMethods(dbClass, "openDatabase", object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val db = param.result ?: return
-                        recordDatabase(db)
-                    }
-                })
-                XposedBridge.hookAllMethods(dbClass, "openOrCreateDatabase", object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val db = param.result ?: return
-                        recordDatabase(db)
-                    }
-                })
-                val writeHook = object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val db = param.thisObject ?: return
-                        recordDatabase(db)
-                        val ctx = appContextRef?.get() ?: return
-                        AutoSyncManager.scheduleCheck(ctx, RehabBridgeSerializer.SOURCE_HEYTAP, autoSyncHooks)
-                    }
+        currentProcessLabel = if (isDaemonProcess) ":SportDaemonService" else "main"
+        if (hookedClassLoader) return
+        hookedClassLoader = true
+        try {
+            val dbClass = XposedHelpers.findClass(SQLCIPHER_DB_CLASS, classLoader)
+            val resultCapture = object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    param.result?.let { recordDatabase(it) }
                 }
-                for (methodName in listOf("endTransaction", "insertWithOnConflict", "replaceWithOnConflict")) {
-                    try {
-                        XposedBridge.hookAllMethods(dbClass, methodName, writeHook)
-                    } catch (_: Throwable) {
-                    }
-                }
-                XposedBridge.log("[$TAG] Hooked SQLCipher in daemon=$isDaemonProcess")
-            } catch (t: Throwable) {
-                XposedBridge.log("[$TAG] SQLCipher hook unavailable (daemon=$isDaemonProcess): $t")
             }
+            XposedBridge.hookAllMethods(dbClass, "openDatabase", resultCapture)
+            XposedBridge.hookAllMethods(dbClass, "openOrCreateDatabase", resultCapture)
+
+            val selfCapture = object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    param.thisObject?.let { recordDatabase(it) }
+                }
+            }
+            for (m in listOf("open", "query", "rawQuery")) {
+                try {
+                    XposedBridge.hookAllMethods(dbClass, m, selfCapture)
+                } catch (_: Throwable) {
+                }
+            }
+
+            val writeHook = object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val db = param.thisObject ?: return
+                    recordDatabase(db)
+                    val ctx = appContextRef?.get() ?: return
+                    AutoSyncManager.scheduleCheck(ctx, RehabBridgeSerializer.SOURCE_HEYTAP, autoSyncHooks)
+                }
+            }
+            for (methodName in listOf("endTransaction", "insertWithOnConflict", "replaceWithOnConflict")) {
+                try {
+                    XposedBridge.hookAllMethods(dbClass, methodName, writeHook)
+                } catch (_: Throwable) {
+                }
+            }
+            XposedBridge.log("[$TAG] Hooked SQLCipher in daemon=$isDaemonProcess")
+        } catch (t: Throwable) {
+            XposedBridge.log("[$TAG] SQLCipher hook unavailable (daemon=$isDaemonProcess): $t")
         }
     }
 
@@ -121,27 +132,27 @@ object HeyTapSqlCipherBridge {
                         putExtra("nonce", nonce)
                     }
                     try {
+                        val dbs = activeDatabases()
                         when (cmd) {
                             CMD_STATS -> {
-                                val text = formatStats(activeDatabases())
                                 reply.putExtra("ok", true)
-                                reply.putExtra("text", text)
+                                reply.putExtra("text", formatStats(dbs, ":SportDaemonService"))
                             }
                             CMD_EXPORT_BRIDGE -> {
                                 val cfg = BridgeConfigStore.loadFromHookedApp(ctx)
-                                val res = HeyTapDataExporter.exportForRehabJson(ctx, activeDatabases(), cfg.includeWorkouts)
+                                val res = HeyTapDataExporter.exportForRehabJson(ctx, dbs, cfg.includeWorkouts)
                                 putResult(reply, res)
                             }
                             CMD_EXPORT_WEIGHT_CSV -> {
-                                val res = HeyTapDataExporter.exportWeightCsv(ctx, activeDatabases())
+                                val res = HeyTapDataExporter.exportWeightCsv(ctx, dbs)
                                 putResult(reply, res)
                             }
                             CMD_EXPORT_WEIGHT_JSON -> {
-                                val res = HeyTapDataExporter.exportWeightJson(ctx, activeDatabases())
+                                val res = HeyTapDataExporter.exportWeightJson(ctx, dbs)
                                 putResult(reply, res)
                             }
                             CMD_EXPORT_ALL_ZIP -> {
-                                val res = HeyTapDataExporter.exportAllHealthDataZip(ctx, activeDatabases())
+                                val res = HeyTapDataExporter.exportAllHealthDataZip(ctx, dbs)
                                 putResult(reply, res)
                             }
                             CMD_CLOUD_SYNC_NOW -> {
@@ -188,7 +199,7 @@ object HeyTapSqlCipherBridge {
 
     fun executeCommand(context: Context, cmd: String): ExportFileResult {
         val local = activeDatabases()
-        if (local.isNotEmpty()) {
+        if (HeyTapDataExporter.hasHealthTables(local)) {
             val cfg = BridgeConfigStore.loadFromHookedApp(context)
             return when (cmd) {
                 CMD_EXPORT_BRIDGE -> HeyTapDataExporter.exportForRehabJson(context, local, cfg.includeWorkouts)
@@ -198,9 +209,9 @@ object HeyTapSqlCipherBridge {
                 else -> throw IllegalArgumentException("Unsupported command: $cmd")
             }
         }
-        val intent = requestDaemon(context, cmd)
+        val intent = requestDaemon(context, cmd, timeoutSec = 25L)
         if (!intent.getBooleanExtra("ok", false)) {
-            throw IllegalStateException(intent.getStringExtra("error") ?: "欢太健康数据服务未就绪，请先打开首页或体脂页面后再试")
+            throw IllegalStateException(intent.getStringExtra("error") ?: "欢太健康数据服务未就绪，请先打开首页或运动页面后再试")
         }
         return ExportFileResult(
             fileName = intent.getStringExtra("fileName") ?: "",
@@ -215,27 +226,32 @@ object HeyTapSqlCipherBridge {
     }
 
     fun fetchStatsText(context: Context): String {
-        val local = activeDatabases()
-        if (local.isNotEmpty()) return formatStats(local)
-        val intent = requestDaemon(context, CMD_STATS)
-        if (!intent.getBooleanExtra("ok", false)) {
-            throw IllegalStateException(intent.getStringExtra("error") ?: "欢太健康数据服务未就绪，请先进入体重/体脂页加载数据后重试")
+        val localReport = formatStats(activeDatabases(), "主进程 ($currentProcessLabel)")
+        val daemonReport = try {
+            val intent = requestDaemon(context, CMD_STATS, timeoutSec = 10L)
+            if (intent.getBooleanExtra("ok", false)) {
+                intent.getStringExtra("text") ?: "守护进程返回为空"
+            } else {
+                "守护进程错误：${intent.getStringExtra("error") ?: "未知"}"
+            }
+        } catch (t: Throwable) {
+            "守护进程未响应：${t.message ?: t.javaClass.simpleName}"
         }
-        return intent.getStringExtra("text") ?: "未发现可读取的数据库"
+        return "$localReport\n\n────────────\n$daemonReport"
     }
 
     fun triggerCloudSyncNow(context: Context): String {
         val local = activeDatabases()
-        if (local.isNotEmpty()) {
+        if (HeyTapDataExporter.hasHealthTables(local)) {
             return AutoSyncManager.uploadNow(context, RehabBridgeSerializer.SOURCE_HEYTAP, autoSyncHooks).message
         }
-        val intent = requestDaemon(context, CMD_CLOUD_SYNC_NOW)
+        val intent = requestDaemon(context, CMD_CLOUD_SYNC_NOW, timeoutSec = 25L)
         return intent.getStringExtra("text")
             ?: intent.getStringExtra("error")
             ?: "未收到数据服务响应"
     }
 
-    private fun requestDaemon(context: Context, cmd: String): Intent {
+    private fun requestDaemon(context: Context, cmd: String, timeoutSec: Long): Intent {
         val appCtx = context.applicationContext ?: context
         val nonce = UUID.randomUUID().toString()
         val latch = CountDownLatch(1)
@@ -262,9 +278,9 @@ object HeyTapSqlCipherBridge {
                 putExtra("nonce", nonce)
             }
             appCtx.sendBroadcast(req)
-            val ok = latch.await(25L, TimeUnit.SECONDS)
+            val ok = latch.await(timeoutSec, TimeUnit.SECONDS)
             if (!ok) {
-                throw IllegalStateException("等待欢太健康数据服务响应超时，请先在首页/体脂页刷新一次数据后重试")
+                throw IllegalStateException("等待 :SportDaemonService 响应超时（${timeoutSec}s）")
             }
             return resultRef.get() ?: throw IllegalStateException("未收到有效响应")
         } finally {
@@ -284,27 +300,36 @@ object HeyTapSqlCipherBridge {
         }
     }
 
-    private fun formatStats(databases: List<Any>): String {
+    private fun formatStats(databases: List<Any>, processLabel: String): String {
         val summaries = HeyTapDataExporter.inspectDatabases(databases)
-        if (summaries.isEmpty()) {
-            return "当前进程已捕获 ${databases.size} 个加密库连接，但未发现体重/运动表。\n请先进入欢太健康「体重 / 体脂」页面触发数据库加载后重试。"
-        }
-        val totalWeight = summaries.sumOf { it.weightCount }
+        val hasTarget = HeyTapDataExporter.hasHealthTables(databases)
+        val parsedWeights = if (hasTarget) HeyTapDataExporter.collectUsersAndWeights(databases).second.size else 0
+        val parsedWorkouts = if (hasTarget) HeyTapDataExporter.collectWorkouts(databases).size else 0
         return buildString {
-            append("共捕获 ").append(summaries.size).append(" 个欢太健康 SQLCipher 数据库\n")
-            append("体重记录总数 (DBWeightBodyFatTable): ").append(totalWeight).append("\n\n")
+            append("[").append(processLabel).append("]\n")
+            append("已捕获加密库：").append(databases.size).append(" 个")
+            append(if (hasTarget) " · 含体重/运动主表\n" else " · 无体重/运动主表\n")
+            if (hasTarget) {
+                append("可解析：体重 ").append(parsedWeights).append(" 条 / 运动 ").append(parsedWorkouts).append(" 条\n")
+            }
             for (s in summaries) {
-                append("• ").append(s.fileName).append("\n")
+                append("\n• ").append(s.fileName)
                 if (s.weightCount > 0) {
-                    append("   体重记录: ").append(s.weightCount)
+                    append(" [体重 ").append(s.weightCount)
                     if (s.earliestWeightDate != null && s.latestWeightDate != null) {
-                        append(" [").append(s.earliestWeightDate).append(" ~ ").append(s.latestWeightDate).append("]")
+                        append(": ").append(s.earliestWeightDate).append("~").append(s.latestWeightDate)
                     }
-                    append("\n")
+                    append("]")
                 }
-                val top = s.tableRowCounts.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(8)
+                val top = s.tableRowCounts.entries
+                    .filter { it.value > 0 }
+                    .sortedByDescending { it.value }
+                    .take(25)
                 if (top.isNotEmpty()) {
-                    append("   主要表: ").append(top.joinToString(", ") { "${it.key}(${it.value})" }).append("\n")
+                    append("\n  表(").append(s.tableRowCounts.count { it.value > 0 }).append("非空): ")
+                    append(top.joinToString(", ") { "${it.key}(${it.value})" })
+                } else {
+                    append("\n  无非空用户表")
                 }
             }
         }.trim()

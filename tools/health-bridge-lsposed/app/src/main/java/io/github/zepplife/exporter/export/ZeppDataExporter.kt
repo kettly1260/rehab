@@ -176,15 +176,11 @@ object ZeppDataExporter {
                             val sportType = when (typeCode) {
                                 1, 7, 8 -> "run"
                                 6 -> "walk"
-                                9, 10 -> "cycle"
-                                11 -> "elliptical"
-                                13, 60 -> "hike"
+                                9, 10 -> "cycling"
                                 14, 15 -> "swim"
-                                17 -> "jump_rope"
-                                23 -> "yoga"
-                                24 -> "row"
+                                23 -> "stretch"
                                 12, 16 -> "strength"
-                                else -> "other"
+                                else -> "custom"
                             }
                             result.add(
                                 WorkoutRecord(
@@ -198,6 +194,8 @@ object ZeppDataExporter {
                                     sportType = sportType,
                                     sportName = sportName,
                                     avgHeartRate = c.getIntOrNull("AVGHR"),
+                                    maxHeartRate = c.getIntOrNull("MAX_HR")?.takeIf { it > 0 },
+                                    totalSteps = c.getIntOrNull("TOTAL_STEP")?.takeIf { it > 0 },
                                     dbSource = file.name
                                 )
                             )
@@ -205,6 +203,49 @@ object ZeppDataExporter {
                     }
                 }
             } catch (_: Exception) {
+            }
+        }
+        // Fallback: HealthMatrix_*.db WorkoutsSamples joined with Samples
+        if (result.isEmpty()) {
+            for (file in dbFiles) {
+                try {
+                    SqliteSnapshotHelper.withReadOnlySnapshot(context, file) { db ->
+                        val tables = SqliteSnapshotHelper.listUserTables(db)
+                        if ("WorkoutsSamples" !in tables || "Samples" !in tables) return@withReadOnlySnapshot
+                        db.rawQuery(
+                            "SELECT w.dataId, w.activityType, w.duration, w.totalEnergyBurned, w.totalDistance, s.startDate, s.endDate FROM WorkoutsSamples w LEFT JOIN Samples s ON w.dataId = s.dataId",
+                            null
+                        ).use { c ->
+                            while (c.moveToNext()) {
+                                val dataId = c.getLong(0)
+                                val actType = c.getIntOrNull("activityType") ?: -1
+                                val startMs = ExportFormatUtils.normalizeTimestampMs(c.getLongOrNull("startDate") ?: 0L)
+                                val endMs = ExportFormatUtils.normalizeTimestampMs(c.getLongOrNull("endDate") ?: 0L)
+                                val date = ExportFormatUtils.formatDateTime(startMs).second
+                                if (date.isBlank()) continue
+                                val sourceId = "zepp:hm:$dataId"
+                                if (!seen.add(sourceId)) continue
+                                val durRaw = c.getDoubleOrNull("duration")
+                                val durMin = durRaw?.let { if (it > 1000.0) it / 60.0 else it }
+                                result.add(
+                                    WorkoutRecord(
+                                        sourceId = sourceId,
+                                        date = date,
+                                        startTimeMs = startMs,
+                                        endTimeMs = endMs,
+                                        durationMin = durMin,
+                                        caloriesKcal = c.getDoubleOrNull("totalEnergyBurned")?.toInt(),
+                                        distanceMeters = c.getDoubleOrNull("totalDistance"),
+                                        sportType = if (actType == 1 || actType == 8) "run" else "custom",
+                                        sportName = ExportFormatUtils.sportTypeName(actType),
+                                        dbSource = file.name
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
             }
         }
         return result.sortedBy { it.startTimeMs }

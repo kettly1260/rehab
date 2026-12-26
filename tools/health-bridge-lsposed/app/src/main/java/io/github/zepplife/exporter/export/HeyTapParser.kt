@@ -33,13 +33,65 @@ object HeyTapParser {
         return d.toInt()
     }
 
-    /**
-     * Normalizes HeyTap weight values: if clearly stored in grams (> 300), convert to kg.
-     */
     fun normalizeWeightKg(raw: Any?): Double? {
         val v = parseDoubleFlexible(raw) ?: return null
         if (v <= 0.0) return null
         return if (v > 300.0 && v < 300_000.0) v / 1000.0 else v
+    }
+
+    fun normalizeHeyTapDate(raw: Long, fallbackTsMs: Long = 0L): String {
+        if (raw in 19700101L..29991231L) {
+            val s = raw.toString()
+            return "${s.substring(0, 4)}-${s.substring(4, 6)}-${s.substring(6, 8)}"
+        }
+        if (raw > 0L) {
+            val ms = ExportFormatUtils.normalizeTimestampMs(raw)
+            val d = ExportFormatUtils.formatDateTime(ms).second
+            if (d.isNotBlank()) return d
+        }
+        if (fallbackTsMs > 0L) {
+            return ExportFormatUtils.formatDateTime(ExportFormatUtils.normalizeTimestampMs(fallbackTsMs)).second
+        }
+        return ""
+    }
+
+    fun normalizeScaledPercent(raw: Int?): Double? {
+        if (raw == null || raw <= 0) return null
+        return when {
+            raw <= 100 -> raw.toDouble()
+            raw <= 1000 -> raw / 10.0
+            raw <= 10000 -> raw / 100.0
+            else -> null
+        }
+    }
+
+    fun normalizeTempCelsius(raw: Int?): Double? {
+        if (raw == null || raw <= 0) return null
+        return when {
+            raw in 30..45 -> raw.toDouble()
+            raw in 300..450 -> raw / 10.0
+            raw in 3000..4500 -> raw / 100.0
+            else -> null
+        }
+    }
+
+    fun normalizeCaloriesKcal(raw: Long?): Int? {
+        if (raw == null || raw <= 0L) return null
+        return if (raw > 20_000L) (raw / 1000L).toInt() else raw.toInt()
+    }
+
+    fun normalizeDurationMin(raw: Long?): Double? {
+        if (raw == null || raw <= 0L) return null
+        return if (raw > 100_000L) raw / 60000.0 else raw / 60.0
+    }
+
+    fun normalizeSleepMin(raw: Long?): Int? {
+        if (raw == null || raw <= 0L) return null
+        return when {
+            raw > 100_000L -> (raw / 60000L).toInt()
+            raw > 1440L -> (raw / 60L).toInt()
+            else -> raw.toInt()
+        }
     }
 
     fun parseBodyFatMetadata(metadataJson: String?, resistanceRaw: String? = null): HeyTapBodyComposition {
@@ -85,27 +137,50 @@ object HeyTapParser {
         return null
     }
 
-    private fun pickInt(root: JSONObject, vararg keys: String): Int? {
-        return pickDouble(root, *keys)?.toInt()
+    private fun pickInt(root: JSONObject, vararg keys: String): Int? = pickDouble(root, *keys)?.toInt()
+
+    fun mapHeyTapSportMode(sportMode: Int, sportNameHint: String? = null): Pair<String, String> {
+        val hint = sportNameHint?.trim().orEmpty()
+        if (hint.isNotEmpty()) {
+            val h = hint.lowercase()
+            val inferred = when {
+                "跑" in hint || "run" in h -> "run"
+                "走" in hint || "步" in hint || "walk" in h -> "walk"
+                "骑" in hint || "单车" in hint || "cycl" in h || "bike" in h -> "cycling"
+                "泳" in hint || "swim" in h -> "swim"
+                "力量" in hint || "器械" in hint || "举重" in hint || "哑铃" in hint || "健身" in hint || "strength" in h || "weight" in h -> "strength"
+                "瑜伽" in hint || "拉伸" in hint || "普拉提" in hint || "yoga" in h || "stretch" in h -> "stretch"
+                else -> codeToSportType(sportMode)
+            }
+            return inferred to hint
+        }
+        return codeToSportType(sportMode) to codeToSportName(sportMode)
     }
 
-    /**
-     * Maps HeyTap Health sport_mode integers to normalized Rehab sportType + Chinese label.
-     */
-    fun mapHeyTapSportMode(sportMode: Int): Pair<String, String> = when (sportMode) {
-        1, 1001, 1002 -> "run" to "跑步"
-        2, 1003 -> "run" to "室内跑"
-        3, 1004 -> "walk" to "健走"
-        4, 1005 -> "cycle" to "骑行"
-        5, 1006 -> "cycle" to "室内骑行"
-        6, 1007 -> "swim" to "游泳"
-        7, 1008 -> "hike" to "登山"
-        8, 1009 -> "hike" to "徒步"
-        9, 1010 -> "elliptical" to "椭圆机"
-        10, 1011 -> "row" to "划船机"
-        11, 1012 -> "yoga" to "瑜伽"
-        12, 1013 -> "strength" to "力量训练"
-        13, 1014 -> "jump_rope" to "跳绳"
-        else -> "other" to "运动($sportMode)"
+    private fun codeToSportType(sportMode: Int): String = when (sportMode) {
+        1, 2, 1001, 1002, 1003 -> "run"
+        3, 1004 -> "walk"
+        4, 5, 1005, 1006 -> "cycling"
+        6, 1007 -> "swim"
+        11, 1012 -> "stretch"
+        12, 1013 -> "strength"
+        else -> "custom"
+    }
+
+    private fun codeToSportName(sportMode: Int): String = when (sportMode) {
+        1, 1001, 1002 -> "户外跑"
+        2, 1003 -> "室内跑"
+        3, 1004 -> "健走"
+        4, 1005 -> "户外骑行"
+        5, 1006 -> "室内骑行"
+        6, 1007 -> "游泳"
+        7, 1008 -> "登山"
+        8, 1009 -> "徒步"
+        9, 1010 -> "椭圆机"
+        10, 1011 -> "划船机"
+        11, 1012 -> "瑜伽"
+        12, 1013 -> "力量训练"
+        13, 1014 -> "跳绳"
+        else -> "运动($sportMode)"
     }
 }

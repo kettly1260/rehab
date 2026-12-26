@@ -16,6 +16,16 @@ class HeyTapParserTest {
     }
 
     @Test
+    fun normalizeDateDurationCalories_handlesHeyTapUnits() {
+        assertEquals("2026-12-26", HeyTapParser.normalizeHeyTapDate(20261226L))
+        assertEquals(30.0, HeyTapParser.normalizeDurationMin(1800L)!!, 0.01)
+        assertEquals(30.0, HeyTapParser.normalizeDurationMin(1800_000L)!!, 0.01)
+        assertEquals(260, HeyTapParser.normalizeCaloriesKcal(260_000L))
+        assertEquals(260, HeyTapParser.normalizeCaloriesKcal(260L))
+        assertEquals(18.6, HeyTapParser.normalizeScaledPercent(186)!!, 0.01)
+    }
+
+    @Test
     fun parseBodyFatMetadata_extractsFieldsAndFallbackResistance() {
         val json = """{"bodyFatRate":18.6,"muscleMass":52.4,"visceralFat":6,"waterRate":58.2,"boneMass":2.9,"basalMetabolism":1620,"bodyScore":86}"""
         val comp = HeyTapParser.parseBodyFatMetadata(json, "512")
@@ -30,10 +40,10 @@ class HeyTapParserTest {
     }
 
     @Test
-    fun mapHeyTapSportMode_mapsKnownAndUnknown() {
-        val run = HeyTapParser.mapHeyTapSportMode(1)
-        assertEquals("run", run.first)
-        assertEquals("跑步", run.second)
+    fun mapHeyTapSportMode_usesNameHintAndCodeFallback() {
+        val hinted = HeyTapParser.mapHeyTapSportMode(999, "户外跑步")
+        assertEquals("run", hinted.first)
+        assertEquals("户外跑步", hinted.second)
         val strength = HeyTapParser.mapHeyTapSportMode(12)
         assertEquals("strength", strength.first)
         assertNotNull(HeyTapParser.mapHeyTapSportMode(9999).second)

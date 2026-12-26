@@ -242,6 +242,8 @@ function normalizeWorkoutItem(item, sourceApp, fallbackPrefix) {
     const caloriesKcal = nonNegNum(item.caloriesKcal ?? item.calories_kcal);
     const distanceMeters = nonNegNum(item.distanceMeters ?? item.distance_meters);
     const avgHeartRate = posNum(item.avgHeartRate ?? item.avg_hr);
+    const maxHeartRate = posNum(item.maxHeartRate ?? item.max_hr);
+    const vo2Max = posNum(item.vo2Max ?? item.max_vo2);
     const strengthSetsCount = posNum(item.strengthSetsCount ?? item.strength_sets_count);
     return {
         source: sourceApp,
@@ -254,6 +256,8 @@ function normalizeWorkoutItem(item, sourceApp, fallbackPrefix) {
         sportType,
         sportName,
         avgHeartRate: avgHeartRate !== null ? Math.round(avgHeartRate) : 0,
+        maxHeartRate: maxHeartRate !== null ? Math.round(maxHeartRate) : 0,
+        vo2Max: vo2Max !== null ? Math.round(vo2Max * 10) / 10 : 0,
         strengthSetsCount: strengthSetsCount !== null ? Math.round(strengthSetsCount) : 0
     };
 }
@@ -495,6 +499,23 @@ export function planExternalHealthMerge(db, parsed, options = {}) {
     };
 }
 
+function mapRehabExerciseType(sportType) {
+    const t = String(sportType || '').toLowerCase();
+    if (['run', 'walk', 'cycling', 'swim', 'strength', 'stretch'].includes(t)) return t;
+    if (t === 'cycle' || t === 'bike') return 'cycling';
+    if (t === 'yoga') return 'stretch';
+    return 'custom';
+}
+
+export function countLocalRecordsBySource(db, sourceApp) {
+    const weights = Array.isArray(db?.health?.weights) ? db.health.weights : [];
+    const exercises = Array.isArray(db?.health?.exerciseLogs) ? db.health.exerciseLogs : [];
+    return {
+        weights: weights.filter(w => w && !w.deleted && w.source === sourceApp).length,
+        workouts: exercises.filter(e => e && !e.deleted && e.source === sourceApp).length
+    };
+}
+
 let seq = 0;
 function makeId(prefix, nowTs) {
     seq = (seq + 1) % 100000;
@@ -544,17 +565,25 @@ export function applyExternalHealthMerge(db, plan, nowTs = Date.now()) {
     let addedWorkouts = 0;
     for (const wk of plan.newWorkouts) {
         const distKm = wk.distanceMeters > 0 ? Math.round(wk.distanceMeters / 10) / 100 : 0;
+        const mins = Math.max(1, Math.round(wk.durationMin || 0));
         const noteParts = [plan.sourceLabel];
         if (wk.avgHeartRate > 0) noteParts.push(`均心率 ${wk.avgHeartRate}`);
+        if (wk.maxHeartRate > 0) noteParts.push(`最大心率 ${wk.maxHeartRate}`);
+        if (wk.vo2Max > 0) noteParts.push(`VO2max ${wk.vo2Max}`);
         if (wk.strengthSetsCount > 0) noteParts.push(`${wk.strengthSetsCount} 组`);
+        const sportName = wk.sportName || '运动';
         db.health.exerciseLogs.push({
             id: makeId('exercise', nowTs),
             date: wk.date,
-            type: wk.sportType === 'strength' ? 'strength' : 'cardio',
-            name: wk.sportName || '运动',
-            duration: wk.durationMin || 0,
+            type: mapRehabExerciseType(wk.sportType),
+            customName: sportName,
+            name: sportName,
+            minutes: mins,
+            duration: Math.round(wk.durationMin || 0),
             distance: distKm,
             calories: wk.caloriesKcal || 0,
+            sets: wk.strengthSetsCount || 0,
+            repsPerSet: 0,
             source: wk.source,
             sourceId: wk.sourceId,
             note: noteParts.join(' · '),

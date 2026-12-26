@@ -3,6 +3,9 @@ package io.github.zepplife.exporter.xposed
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ProgressDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -265,7 +268,7 @@ object ExportOverlayController {
                 title = "查看本地数据库与体重记录统计",
                 subtitle = "检查可读取的表与日期范围"
             ) {
-                runMessageTask(activity, "正在扫描本地数据库...", "本地数据库统计") {
+                runMessageTask(activity, "正在扫描本地数据库...", "本地数据库诊断", allowCopy = true) {
                     if (isHeyTap) {
                         HeyTapSqlCipherBridge.fetchStatsText(activity.applicationContext)
                     } else {
@@ -331,6 +334,7 @@ object ExportOverlayController {
         activity: Activity,
         progressMessage: String,
         dialogTitle: String,
+        allowCopy: Boolean = false,
         task: () -> String
     ) {
         val progress = try {
@@ -343,7 +347,20 @@ object ExportOverlayController {
                 val text = task()
                 mainHandler.post {
                     safeDismiss(progress)
-                    LiquidGlassUi.showGlassMessageDialog(activity, dialogTitle, text)
+                    LiquidGlassUi.showGlassMessageDialog(
+                        activity = activity,
+                        title = dialogTitle,
+                        body = text,
+                        primaryLabel = "确定",
+                        secondaryLabel = if (allowCopy) "复制诊断信息" else null,
+                        onSecondary = if (allowCopy) {
+                            {
+                                val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("health_bridge_diag", text))
+                                Toast.makeText(activity, "已复制诊断信息（仅含表名与行数）", Toast.LENGTH_SHORT).show()
+                            }
+                        } else null
+                    )
                 }
             } catch (t: Throwable) {
                 mainHandler.post {
@@ -362,9 +379,11 @@ object ExportOverlayController {
         val summaries = ZeppDataExporter.inspectDatabases(activity.applicationContext)
         if (summaries.isEmpty()) return "未发现任何本地数据库文件。"
         val totalWeight = summaries.sumOf { it.weightCount }
+        val totalWorkouts = ZeppDataExporter.collectWorkouts(activity.applicationContext).size
         return buildString {
+            append("[Zepp Life 主进程]\n")
             append("共发现 ").append(summaries.size).append(" 个 SQLite 数据库\n")
-            append("体重记录总数 (WEIGHT_INFOS): ").append(totalWeight).append("\n\n")
+            append("可解析：体重 ").append(totalWeight).append(" 条 / 运动 ").append(totalWorkouts).append(" 条\n\n")
             for (s in summaries) {
                 append("• ").append(s.fileName)
                     .append(" (").append(ExportFormatUtils.formatBytes(s.sizeBytes)).append(")\n")
@@ -375,7 +394,7 @@ object ExportOverlayController {
                     }
                     append("\n")
                 }
-                val nonEmpty = s.tableRowCounts.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(8)
+                val nonEmpty = s.tableRowCounts.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(15)
                 if (nonEmpty.isNotEmpty()) {
                     append("   主要表: ").append(nonEmpty.joinToString(", ") { "${it.key}(${it.value})" }).append("\n")
                 }

@@ -3,6 +3,7 @@
 import {
     applyExternalHealthMerge,
     buildPluginPairingConfig,
+    countLocalRecordsBySource,
     decodeBridgeHashPayload,
     formatSourceLabel,
     isCloudSyncConfigured,
@@ -56,14 +57,13 @@ function fmtShortTime(ts) {
     return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function formatInboxRowMeta(src) {
-    if (src.status === 'error') return `${fmtShortTime(src.checkedAt)} · ${src.lastError || '请求失败'}`;
-    if (src.status === 'empty') return `${fmtShortTime(src.checkedAt)} · 请在插件内上传到 ${src.path}`;
-    if (!src.checkedAt) return src.path;
-    const extra = src.remoteWeights > 0
-        ? ` · 远端 ${src.remoteWeights} 条` + (src.latestWeightKg > 0 ? `（最新 ${src.latestWeightKg} kg）` : '')
-        : '';
-    return `${fmtShortTime(src.checkedAt)}${extra}`;
+function formatInboxRowMeta(src, data) {
+    const local = countLocalRecordsBySource(data?.db, src.key);
+    const localText = `本机：${local.weights} 体重 / ${local.workouts} 运动`;
+    if (src.status === 'error') return `${fmtShortTime(src.checkedAt)} · ${src.lastError || '失败'} · ${localText}`;
+    if (src.status === 'empty') return `${fmtShortTime(src.checkedAt)} · 暂无文件 · ${localText}`;
+    if (!src.checkedAt) return `${src.path} · ${localText}`;
+    return `${fmtShortTime(src.checkedAt)} · 云端 ${src.remoteWeights}/${src.remoteWorkouts} · ${localText}`;
 }
 
 function emitBridgeUpdated(host, detail = {}) {
@@ -436,7 +436,7 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             for (const src of summaryState.sources) {
                 const row = el(doc, 'div', 'th-glass-inbox-row');
                 const left = el(doc, 'div');
-                left.append(el(doc, 'strong', '', src.label), el(doc, 'small', '', formatInboxRowMeta(src)));
+                left.append(el(doc, 'strong', '', src.label), el(doc, 'small', '', formatInboxRowMeta(src, data)));
                 const pill = el(doc, 'span', 'th-glass-pill' + (src.tone ? ` is-${src.tone}` : ''), src.statusLabel);
                 row.append(left, pill);
                 inboxList.append(row);

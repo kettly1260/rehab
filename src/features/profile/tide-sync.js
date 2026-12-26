@@ -227,10 +227,13 @@ export function mountSync({ host, content, jump, retainedForm }) {
             tNode.className = 'pfTagBadge ' + tone;
             const sub = rNode.querySelector('small');
             if (sub) {
-                sub.textContent = c.status === 'error' ? `${fmt(c.checkedAt)} · ${c.lastError || '失败'}`
-                    : c.status === 'empty' ? `${fmt(c.checkedAt)} · 云端暂无 inbox/${key}.json`
-                        : c.checkedAt ? `${fmt(c.checkedAt)}${c.remoteWeights > 0 ? ` · ${c.remoteWeights} 条体重` : ''}${c.latestWeightKg > 0 ? `（最新 ${c.latestWeightKg} kg）` : ''}`
-                            : `inbox/${key}.json`;
+                const lw = (data.db?.health?.weights || []).filter(x => x && !x.deleted && x.source === key).length;
+                const le = (data.db?.health?.exerciseLogs || []).filter(x => x && !x.deleted && x.source === key).length;
+                const lt = `本机 ${lw} 体重 / ${le} 运动`;
+                sub.textContent = c.status === 'error' ? `${fmt(c.checkedAt)} · ${c.lastError || '失败'} · ${lt}`
+                    : c.status === 'empty' ? `${fmt(c.checkedAt)} · 暂无文件 · ${lt}`
+                        : c.checkedAt ? `${fmt(c.checkedAt)} · 云端 ${c.remoteWeights || 0}/${c.remoteWorkouts || 0} · ${lt}`
+                            : `inbox/${key}.json · ${lt}`;
             }
         }
         bridgeCheck.disabled = !ready || host.navigator.onLine === false || hb.mode === 'local-only';

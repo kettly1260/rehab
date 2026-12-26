@@ -56,6 +56,9 @@ data class WorkoutRecord(
     val sportType: String,
     val sportName: String,
     val avgHeartRate: Int? = null,
+    val maxHeartRate: Int? = null,
+    val vo2Max: Double? = null,
+    val totalSteps: Int? = null,
     val strengthSetsCount: Int? = null,
     val dbSource: String = ""
 )
@@ -91,10 +94,6 @@ data class ExportFileResult(
 )
 
 object WeightRecordProcessor {
-    /**
-     * Sorts by normalized timestamp ascending and removes exact duplicates
-     * across multiple SQLite databases (same userId, timestampMs, weightKg).
-     */
     fun deduplicateAndSort(records: List<WeightRecord>): List<WeightRecord> {
         val seen = HashSet<String>(records.size)
         val sorted = records.sortedWith(

@@ -51,7 +51,7 @@ class RehabBridgeSerializerTest {
             users = listOf(UserProfile("u1", "小明", null, 1, 176, 68.4, 65.0, null, null, null, "db")),
             weights = listOf(sampleWeight(1798243800000L, 68.4, "wid-100")),
             workouts = listOf(
-                WorkoutRecord("heytap:e:1798243800000:1", "2026-12-26", 1798243800000L, 1798245600000L, 30.0, 260, 5000.0, "run", "跑步", 148)
+                WorkoutRecord("heytap:e:1798243800000:1", "2026-12-26", 1798243800000L, 1798245600000L, 30.0, 260, 5000.0, "run", "跑步", 148, 172, 46.5)
             )
         )
         val root = JSONObject(RehabBridgeSerializer.toBridgeJson(payload))
@@ -60,6 +60,8 @@ class RehabBridgeSerializerTest {
         assertEquals("heytap:w:wid-100", root.getJSONArray("weights").getJSONObject(0).getString("sourceId"))
         assertEquals(17.8, root.getJSONArray("weights").getJSONObject(0).getJSONObject("bodyComposition").getDouble("bodyFatPct"), 0.01)
         assertEquals(1, root.getJSONArray("workouts").length())
+        assertEquals(172, root.getJSONArray("workouts").getJSONObject(0).getInt("maxHeartRate"))
+        assertEquals(46.5, root.getJSONArray("workouts").getJSONObject(0).getDouble("vo2Max"), 0.01)
     }
 
     @Test

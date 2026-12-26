@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
     applyExternalHealthMerge,
     buildPluginPairingConfig,
+    countLocalRecordsBySource,
     decodeBridgeHashPayload,
     encodeBridgeHashPayload,
     isCloudSyncConfigured,
@@ -93,7 +94,7 @@ test('deduplicates same source, enriches cross-source within 2min/0.05kg, and re
                     deleted: true
                 }
             ],
-            exerciseLogs: []
+            exerciseLogs: /** @type {any[]} */ ([])
         }
     };
     const parsed = {
@@ -160,6 +161,11 @@ test('deduplicates same source, enriches cross-source within 2min/0.05kg, and re
     assert.equal(summary.enrichedWeights, 1);
     assert.equal(summary.addedWorkouts, 1);
     assert.equal(db.health.height, 175);
+    assert.equal(db.health.exerciseLogs[0].type, 'run');
+    assert.equal(db.health.exerciseLogs[0].customName, '跑步');
+    assert.equal(db.health.exerciseLogs[0].minutes, 25);
+    assert.equal(db.health.exerciseLogs[0].calories, 210);
+    assert.deepEqual(countLocalRecordsBySource(db, 'heytap-health'), { weights: 1, workouts: 1 });
     assert.equal(db.health.weights.find(w => w.id === 'w_existing')?.bodyComposition?.bodyFatPct, 17.6);
     assert.equal(db.health.weights.find(w => w.id === 'w_existing')?.bodyComposition?.impedance, 500);
 

@@ -101,7 +101,8 @@ class HookEntry : IXposedHookLoadPackage {
     private fun hookHeyTapHealth(lpparam: XC_LoadPackage.LoadPackageParam) {
         val isDaemon = lpparam.processName.endsWith(":SportDaemonService")
         val isMain = lpparam.processName == HEYTAP_PACKAGE
-        if (!isDaemon && !isMain) return
+        val isExtraWorker = lpparam.processName.endsWith(":transport") || lpparam.processName.endsWith(":once")
+        if (!isDaemon && !isMain && !isExtraWorker) return
 
         XposedBridge.log("[$TAG] Hooking $HEYTAP_PACKAGE (process=${lpparam.processName})")
         HeyTapSqlCipherBridge.installHooks(lpparam.classLoader, isDaemon)

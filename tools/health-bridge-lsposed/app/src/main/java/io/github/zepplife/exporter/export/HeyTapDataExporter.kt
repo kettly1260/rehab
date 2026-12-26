@@ -2,12 +2,10 @@ package io.github.zepplife.exporter.export
 
 import android.content.Context
 import android.database.Cursor
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedOutputStream
 import java.io.OutputStream
 import java.io.OutputStreamWriter
-import java.lang.reflect.Method
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -17,6 +15,15 @@ import java.util.zip.ZipOutputStream
  * instances via reflection (no compile-time SQLCipher dependency, no key extraction).
  */
 object HeyTapDataExporter {
+
+    private val HEALTH_MARKER_TABLES = setOf(
+        "DBWeightBodyFatTable",
+        "DBTrackMetadata",
+        "DBOneTimeSport",
+        "DBOneTimeSportStat",
+        "DBSportMetadata",
+        "DBStrengthTrainingAction"
+    )
 
     private val WEIGHT_CSV_HEADER = listOf(
         "weight_id", "datetime", "date", "time", "timestamp_ms",
@@ -28,6 +35,7 @@ object HeyTapDataExporter {
     )
 
     private val EXTRA_SUMMARY_TABLES = listOf(
+        "track_metadata.csv" to "DBTrackMetadata",
         "sport_daily_stat.csv" to "DBSportDataStat",
         "sleep_day_stat.csv" to "DBSleepDayStat",
         "heart_rate.csv" to "DBHeartRate",
@@ -38,14 +46,19 @@ object HeyTapDataExporter {
 
     fun rawQuery(dbInstance: Any, sql: String, args: Array<String>? = null): Cursor? {
         val cls = dbInstance.javaClass
-        val method: Method? = try {
-            cls.getMethod("rawQuery", String::class.java, Array<Any>::class.java)
-        } catch (_: NoSuchMethodException) {
-            null
+        if (args == null) {
+            try {
+                val q = cls.getMethod("query", String::class.java)
+                val c = q.invoke(dbInstance, sql) as? Cursor
+                if (c != null) return c
+            } catch (_: Throwable) {
+            }
         }
-        if (method != null) {
+        try {
+            val m = cls.getMethod("rawQuery", String::class.java, Array<Any>::class.java)
             val objArgs: Array<Any>? = args?.map { it as Any }?.toTypedArray()
-            return method.invoke(dbInstance, sql, objArgs) as? Cursor
+            return m.invoke(dbInstance, sql, objArgs) as? Cursor
+        } catch (_: Throwable) {
         }
         return try {
             val strMethod = cls.getMethod("rawQuery", String::class.java, Array<String>::class.java)
@@ -87,9 +100,19 @@ object HeyTapDataExporter {
         return out
     }
 
+    fun hasHealthTables(databases: List<Any>): Boolean {
+        for (db in databases) {
+            if (!isDatabaseOpen(db)) continue
+            val tables = listTables(db)
+            if (tables.any { it in HEALTH_MARKER_TABLES }) return true
+        }
+        return false
+    }
+
     fun countRows(dbInstance: Any, table: String): Long {
         return try {
-            rawQuery(dbInstance, "SELECT COUNT(*) FROM \"$table\"")?.use { c ->
+            val safe = table.replace("\"", "\"\"")
+            rawQuery(dbInstance, "SELECT COUNT(*) FROM \"$safe\"")?.use { c ->
                 if (c.moveToFirst()) c.getLong(0) else 0L
             } ?: 0L
         } catch (_: Throwable) {
@@ -114,6 +137,20 @@ object HeyTapDataExporter {
                         if (c.moveToFirst()) {
                             wCount += c.getLong(0)
                             wMaxTs = maxOf(wMaxTs, ExportFormatUtils.normalizeTimestampMs(c.getLong(1)))
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            if ("DBTrackMetadata" in tables) {
+                try {
+                    rawQuery(
+                        db,
+                        "SELECT COUNT(*), COALESCE(MAX(start_timestamp), 0) FROM DBTrackMetadata"
+                    )?.use { c ->
+                        if (c.moveToFirst()) {
+                            eCount += c.getLong(0)
+                            eMaxTs = maxOf(eMaxTs, ExportFormatUtils.normalizeTimestampMs(c.getLong(1)))
                         }
                     }
                 } catch (_: Throwable) {
@@ -148,46 +185,37 @@ object HeyTapDataExporter {
             var weightCount = 0L
             var minDate: String? = null
             var maxDate: String? = null
-            val interesting = listOf(
-                "DBWeightBodyFatTable", "DBOneTimeSport", "DBOneTimeSportStat",
-                "DBStrengthTrainingAction", "DBSportDataStat", "DBSleepDayStat",
-                "DBHeartRate", "DBStressTable", "DBECGRecord", "DBUserInfo"
-            )
             for (t in tables) {
-                if (t in interesting) {
-                    val c = countRows(db, t)
-                    counts[t] = c
-                    if (t == "DBWeightBodyFatTable" && c > 0) {
-                        try {
-                            rawQuery(
-                                db,
-                                "SELECT COUNT(*), MIN(measurement_timestamp), MAX(measurement_timestamp) FROM DBWeightBodyFatTable WHERE deleted = 0"
-                            )?.use { cur ->
-                                if (cur.moveToFirst()) {
-                                    weightCount = cur.getLong(0)
-                                    val minMs = ExportFormatUtils.normalizeTimestampMs(cur.getLong(1))
-                                    val maxMs = ExportFormatUtils.normalizeTimestampMs(cur.getLong(2))
-                                    if (minMs > 0) minDate = ExportFormatUtils.formatDateTime(minMs).second
-                                    if (maxMs > 0) maxDate = ExportFormatUtils.formatDateTime(maxMs).second
-                                }
+                val c = countRows(db, t)
+                counts[t] = c
+                if (t == "DBWeightBodyFatTable" && c > 0) {
+                    try {
+                        rawQuery(
+                            db,
+                            "SELECT COUNT(*), MIN(measurement_timestamp), MAX(measurement_timestamp) FROM DBWeightBodyFatTable WHERE deleted = 0"
+                        )?.use { cur ->
+                            if (cur.moveToFirst()) {
+                                weightCount = cur.getLong(0)
+                                val minMs = ExportFormatUtils.normalizeTimestampMs(cur.getLong(1))
+                                val maxMs = ExportFormatUtils.normalizeTimestampMs(cur.getLong(2))
+                                if (minMs > 0) minDate = ExportFormatUtils.formatDateTime(minMs).second
+                                if (maxMs > 0) maxDate = ExportFormatUtils.formatDateTime(maxMs).second
                             }
-                        } catch (_: Throwable) {
                         }
+                    } catch (_: Throwable) {
                     }
                 }
             }
-            if (counts.isNotEmpty()) {
-                list.add(
-                    DbSummary(
-                        fileName = name,
-                        sizeBytes = 0L,
-                        tableRowCounts = counts,
-                        weightCount = weightCount,
-                        earliestWeightDate = minDate,
-                        latestWeightDate = maxDate
-                    )
+            list.add(
+                DbSummary(
+                    fileName = name,
+                    sizeBytes = 0L,
+                    tableRowCounts = counts,
+                    weightCount = weightCount,
+                    earliestWeightDate = minDate,
+                    latestWeightDate = maxDate
                 )
-            }
+            )
         }
         return list
     }
@@ -301,7 +329,16 @@ object HeyTapDataExporter {
                         val bmi = HeyTapParser.parseDoubleFlexible(c.getStringOrNull("bmi"))
                         val resistance = c.getStringOrNull("resistance")
                         val metadata = c.getStringOrNull("metadata")
-                        val comp = HeyTapParser.parseBodyFatMetadata(metadata, resistance)
+                        val detailJson = c.getStringOrNull("body_composition_detail")
+                        val compMeta = HeyTapParser.parseBodyFatMetadata(metadata, resistance)
+                        val compDetail = if (!detailJson.isNullOrBlank()) {
+                            HeyTapParser.parseBodyFatMetadata(detailJson, resistance)
+                        } else null
+                        val directFat = HeyTapParser.normalizeScaledPercent(c.getIntOrNull("body_fat_rate"))
+                        val directMuscle = HeyTapParser.normalizeScaledPercent(c.getIntOrNull("muscle_rate"))
+                        val directHeight = HeyTapParser.parseIntFlexible(c.getStringOrNull("height"))
+                        val directHr = HeyTapParser.parseIntFlexible(c.getStringOrNull("heart_rate"))
+
                         val userTag = c.getStringOrNull("user_tag_id")
                             ?: c.getStringOrNull("ssoid")
                             ?: ""
@@ -319,19 +356,19 @@ object HeyTapDataExporter {
                                 weightKg = weightKg,
                                 weightJin = weightKg * 2.0,
                                 bmi = bmi,
-                                bodyFatPct = comp.bodyFatPct,
-                                muscleKg = comp.muscleKg,
-                                skeletalMusclePct = comp.skeletalMusclePct,
-                                subcutaneousFatPct = comp.subcutaneousFatPct,
-                                visceralFat = comp.visceralFat,
-                                moisturePct = comp.moisturePct,
-                                boneMassKg = comp.boneMassKg,
-                                basalMetabolismKcal = comp.basalMetabolismKcal,
-                                heartRateBpm = comp.heartRateBpm,
-                                bodyScore = comp.bodyScore,
+                                bodyFatPct = compMeta.bodyFatPct ?: compDetail?.bodyFatPct ?: directFat,
+                                muscleKg = compMeta.muscleKg ?: compDetail?.muscleKg,
+                                skeletalMusclePct = compMeta.skeletalMusclePct ?: compDetail?.skeletalMusclePct ?: directMuscle,
+                                subcutaneousFatPct = compMeta.subcutaneousFatPct ?: compDetail?.subcutaneousFatPct,
+                                visceralFat = compMeta.visceralFat ?: compDetail?.visceralFat,
+                                moisturePct = compMeta.moisturePct ?: compDetail?.moisturePct,
+                                boneMassKg = compMeta.boneMassKg ?: compDetail?.boneMassKg,
+                                basalMetabolismKcal = compMeta.basalMetabolismKcal ?: compDetail?.basalMetabolismKcal,
+                                heartRateBpm = compMeta.heartRateBpm ?: compDetail?.heartRateBpm ?: directHr,
+                                bodyScore = compMeta.bodyScore ?: compDetail?.bodyScore,
                                 bodyShapeType = null,
-                                heightCm = comp.heightCm ?: users[userTag]?.heightCm,
-                                impedance = comp.impedance,
+                                heightCm = compMeta.heightCm ?: compDetail?.heightCm ?: directHeight ?: users[userTag]?.heightCm,
+                                impedance = compMeta.impedance ?: compDetail?.impedance,
                                 userId = userTag,
                                 userName = userNames[userTag] ?: "",
                                 source = c.getIntOrNull("bind_channel"),
@@ -374,6 +411,55 @@ object HeyTapDataExporter {
             }
         }
 
+        // 1. Primary watch workout table: DBTrackMetadata
+        for (db in databases) {
+            if (!isDatabaseOpen(db)) continue
+            val dbName = getDatabasePath(db).substringAfterLast('/')
+            if ("DBTrackMetadata" !in listTables(db)) continue
+            try {
+                rawQuery(db, "SELECT * FROM DBTrackMetadata ORDER BY start_timestamp ASC")?.use { c ->
+                    while (c.moveToNext()) {
+                        val stMs = ExportFormatUtils.normalizeTimestampMs(c.getLongOrNull("start_timestamp") ?: 0L)
+                        if (stMs <= 0L) continue
+                        val endMs = ExportFormatUtils.normalizeTimestampMs(c.getLongOrNull("end_timestamp") ?: 0L)
+                        val mode = c.getIntOrNull("sport_mode") ?: 0
+                        val key = "$stMs:$mode"
+                        if (!seen.add(key)) continue
+                        val date = HeyTapParser.normalizeHeyTapDate(c.getLongOrNull("date") ?: 0L, stMs)
+                        if (date.isBlank()) continue
+                        val (sportType, sportName) = HeyTapParser.mapHeyTapSportMode(mode, c.getStringOrNull("sport_name"))
+                        val rawTime = c.getLongOrNull("total_time")
+                        val durMin = HeyTapParser.normalizeDurationMin(rawTime)
+                            ?: if (endMs > stMs) (endMs - stMs) / 60000.0 else null
+                        val calories = HeyTapParser.normalizeCaloriesKcal(c.getLongOrNull("total_calories"))
+                        val dist = c.getDoubleOrNull("total_distance")
+                        val vo2 = c.getDoubleOrNull("max_vo2")?.takeIf { it > 0.0 }
+                        result.add(
+                            WorkoutRecord(
+                                sourceId = "heytap:e:$stMs:$mode",
+                                date = date,
+                                startTimeMs = stMs,
+                                endTimeMs = endMs,
+                                durationMin = durMin,
+                                caloriesKcal = calories,
+                                distanceMeters = dist,
+                                sportType = sportType,
+                                sportName = sportName,
+                                avgHeartRate = c.getIntOrNull("avg_hr")?.takeIf { it > 0 },
+                                maxHeartRate = c.getIntOrNull("max_hr")?.takeIf { it > 0 },
+                                vo2Max = vo2,
+                                totalSteps = c.getIntOrNull("total_steps")?.takeIf { it > 0 },
+                                strengthSetsCount = strengthCounts[stMs],
+                                dbSource = dbName
+                            )
+                        )
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        // 2. DBOneTimeSport + DBOneTimeSportStat (+ meta_data JSON fallback)
         for (db in databases) {
             if (!isDatabaseOpen(db)) continue
             val dbName = getDatabasePath(db).substringAfterLast('/')
@@ -404,30 +490,30 @@ object HeyTapDataExporter {
                             if (stMs <= 0) continue
                             val endMs = ExportFormatUtils.normalizeTimestampMs(c.getLongOrNull("end_time") ?: 0L)
                             val mode = c.getIntOrNull("sport_mode") ?: 0
-                            val sourceId = "heytap:e:$stMs:$mode"
-                            if (!seen.add(sourceId)) continue
-                            val stat = statMap["$stMs:$mode"]
-                            val rawDur = stat?.first ?: if (endMs > stMs) (endMs - stMs) / 1000L else null
-                            val durationMin = rawDur?.let {
-                                if (it > 100_000L) it / 60000.0 else it / 60.0
-                            }
-                            val calRaw = stat?.second
-                            val calories = calRaw?.let {
-                                if (it > 10_000L) (it / 1000L).toInt() else it.toInt()
-                            }
-                            val (sportType, sportName) = HeyTapParser.mapHeyTapSportMode(mode)
+                            val key = "$stMs:$mode"
+                            if (!seen.add(key)) continue
+                            val stat = statMap[key]
+                            val metaObj = tryParseJson(c.getStringOrNull("meta_data"))
+                            val rawDur = stat?.first ?: metaObj?.optLong("duration")?.takeIf { it > 0 }
+                            val durationMin = HeyTapParser.normalizeDurationMin(rawDur)
+                                ?: if (endMs > stMs) (endMs - stMs) / 60000.0 else null
+                            val rawCal = stat?.second ?: metaObj?.optLong("calories")?.takeIf { it > 0 }
+                            val calories = HeyTapParser.normalizeCaloriesKcal(rawCal)
+                            val dist = stat?.third ?: metaObj?.optDouble("distance")?.takeIf { !it.isNaN() && it > 0 }
+                            val (sportType, sportName) = HeyTapParser.mapHeyTapSportMode(mode, metaObj?.optString("sportName"))
                             val date = ExportFormatUtils.formatDateTime(stMs).second
                             result.add(
                                 WorkoutRecord(
-                                    sourceId = sourceId,
+                                    sourceId = "heytap:e:$stMs:$mode",
                                     date = date,
                                     startTimeMs = stMs,
                                     endTimeMs = endMs,
                                     durationMin = durationMin,
                                     caloriesKcal = calories,
-                                    distanceMeters = stat?.third,
+                                    distanceMeters = dist,
                                     sportType = sportType,
                                     sportName = sportName,
+                                    avgHeartRate = metaObj?.optInt("avgHr")?.takeIf { it > 0 },
                                     strengthSetsCount = strengthCounts[stMs],
                                     dbSource = dbName
                                 )
@@ -438,24 +524,19 @@ object HeyTapDataExporter {
                 }
             } else if (statMap.isNotEmpty()) {
                 for ((k, stat) in statMap) {
+                    if (!seen.add(k)) continue
                     val parts = k.split(":")
                     val stMs = parts.getOrNull(0)?.toLongOrNull() ?: continue
                     val mode = parts.getOrNull(1)?.toIntOrNull() ?: 0
-                    val sourceId = "heytap:e:$stMs:$mode"
-                    if (!seen.add(sourceId)) continue
-                    val rawDur = stat.first
-                    val durationMin = rawDur?.let { if (it > 100_000L) it / 60000.0 else it / 60.0 }
-                    val calRaw = stat.second
-                    val calories = calRaw?.let { if (it > 10_000L) (it / 1000L).toInt() else it.toInt() }
                     val (sportType, sportName) = HeyTapParser.mapHeyTapSportMode(mode)
                     result.add(
                         WorkoutRecord(
-                            sourceId = sourceId,
+                            sourceId = "heytap:e:$stMs:$mode",
                             date = ExportFormatUtils.formatDateTime(stMs).second,
                             startTimeMs = stMs,
                             endTimeMs = 0L,
-                            durationMin = durationMin,
-                            caloriesKcal = calories,
+                            durationMin = HeyTapParser.normalizeDurationMin(stat.first),
+                            caloriesKcal = HeyTapParser.normalizeCaloriesKcal(stat.second),
                             distanceMeters = stat.third,
                             sportType = sportType,
                             sportName = sportName,
@@ -466,7 +547,55 @@ object HeyTapDataExporter {
                 }
             }
         }
+
+        // 3. Fallback: DBSportMetadata
+        for (db in databases) {
+            if (!isDatabaseOpen(db)) continue
+            val dbName = getDatabasePath(db).substringAfterLast('/')
+            if ("DBSportMetadata" !in listTables(db)) continue
+            try {
+                rawQuery(db, "SELECT * FROM DBSportMetadata ORDER BY start_timestamp ASC")?.use { c ->
+                    while (c.moveToNext()) {
+                        val stMs = ExportFormatUtils.normalizeTimestampMs(c.getLongOrNull("start_timestamp") ?: 0L)
+                        if (stMs <= 0L) continue
+                        val endMs = ExportFormatUtils.normalizeTimestampMs(c.getLongOrNull("end_timestamp") ?: 0L)
+                        val mode = c.getIntOrNull("sport_mode") ?: 0
+                        val key = "$stMs:$mode"
+                        if (!seen.add(key)) continue
+                        val (sportType, sportName) = HeyTapParser.mapHeyTapSportMode(mode, c.getStringOrNull("sport_name"))
+                        result.add(
+                            WorkoutRecord(
+                                sourceId = "heytap:e:$stMs:$mode",
+                                date = ExportFormatUtils.formatDateTime(stMs).second,
+                                startTimeMs = stMs,
+                                endTimeMs = endMs,
+                                durationMin = if (endMs > stMs) (endMs - stMs) / 60000.0 else null,
+                                caloriesKcal = null,
+                                distanceMeters = null,
+                                sportType = sportType,
+                                sportName = sportName,
+                                strengthSetsCount = strengthCounts[stMs],
+                                dbSource = dbName
+                            )
+                        )
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
         return result.sortedBy { it.startTimeMs }
+    }
+
+    private fun tryParseJson(raw: String?): JSONObject? {
+        if (raw.isNullOrBlank()) return null
+        val t = raw.trim()
+        if (!t.startsWith("{")) return null
+        return try {
+            JSONObject(t)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     fun buildBridgePayload(context: Context, databases: List<Any>, includeWorkouts: Boolean): BridgePayload {
@@ -496,7 +625,7 @@ object HeyTapDataExporter {
             uriString = saved.uriString,
             mimeType = "application/json",
             sizeBytes = saved.sizeBytes,
-            recordCount = payload.weights.size,
+            recordCount = payload.weights.size + payload.workouts.size,
             dateRange = buildDateRange(payload.weights),
             summary = "已生成欢太健康桥接包：${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动"
         )
@@ -580,7 +709,7 @@ object HeyTapDataExporter {
             uriString = saved.uriString,
             mimeType = "application/zip",
             sizeBytes = saved.sizeBytes,
-            recordCount = payload.weights.size,
+            recordCount = payload.weights.size + payload.workouts.size,
             dateRange = buildDateRange(payload.weights),
             summary = "已打包 ${counts.size} 个数据文件\n" + counts.entries.joinToString("，") { "${it.key}: ${it.value}" }
         )
@@ -604,17 +733,19 @@ object HeyTapDataExporter {
                     if (!started && c.columnCount > 0) {
                         columns = (0 until c.columnCount).map { c.getColumnName(it) }
                         zip.putNextEntry(ZipEntry(entryName))
-                        writer = OutputStreamWriter(zip, StandardCharsets.UTF_8)
-                        writer!!.write(ExportFormatUtils.UTF8_BOM)
-                        writer!!.write(ExportFormatUtils.toCsvRow(columns))
-                        writer!!.write("\n")
+                        val w = OutputStreamWriter(zip, StandardCharsets.UTF_8)
+                        w.write(ExportFormatUtils.UTF8_BOM)
+                        w.write(ExportFormatUtils.toCsvRow(columns))
+                        w.write("\n")
+                        writer = w
                         started = true
                     }
-                    if (started) {
+                    val activeWriter = writer
+                    if (started && activeWriter != null) {
                         val indices = columns.map { c.getColumnIndex(it) }
                         while (c.moveToNext()) {
-                            writer!!.write(ExportFormatUtils.toCsvRow(indices.map { c.getValueAsString(it) }))
-                            writer!!.write("\n")
+                            activeWriter.write(ExportFormatUtils.toCsvRow(indices.map { c.getValueAsString(it) }))
+                            activeWriter.write("\n")
                             rows++
                         }
                     }
