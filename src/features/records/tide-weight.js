@@ -73,16 +73,20 @@ export function tideWeightModel(data, snapshot, state) {
     return { raw, points, range, granularity, recordRange, recordPeriod, records, canAdvance, last, previous, height, goal, bmi, bmiLabel, delta, rate, tone, aligned };
 }
 
+const sourceLabel = src => src === 'mi-scale' ? '小米体重秤' : src === 'zepp-life' ? 'Zepp Life' : src === 'heytap-health' ? '欢太健康' : '';
+
 export function tideWeightHero(model, quick, scaleEnabled) {
     const { last, previous, height } = model;
+    const lastSrc = sourceLabel(last?.source);
     const detail = !last ? '暂无体重测量记录，点击下方录入' : last.date +
         (previous ? ' · 较上次 ' + signed(last.weight - previous.weight, 2) + ' kg' : ' · 首次记录（仅 1 条样本）') +
-        (last.source === 'mi-scale' ? ' · 小米体重秤' : '');
+        (lastSrc ? ' · ' + lastSrc : '');
     return '<div class="tr-hero-head"><div><span class="tr-kicker">体重与长期趋势 · ' +
         (height ? '身高 ' + pretty(height) + ' cm' : '未设身高') + '</span><div class="tr-metric"><strong>' +
         (last ? pretty(last.weight, 2) : '未记录') + '</strong><span>' + (last ? 'kg' : '') +
         '</span></div><p>' + escape(detail) + '</p></div></div><div class="tr-quick-row tr-weight-actions">' +
         quick('add-weight', '记录体重', 'monitor_weight', true) +
+        quick('import-health', '导入 / 同步', 'sync') +
         (scaleEnabled ? quick('scan-weight', '蓝牙秤读取', 'bluetooth') : '') +
         quick('report', '体重周期报告', 'assignment') + quick('weight-ai', '问 AI 体重趋势', 'auto_awesome') + '</div>';
 }
@@ -208,9 +212,11 @@ function tideWeightPlot(model, state) {
 }
 
 function recordRow(row) {
-    const source = row.source === 'mi-scale' ? '<span class="tr-weight-source">小米体重秤</span>' : '';
+    const label = sourceLabel(row.source);
+    const source = label ? '<span class="tr-weight-source">' + label + '</span>' : '';
+    const fat = recordAmount(row.bodyComposition?.bodyFatPct);
     const impedance = recordAmount(row.bodyComposition?.impedance ?? row.impedance);
-    const meta = row.date + (impedance ? ' · 阻抗 ' + impedance + 'Ω' : '') + (row.note ? ' · ' + row.note : '');
+    const meta = row.date + (fat ? ' · 体脂 ' + pretty(fat, 1) + '%' : '') + (impedance ? ' · 阻抗 ' + impedance + 'Ω' : '') + (row.note ? ' · ' + row.note : '');
     return '<div class="tr-weight-entry"><i aria-hidden="true"></i><div><strong>' + pretty(row.weight, 2) + ' kg</strong>' + source +
         '<small>' + escape(meta) + '</small></div>' + (row.id ? control('delete', row.id, '删除 ' + row.date + ' 体重', 'delete') : '') + '</div>';
 }

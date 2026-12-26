@@ -23,3 +23,12 @@ docs/temp-and-worktree-cleanup.md
 .learnings/
 .codex-remote-attachments/
 .local/
+
+# LSPosed health bridge local build artifacts & signing secrets
+tools/health-bridge-lsposed/app/build/
+tools/health-bridge-lsposed/build/
+tools/health-bridge-lsposed/.gradle/
+tools/health-bridge-lsposed/.kotlin/
+tools/health-bridge-lsposed/local.properties
+tools/health-bridge-lsposed/*.jks
+tools/health-bridge-lsposed/*.keystore

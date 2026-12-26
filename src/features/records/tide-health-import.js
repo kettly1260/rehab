@@ -1,0 +1,475 @@
+// Liquid Glass import & auto-sync sheet for Zepp Life / HeyTap Health bridge.
+// Strictly uses DOM APIs (createElement + textContent) with zero innerHTML sinks.
+import {
+    applyExternalHealthMerge,
+    buildPluginPairingConfig,
+    decodeBridgeHashPayload,
+    normalizeHealthBridgePrefs,
+    parseExternalHealthText,
+    planExternalHealthMerge
+} from './health-import-pure.js';
+
+const SHARE_CACHE_NAME = 'rehab-share-inbox-v1';
+const SHARE_CACHE_KEY = './__rehab_share_inbox_latest';
+const CSS_URL = 'css-src/66-tide-health-import.css';
+const INBOX_SOURCES = ['zepp-life', 'heytap-health'];
+
+let activeDialog = null;
+let lastTrigger = null;
+let inboxCheckInFlight = null;
+
+function ensureGlassCss(doc) {
+    if (!doc?.head || doc.querySelector(`link[data-tide-health-import-css]`)) return;
+    const link = doc.createElement('link');
+    link.rel = 'stylesheet';
+    const ver = /** @type {any} */ (globalThis).appUpdate?.version || '';
+    link.href = ver ? `${CSS_URL}?v=${ver}` : CSS_URL;
+    link.dataset.tideHealthImportCss = '1';
+    doc.head.append(link);
+}
+
+function el(doc, tag, className, text) {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+}
+
+function glyph(doc, name) {
+    const span = el(doc, 'span', 'material-symbols-rounded', name);
+    span.setAttribute('aria-hidden', 'true');
+    return span;
+}
+
+function getPrefs(data) {
+    return normalizeHealthBridgePrefs(data?.db?.prefs?.healthBridge);
+}
+
+function savePrefs(data, next) {
+    if (!data?.db) return;
+    data.db.prefs = data.db.prefs || {};
+    data.db.prefs.healthBridge = normalizeHealthBridgePrefs(next);
+    data.save?.({ render: false, sync: false });
+}
+
+function commitAndNotify(host, data, summary, sourceLabel) {
+    const total = summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts;
+    if (total > 0) {
+        data.saveAndBackup?.();
+        data.renderHistory?.();
+        host.dispatchEvent?.(new host.CustomEvent('rehab:health-imported', { detail: { summary, sourceLabel } }));
+    }
+    const parts = [];
+    if (summary.addedWeights > 0) parts.push(`新增 ${summary.addedWeights} 条体重`);
+    if (summary.enrichedWeights > 0) parts.push(`补全 ${summary.enrichedWeights} 条体成分`);
+    if (summary.addedWorkouts > 0) parts.push(`新增 ${summary.addedWorkouts} 条运动`);
+    const msg = parts.length
+        ? `已同步（${sourceLabel}）：${parts.join('、')}`
+        : `${sourceLabel}：没有需要新增的记录（已跳过重复）`;
+    host.toast?.show?.(msg, parts.length ? 'success' : 'info');
+}
+
+async function consumeSharedInboxFile(host) {
+    try {
+        if (!host.caches) return null;
+        const cache = await host.caches.open(SHARE_CACHE_NAME);
+        const res = await cache.match(SHARE_CACHE_KEY);
+        if (!res) return null;
+        const text = await res.text();
+        const fileName = res.headers.get('X-Rehab-File-Name') || 'shared-bridge.json';
+        await cache.delete(SHARE_CACHE_KEY);
+        return { text, fileName };
+    } catch {
+        return null;
+    }
+}
+
+export async function checkHealthBridgeInbox({ host = globalThis, data = host.data, silent = true } = {}) {
+    if (inboxCheckInFlight) return inboxCheckInFlight;
+    const prefs = getPrefs(data);
+    if (prefs.mode === 'local-only' || !prefs.autoPullInbox) return { skipped: 'local-only' };
+    const sync = host.sync;
+    if (!sync?.isIsolatedSpace?.() || !sync?.syncReq) return { skipped: 'no-cloud' };
+    if (host.navigator?.onLine === false) return { skipped: 'offline' };
+
+    inboxCheckInFlight = (async () => {
+        const nextCursors = { ...prefs.inboxCursors };
+        let anyMerged = false;
+        let totalAdded = 0;
+        let lastError = '';
+        for (const sourceApp of INBOX_SOURCES) {
+            try {
+                const res = await sync.syncReq('GET', `inbox/${sourceApp}.json`);
+                if (res.status === 404) continue;
+                if (!res.ok) { lastError = `HTTP ${res.status}`; continue; }
+                const etag = res.headers.get('ETag') || '';
+                const prev = nextCursors[sourceApp];
+                if (etag && prev?.etag && prev.etag === etag) {
+                    nextCursors[sourceApp] = { ...prev, checkedAt: Date.now() };
+                    continue;
+                }
+                const text = await res.text();
+                const parsed = parseExternalHealthText(text, `${sourceApp}.json`);
+                if (parsed.exportedAt && prev?.exportedAt && prev.exportedAt === parsed.exportedAt) {
+                    nextCursors[sourceApp] = { etag, exportedAt: parsed.exportedAt, checkedAt: Date.now() };
+                    continue;
+                }
+                const plan = planExternalHealthMerge(data.db, parsed, {
+                    includeWorkouts: prefs.includeWorkouts,
+                    crossSourceDedup: prefs.crossSourceDedup
+                });
+                const summary = applyExternalHealthMerge(data.db, plan);
+                nextCursors[sourceApp] = { etag, exportedAt: parsed.exportedAt || '', checkedAt: Date.now() };
+                if (summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts > 0) {
+                    anyMerged = true;
+                    totalAdded += summary.addedWeights + summary.addedWorkouts;
+                    commitAndNotify(host, data, summary, parsed.sourceLabel);
+                }
+            } catch (err) {
+                lastError = err?.message || String(err);
+            }
+        }
+        savePrefs(data, { ...prefs, inboxCursors: nextCursors });
+        if (!silent && !anyMerged) {
+            host.toast?.show?.(lastError ? `收件箱检查失败：${lastError}` : '云端收件箱暂无新数据', lastError ? 'error' : 'info');
+        }
+        return { ok: !lastError, anyMerged, totalAdded, error: lastError };
+    })().finally(() => { inboxCheckInFlight = null; });
+
+    return inboxCheckInFlight;
+}
+
+export function closeHealthImportSheet() {
+    if (!activeDialog) return;
+    const dlg = activeDialog;
+    activeDialog = null;
+    if (dlg.open) dlg.close();
+    dlg.remove();
+    if (lastTrigger?.isConnected) lastTrigger.focus({ preventScroll: true });
+    lastTrigger = null;
+}
+
+/** @param {{ host?: any, data?: any, trigger?: any, initialParsed?: any }} [opts] */
+export function openHealthImportSheet({ host = globalThis, data = host.data, trigger = null, initialParsed = null } = {}) {
+    const doc = host.document;
+    if (!doc || !data?.db) return null;
+    ensureGlassCss(doc);
+    closeHealthImportSheet();
+    lastTrigger = trigger;
+
+    let prefs = getPrefs(data);
+    /** @type {any} */
+    let parsed = initialParsed;
+    let selectedUserId = parsed?.users?.length === 1 ? parsed.users[0].userId : '';
+    let includeWorkouts = prefs.includeWorkouts;
+    let crossSourceDedup = prefs.crossSourceDedup;
+
+    const dialog = el(doc, 'dialog', 'th-glass-dialog');
+    dialog.id = 'tideHealthImportDialog';
+    dialog.setAttribute('aria-labelledby', 'thGlassTitle');
+
+    const shell = el(doc, 'div', 'th-glass-shell');
+    const handle = el(doc, 'div', 'th-glass-handle');
+    handle.setAttribute('aria-hidden', 'true');
+
+    const head = el(doc, 'header', 'th-glass-head');
+    const titleBox = el(doc, 'div');
+    const title = el(doc, 'h2', 'th-glass-title', '健康数据导入与同步');
+    title.id = 'thGlassTitle';
+    titleBox.append(title, el(doc, 'p', 'th-glass-sub', '统一支持 Zepp Life · 欢太健康 · 纯本地与云端收件箱'));
+    const closeBtn = el(doc, 'button', 'th-glass-close');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '关闭');
+    closeBtn.append(glyph(doc, 'close'));
+    closeBtn.addEventListener('click', closeHealthImportSheet);
+    head.append(titleBox, closeBtn);
+
+    const previewBox = el(doc, 'section', 'th-glass-section');
+    const fileInput = el(doc, 'input', 'th-glass-file-input');
+    fileInput.type = 'file';
+    fileInput.accept = '.json,.csv,application/json,text/csv';
+    fileInput.id = 'thGlassFileInput';
+
+    const dropCard = el(doc, 'label', 'th-glass-drop');
+    dropCard.htmlFor = 'thGlassFileInput';
+    const dropIcon = el(doc, 'span', 'th-glass-drop-icon');
+    dropIcon.append(glyph(doc, 'upload_file'));
+    const dropText = el(doc, 'div');
+    dropText.append(
+        el(doc, 'strong', '', '选择桥接 JSON / 体重 CSV 文件'),
+        el(doc, 'small', '', '支持 rehab-health-bridge-v1、Zepp Life 与欢太健康导出')
+    );
+    dropCard.append(dropIcon, dropText);
+
+    const statusLine = el(doc, 'p', 'th-glass-status', '');
+    statusLine.setAttribute('role', 'status');
+
+    const settingsBox = el(doc, 'section', 'th-glass-section');
+
+    function renderPreview() {
+        previewBox.replaceChildren();
+        if (!parsed) {
+            previewBox.append(dropCard);
+            return;
+        }
+        const plan = planExternalHealthMerge(data.db, parsed, {
+            selectedUserId,
+            includeWorkouts,
+            crossSourceDedup
+        });
+        const card = el(doc, 'div', 'th-glass-card');
+        const badgeRow = el(doc, 'div', 'th-glass-badge-row');
+        badgeRow.append(
+            el(doc, 'span', 'th-glass-badge', plan.sourceLabel),
+            el(doc, 'span', 'th-glass-meta', `${parsed.weights.length} 条体重 · ${parsed.workouts.length} 条运动`)
+        );
+        card.append(badgeRow);
+
+        if (plan.users.length > 1) {
+            const chipRow = el(doc, 'div', 'th-glass-chips');
+            const makeChip = (id, label) => {
+                const btn = el(doc, 'button', 'th-glass-chip' + (selectedUserId === id ? ' is-active' : ''), label);
+                btn.type = 'button';
+                btn.setAttribute('aria-pressed', String(selectedUserId === id));
+                btn.addEventListener('click', () => { selectedUserId = id; renderPreview(); });
+                return btn;
+            };
+            chipRow.append(makeChip('', '全部成员'));
+            for (const u of plan.users) chipRow.append(makeChip(u.userId, u.name || u.userId));
+            card.append(chipRow);
+        }
+
+        const stats = el(doc, 'div', 'th-glass-stats');
+        const stat = (num, label, accent = false) => {
+            const s = el(doc, 'div', 'th-glass-stat' + (accent ? ' is-accent' : ''));
+            s.append(el(doc, 'strong', '', String(num)), el(doc, 'small', '', label));
+            return s;
+        };
+        stats.append(
+            stat(plan.newWeights.length, '新增体重', plan.newWeights.length > 0),
+            stat(plan.enrichedWeights.length, '补全体成分'),
+            stat(plan.skippedWeights, '跳过重复'),
+            stat(plan.newWorkouts.length, '新增运动', plan.newWorkouts.length > 0)
+        );
+        card.append(stats);
+
+        const mkToggle = (label, checked, onChange) => {
+            const row = el(doc, 'label', 'th-glass-toggle');
+            const box = el(doc, 'input');
+            box.type = 'checkbox';
+            box.checked = checked;
+            box.addEventListener('change', () => onChange(box.checked));
+            row.append(el(doc, 'span', '', label), box);
+            return row;
+        };
+        card.append(
+            mkToggle('跨源智能去重并补全体成分（≤2分钟且≤0.05kg）', crossSourceDedup, v => { crossSourceDedup = v; renderPreview(); }),
+            mkToggle('同时导入运动记录（写入运动日志）', includeWorkouts, v => { includeWorkouts = v; renderPreview(); })
+        );
+
+        const actions = el(doc, 'div', 'th-glass-actions');
+        const resetBtn = el(doc, 'button', 'th-glass-btn', '重新选文件');
+        resetBtn.type = 'button';
+        resetBtn.addEventListener('click', () => { parsed = null; renderPreview(); });
+        const confirmBtn = el(doc, 'button', 'th-glass-btn th-glass-btn-primary', '确认合并入库');
+        confirmBtn.type = 'button';
+        const totalChanges = plan.newWeights.length + plan.enrichedWeights.length + plan.newWorkouts.length;
+        confirmBtn.disabled = totalChanges === 0;
+        confirmBtn.addEventListener('click', () => {
+            const summary = applyExternalHealthMerge(data.db, plan);
+            savePrefs(data, { ...prefs, includeWorkouts, crossSourceDedup });
+            commitAndNotify(host, data, summary, plan.sourceLabel);
+            closeHealthImportSheet();
+        });
+        actions.append(resetBtn, confirmBtn);
+        card.append(actions);
+        previewBox.append(card);
+    }
+
+    function renderSettings() {
+        settingsBox.replaceChildren();
+        const heading = el(doc, 'div', 'th-glass-sec-head');
+        heading.append(glyph(doc, 'tune'), el(doc, 'strong', '', '自动同步模式设置'));
+        settingsBox.append(heading);
+
+        const seg = el(doc, 'div', 'th-glass-seg');
+        seg.setAttribute('role', 'group');
+        seg.setAttribute('aria-label', '自动同步模式');
+        const modes = [
+            ['local-only', '纯本地 PWA'],
+            ['auto', '自动'],
+            ['cloud-inbox', '云端收件箱']
+        ];
+        for (const [value, label] of modes) {
+            const btn = el(doc, 'button', 'th-glass-seg-btn' + (prefs.mode === value ? ' is-active' : ''), label);
+            btn.type = 'button';
+            btn.setAttribute('aria-pressed', String(prefs.mode === value));
+            btn.addEventListener('click', () => {
+                prefs = { ...prefs, mode: value };
+                savePrefs(data, prefs);
+                renderSettings();
+            });
+            seg.append(btn);
+        }
+        settingsBox.append(seg);
+
+        const panel = el(doc, 'div', 'th-glass-card th-glass-settings-card');
+        const cloudReady = !!host.sync?.isIsolatedSpace?.();
+
+        if (prefs.mode === 'local-only') {
+            panel.append(el(doc, 'p', 'th-glass-hint', '纯本地模式：完全不访问 WebDAV / S3。配合插件「纯本地通知直达」模式，数据仅通过浏览器 #bridge= 锚点传入。'));
+            const directRow = el(doc, 'label', 'th-glass-toggle');
+            const directBox = el(doc, 'input');
+            directBox.type = 'checkbox';
+            directBox.checked = prefs.directMergeFromHash;
+            directBox.addEventListener('change', () => {
+                prefs = { ...prefs, directMergeFromHash: directBox.checked };
+                savePrefs(data, prefs);
+            });
+            directRow.append(el(doc, 'span', '', '点通知打开后自动静默合并（免确认）'), directBox);
+            panel.append(directRow);
+            const copyUrlBtn = el(doc, 'button', 'th-glass-btn th-glass-btn-block');
+            copyUrlBtn.type = 'button';
+            copyUrlBtn.append(glyph(doc, 'content_copy'), el(doc, 'span', '', '复制当前 PWA 地址（填入插件）'));
+            copyUrlBtn.addEventListener('click', async () => {
+                const url = `${host.location.origin}${host.location.pathname.replace(/index\.html$/i, '')}`.replace(/\/+$/, '');
+                try {
+                    await host.navigator.clipboard.writeText(url);
+                    host.toast?.show?.(`已复制：${url}`, 'success');
+                } catch {
+                    statusLine.textContent = `PWA 地址：${url}`;
+                }
+            });
+            panel.append(copyUrlBtn);
+        } else if (!cloudReady) {
+            panel.append(el(doc, 'p', 'th-glass-hint', '当前尚未配置 Sol 独立云同步空间（S3 / WebDAV）。纯本地使用时可切换至「纯本地 PWA」，或先配置云端同步启用无感收件箱。'));
+            const goSync = el(doc, 'button', 'th-glass-btn th-glass-btn-block');
+            goSync.type = 'button';
+            goSync.append(glyph(doc, 'settings'), el(doc, 'span', '', '前往配置云同步（可选）'));
+            goSync.addEventListener('click', () => {
+                closeHealthImportSheet();
+                host.appRoute?.apply?.({ page: 'profile', routineView: 'sync' });
+            });
+            panel.append(goSync);
+        } else {
+            const autoRow = el(doc, 'label', 'th-glass-toggle');
+            const autoBox = el(doc, 'input');
+            autoBox.type = 'checkbox';
+            autoBox.checked = prefs.autoPullInbox;
+            autoBox.addEventListener('change', () => {
+                prefs = { ...prefs, autoPullInbox: autoBox.checked };
+                savePrefs(data, prefs);
+            });
+            autoRow.append(el(doc, 'span', '', '启动及切回前台时自动检查云端收件箱'), autoBox);
+            panel.append(autoRow);
+
+            const btns = el(doc, 'div', 'th-glass-actions');
+            const checkBtn = el(doc, 'button', 'th-glass-btn th-glass-btn-primary');
+            checkBtn.type = 'button';
+            checkBtn.append(glyph(doc, 'cloud_sync'), el(doc, 'span', '', '立即检查收件箱'));
+            checkBtn.addEventListener('click', async () => {
+                checkBtn.disabled = true;
+                statusLine.textContent = '正在检查云端收件箱...';
+                const res = await checkHealthBridgeInbox({ host, data, silent: false });
+                statusLine.textContent = res.error ? `检查失败：${res.error}` : (res.anyMerged ? '已合并最新数据。' : '收件箱已是最新。');
+                checkBtn.disabled = false;
+            });
+            const pairBtn = el(doc, 'button', 'th-glass-btn');
+            pairBtn.type = 'button';
+            pairBtn.append(glyph(doc, 'content_copy'), el(doc, 'span', '', '复制配置给插件'));
+            pairBtn.addEventListener('click', async () => {
+                const includeSecrets = host.confirm('是否一并复制云端密码 / Secret Key 到剪贴板，方便在插件中一键导入？\n（确定：含凭据；取消：仅复制地址与目录）');
+                const rehabUrl = `${host.location.origin}${host.location.pathname.replace(/index\.html$/i, '')}`.replace(/\/+$/, '');
+                const payload = buildPluginPairingConfig(data.cfg, rehabUrl, includeSecrets);
+                try {
+                    await host.navigator.clipboard.writeText(JSON.stringify(payload));
+                    host.toast?.show?.('已复制配对配置，请到插件内点击「从剪贴板导入」', 'success');
+                } catch {
+                    statusLine.textContent = '浏览器拒绝写入剪贴板，请手动填写插件参数。';
+                }
+            });
+            btns.append(pairBtn, checkBtn);
+            panel.append(btns);
+        }
+        settingsBox.append(panel);
+    }
+
+    fileInput.addEventListener('change', async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        try {
+            const text = await file.text();
+            parsed = parseExternalHealthText(text, file.name);
+            selectedUserId = parsed.users.length === 1 ? parsed.users[0].userId : '';
+            statusLine.textContent = `已加载：${file.name}`;
+            renderPreview();
+        } catch (err) {
+            statusLine.textContent = err?.message || '文件解析失败';
+        }
+        fileInput.value = '';
+    });
+
+    shell.append(handle, head, fileInput, previewBox, statusLine, settingsBox);
+    dialog.append(shell);
+    dialog.addEventListener('cancel', e => { e.preventDefault(); closeHealthImportSheet(); });
+    dialog.addEventListener('click', e => { if (e.target === dialog) closeHealthImportSheet(); });
+    doc.body.append(dialog);
+    activeDialog = dialog;
+    renderPreview();
+    renderSettings();
+    dialog.showModal();
+    return dialog;
+}
+
+export async function handleHealthBridgeBoot({ host = globalThis, data = host.data } = {}) {
+    if (!data?.db) return;
+    const prefs = getPrefs(data);
+    const params = new URLSearchParams(host.location?.search || '');
+    const hash = host.location?.hash || '';
+
+    // 1. Incoming pure-local #bridge= payload from notification tap
+    if (hash.includes('bridge=')) {
+        try {
+            const parsed = decodeBridgeHashPayload(hash);
+            if (host.history?.replaceState) {
+                host.history.replaceState(null, '', `${host.location.pathname}${host.location.search}`);
+            }
+            if (parsed) {
+                if (prefs.directMergeFromHash) {
+                    const plan = planExternalHealthMerge(data.db, parsed, {
+                        includeWorkouts: prefs.includeWorkouts,
+                        crossSourceDedup: prefs.crossSourceDedup
+                    });
+                    commitAndNotify(host, data, applyExternalHealthMerge(data.db, plan), parsed.sourceLabel);
+                } else {
+                    openHealthImportSheet({ host, data, initialParsed: parsed });
+                }
+                return;
+            }
+        } catch (err) {
+            host.toast?.show?.(err?.message || '解析通知数据失败', 'error');
+        }
+    }
+
+    // 2. Incoming Android share_target payload cached by sw.js
+    if (params.get('shareImport') === '1') {
+        const shared = await consumeSharedInboxFile(host);
+        if (host.history?.replaceState) {
+            params.delete('shareImport');
+            const qs = params.toString();
+            host.history.replaceState(null, '', `${host.location.pathname}${qs ? '?' + qs : ''}${host.location.hash}`);
+        }
+        if (shared) {
+            try {
+                const parsed = parseExternalHealthText(shared.text, shared.fileName);
+                openHealthImportSheet({ host, data, initialParsed: parsed });
+                return;
+            } catch (err) {
+                host.toast?.show?.(err?.message || '分享文件解析失败', 'error');
+            }
+        }
+    }
+
+    // 3. Background cloud inbox auto-pull (no-op in local-only mode)
+    await checkHealthBridgeInbox({ host, data, silent: true });
+}

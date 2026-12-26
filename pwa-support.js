@@ -87,10 +87,36 @@
         try {
             const params = new URLSearchParams(location.search);
             const raw = params.get('shortcut') || '';
-            if (raw === 'workout' || raw === 'today' || raw === 'ai-coach') return raw;
+            if (raw === 'workout' || raw === 'today' || raw === 'records' || raw === 'ai-coach') return raw;
             if (raw === 'sync') return 'profile:sync';
         } catch {}
         return '';
+    }
+
+    let bridgeBootQueued = false;
+    async function handleHealthBridgeBoot() {
+        bridgeBootQueued = true;
+        const s = location.search || '';
+        const h = location.hash || '';
+        const hasIncoming = s.includes('shareImport=1') || h.includes('bridge=');
+        const prefs = window.data?.db?.prefs?.healthBridge;
+        const mayPull = window.data?.cfg?.mode && window.data.cfg.mode !== 'none' && prefs?.mode !== 'local-only' && prefs?.autoPullInbox !== false;
+        if (!hasIncoming && !mayPull) return;
+        try {
+            const mod = await import('./src/features/records/tide-health-import.js');
+            await mod.handleHealthBridgeBoot?.({ host: window, data: window.data });
+        } catch {}
+    }
+
+    function bindBridgeVisibility() {
+        if (window.__rehabBridgeVisBound || typeof document.addEventListener !== 'function') return;
+        window.__rehabBridgeVisBound = true;
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') handleHealthBridgeBoot();
+        });
+        if (typeof setTimeout === 'function') setTimeout(() => {
+            if (!bridgeBootQueued && window.data?.db) handleHealthBridgeBoot();
+        }, 800);
     }
 
     async function openShortcut() {
@@ -154,6 +180,7 @@
 
     window.pwaSupport = {
         openShortcut,
+        handleHealthBridgeBoot,
         cacheHealth,
         renderHealth,
         install,
@@ -162,4 +189,5 @@
         disposeInstallRuntime
     };
     startInstallRuntime();
+    bindBridgeVisibility();
 })();

@@ -96,6 +96,7 @@ export const lazyCssSections = [
   { file: '67-tide-coach-settings.css', marker: { type: 'exact', value: '/* --- Tide Coach Settings --- */' } },
   { file: '66-tide-report.css', marker: { type: 'exact', value: '/* --- Tide Records Stage Report --- */' } },
   { file: '66-tide-exercise.css', marker: { type: 'exact', value: '/* --- Tide Records Exercise Sheet --- */' } },
+  { file: '66-tide-health-import.css', marker: { type: 'exact', value: '/* --- Tide Records Health Import --- */' } },
   { file: '68-tide-services.css', marker: { type: 'exact', value: '/* --- Tide Profile Data Services --- */' } },
   { file: '68-tide-library.css', marker: { type: 'exact', value: '/* --- Tide Profile Resource Library --- */' } },
   { file: '68-tide-voice.css', marker: { type: 'exact', value: '/* --- Tide Profile Voice --- */' } },

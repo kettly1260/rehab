@@ -1,0 +1,2 @@
+-keep class io.github.zepplife.exporter.xposed.** { *; }
+-dontwarn de.robv.android.xposed.**

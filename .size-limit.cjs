@@ -212,7 +212,8 @@ module.exports = [
   // Q1a + actual lazy insight/report readiness: 11,014 B combined; generic route drops the optional report/weekly/volume assets.
   // Q1b: measured 11,070 B (+56 B) for bounded date validation; critical/aggregate caps unchanged.
   // +68 measured bytes for correct first-click collapse in the lazy Records view.
-  { name: 'tide-records-view', path: ['src/features/records/tide-view.js', 'src/features/records/snapshot.js'], limit: '11.15 KB' },
+  // +64 B for lazy dynamic import trigger to the Liquid Glass health import sheet.
+  { name: 'tide-records-view', path: ['src/features/records/tide-view.js', 'src/features/records/snapshot.js'], limit: '11.3 KB' },
   { name: 'tide-records-journal', path: 'src/features/records/tide-journal.js', limit: '3.6 KB' },
   { name: 'tide-records-ledger', path: 'src/features/records/tide-ledger.js', limit: '3.2 KB' },
   { name: 'tide-records-report', path: 'src/features/records/tide-report.js', limit: '4.4 KB' },
@@ -223,6 +224,9 @@ module.exports = [
   { name: 'tide-records-diet-form', path: 'src/features/records/tide-diet-form.js', limit: '2.8 KB' },
   { name: 'tide-records-exercise-sheet', path: 'src/features/records/tide-exercise-sheet.js', limit: '0.9 KB' },
   { name: 'tide-records-exercise-css', path: 'css-src/66-tide-exercise.css', limit: '0.6 KB' },
+  { name: 'tide-records-health-import-pure', path: 'src/features/records/health-import-pure.js', limit: '5.5 KB' },
+  { name: 'tide-records-health-import', path: 'src/features/records/tide-health-import.js', limit: '8.5 KB' },
+  { name: 'tide-records-health-import-css', path: 'css-src/66-tide-health-import.css', limit: '3.5 KB' },
   { name: 'tide-records-subviews', path: 'src/features/records/subviews.js', limit: '5.3 KB' },
   // Deferred settlement transaction proof, loaded only when a stopped run is saved/retried.
   { name: 'workout-settlement-commit', path: 'src/features/workout/settlement-commit.js', limit: '3.1 KB' },

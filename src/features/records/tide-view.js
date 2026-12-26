@@ -436,6 +436,10 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             trigger, originHash: host.location.hash,
             resolveTrigger: () => scope.disposed ? null : elements.hero.querySelector('[data-rc-action="' + code + '"]')
         };
+        if (code === 'import-health') {
+            const mod = await import('./tide-health-import.js');
+            return mod.openHealthImportSheet?.({ host, data, trigger });
+        }
         if (code === 'add-weight' || code === 'scan-weight') {
             const opened = await data.openWeightModal?.({ ...options, date: state.view === 'weight' ? now() : day() });
             if (code === 'scan-weight' && opened && data.isMiScaleExperimentEnabled?.()) await data.scanMiScale?.();
