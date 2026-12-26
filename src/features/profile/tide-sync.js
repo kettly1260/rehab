@@ -50,8 +50,8 @@ export function mountSync({ host, content, jump, retainedForm }) {
     const bridgeBadge = tag('');
     const zeppTag = tag('');
     const heytapTag = tag('');
-    const zeppRow = row('Zepp Life', 'inbox/zepp-life.json', 'sync', 'rehab', zeppTag);
-    const heytapRow = row('欢太健康', 'inbox/heytap-health.json', 'sync', 'rehab', heytapTag);
+    const zeppRow = row('Zepp Life', 'inbox/zepp-life.json', 'history', 'rehab', zeppTag);
+    const heytapRow = row('欢太健康', 'inbox/heytap-health.json', 'history', 'rehab', heytapTag);
     const bridgeNote = note('');
     const bridgeCheck = act('pfBridgeCheckBtn', '立即检查健康收件箱', async () => {
         bridgeCheck.disabled = true;

@@ -1,4 +1,4 @@
-// Liquid Glass import & auto-sync sheet for Zepp Life / HeyTap Health bridge.
+// Native Tide import & auto-sync sheet for Zepp Life / HeyTap Health bridge.
 // Strictly uses DOM APIs (createElement + textContent) with zero innerHTML sinks.
 import {
     applyExternalHealthMerge,
@@ -15,15 +15,23 @@ import {
 
 const SHARE_CACHE_NAME = 'rehab-share-inbox-v1';
 const SHARE_CACHE_KEY = './__rehab_share_inbox_latest';
-const CSS_URL = 'css-src/66-tide-health-import.css';
+const CSS_NAME = '66-tide-health-import';
+const CSS_URL = `css-src/${CSS_NAME}.css`;
+const DIALOG_ID = 'tideHealthImportDialog';
 const INBOX_SOURCES = ['zepp-life', 'heytap-health'];
 
 let activeDialog = null;
+let activeDismiss = null;
+let activeNav = null;
 let lastTrigger = null;
 let inboxCheckInFlight = null;
 
-function ensureGlassCss(doc) {
-    if (!doc?.head || doc.querySelector(`link[data-tide-health-import-css]`)) return;
+function ensureSheetCss(host, doc) {
+    if (typeof host?.loadAppCss === 'function') {
+        host.loadAppCss(CSS_NAME).catch?.(() => {});
+        return;
+    }
+    if (!doc?.head || doc.querySelector('link[data-tide-health-import-css]')) return;
     const link = doc.createElement('link');
     link.rel = 'stylesheet';
     const ver = /** @type {any} */ (globalThis).appUpdate?.version || '';
@@ -209,21 +217,23 @@ export async function checkHealthBridgeInbox({ host = globalThis, data = host.da
 
 export function closeHealthImportSheet() {
     if (!activeDialog) return;
-    const dlg = activeDialog;
-    activeDialog = null;
-    if (dlg.open) dlg.close();
-    dlg.remove();
-    if (lastTrigger?.isConnected) lastTrigger.focus({ preventScroll: true });
-    lastTrigger = null;
+    const nav = activeNav;
+    const dismiss = activeDismiss;
+    if (nav?.top?.()?.id === DIALOG_ID) {
+        nav.requestClose?.('modal', DIALOG_ID);
+    } else if (dismiss) {
+        dismiss();
+    }
 }
 
 /** @param {{ host?: any, data?: any, trigger?: any, initialParsed?: any }} [opts] */
 export function openHealthImportSheet({ host = globalThis, data = host.data, trigger = null, initialParsed = null } = {}) {
     const doc = host.document;
     if (!doc || !data?.db) return null;
-    ensureGlassCss(doc);
+    ensureSheetCss(host, doc);
     closeHealthImportSheet();
     lastTrigger = trigger;
+    activeNav = host.navStack || null;
 
     let prefs = getPrefs(data);
     /** @type {any} */
@@ -232,35 +242,54 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
     let includeWorkouts = prefs.includeWorkouts;
     let crossSourceDedup = prefs.crossSourceDedup;
 
-    const dialog = el(doc, 'dialog', 'th-glass-dialog');
-    dialog.id = 'tideHealthImportDialog';
-    dialog.setAttribute('aria-labelledby', 'thGlassTitle');
+    const dialog = el(doc, 'dialog', 'tide-weight-sheet tide-health-sheet');
+    dialog.id = DIALOG_ID;
+    dialog.setAttribute('aria-labelledby', 'tideHealthSheetTitle');
 
-    const shell = el(doc, 'div', 'th-glass-shell');
-    const handle = el(doc, 'div', 'th-glass-handle');
+    const dismiss = () => {
+        if (activeDialog !== dialog) return true;
+        activeDialog = null;
+        activeDismiss = null;
+        activeNav = null;
+        if (dialog.open) dialog.close();
+        dialog.remove();
+        if (lastTrigger?.isConnected) lastTrigger.focus({ preventScroll: true });
+        lastTrigger = null;
+        return true;
+    };
+    const requestClose = () => {
+        if (activeNav?.top?.()?.id === DIALOG_ID) {
+            activeNav.requestClose?.('modal', DIALOG_ID);
+        } else {
+            dismiss();
+        }
+    };
+
+    const handle = el(doc, 'div', 'tide-weight-handle');
     handle.setAttribute('aria-hidden', 'true');
 
-    const head = el(doc, 'header', 'th-glass-head');
-    const titleBox = el(doc, 'div');
-    const title = el(doc, 'h2', 'th-glass-title', '健康数据导入与同步');
-    title.id = 'thGlassTitle';
-    titleBox.append(title, el(doc, 'p', 'th-glass-sub', '统一支持 Zepp Life · 欢太健康 · 纯本地与云端收件箱'));
-    const closeBtn = el(doc, 'button', 'th-glass-close');
+    const head = el(doc, 'header', 'tide-weight-head');
+    const titleBox = el(doc, 'div', 'th-head-copy');
+    const title = el(doc, 'h2', '', '健康数据导入与同步');
+    title.id = 'tideHealthSheetTitle';
+    titleBox.append(title, el(doc, 'p', 'tide-weight-note', 'Zepp Life · 欢太健康 · 本地与云端收件箱'));
+    const closeBtn = el(doc, 'button');
     closeBtn.type = 'button';
     closeBtn.setAttribute('aria-label', '关闭');
     closeBtn.append(glyph(doc, 'close'));
-    closeBtn.addEventListener('click', closeHealthImportSheet);
+    closeBtn.addEventListener('click', requestClose);
     head.append(titleBox, closeBtn);
 
-    const previewBox = el(doc, 'section', 'th-glass-section');
-    const fileInput = el(doc, 'input', 'th-glass-file-input');
+    const body = el(doc, 'div', 'th-body');
+    const previewBox = el(doc, 'section', 'th-section');
+    const fileInput = el(doc, 'input', 'th-file-input');
     fileInput.type = 'file';
     fileInput.accept = '.json,.csv,application/json,text/csv';
-    fileInput.id = 'thGlassFileInput';
+    fileInput.id = 'thHealthFileInput';
 
-    const dropCard = el(doc, 'label', 'th-glass-drop');
-    dropCard.htmlFor = 'thGlassFileInput';
-    const dropIcon = el(doc, 'span', 'th-glass-drop-icon');
+    const dropCard = el(doc, 'label', 'th-drop');
+    dropCard.htmlFor = 'thHealthFileInput';
+    const dropIcon = el(doc, 'span', 'th-drop-icon');
     dropIcon.append(glyph(doc, 'upload_file'));
     const dropText = el(doc, 'div');
     dropText.append(
@@ -269,10 +298,20 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
     );
     dropCard.append(dropIcon, dropText);
 
-    const statusLine = el(doc, 'p', 'th-glass-status', '');
+    const statusLine = el(doc, 'p', 'th-status', '');
     statusLine.setAttribute('role', 'status');
 
-    const settingsBox = el(doc, 'section', 'th-glass-section');
+    const settingsBox = el(doc, 'section', 'th-section');
+
+    const mkToggle = (label, checked, onChange) => {
+        const row = el(doc, 'label', 'th-toggle');
+        const box = el(doc, 'input', 'th-switch');
+        box.type = 'checkbox';
+        box.checked = checked;
+        box.addEventListener('change', () => onChange(box.checked));
+        row.append(el(doc, 'span', '', label), box);
+        return row;
+    };
 
     function renderPreview() {
         previewBox.replaceChildren();
@@ -285,18 +324,18 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             includeWorkouts,
             crossSourceDedup
         });
-        const card = el(doc, 'div', 'th-glass-card');
-        const badgeRow = el(doc, 'div', 'th-glass-badge-row');
+        const card = el(doc, 'div', 'th-card');
+        const badgeRow = el(doc, 'div', 'th-badge-row');
         badgeRow.append(
-            el(doc, 'span', 'th-glass-badge', plan.sourceLabel),
-            el(doc, 'span', 'th-glass-meta', `${parsed.weights.length} 条体重 · ${parsed.workouts.length} 条运动`)
+            el(doc, 'span', 'th-badge', plan.sourceLabel),
+            el(doc, 'span', 'th-meta', `${parsed.weights.length} 条体重 · ${parsed.workouts.length} 条运动`)
         );
         card.append(badgeRow);
 
         if (plan.users.length > 1) {
-            const chipRow = el(doc, 'div', 'th-glass-chips');
+            const chipRow = el(doc, 'div', 'th-chips');
             const makeChip = (id, label) => {
-                const btn = el(doc, 'button', 'th-glass-chip' + (selectedUserId === id ? ' is-active' : ''), label);
+                const btn = el(doc, 'button', 'th-chip', label);
                 btn.type = 'button';
                 btn.setAttribute('aria-pressed', String(selectedUserId === id));
                 btn.addEventListener('click', () => { selectedUserId = id; renderPreview(); });
@@ -307,9 +346,9 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             card.append(chipRow);
         }
 
-        const stats = el(doc, 'div', 'th-glass-stats');
+        const stats = el(doc, 'div', 'th-stats');
         const stat = (num, label, accent = false) => {
-            const s = el(doc, 'div', 'th-glass-stat' + (accent ? ' is-accent' : ''));
+            const s = el(doc, 'div', 'th-stat' + (accent ? ' is-accent' : ''));
             s.append(el(doc, 'strong', '', String(num)), el(doc, 'small', '', label));
             return s;
         };
@@ -321,25 +360,16 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
         );
         card.append(stats);
 
-        const mkToggle = (label, checked, onChange) => {
-            const row = el(doc, 'label', 'th-glass-toggle');
-            const box = el(doc, 'input');
-            box.type = 'checkbox';
-            box.checked = checked;
-            box.addEventListener('change', () => onChange(box.checked));
-            row.append(el(doc, 'span', '', label), box);
-            return row;
-        };
         card.append(
             mkToggle('跨源智能去重并补全体成分（≤2分钟且≤0.05kg）', crossSourceDedup, v => { crossSourceDedup = v; renderPreview(); }),
             mkToggle('同时导入运动记录（写入运动日志）', includeWorkouts, v => { includeWorkouts = v; renderPreview(); })
         );
 
-        const actions = el(doc, 'div', 'th-glass-actions');
-        const resetBtn = el(doc, 'button', 'th-glass-btn', '重新选文件');
+        const actions = el(doc, 'div', 'th-actions');
+        const resetBtn = el(doc, 'button', 'th-btn', '重新选文件');
         resetBtn.type = 'button';
         resetBtn.addEventListener('click', () => { parsed = null; renderPreview(); });
-        const confirmBtn = el(doc, 'button', 'th-glass-btn th-glass-btn-primary', '确认合并入库');
+        const confirmBtn = el(doc, 'button', 'th-btn th-btn-primary', '确认合并入库');
         confirmBtn.type = 'button';
         const totalChanges = plan.newWeights.length + plan.enrichedWeights.length + plan.newWorkouts.length;
         confirmBtn.disabled = totalChanges === 0;
@@ -356,11 +386,11 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
 
     function renderSettings() {
         settingsBox.replaceChildren();
-        const heading = el(doc, 'div', 'th-glass-sec-head');
-        heading.append(glyph(doc, 'tune'), el(doc, 'strong', '', '自动同步模式设置'));
+        const heading = el(doc, 'div', 'th-sec-head');
+        heading.append(glyph(doc, 'tune'), el(doc, 'span', '', '自动同步模式设置'));
         settingsBox.append(heading);
 
-        const seg = el(doc, 'div', 'th-glass-seg');
+        const seg = el(doc, 'div', 'th-seg');
         seg.setAttribute('role', 'group');
         seg.setAttribute('aria-label', '自动同步模式');
         const modes = [
@@ -369,7 +399,7 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             ['cloud-inbox', '云端收件箱']
         ];
         for (const [value, label] of modes) {
-            const btn = el(doc, 'button', 'th-glass-seg-btn' + (prefs.mode === value ? ' is-active' : ''), label);
+            const btn = el(doc, 'button', 'th-seg-btn', label);
             btn.type = 'button';
             btn.setAttribute('aria-pressed', String(prefs.mode === value));
             btn.addEventListener('click', () => {
@@ -381,23 +411,17 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
         }
         settingsBox.append(seg);
 
-        const panel = el(doc, 'div', 'th-glass-card th-glass-settings-card');
+        const panel = el(doc, 'div', 'th-card');
         const summaryState = summarizeHealthBridgeState(prefs, data?.cfg);
         const cloudReady = summaryState.cloudReady;
 
         if (prefs.mode === 'local-only') {
-            panel.append(el(doc, 'p', 'th-glass-hint', '纯本地模式：完全不访问 WebDAV / S3。配合插件「纯本地通知直达」模式，数据仅通过浏览器 #bridge= 锚点传入。'));
-            const directRow = el(doc, 'label', 'th-glass-toggle');
-            const directBox = el(doc, 'input');
-            directBox.type = 'checkbox';
-            directBox.checked = prefs.directMergeFromHash;
-            directBox.addEventListener('change', () => {
-                prefs = { ...prefs, directMergeFromHash: directBox.checked };
+            panel.append(el(doc, 'p', 'th-hint', '纯本地模式：完全不访问 WebDAV / S3。配合插件「纯本地通知直达」模式，数据仅通过浏览器 #bridge= 锚点传入。'));
+            panel.append(mkToggle('点通知打开后自动静默合并（免确认）', prefs.directMergeFromHash, v => {
+                prefs = { ...prefs, directMergeFromHash: v };
                 savePrefs(host, data, prefs);
-            });
-            directRow.append(el(doc, 'span', '', '点通知打开后自动静默合并（免确认）'), directBox);
-            panel.append(directRow);
-            const copyUrlBtn = el(doc, 'button', 'th-glass-btn th-glass-btn-block');
+            }));
+            const copyUrlBtn = el(doc, 'button', 'th-btn th-btn-block');
             copyUrlBtn.type = 'button';
             copyUrlBtn.append(glyph(doc, 'content_copy'), el(doc, 'span', '', '复制当前 PWA 地址（填入插件）'));
             copyUrlBtn.addEventListener('click', async () => {
@@ -411,8 +435,8 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             });
             panel.append(copyUrlBtn);
         } else if (!cloudReady) {
-            panel.append(el(doc, 'p', 'th-glass-hint', '当前尚未配置 Sol 独立云同步空间（S3 / WebDAV）。纯本地使用时可切换至「纯本地 PWA」，或先配置云端同步启用无感收件箱。'));
-            const goSync = el(doc, 'button', 'th-glass-btn th-glass-btn-block');
+            panel.append(el(doc, 'p', 'th-hint', '当前尚未配置 Sol 独立云同步空间（S3 / WebDAV）。纯本地使用时可切换至「纯本地 PWA」，或先配置云端同步启用无感收件箱。'));
+            const goSync = el(doc, 'button', 'th-btn th-btn-block');
             goSync.type = 'button';
             goSync.append(glyph(doc, 'settings'), el(doc, 'span', '', '前往配置云同步（可选）'));
             goSync.addEventListener('click', () => {
@@ -421,30 +445,24 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             });
             panel.append(goSync);
         } else {
-            const autoRow = el(doc, 'label', 'th-glass-toggle');
-            const autoBox = el(doc, 'input');
-            autoBox.type = 'checkbox';
-            autoBox.checked = prefs.autoPullInbox;
-            autoBox.addEventListener('change', () => {
-                prefs = { ...prefs, autoPullInbox: autoBox.checked };
+            panel.append(mkToggle('启动及切回前台时自动检查云端收件箱', prefs.autoPullInbox, v => {
+                prefs = { ...prefs, autoPullInbox: v };
                 savePrefs(host, data, prefs);
-            });
-            autoRow.append(el(doc, 'span', '', '启动及切回前台时自动检查云端收件箱'), autoBox);
-            panel.append(autoRow);
+            }));
 
-            const inboxList = el(doc, 'div', 'th-glass-inbox-list');
+            const inboxList = el(doc, 'div', 'th-inbox-list');
             for (const src of summaryState.sources) {
-                const row = el(doc, 'div', 'th-glass-inbox-row');
+                const row = el(doc, 'div', 'th-inbox-row');
                 const left = el(doc, 'div');
                 left.append(el(doc, 'strong', '', src.label), el(doc, 'small', '', formatInboxRowMeta(src, data)));
-                const pill = el(doc, 'span', 'th-glass-pill' + (src.tone ? ` is-${src.tone}` : ''), src.statusLabel);
+                const pill = el(doc, 'span', 'th-pill' + (src.tone ? ` is-${src.tone}` : ''), src.statusLabel);
                 row.append(left, pill);
                 inboxList.append(row);
             }
             panel.append(inboxList);
 
-            const btns = el(doc, 'div', 'th-glass-actions');
-            const checkBtn = el(doc, 'button', 'th-glass-btn th-glass-btn-primary');
+            const btns = el(doc, 'div', 'th-actions');
+            const checkBtn = el(doc, 'button', 'th-btn th-btn-primary');
             checkBtn.type = 'button';
             checkBtn.append(glyph(doc, 'cloud_sync'), el(doc, 'span', '', '立即检查收件箱'));
             checkBtn.addEventListener('click', async () => {
@@ -455,7 +473,7 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
                 renderSettings();
                 statusLine.textContent = res.error ? `检查失败：${res.error}` : (res.anyMerged ? '已合并最新数据。' : '已完成检查。');
             });
-            const pairBtn = el(doc, 'button', 'th-glass-btn');
+            const pairBtn = el(doc, 'button', 'th-btn');
             pairBtn.type = 'button';
             pairBtn.append(glyph(doc, 'content_copy'), el(doc, 'span', '', '复制配置给插件'));
             pairBtn.addEventListener('click', async () => {
@@ -490,15 +508,17 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
         fileInput.value = '';
     });
 
-    shell.append(handle, head, fileInput, previewBox, statusLine, settingsBox);
-    dialog.append(shell);
-    dialog.addEventListener('cancel', e => { e.preventDefault(); closeHealthImportSheet(); });
-    dialog.addEventListener('click', e => { if (e.target === dialog) closeHealthImportSheet(); });
+    body.append(fileInput, previewBox, statusLine, settingsBox);
+    dialog.append(handle, head, body);
+    dialog.addEventListener('cancel', e => { e.preventDefault(); requestClose(); });
+    dialog.addEventListener('click', e => { if (e.target === dialog) requestClose(); });
     doc.body.append(dialog);
     activeDialog = dialog;
+    activeDismiss = dismiss;
     renderPreview();
     renderSettings();
     dialog.showModal();
+    activeNav?.open?.('modal', DIALOG_ID, dismiss);
     return dialog;
 }
 

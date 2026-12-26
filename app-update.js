@@ -4,11 +4,11 @@ const appUpdate = {
     waitingWorker: null,
     checking: false,
     controllerReloadBound: false,
-    swUrl: './sw.js?v=553',
-    version: '553',
+    swUrl: './sw.js?v=554',
+    version: '554',
 
     controllerReloadKey() {
-        return 'rehab-sw-controller-reload-v553';
+        return 'rehab-sw-controller-reload-v554';
     },
 
     claimControllerReload() {

@@ -28,6 +28,8 @@ export function nextWeightRecordAnchor(anchor, range, step) {
     return month + '-' + String(Math.min(Number(anchor.slice(-2)), Number(last))).padStart(2, '0');
 }
 
+const sourceLabel = src => src === 'mi-scale' ? '小米体重秤' : src === 'zepp-life' ? 'Zepp Life' : src === 'heytap-health' ? '欢太健康' : '';
+
 export function tideWeightModel(data, snapshot, state) {
     // Own the sorted projection only for this synchronous model build. A
     // direct row edit, restore, or date change always reads fresh source rows.
@@ -39,7 +41,7 @@ export function tideWeightModel(data, snapshot, state) {
     const points = data.weightChartPointsForDisplay(raw, granularity)
         .filter(savedWeight).map((row, index) => ({
             key: String(index), date: row.date, time: time(row.date), value: Number(row.weight), note: row.note || '',
-            source: granularity === 'record' ? (row.source === 'mi-scale' ? '蓝牙秤测量' : '原始测量') :
+            source: granularity === 'record' ? (sourceLabel(row.source) || '原始测量') :
                 (granularity === 'week' ? '周均值' : '月均值') + (row.count > 0 ? '（' + row.count + ' 次）' : '')
         })).sort((a, b) => a.time - b.time);
     const series = [range, granularity, raw[0]?.date, raw.at(-1)?.date].join('/');
@@ -80,8 +82,6 @@ export function tideWeightModel(data, snapshot, state) {
     return { raw, points, range, granularity, recordRange, recordPeriod, records, canAdvance, last, previous, height, goal, bmi, bmiLabel, delta, rate, tone, aligned, bridgeSummary };
 }
 
-const sourceLabel = src => src === 'mi-scale' ? '小米体重秤' : src === 'zepp-life' ? 'Zepp Life' : src === 'heytap-health' ? '欢太健康' : '';
-
 export function tideWeightHero(model, quick, scaleEnabled) {
     const { last, previous, height } = model;
     const lastSrc = sourceLabel(last?.source);
@@ -96,7 +96,7 @@ export function tideWeightHero(model, quick, scaleEnabled) {
         quick('import-health', '导入 / 同步', 'sync') +
         (scaleEnabled ? quick('scan-weight', '蓝牙秤读取', 'bluetooth') : '') +
         quick('report', '体重周期报告', 'assignment') + quick('weight-ai', '问 AI 体重趋势', 'auto_awesome') + '</div>' +
-        (model.bridgeSummary ? '<p class="tr-weight-bridge-status">' + escape(model.bridgeSummary) + '</p>' : '');
+        (model.bridgeSummary ? '<button type="button" class="tr-text tr-rx-status tr-weight-bridge-status" data-rc-action="import-health">' + escape(model.bridgeSummary) + ' ›</button>' : '');
 }
 
 export function tideWeightChartWindow(points, state) {
