@@ -20,6 +20,8 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import io.github.zepplife.exporter.export.BridgePreviewSnapshot
+import io.github.zepplife.exporter.export.PreviewItem
 
 /**
  * Pure Android Framework Liquid Glass styling helpers (zero AndroidX dependency).
@@ -414,6 +416,369 @@ object LiquidGlassUi {
             w.setGravity(Gravity.CENTER)
             val width = (activity.resources.displayMetrics.widthPixels * 0.9f).toInt()
             w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
+    }
+
+    fun showGlassPreviewSheet(
+        activity: Activity,
+        snapshot: BridgePreviewSnapshot,
+        badge: String,
+        primaryActionLabel: String,
+        onPrimaryAction: () -> Unit,
+        onCopySummary: () -> Unit
+    ) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val isDark = isDarkMode(activity)
+        val density = activity.resources.displayMetrics.density
+        val dialog = Dialog(activity)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = createGlassSheetDrawable(density, isDark)
+            setPadding(dp(20f, density), dp(10f, density), dp(20f, density), dp(20f, density))
+        }
+
+        // Handle bar
+        val handle = View(activity).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(99f, density).toFloat()
+                setColor(if (isDark) Color.parseColor("#4DFFFFFF") else Color.parseColor("#330F172A"))
+            }
+        }
+        root.addView(handle, LinearLayout.LayoutParams(dp(40f, density), dp(4f, density)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(12f, density)
+        })
+
+        // Header row
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        titleCol.addView(TextView(activity).apply {
+            text = "${snapshot.sourceLabel} · 解析数据预览"
+            setTextColor(textPrimary(isDark))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        titleCol.addView(TextView(activity).apply {
+            text = "体重 ${snapshot.totalWeights} 条 · 运动 ${snapshot.totalWorkouts} 条"
+            setTextColor(textSecondary(isDark))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(2f, density), 0, 0)
+        })
+        header.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(TextView(activity).apply {
+            text = badge
+            setTextColor(if (isDark) Color.parseColor("#7DD3FC") else Color.parseColor("#0369A1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            background = createGlassBadgeDrawable(density, isDark)
+            setPadding(dp(9f, density), dp(4f, density), dp(9f, density), dp(4f, density))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(8f, density)
+        })
+        header.addView(TextView(activity).apply {
+            text = "✕"
+            gravity = Gravity.CENTER
+            setTextColor(textPrimary(isDark))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = createGlassCardDrawable(density, isDark, false)
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(dp(34f, density), dp(34f, density)))
+        root.addView(header, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10f, density) })
+
+        // Optional anomaly alert box
+        if (snapshot.anomalies.isNotEmpty()) {
+            val alert = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(14f, density).toFloat()
+                    setColor(if (isDark) Color.parseColor("#2EF59E0B") else Color.parseColor("#1FF59E0B"))
+                    setStroke(dp(1f, density), if (isDark) Color.parseColor("#66FBBF24") else Color.parseColor("#59D97706"))
+                }
+                setPadding(dp(12f, density), dp(9f, density), dp(12f, density), dp(9f, density))
+            }
+            alert.addView(TextView(activity).apply {
+                text = "字段与单位检查提醒"
+                setTextColor(if (isDark) Color.parseColor("#FCD34D") else Color.parseColor("#92400E"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            alert.addView(TextView(activity).apply {
+                text = snapshot.anomalies.joinToString("\n") { "• $it" }
+                setTextColor(if (isDark) Color.parseColor("#FDE68A") else Color.parseColor("#78350F"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setLineSpacing(dp(2f, density).toFloat(), 1f)
+                setPadding(0, dp(3f, density), 0, 0)
+            })
+            root.addView(alert, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10f, density) })
+        }
+
+        // 3-tab segmented switcher
+        val seg = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14f, density).toFloat()
+                setColor(if (isDark) Color.parseColor("#1FFFFFFF") else Color.parseColor("#1A0F172A"))
+                setStroke(dp(1f, density), if (isDark) Color.parseColor("#29FFFFFF") else Color.parseColor("#1A0F172A"))
+            }
+            setPadding(dp(4f, density), dp(4f, density), dp(4f, density), dp(4f, density))
+        }
+        val tabLabels = listOf(
+            "运动 (${snapshot.totalWorkouts})",
+            "体重 (${snapshot.totalWeights})",
+            "摘要 / JSON"
+        )
+        val tabViews = ArrayList<TextView>(3)
+        val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false }
+        val contentBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(contentBox)
+
+        fun renderPreviewItems(items: List<PreviewItem>, total: Int, dateRange: String?, emptyText: String) {
+            if (items.isEmpty()) {
+                contentBox.addView(TextView(activity).apply {
+                    text = emptyText
+                    gravity = Gravity.CENTER
+                    setTextColor(textSecondary(isDark))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    setPadding(0, dp(28f, density), 0, dp(28f, density))
+                })
+                return
+            }
+            val meta = buildString {
+                if (dateRange != null) append("日期范围：").append(dateRange).append(" · ")
+                append("展示最近 ").append(items.size).append(" / 共 ").append(total).append(" 条")
+            }
+            contentBox.addView(TextView(activity).apply {
+                text = meta
+                setTextColor(textSecondary(isDark))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(2f, density), 0, dp(2f, density), dp(8f, density))
+            })
+            for (item in items) {
+                val card = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = createGlassCardDrawable(density, isDark, false)
+                    setPadding(dp(13f, density), dp(11f, density), dp(13f, density), dp(11f, density))
+                }
+                val topRow = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                topRow.addView(TextView(activity).apply {
+                    text = item.title
+                    setTextColor(textPrimary(isDark))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(8f, density)
+                })
+                if (item.badge.isNotBlank()) {
+                    topRow.addView(TextView(activity).apply {
+                        text = item.badge
+                        setTextColor(if (isDark) Color.parseColor("#7DD3FC") else Color.parseColor("#0369A1"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        background = createGlassBadgeDrawable(density, isDark)
+                        setPadding(dp(8f, density), dp(2f, density), dp(8f, density), dp(2f, density))
+                    })
+                }
+                card.addView(topRow)
+                if (item.metricsLine.isNotBlank()) {
+                    card.addView(TextView(activity).apply {
+                        text = item.metricsLine
+                        setTextColor(textPrimary(isDark))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setPadding(0, dp(4f, density), 0, 0)
+                    })
+                }
+                if (item.extraLine.isNotBlank()) {
+                    card.addView(TextView(activity).apply {
+                        text = item.extraLine
+                        setTextColor(textSecondary(isDark))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setPadding(0, dp(2f, density), 0, 0)
+                    })
+                }
+                contentBox.addView(card, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8f, density) })
+            }
+        }
+
+        fun renderSummaryTab() {
+            val typeCard = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = createGlassCardDrawable(density, isDark, false)
+                setPadding(dp(13f, density), dp(11f, density), dp(13f, density), dp(11f, density))
+            }
+            typeCard.addView(TextView(activity).apply {
+                text = "运动类型分布"
+                setTextColor(textPrimary(isDark))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            typeCard.addView(TextView(activity).apply {
+                text = if (snapshot.sportTypeCounts.isNotEmpty()) {
+                    snapshot.sportTypeCounts.entries.joinToString(" · ") { "${it.key}: ${it.value}" }
+                } else {
+                    "暂无运动记录"
+                }
+                setTextColor(textSecondary(isDark))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, dp(4f, density), 0, 0)
+            })
+            typeCard.addView(TextView(activity).apply {
+                text = if (snapshot.anomalies.isEmpty()) {
+                    "校验结论：未发现单位或字段异常"
+                } else {
+                    "校验结论：发现 ${snapshot.anomalies.size} 项提醒（见上方黄色提示）"
+                }
+                setTextColor(
+                    if (snapshot.anomalies.isEmpty()) {
+                        if (isDark) Color.parseColor("#6EE7B7") else Color.parseColor("#047857")
+                    } else {
+                        if (isDark) Color.parseColor("#FCD34D") else Color.parseColor("#B45309")
+                    }
+                )
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, dp(6f, density), 0, 0)
+            })
+            contentBox.addView(typeCard, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8f, density) })
+
+            val jsonCard = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = createGlassCardDrawable(density, isDark, false)
+                setPadding(dp(13f, density), dp(11f, density), dp(13f, density), dp(11f, density))
+            }
+            jsonCard.addView(TextView(activity).apply {
+                text = "rehab-health-bridge-v1 JSON 样例（最近 2 条）"
+                setTextColor(textPrimary(isDark))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            jsonCard.addView(TextView(activity).apply {
+                text = snapshot.sampleBridgeJson
+                typeface = Typeface.MONOSPACE
+                setTextColor(textSecondary(isDark))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setLineSpacing(dp(2f, density).toFloat(), 1f)
+                setTextIsSelectable(true)
+                setPadding(0, dp(6f, density), 0, 0)
+            })
+            contentBox.addView(jsonCard, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+
+        fun selectTab(index: Int) {
+            tabViews.forEachIndexed { i, tv ->
+                val active = i == index
+                tv.setTextColor(if (active) Color.WHITE else textSecondary(isDark))
+                tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                tv.background = if (active) {
+                    createGlassCardDrawable(density, isDark, true)
+                } else {
+                    null
+                }
+            }
+            contentBox.removeAllViews()
+            scroll.scrollTo(0, 0)
+            when (index) {
+                0 -> renderPreviewItems(
+                    snapshot.workoutItems,
+                    snapshot.totalWorkouts,
+                    snapshot.workoutDateRange,
+                    "未解析到运动记录"
+                )
+                1 -> renderPreviewItems(
+                    snapshot.weightItems,
+                    snapshot.totalWeights,
+                    snapshot.weightDateRange,
+                    "未解析到体重记录"
+                )
+                else -> renderSummaryTab()
+            }
+        }
+
+        tabLabels.forEachIndexed { i, label ->
+            val tv = TextView(activity).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(dp(6f, density), dp(8f, density), dp(6f, density), dp(8f, density))
+                setOnClickListener { selectTab(i) }
+            }
+            tabViews.add(tv)
+            seg.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(seg, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10f, density) })
+
+        val listHeight = (activity.resources.displayMetrics.heightPixels * 0.54f).toInt()
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, listHeight))
+
+        // Footer buttons
+        val footer = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        footer.addView(TextView(activity).apply {
+            text = "复制预览"
+            gravity = Gravity.CENTER
+            setTextColor(textPrimary(isDark))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = createGlassCardDrawable(density, isDark, false)
+            setPadding(dp(12f, density), dp(11f, density), dp(12f, density), dp(11f, density))
+            setOnClickListener { onCopySummary() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(10f, density)
+        })
+        footer.addView(TextView(activity).apply {
+            text = primaryActionLabel
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            background = createGlassCardDrawable(density, isDark, true)
+            setPadding(dp(12f, density), dp(11f, density), dp(12f, density), dp(11f, density))
+            setOnClickListener {
+                dialog.dismiss()
+                onPrimaryAction()
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(footer, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10f, density) })
+
+        selectTab(if (snapshot.totalWorkouts > 0) 0 else 1)
+
+        dialog.setContentView(root)
+        dialog.window?.let { w ->
+            applyWindowBlurIfSupported(w)
+            w.setGravity(Gravity.BOTTOM)
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         dialog.show()
     }

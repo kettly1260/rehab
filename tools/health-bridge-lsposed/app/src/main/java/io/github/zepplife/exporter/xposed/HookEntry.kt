@@ -68,10 +68,12 @@ class HookEntry : IXposedHookLoadPackage {
         XposedBridge.log("[$TAG] Hooking $ZEPP_PACKAGE")
 
         hookOverlayActivities(ZEPP_ACTIVITIES, RehabBridgeSerializer.SOURCE_ZEPP) { ctx ->
-            zeppContextRef = WeakReference(ctx.applicationContext ?: ctx)
+            val appCtx = ctx.applicationContext ?: ctx
+            zeppContextRef = WeakReference(appCtx)
+            AutoSyncManager.notifyAppActive(appCtx, RehabBridgeSerializer.SOURCE_ZEPP, ExportOverlayController.zeppAutoSyncHooks)
         }
 
-        // Watch SQLite writes for automatic weight/workout sync (debounced inside AutoSyncManager).
+        // Watch SQLite writes for automatic weight/workout sync (throttled in-memory inside AutoSyncManager).
         val writeHook = object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 val ctx = zeppContextRef?.get() ?: return
@@ -82,7 +84,7 @@ class HookEntry : IXposedHookLoadPackage {
                 ) {
                     return
                 }
-                AutoSyncManager.scheduleCheck(
+                AutoSyncManager.notifyPossibleWrite(
                     ctx,
                     RehabBridgeSerializer.SOURCE_ZEPP,
                     ExportOverlayController.zeppAutoSyncHooks
@@ -121,6 +123,7 @@ class HookEntry : IXposedHookLoadPackage {
         if (isMain) {
             hookOverlayActivities(HEYTAP_ACTIVITIES, RehabBridgeSerializer.SOURCE_HEYTAP) { ctx ->
                 HeyTapSqlCipherBridge.ensureContextAndReceiver(ctx, isDaemonProcess = false)
+                HeyTapSqlCipherBridge.nudgeAutoSyncFromMain(ctx)
             }
         }
     }

@@ -224,7 +224,7 @@ module.exports = [
   { name: 'tide-records-diet-form', path: 'src/features/records/tide-diet-form.js', limit: '2.8 KB' },
   { name: 'tide-records-exercise-sheet', path: 'src/features/records/tide-exercise-sheet.js', limit: '0.9 KB' },
   { name: 'tide-records-exercise-css', path: 'css-src/66-tide-exercise.css', limit: '0.6 KB' },
-  { name: 'tide-records-health-import-pure', path: 'src/features/records/health-import-pure.js', limit: '6.2 KB' },
+  { name: 'tide-records-health-import-pure', path: 'src/features/records/health-import-pure.js', limit: '7.2 KB' },
   { name: 'tide-records-health-import', path: 'src/features/records/tide-health-import.js', limit: '8.5 KB' },
   { name: 'tide-records-health-import-css', path: 'css-src/66-tide-health-import.css', limit: '3.5 KB' },
   { name: 'tide-records-subviews', path: 'src/features/records/subviews.js', limit: '5.3 KB' },

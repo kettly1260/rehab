@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import de.robv.android.xposed.XposedBridge
@@ -25,10 +27,16 @@ object AutoSyncManager {
     private const val TAG = "HealthBridgeAutoSync"
     private const val PREFS_STATE = "rehab_bridge_auto_sync_state"
     private const val CHANNEL_ID = "rehab_health_bridge_sync"
-    private const val DEBOUNCE_MS = 8_000L
+
+    private const val WRITE_THROTTLE_MS = 10 * 60_000L
+    private const val WRITE_DEBOUNCE_MS = 60_000L
+    private const val ACTIVE_THROTTLE_MS = 15 * 60_000L
+    private const val ACTIVE_DELAY_MS = 4_000L
 
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private val pendingTasks = ConcurrentHashMap<String, ScheduledFuture<*>>()
+    private val lastWriteGateMs = ConcurrentHashMap<String, Long>()
+    private val lastActiveGateMs = ConcurrentHashMap<String, Long>()
 
     data class SourceHooks(
         val readWatermark: (Context) -> String,
@@ -36,23 +44,59 @@ object AutoSyncManager {
         val exportBridgeFile: (Context, Boolean) -> ExportFileResult
     )
 
+    /**
+     * Ultra-cheap write hook entry point: rejects bursts in-memory with zero allocations,
+     * zero DB reads, and zero IPC until the throttle window expires.
+     */
+    fun notifyPossibleWrite(context: Context, sourceApp: String, hooks: SourceHooks) {
+        val now = System.currentTimeMillis()
+        val prev = lastWriteGateMs[sourceApp] ?: 0L
+        if (now - prev < WRITE_THROTTLE_MS) return
+        lastWriteGateMs[sourceApp] = now
+        scheduleInternal(context, sourceApp, hooks, delayMs = WRITE_DEBOUNCE_MS, forceImmediate = false)
+    }
+
+    /**
+     * Passive app-resume / DB-ready check. Never polls in background; runs at most once
+     * per 15-minute window and skips immediately when watermark is unchanged.
+     */
+    fun notifyAppActive(context: Context, sourceApp: String, hooks: SourceHooks) {
+        val now = System.currentTimeMillis()
+        val prev = lastActiveGateMs[sourceApp] ?: 0L
+        if (now - prev < ACTIVE_THROTTLE_MS) return
+        lastActiveGateMs[sourceApp] = now
+        scheduleInternal(context, sourceApp, hooks, delayMs = ACTIVE_DELAY_MS, forceImmediate = false)
+    }
+
     fun scheduleCheck(
         context: Context,
         sourceApp: String,
         hooks: SourceHooks,
         forceImmediate: Boolean = false
     ) {
+        if (forceImmediate) {
+            scheduleInternal(context, sourceApp, hooks, delayMs = 200L, forceImmediate = true)
+        } else {
+            notifyPossibleWrite(context, sourceApp, hooks)
+        }
+    }
+
+    private fun scheduleInternal(
+        context: Context,
+        sourceApp: String,
+        hooks: SourceHooks,
+        delayMs: Long,
+        forceImmediate: Boolean
+    ) {
         val appCtx = context.applicationContext ?: context
-        val prev = pendingTasks[sourceApp]
-        prev?.cancel(false)
-        val delay = if (forceImmediate) 200L else DEBOUNCE_MS
+        pendingTasks[sourceApp]?.cancel(false)
         val future = scheduler.schedule({
             try {
                 runCheck(appCtx, sourceApp, hooks, forceUpload = forceImmediate)
             } catch (t: Throwable) {
                 XposedBridge.log("[$TAG] auto sync error ($sourceApp): $t")
             }
-        }, delay, TimeUnit.MILLISECONDS)
+        }, delayMs, TimeUnit.MILLISECONDS)
         pendingTasks[sourceApp] = future
     }
 
@@ -62,6 +106,7 @@ object AutoSyncManager {
         if (!config.hasValidCloudConfig()) {
             return UploadResult(false, 0, "请先在「健康数据同步桥」App 中配置 WebDAV 或 S3")
         }
+        val now = System.currentTimeMillis()
         val payload = hooks.buildPayload(appCtx, config.includeWorkouts)
         val bytes = RehabBridgeSerializer.toBridgeJson(payload, prettyPrint = false).toByteArray(StandardCharsets.UTF_8)
         val result = CloudInboxUploader.upload(config, sourceApp, bytes)
@@ -73,7 +118,9 @@ object AutoSyncManager {
             if (result.ok) "已同步 ${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动" else result.message
         )
         if (result.ok) {
-            saveState(appCtx, sourceApp, hooks.readWatermark(appCtx), payload)
+            saveSuccessState(appCtx, sourceApp, hooks.readWatermark(appCtx), payload, now)
+        } else {
+            saveAttemptTime(appCtx, sourceApp, now)
         }
         return result
     }
@@ -87,63 +134,132 @@ object AutoSyncManager {
         val lastWm = statePrefs.getString("wm_$sourceApp", null)
         val lastMaxWeightTs = statePrefs.getLong("max_w_$sourceApp", 0L)
         val lastMaxWorkoutTs = statePrefs.getLong("max_e_$sourceApp", 0L)
+        val lastSuccessAt = statePrefs.getLong("last_ok_$sourceApp", 0L)
+        val lastAttemptAt = statePrefs.getLong("last_try_$sourceApp", 0L)
+        val now = System.currentTimeMillis()
 
-        // Seed watermark on first sight so existing historical archive doesn't spam notifications.
-        if (lastWm == null && !forceUpload) {
-            val parts = currentWm.split("|")
-            statePrefs.edit()
-                .putString("wm_$sourceApp", currentWm)
-                .putLong("max_w_$sourceApp", parts.getOrNull(1)?.toLongOrNull() ?: 0L)
-                .putLong("max_e_$sourceApp", parts.getOrNull(3)?.toLongOrNull() ?: 0L)
-                .apply()
-            return
+        val decision = if (forceUpload) {
+            SyncDecision.RUN_DELTA_SYNC
+        } else {
+            AutoSyncPolicy.decide(
+                mode = config.autoSyncMode,
+                frequency = config.syncFrequency,
+                hasValidCloud = config.hasValidCloudConfig(),
+                nowMs = now,
+                lastSuccessAtMs = lastSuccessAt,
+                lastAttemptAtMs = lastAttemptAt,
+                lastWatermark = lastWm,
+                currentWatermark = currentWm
+            )
         }
 
-        if (currentWm == lastWm && !forceUpload) return
+        when (decision) {
+            SyncDecision.SEED_LOCAL_BASELINE -> {
+                val parts = currentWm.split("|")
+                statePrefs.edit()
+                    .putString("wm_$sourceApp", currentWm)
+                    .putLong("max_w_$sourceApp", parts.getOrNull(1)?.toLongOrNull() ?: 0L)
+                    .putLong("max_e_$sourceApp", parts.getOrNull(3)?.toLongOrNull() ?: 0L)
+                    .apply()
+                return
+            }
+
+            SyncDecision.SKIP_DISABLED,
+            SyncDecision.SKIP_NO_CLOUD,
+            SyncDecision.SKIP_NO_DATA,
+            SyncDecision.SKIP_NO_CHANGE,
+            SyncDecision.SKIP_FREQUENCY_WINDOW,
+            SyncDecision.SKIP_FAILURE_BACKOFF -> return
+
+            SyncDecision.RUN_INITIAL_CLOUD,
+            SyncDecision.RUN_DELTA_SYNC -> Unit
+        }
+
+        if (config.autoSyncMode == AutoSyncMode.CLOUD_INBOX && !isNetworkLikelyOnline(context)) {
+            saveAttemptTime(context, sourceApp, now)
+            return
+        }
 
         val payload = hooks.buildPayload(context, config.includeWorkouts)
+        val isInitialCloud = decision == SyncDecision.RUN_INITIAL_CLOUD
         val deltaWeights = payload.weights.filter { it.timestampMs > lastMaxWeightTs }
         val deltaWorkouts = payload.workouts.filter { it.startTimeMs > lastMaxWorkoutTs }
-        if (deltaWeights.isEmpty() && deltaWorkouts.isEmpty() && !forceUpload) {
-            saveState(context, sourceApp, currentWm, payload)
+        if (!isInitialCloud && !forceUpload && deltaWeights.isEmpty() && deltaWorkouts.isEmpty()) {
+            // Watermark changed due to deletion or metadata edit; update baseline without wasting bandwidth.
+            saveBaselineState(context, sourceApp, currentWm, payload)
             return
         }
+
+        saveAttemptTime(context, sourceApp, now)
 
         when (config.autoSyncMode) {
             AutoSyncMode.CLOUD_INBOX -> {
                 val bytes = RehabBridgeSerializer.toBridgeJson(payload, prettyPrint = false).toByteArray(StandardCharsets.UTF_8)
                 val res = CloudInboxUploader.upload(config, sourceApp, bytes)
-                BridgeConfigStore.reportStatusFromHookedApp(
-                    context,
-                    sourceApp,
-                    "cloud-inbox",
-                    res.ok,
-                    if (res.ok) "自动上传 ${deltaWeights.size} 条新体重 / ${deltaWorkouts.size} 条新运动" else res.message
-                )
+                val detail = when {
+                    !res.ok -> res.message
+                    isInitialCloud -> "首次自动上传 ${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动"
+                    else -> "自动上传 ${deltaWeights.size} 条新体重 / ${deltaWorkouts.size} 条新运动"
+                }
+                BridgeConfigStore.reportStatusFromHookedApp(context, sourceApp, "cloud-inbox", res.ok, detail)
                 if (res.ok) {
-                    saveState(context, sourceApp, currentWm, payload)
+                    saveSuccessState(context, sourceApp, currentWm, payload, now)
                 } else if (config.fallbackNotify) {
                     postLocalNotification(context, config, sourceApp, deltaWeights, deltaWorkouts, payload, hooks, fallbackReason = res.message)
-                    saveState(context, sourceApp, currentWm, payload)
+                    saveBaselineState(context, sourceApp, currentWm, payload)
                 }
             }
 
             AutoSyncMode.LOCAL_NOTIFY -> {
                 postLocalNotification(context, config, sourceApp, deltaWeights, deltaWorkouts, payload, hooks, fallbackReason = null)
-                saveState(context, sourceApp, currentWm, payload)
+                saveSuccessState(context, sourceApp, currentWm, payload, now)
             }
 
             AutoSyncMode.OFF -> Unit
         }
     }
 
-    private fun saveState(context: Context, sourceApp: String, watermark: String, payload: BridgePayload) {
+    private fun isNetworkLikelyOnline(context: Context): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val network = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(network) ?: return false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } else {
+                @Suppress("DEPRECATION")
+                cm.activeNetworkInfo?.isConnected == true
+            }
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun saveAttemptTime(context: Context, sourceApp: String, nowMs: Long) {
+        context.getSharedPreferences(PREFS_STATE, Context.MODE_PRIVATE).edit()
+            .putLong("last_try_$sourceApp", nowMs)
+            .apply()
+    }
+
+    private fun saveBaselineState(context: Context, sourceApp: String, watermark: String, payload: BridgePayload) {
         val maxW = payload.weights.maxOfOrNull { it.timestampMs } ?: 0L
         val maxE = payload.workouts.maxOfOrNull { it.startTimeMs } ?: 0L
         context.getSharedPreferences(PREFS_STATE, Context.MODE_PRIVATE).edit()
             .putString("wm_$sourceApp", watermark)
             .putLong("max_w_$sourceApp", maxW)
             .putLong("max_e_$sourceApp", maxE)
+            .apply()
+    }
+
+    private fun saveSuccessState(context: Context, sourceApp: String, watermark: String, payload: BridgePayload, nowMs: Long) {
+        val maxW = payload.weights.maxOfOrNull { it.timestampMs } ?: 0L
+        val maxE = payload.workouts.maxOfOrNull { it.startTimeMs } ?: 0L
+        context.getSharedPreferences(PREFS_STATE, Context.MODE_PRIVATE).edit()
+            .putString("wm_$sourceApp", watermark)
+            .putLong("max_w_$sourceApp", maxW)
+            .putLong("max_e_$sourceApp", maxE)
+            .putLong("last_ok_$sourceApp", nowMs)
+            .putLong("last_try_$sourceApp", nowMs)
             .apply()
     }
 

@@ -10,6 +10,7 @@ import {
     normalizeHealthBridgePrefs,
     parseExternalHealthText,
     planExternalHealthMerge,
+    repairLegacyImportedExercises,
     summarizeHealthBridgeState
 } from './health-import-pure.js';
 
@@ -89,7 +90,8 @@ function savePrefs(host, data, next) {
 }
 
 function commitAndNotify(host, data, summary, sourceLabel) {
-    const total = summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts;
+    const updatedEx = summary.updatedWorkouts || 0;
+    const total = summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts + updatedEx;
     if (total > 0) {
         data.saveAndBackup?.();
         data.renderHistory?.();
@@ -99,6 +101,7 @@ function commitAndNotify(host, data, summary, sourceLabel) {
     if (summary.addedWeights > 0) parts.push(`新增 ${summary.addedWeights} 条体重`);
     if (summary.enrichedWeights > 0) parts.push(`补全 ${summary.enrichedWeights} 条体成分`);
     if (summary.addedWorkouts > 0) parts.push(`新增 ${summary.addedWorkouts} 条运动`);
+    if (updatedEx > 0) parts.push(`修复/更新 ${updatedEx} 条运动`);
     const msg = parts.length
         ? `已同步（${sourceLabel}）：${parts.join('、')}`
         : `${sourceLabel}：没有需要新增的记录（已跳过重复）`;
@@ -189,9 +192,9 @@ export async function checkHealthBridgeInbox({ host = globalThis, data = host.da
                     latestWeightKg: Number(latest?.weight || 0),
                     lastError: ''
                 };
-                if (summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts > 0) {
+                if (summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts + (summary.updatedWorkouts || 0) > 0) {
                     anyMerged = true;
-                    totalAdded += summary.addedWeights + summary.addedWorkouts;
+                    totalAdded += summary.addedWeights + summary.addedWorkouts + (summary.updatedWorkouts || 0);
                     commitAndNotify(host, data, summary, parsed.sourceLabel || formatSourceLabel(sourceApp));
                 }
             } catch (err) {
@@ -352,11 +355,12 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             s.append(el(doc, 'strong', '', String(num)), el(doc, 'small', '', label));
             return s;
         };
+        const updatedExCount = (plan.updatedWorkouts || []).length;
         stats.append(
             stat(plan.newWeights.length, '新增体重', plan.newWeights.length > 0),
             stat(plan.enrichedWeights.length, '补全体成分'),
             stat(plan.skippedWeights, '跳过重复'),
-            stat(plan.newWorkouts.length, '新增运动', plan.newWorkouts.length > 0)
+            stat(plan.newWorkouts.length + updatedExCount, updatedExCount > 0 ? '新增/修复' : '新增运动', plan.newWorkouts.length + updatedExCount > 0)
         );
         card.append(stats);
 
@@ -371,7 +375,7 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
         resetBtn.addEventListener('click', () => { parsed = null; renderPreview(); });
         const confirmBtn = el(doc, 'button', 'th-btn th-btn-primary', '确认合并入库');
         confirmBtn.type = 'button';
-        const totalChanges = plan.newWeights.length + plan.enrichedWeights.length + plan.newWorkouts.length;
+        const totalChanges = plan.newWeights.length + plan.enrichedWeights.length + plan.newWorkouts.length + updatedExCount;
         confirmBtn.disabled = totalChanges === 0;
         confirmBtn.addEventListener('click', () => {
             const summary = applyExternalHealthMerge(data.db, plan);
@@ -524,6 +528,12 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
 
 export async function handleHealthBridgeBoot({ host = globalThis, data = host.data } = {}) {
     if (!data?.db) return;
+    const repaired = repairLegacyImportedExercises(data.db);
+    if (repaired > 0) {
+        data.saveAndBackup?.();
+        data.renderHistory?.();
+        host.dispatchEvent?.(new host.CustomEvent('rehab:health-imported', { detail: { repaired } }));
+    }
     const prefs = getPrefs(data);
     const params = new URLSearchParams(host.location?.search || '');
     const hash = host.location?.hash || '';

@@ -28,8 +28,22 @@ enum class CloudMode(val wireValue: String, val label: String) {
     }
 }
 
+enum class SyncFrequency(val wireValue: String, val label: String, val minIntervalMs: Long) {
+    ON_CHANGE("on-change", "数据变动自动传", 0L),
+    TWICE_DAILY("twice-daily", "每日 2 次（≥12h）", 12 * 3600_000L),
+    ONCE_DAILY("once-daily", "每日 1 次（≥24h）", 24 * 3600_000L);
+
+    companion object {
+        fun fromWire(value: String?): SyncFrequency {
+            return entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) }
+                ?: ON_CHANGE
+        }
+    }
+}
+
 data class BridgeConfig(
     val autoSyncMode: AutoSyncMode = AutoSyncMode.LOCAL_NOTIFY,
+    val syncFrequency: SyncFrequency = SyncFrequency.ON_CHANGE,
     val rehabUrl: String = DEFAULT_REHAB_URL,
     val includeWorkouts: Boolean = true,
     val fallbackNotify: Boolean = true,
@@ -59,6 +73,7 @@ data class BridgeConfig(
     fun toJson(): String {
         return JSONObject().apply {
             put("autoSyncMode", autoSyncMode.wireValue)
+            put("syncFrequency", syncFrequency.wireValue)
             put("rehabUrl", rehabUrl.trim().trimEnd('/').ifBlank { DEFAULT_REHAB_URL })
             put("includeWorkouts", includeWorkouts)
             put("fallbackNotify", fallbackNotify)
@@ -85,6 +100,7 @@ data class BridgeConfig(
                 val o = JSONObject(raw)
                 BridgeConfig(
                     autoSyncMode = AutoSyncMode.fromWire(o.optString("autoSyncMode")),
+                    syncFrequency = SyncFrequency.fromWire(o.optString("syncFrequency")),
                     rehabUrl = o.optString("rehabUrl").trim().trimEnd('/').ifBlank { DEFAULT_REHAB_URL },
                     includeWorkouts = o.optBoolean("includeWorkouts", true),
                     fallbackNotify = o.optBoolean("fallbackNotify", true),
@@ -139,6 +155,7 @@ data class BridgeConfig(
 
                 BridgeConfig(
                     autoSyncMode = autoSyncMode,
+                    syncFrequency = if (o.has("syncFrequency")) SyncFrequency.fromWire(o.optString("syncFrequency")) else current.syncFrequency,
                     rehabUrl = rehabUrl,
                     includeWorkouts = if (o.has("includeWorkouts")) o.optBoolean("includeWorkouts", true) else current.includeWorkouts,
                     fallbackNotify = if (o.has("fallbackNotify")) o.optBoolean("fallbackNotify", true) else current.fallbackNotify,

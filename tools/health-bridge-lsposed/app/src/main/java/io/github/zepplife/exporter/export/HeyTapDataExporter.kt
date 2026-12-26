@@ -429,7 +429,7 @@ object HeyTapDataExporter {
                         if (date.isBlank()) continue
                         val (sportType, sportName) = HeyTapParser.mapHeyTapSportMode(mode, c.getStringOrNull("sport_name"))
                         val rawTime = c.getLongOrNull("total_time")
-                        val durMin = HeyTapParser.normalizeDurationMin(rawTime)
+                        val durMin = HeyTapParser.normalizeDurationMin(rawTime, (endMs - stMs).coerceAtLeast(0L))
                             ?: if (endMs > stMs) (endMs - stMs) / 60000.0 else null
                         val calories = HeyTapParser.normalizeCaloriesKcal(c.getLongOrNull("total_calories"))
                         val dist = c.getDoubleOrNull("total_distance")
@@ -495,7 +495,7 @@ object HeyTapDataExporter {
                             val stat = statMap[key]
                             val metaObj = tryParseJson(c.getStringOrNull("meta_data"))
                             val rawDur = stat?.first ?: metaObj?.optLong("duration")?.takeIf { it > 0 }
-                            val durationMin = HeyTapParser.normalizeDurationMin(rawDur)
+                            val durationMin = HeyTapParser.normalizeDurationMin(rawDur, (endMs - stMs).coerceAtLeast(0L))
                                 ?: if (endMs > stMs) (endMs - stMs) / 60000.0 else null
                             val rawCal = stat?.second ?: metaObj?.optLong("calories")?.takeIf { it > 0 }
                             val calories = HeyTapParser.normalizeCaloriesKcal(rawCal)

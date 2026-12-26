@@ -25,6 +25,7 @@ import io.github.zepplife.exporter.config.AutoSyncMode
 import io.github.zepplife.exporter.config.BridgeConfig
 import io.github.zepplife.exporter.config.BridgeConfigStore
 import io.github.zepplife.exporter.config.CloudMode
+import io.github.zepplife.exporter.config.SyncFrequency
 import io.github.zepplife.exporter.export.ExportFormatUtils
 import io.github.zepplife.exporter.export.RehabBridgeSerializer
 import io.github.zepplife.exporter.sync.CloudInboxUploader
@@ -36,6 +37,7 @@ class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
 
     private var selectedAutoMode = AutoSyncMode.LOCAL_NOTIFY
+    private var selectedFrequency = SyncFrequency.ON_CHANGE
     private var selectedCloudMode = CloudMode.WEBDAV
     private lateinit var rehabUrlInput: EditText
     private lateinit var includeWorkoutsSwitch: Switch
@@ -50,11 +52,13 @@ class MainActivity : Activity() {
     private lateinit var s3KeyInput: EditText
     private lateinit var s3SecretInput: EditText
 
+    private lateinit var freqSection: LinearLayout
     private lateinit var localSection: LinearLayout
     private lateinit var cloudSection: LinearLayout
     private lateinit var davSection: LinearLayout
     private lateinit var s3Section: LinearLayout
     private lateinit var modeButtons: Map<AutoSyncMode, TextView>
+    private lateinit var freqButtons: Map<SyncFrequency, TextView>
     private lateinit var cloudButtons: Map<CloudMode, TextView>
     private lateinit var statusView: TextView
 
@@ -64,6 +68,7 @@ class MainActivity : Activity() {
         val d = resources.displayMetrics.density
         val cfg = BridgeConfigStore.loadLocal(this)
         selectedAutoMode = cfg.autoSyncMode
+        selectedFrequency = cfg.syncFrequency
         selectedCloudMode = if (cfg.cloudMode == CloudMode.NONE) CloudMode.WEBDAV else cfg.cloudMode
 
         window.decorView.background = LiquidGlassUi.createAmbientBackground(isDark)
@@ -84,7 +89,11 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
         })
         heroCard.addView(TextView(this).apply {
-            text = if (active) "LSPosed 模块已激活 · 支持 Zepp Life 与欢太健康" else "尚未在 LSPosed 激活（请勾选 Zepp Life 与欢太健康）"
+            text = if (active) {
+                "LSPosed 模块已激活 (v${BuildConfig.VERSION_NAME}) · 支持 Zepp Life 与欢太健康"
+            } else {
+                "尚未在 LSPosed 激活 (v${BuildConfig.VERSION_NAME}) · 请勾选 Zepp Life 与欢太健康"
+            }
             setTextColor(
                 when {
                     active && isDark -> Color.parseColor("#7DD3FC")
@@ -136,6 +145,37 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8f, d); bottomMargin = dp(12f, d) })
+
+        // Passive auto-sync frequency section
+        freqSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        freqSection.addView(sectionDesc("零后台保活、零定时唤醒；仅在体重或运动发生变动时自动上传，无变动不耗流量。", d, isDark))
+        val freqRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        freqButtons = SyncFrequency.entries.associateWith { freq ->
+            TextView(this).apply {
+                text = when (freq) {
+                    SyncFrequency.ON_CHANGE -> "变动即传"
+                    SyncFrequency.TWICE_DAILY -> "每日 2 次"
+                    SyncFrequency.ONCE_DAILY -> "每日 1 次"
+                }
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(6f, d), dp(9f, d), dp(6f, d), dp(9f, d))
+                setOnClickListener {
+                    selectedFrequency = freq
+                    refreshModeVisibility(d, isDark)
+                }
+            }.also { btn ->
+                freqRow.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (freq != SyncFrequency.ONCE_DAILY) marginEnd = dp(6f, d)
+                })
+            }
+        }
+        freqSection.addView(freqRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12f, d) })
+        syncCard.addView(freqSection)
 
         // Local notify section
         localSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -278,11 +318,17 @@ class MainActivity : Activity() {
             btn.background = LiquidGlassUi.createGlassCardDrawable(d, isDark, primary = active)
             btn.setTextColor(if (active) Color.WHITE else LiquidGlassUi.textSecondary(isDark))
         }
+        for ((freq, btn) in freqButtons) {
+            val active = freq == selectedFrequency
+            btn.background = LiquidGlassUi.createGlassCardDrawable(d, isDark, primary = active)
+            btn.setTextColor(if (active) Color.WHITE else LiquidGlassUi.textSecondary(isDark))
+        }
         for ((cm, btn) in cloudButtons) {
             val active = cm == selectedCloudMode
             btn.background = LiquidGlassUi.createGlassCardDrawable(d, isDark, primary = active)
             btn.setTextColor(if (active) Color.WHITE else LiquidGlassUi.textSecondary(isDark))
         }
+        freqSection.visibility = if (selectedAutoMode != AutoSyncMode.OFF) View.VISIBLE else View.GONE
         localSection.visibility = if (selectedAutoMode == AutoSyncMode.LOCAL_NOTIFY) View.VISIBLE else View.GONE
         cloudSection.visibility = if (selectedAutoMode == AutoSyncMode.CLOUD_INBOX) View.VISIBLE else View.GONE
         davSection.visibility = if (selectedCloudMode == CloudMode.WEBDAV) View.VISIBLE else View.GONE
@@ -293,6 +339,7 @@ class MainActivity : Activity() {
         val cloudMode = if (selectedAutoMode == AutoSyncMode.CLOUD_INBOX) selectedCloudMode else CloudMode.NONE
         return BridgeConfig(
             autoSyncMode = selectedAutoMode,
+            syncFrequency = selectedFrequency,
             rehabUrl = rehabUrlInput.text.toString().trim().ifBlank { BridgeConfig.DEFAULT_REHAB_URL },
             includeWorkouts = includeWorkoutsSwitch.isChecked,
             fallbackNotify = fallbackNotifySwitch.isChecked,
@@ -318,6 +365,7 @@ class MainActivity : Activity() {
             return
         }
         selectedAutoMode = parsed.autoSyncMode
+        selectedFrequency = parsed.syncFrequency
         if (parsed.cloudMode != CloudMode.NONE) selectedCloudMode = parsed.cloudMode
         rehabUrlInput.setText(parsed.rehabUrl)
         includeWorkoutsSwitch.isChecked = parsed.includeWorkouts

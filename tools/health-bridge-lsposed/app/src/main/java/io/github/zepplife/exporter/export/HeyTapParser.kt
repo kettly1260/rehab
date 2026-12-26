@@ -77,12 +77,28 @@ object HeyTapParser {
 
     fun normalizeCaloriesKcal(raw: Long?): Int? {
         if (raw == null || raw <= 0L) return null
-        return if (raw > 20_000L) (raw / 1000L).toInt() else raw.toInt()
+        return if (raw > 5_000L) (raw / 1000L).toInt() else raw.toInt()
     }
 
-    fun normalizeDurationMin(raw: Long?): Double? {
+    fun normalizeDurationMin(raw: Long?, elapsedMs: Long = 0L): Double? {
         if (raw == null || raw <= 0L) return null
-        return if (raw > 100_000L) raw / 60000.0 else raw / 60.0
+        if (elapsedMs > 0L) {
+            val elapsedMin = elapsedMs / 60000.0
+            if (elapsedMin in 0.2..1440.0) {
+                val asMs = raw / 60000.0
+                val asSec = raw / 60.0
+                val msDiff = kotlin.math.abs(asMs - elapsedMin)
+                val secDiff = kotlin.math.abs(asSec - elapsedMin)
+                val msOk = asMs <= elapsedMin * 1.5 + 2.0
+                val secOk = asSec <= elapsedMin * 1.5 + 2.0
+                return when {
+                    msOk && msDiff <= secDiff -> asMs
+                    secOk -> asSec
+                    else -> elapsedMin
+                }
+            }
+        }
+        return if (raw > 36_000L) raw / 60000.0 else raw / 60.0
     }
 
     fun normalizeSleepMin(raw: Long?): Int? {
@@ -148,6 +164,8 @@ object HeyTapParser {
                 "走" in hint || "步" in hint || "walk" in h -> "walk"
                 "骑" in hint || "单车" in hint || "cycl" in h || "bike" in h -> "cycling"
                 "泳" in hint || "swim" in h -> "swim"
+                "椭圆" in hint || "elliptical" in h -> "elliptical"
+                "划船" in hint || "row" in h -> "rowing"
                 "力量" in hint || "器械" in hint || "举重" in hint || "哑铃" in hint || "健身" in hint || "strength" in h || "weight" in h -> "strength"
                 "瑜伽" in hint || "拉伸" in hint || "普拉提" in hint || "yoga" in h || "stretch" in h -> "stretch"
                 else -> codeToSportType(sportMode)
@@ -162,6 +180,8 @@ object HeyTapParser {
         3, 1004 -> "walk"
         4, 5, 1005, 1006 -> "cycling"
         6, 1007 -> "swim"
+        9, 1010 -> "elliptical"
+        10, 1011 -> "rowing"
         11, 1012 -> "stretch"
         12, 1013 -> "strength"
         else -> "custom"

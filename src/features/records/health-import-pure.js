@@ -419,12 +419,12 @@ export function planExternalHealthMerge(db, parsed, options = {}) {
         if (row.sourceId) activeWeightBySourceId.set(String(row.sourceId), row);
     }
 
-    const activeExIds = new Set();
+    const activeExBySourceId = new Map();
     const tombExIds = new Set();
     for (const row of existingExercises) {
         if (!row || !row.sourceId) continue;
         if (row.deleted) tombExIds.add(String(row.sourceId));
-        else activeExIds.add(String(row.sourceId));
+        else activeExBySourceId.set(String(row.sourceId), row);
     }
 
     const filteredWeights = selectedUserId
@@ -466,15 +466,25 @@ export function planExternalHealthMerge(db, parsed, options = {}) {
     }
 
     const newWorkouts = [];
+    const updatedWorkouts = [];
     let skippedWorkouts = 0;
     if (includeWorkouts) {
         const batchExIds = new Set();
         for (const wk of parsed.workouts || []) {
-            if (batchExIds.has(wk.sourceId) || tombExIds.has(wk.sourceId) || activeExIds.has(wk.sourceId)) {
+            if (batchExIds.has(wk.sourceId) || tombExIds.has(wk.sourceId)) {
                 skippedWorkouts += 1;
                 continue;
             }
             batchExIds.add(wk.sourceId);
+            const existing = activeExBySourceId.get(wk.sourceId);
+            if (existing) {
+                if (needsWorkoutRepair(existing, wk)) {
+                    updatedWorkouts.push({ targetId: existing.id, workout: wk });
+                } else {
+                    skippedWorkouts += 1;
+                }
+                continue;
+            }
             newWorkouts.push(wk);
         }
     }
@@ -494,17 +504,96 @@ export function planExternalHealthMerge(db, parsed, options = {}) {
         skippedWeights,
         tombstoneWeights,
         newWorkouts,
+        updatedWorkouts,
         skippedWorkouts,
         heightCm
     };
 }
 
-function mapRehabExerciseType(sportType) {
+const VALID_REHAB_EXERCISE_TYPES = new Set([
+    'run', 'walk', 'cycling', 'swim', 'strength', 'stretch', 'elliptical', 'rowing', 'spin_bike'
+]);
+
+function mapRehabExerciseType(sportType, sportName = '') {
     const t = String(sportType || '').toLowerCase();
-    if (['run', 'walk', 'cycling', 'swim', 'strength', 'stretch'].includes(t)) return t;
+    if (VALID_REHAB_EXERCISE_TYPES.has(t)) return t;
     if (t === 'cycle' || t === 'bike') return 'cycling';
     if (t === 'yoga') return 'stretch';
+    const name = String(sportName || '');
+    const lower = name.toLowerCase();
+    if (/跑|run/.test(name) || lower.includes('run')) return 'run';
+    if (/走|步/.test(name) || lower.includes('walk')) return 'walk';
+    if (/动感单车/.test(name)) return 'spin_bike';
+    if (/骑|单车/.test(name) || lower.includes('cycl') || lower.includes('bike')) return 'cycling';
+    if (/泳/.test(name) || lower.includes('swim')) return 'swim';
+    if (/椭圆/.test(name) || lower.includes('elliptical')) return 'elliptical';
+    if (/划船/.test(name) || lower.includes('row')) return 'rowing';
+    if (/力量|器械|举重|哑铃|健身/.test(name) || lower.includes('strength') || lower.includes('weight')) return 'strength';
+    if (/瑜伽|拉伸|普拉提/.test(name) || lower.includes('yoga') || lower.includes('stretch')) return 'stretch';
     return 'custom';
+}
+
+function buildWorkoutNote(sourceLabel, wk) {
+    const noteParts = [sourceLabel];
+    if (wk.avgHeartRate > 0) noteParts.push(`均心率 ${wk.avgHeartRate}`);
+    if (wk.maxHeartRate > 0) noteParts.push(`最大心率 ${wk.maxHeartRate}`);
+    if (wk.vo2Max > 0) noteParts.push(`VO2max ${wk.vo2Max}`);
+    if (wk.strengthSetsCount > 0) noteParts.push(`${wk.strengthSetsCount} 组`);
+    return noteParts.join(' · ');
+}
+
+function needsWorkoutRepair(existing, wk) {
+    const mappedType = mapRehabExerciseType(wk.sportType, wk.sportName);
+    const distKm = wk.distanceMeters > 0 ? Math.round(wk.distanceMeters / 10) / 100 : 0;
+    const cal = wk.caloriesKcal || 0;
+    const sportName = wk.sportName || '';
+    const existingType = String(existing.type || '');
+    return existingType === 'cardio'
+        || (!VALID_REHAB_EXERCISE_TYPES.has(existingType) && existingType !== 'custom')
+        || !(Number(existing.minutes) > 0)
+        || (!existing.customName && !!sportName)
+        || (!existing.calories && cal > 0)
+        || (!existing.distance && distKm > 0)
+        || (existingType === 'custom' && mappedType !== 'custom')
+        || (wk.avgHeartRate > 0 && !String(existing.note || '').includes('心率'));
+}
+
+export function repairLegacyImportedExercises(db, nowTs = Date.now()) {
+    const list = db?.health?.exerciseLogs;
+    if (!Array.isArray(list)) return 0;
+    let repaired = 0;
+    for (const row of list) {
+        if (!row || row.deleted) continue;
+        if (row.source !== 'zepp-life' && row.source !== 'heytap-health') continue;
+        let changed = false;
+        const mins = Number(row.minutes);
+        const dur = Number(row.duration);
+        if (!(mins > 0) && dur > 0) {
+            row.minutes = Math.max(1, Math.round(dur));
+            changed = true;
+        }
+        const label = row.customName || row.name || '';
+        const existingType = String(row.type || '');
+        if (!VALID_REHAB_EXERCISE_TYPES.has(existingType) && existingType !== 'custom') {
+            row.type = mapRehabExerciseType(existingType, label);
+            changed = true;
+        } else if (existingType === 'custom' && label) {
+            const inferred = mapRehabExerciseType('custom', label);
+            if (inferred !== 'custom') {
+                row.type = inferred;
+                changed = true;
+            }
+        }
+        if (!row.customName && (row.name || '外部运动')) {
+            row.customName = row.name || '外部运动';
+            changed = true;
+        }
+        if (changed) {
+            row.updatedAt = nowTs;
+            repaired += 1;
+        }
+    }
+    return repaired;
 }
 
 export function countLocalRecordsBySource(db, sourceApp) {
@@ -562,20 +651,38 @@ export function applyExternalHealthMerge(db, plan, nowTs = Date.now()) {
         db.health.weights.sort((a, b) => String(b?.date || '').localeCompare(String(a?.date || '')) || (Number(b?.measuredAt || 0) - Number(a?.measuredAt || 0)));
     }
 
+    let updatedWorkouts = 0;
+    const updateExMap = new Map((plan.updatedWorkouts || []).map(item => [item.targetId, item.workout]));
+    for (const row of db.health.exerciseLogs) {
+        if (!row || !updateExMap.has(row.id)) continue;
+        const wk = updateExMap.get(row.id);
+        const distKm = wk.distanceMeters > 0 ? Math.round(wk.distanceMeters / 10) / 100 : 0;
+        const mins = Math.max(1, Math.round(wk.durationMin || 0));
+        const sportName = wk.sportName || row.customName || row.name || '运动';
+        row.type = mapRehabExerciseType(wk.sportType, sportName);
+        row.customName = sportName;
+        row.name = sportName;
+        if (mins > 0 && (!(Number(row.minutes) > 0) || Number(wk.durationMin || 0) > 0)) {
+            row.minutes = mins;
+            row.duration = Math.round(wk.durationMin || 0);
+        }
+        if (distKm > 0) row.distance = distKm;
+        if (wk.caloriesKcal > 0) row.calories = wk.caloriesKcal;
+        if (wk.strengthSetsCount > 0) row.sets = wk.strengthSetsCount;
+        row.note = buildWorkoutNote(plan.sourceLabel, wk);
+        row.updatedAt = nowTs;
+        updatedWorkouts += 1;
+    }
+
     let addedWorkouts = 0;
     for (const wk of plan.newWorkouts) {
         const distKm = wk.distanceMeters > 0 ? Math.round(wk.distanceMeters / 10) / 100 : 0;
         const mins = Math.max(1, Math.round(wk.durationMin || 0));
-        const noteParts = [plan.sourceLabel];
-        if (wk.avgHeartRate > 0) noteParts.push(`均心率 ${wk.avgHeartRate}`);
-        if (wk.maxHeartRate > 0) noteParts.push(`最大心率 ${wk.maxHeartRate}`);
-        if (wk.vo2Max > 0) noteParts.push(`VO2max ${wk.vo2Max}`);
-        if (wk.strengthSetsCount > 0) noteParts.push(`${wk.strengthSetsCount} 组`);
         const sportName = wk.sportName || '运动';
         db.health.exerciseLogs.push({
             id: makeId('exercise', nowTs),
             date: wk.date,
-            type: mapRehabExerciseType(wk.sportType),
+            type: mapRehabExerciseType(wk.sportType, sportName),
             customName: sportName,
             name: sportName,
             minutes: mins,
@@ -586,7 +693,7 @@ export function applyExternalHealthMerge(db, plan, nowTs = Date.now()) {
             repsPerSet: 0,
             source: wk.source,
             sourceId: wk.sourceId,
-            note: noteParts.join(' · '),
+            note: buildWorkoutNote(plan.sourceLabel, wk),
             createdAt: wk.startTimeMs ? new Date(wk.startTimeMs).toISOString() : new Date(nowTs).toISOString(),
             updatedAt: nowTs,
             deleted: false
@@ -594,10 +701,13 @@ export function applyExternalHealthMerge(db, plan, nowTs = Date.now()) {
         addedWorkouts += 1;
     }
 
+    const healedCount = repairLegacyImportedExercises(db, nowTs);
+
     return {
         addedWeights,
         enrichedWeights: plan.enrichedWeights.length,
         addedWorkouts,
+        updatedWorkouts: updatedWorkouts + healedCount,
         skippedWeights: plan.skippedWeights,
         tombstoneWeights: plan.tombstoneWeights
     };

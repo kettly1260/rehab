@@ -10,6 +10,7 @@ import {
     normalizeHealthBridgePrefs,
     parseExternalHealthText,
     planExternalHealthMerge,
+    repairLegacyImportedExercises,
     summarizeHealthBridgeState
 } from '../src/features/records/health-import-pure.js';
 
@@ -219,4 +220,64 @@ test('summarizes cloud inbox status accurately for empty, synced, error, and loc
     const localOnly = summarizeHealthBridgeState({ mode: 'local-only' }, { mode: 's3', solSyncSpace: 'isolated-v2' });
     assert.equal(localOnly.autoPullActive, false);
     assert.equal(localOnly.modeLabel, '纯本地 PWA');
+});
+
+test('repairs legacy cardio/0-min workouts on boot and on re-import idempotently', () => {
+    const db = {
+        health: {
+            weights: [],
+            exerciseLogs: /** @type {any[]} */ ([
+                {
+                    id: 'ex_legacy_1',
+                    date: '2026-12-26',
+                    type: 'cardio',
+                    name: '室内跑步',
+                    duration: 32,
+                    distance: 0,
+                    calories: 0,
+                    source: 'heytap-health',
+                    sourceId: 'heytap:e:old1',
+                    note: '欢太健康',
+                    deleted: false
+                }
+            ])
+        }
+    };
+    const healed = repairLegacyImportedExercises(db, 1798300000000);
+    assert.equal(healed, 1);
+    assert.equal(db.health.exerciseLogs[0].type, 'run');
+    assert.equal(db.health.exerciseLogs[0].customName, '室内跑步');
+    assert.equal(db.health.exerciseLogs[0].minutes, 32);
+
+    const parsed = {
+        sourceApp: 'heytap-health',
+        sourceLabel: '欢太健康',
+        users: [],
+        weights: [],
+        workouts: [{
+            source: 'heytap-health',
+            sourceId: 'heytap:e:old1',
+            date: '2026-12-26',
+            startTimeMs: 1798246800000,
+            durationMin: 32,
+            caloriesKcal: 310,
+            distanceMeters: 5100,
+            sportType: 'run',
+            sportName: '室内跑步',
+            avgHeartRate: 152,
+            maxHeartRate: 171
+        }]
+    };
+    const plan = planExternalHealthMerge(db, parsed, { includeWorkouts: true });
+    assert.equal(plan.newWorkouts.length, 0);
+    assert.equal(plan.updatedWorkouts.length, 1);
+    const summary = applyExternalHealthMerge(db, plan, 1798300100000);
+    assert.equal(summary.updatedWorkouts, 1);
+    assert.equal(db.health.exerciseLogs[0].calories, 310);
+    assert.equal(db.health.exerciseLogs[0].distance, 5.1);
+    assert.match(db.health.exerciseLogs[0].note, /均心率 152/);
+
+    const plan2 = planExternalHealthMerge(db, parsed, { includeWorkouts: true });
+    assert.equal(plan2.newWorkouts.length, 0);
+    assert.equal(plan2.updatedWorkouts.length, 0);
 });

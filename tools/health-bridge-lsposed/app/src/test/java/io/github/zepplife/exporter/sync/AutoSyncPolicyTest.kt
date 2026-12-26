@@ -1,0 +1,84 @@
+package io.github.zepplife.exporter.sync
+
+import io.github.zepplife.exporter.config.AutoSyncMode
+import io.github.zepplife.exporter.config.BridgeConfig
+import io.github.zepplife.exporter.config.CloudMode
+import io.github.zepplife.exporter.config.SyncFrequency
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class AutoSyncPolicyTest {
+
+    @Test
+    fun `decide skips when disabled no cloud or empty data`() {
+        assertEquals(
+            SyncDecision.SKIP_DISABLED,
+            AutoSyncPolicy.decide(AutoSyncMode.OFF, SyncFrequency.ON_CHANGE, true, 1000L, 0L, 0L, null, "2|100|5|200")
+        )
+        assertEquals(
+            SyncDecision.SKIP_NO_CLOUD,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ON_CHANGE, false, 1000L, 0L, 0L, null, "2|100|5|200")
+        )
+        assertEquals(
+            SyncDecision.SKIP_NO_DATA,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ON_CHANGE, true, 1000L, 0L, 0L, null, "0|0|0|0")
+        )
+    }
+
+    @Test
+    fun `decide uploads initial cloud snapshot and seeds local baseline`() {
+        assertEquals(
+            SyncDecision.RUN_INITIAL_CLOUD,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ONCE_DAILY, true, 1000L, 0L, 0L, null, "2|100|282|200")
+        )
+        assertEquals(
+            SyncDecision.SEED_LOCAL_BASELINE,
+            AutoSyncPolicy.decide(AutoSyncMode.LOCAL_NOTIFY, SyncFrequency.ON_CHANGE, false, 1000L, 0L, 0L, null, "2|100|282|200")
+        )
+    }
+
+    @Test
+    fun `decide enforces unchanged skip frequency window and failure backoff`() {
+        val hour = 3600_000L
+        assertEquals(
+            SyncDecision.SKIP_NO_CHANGE,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ON_CHANGE, true, 10 * hour, hour, hour, "2|100|5|200", "2|100|5|200")
+        )
+        assertEquals(
+            SyncDecision.SKIP_FREQUENCY_WINDOW,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.TWICE_DAILY, true, 6 * hour, hour, hour, "2|100|5|200", "2|100|6|300")
+        )
+        assertEquals(
+            SyncDecision.RUN_DELTA_SYNC,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.TWICE_DAILY, true, 14 * hour, hour, hour, "2|100|5|200", "2|100|6|300")
+        )
+        assertEquals(
+            SyncDecision.SKIP_FREQUENCY_WINDOW,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ONCE_DAILY, true, 14 * hour, hour, hour, "2|100|5|200", "2|100|6|300")
+        )
+        assertEquals(
+            SyncDecision.RUN_DELTA_SYNC,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ONCE_DAILY, true, 26 * hour, hour, hour, "2|100|5|200", "2|100|6|300")
+        )
+        assertEquals(
+            SyncDecision.SKIP_FAILURE_BACKOFF,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ON_CHANGE, true, 10 * hour + 10 * 60_000L, hour, 10 * hour, "2|100|5|200", "2|100|6|300")
+        )
+        assertEquals(
+            SyncDecision.RUN_DELTA_SYNC,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ON_CHANGE, true, 11 * hour, hour, 10 * hour, "2|100|5|200", "2|100|6|300")
+        )
+    }
+
+    @Test
+    fun `bridge config persists sync frequency across json round trip`() {
+        val cfg = BridgeConfig(
+            autoSyncMode = AutoSyncMode.CLOUD_INBOX,
+            syncFrequency = SyncFrequency.TWICE_DAILY,
+            cloudMode = CloudMode.WEBDAV,
+            davUrl = "https://dav.example.com"
+        )
+        val parsed = BridgeConfig.fromJson(cfg.toJson())
+        assertEquals(SyncFrequency.TWICE_DAILY, parsed.syncFrequency)
+    }
+}

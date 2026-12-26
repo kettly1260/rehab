@@ -23,7 +23,10 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import de.robv.android.xposed.XposedBridge
+import io.github.zepplife.exporter.BuildConfig
+import io.github.zepplife.exporter.config.BridgeConfig
 import io.github.zepplife.exporter.config.BridgeConfigStore
+import io.github.zepplife.exporter.export.BridgePreviewBuilder
 import io.github.zepplife.exporter.export.ExportFileResult
 import io.github.zepplife.exporter.export.ExportFormatUtils
 import io.github.zepplife.exporter.export.RehabBridgeSerializer
@@ -188,6 +191,15 @@ object ExportOverlayController {
             }
         )
 
+        actions.add(
+            LiquidGlassUi.GlassAction(
+                title = "预览已解析数据（导出前核对）",
+                subtitle = "查看运动类型、时长、热量、体重与 Rehab 桥接 JSON 样例"
+            ) {
+                runPreviewTask(activity, isHeyTap, config)
+            }
+        )
+
         if (config.hasValidCloudConfig()) {
             actions.add(
                 LiquidGlassUi.GlassAction(
@@ -282,7 +294,7 @@ object ExportOverlayController {
             activity = activity,
             title = "$appName · 健康数据桥",
             subtitle = "自动同步模式：${config.autoSyncMode.label}",
-            badge = "Liquid Glass",
+            badge = "v${BuildConfig.VERSION_NAME}",
             actions = actions,
             onHideSession = {
                 sessionHidden = true
@@ -290,6 +302,75 @@ object ExportOverlayController {
                 Toast.makeText(activity, "已隐藏同步按钮（重启 App 恢复）", Toast.LENGTH_SHORT).show()
             }
         )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun runPreviewTask(
+        activity: Activity,
+        isHeyTap: Boolean,
+        config: BridgeConfig
+    ) {
+        val progress = try {
+            ProgressDialog.show(activity, "请稍候", "正在解析并生成数据预览...", true, false)
+        } catch (_: Throwable) {
+            null
+        }
+        executor.execute {
+            try {
+                val snapshot = if (isHeyTap) {
+                    HeyTapSqlCipherBridge.fetchPreview(activity.applicationContext)
+                } else {
+                    val payload = ZeppDataExporter.buildBridgePayload(activity.applicationContext, includeWorkouts = true)
+                    BridgePreviewBuilder.fromPayload(payload, maxItems = BridgePreviewBuilder.DEFAULT_MAX_ITEMS)
+                }
+                val hasCloud = config.hasValidCloudConfig()
+                val primaryLabel = if (hasCloud) "立即上传云端" else "同步到训练助手 (Rehab)"
+                mainHandler.post {
+                    safeDismiss(progress)
+                    LiquidGlassUi.showGlassPreviewSheet(
+                        activity = activity,
+                        snapshot = snapshot,
+                        badge = "v${BuildConfig.VERSION_NAME}",
+                        primaryActionLabel = primaryLabel,
+                        onPrimaryAction = {
+                            if (hasCloud) {
+                                runMessageTask(activity, "正在上传至云端收件箱...", "云端收件箱同步结果") {
+                                    if (isHeyTap) {
+                                        HeyTapSqlCipherBridge.triggerCloudSyncNow(activity.applicationContext)
+                                    } else {
+                                        AutoSyncManager.uploadNow(activity.applicationContext, snapshot.sourceApp, zeppAutoSyncHooks).message
+                                    }
+                                }
+                            } else {
+                                runExportTask(activity, "正在生成 Rehab 桥接包...", shareImmediately = true) {
+                                    if (isHeyTap) {
+                                        HeyTapSqlCipherBridge.executeCommand(activity.applicationContext, HeyTapSqlCipherBridge.CMD_EXPORT_BRIDGE)
+                                    } else {
+                                        ZeppDataExporter.exportForRehabJson(activity.applicationContext, config.includeWorkouts)
+                                    }
+                                }
+                            }
+                        },
+                        onCopySummary = {
+                            val text = BridgePreviewBuilder.toCopyableText(snapshot)
+                            val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("health_bridge_preview", text))
+                            Toast.makeText(activity, "已复制预览摘要", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+            } catch (t: Throwable) {
+                XposedBridge.log("[$TAG] preview failed: $t")
+                mainHandler.post {
+                    safeDismiss(progress)
+                    LiquidGlassUi.showGlassMessageDialog(
+                        activity,
+                        "预览失败",
+                        t.message ?: t.javaClass.simpleName
+                    )
+                }
+            }
+        }
     }
 
     @Suppress("DEPRECATION")

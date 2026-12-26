@@ -20,7 +20,9 @@ class HeyTapParserTest {
         assertEquals("2026-12-26", HeyTapParser.normalizeHeyTapDate(20261226L))
         assertEquals(30.0, HeyTapParser.normalizeDurationMin(1800L)!!, 0.01)
         assertEquals(30.0, HeyTapParser.normalizeDurationMin(1800_000L)!!, 0.01)
+        assertEquals(1.0, HeyTapParser.normalizeDurationMin(60_000L, elapsedMs = 60_000L)!!, 0.01)
         assertEquals(260, HeyTapParser.normalizeCaloriesKcal(260_000L))
+        assertEquals(15, HeyTapParser.normalizeCaloriesKcal(15_000L))
         assertEquals(260, HeyTapParser.normalizeCaloriesKcal(260L))
         assertEquals(18.6, HeyTapParser.normalizeScaledPercent(186)!!, 0.01)
     }

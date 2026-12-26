@@ -11,6 +11,8 @@ import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import io.github.zepplife.exporter.config.BridgeConfigStore
+import io.github.zepplife.exporter.export.BridgePreviewBuilder
+import io.github.zepplife.exporter.export.BridgePreviewSnapshot
 import io.github.zepplife.exporter.export.ExportFileResult
 import io.github.zepplife.exporter.export.HeyTapDataExporter
 import io.github.zepplife.exporter.export.RehabBridgeSerializer
@@ -21,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -38,13 +41,19 @@ object HeyTapSqlCipherBridge {
     const val ACTION_RES = "io.github.zepplife.exporter.HEYTAP_RES"
 
     const val CMD_STATS = "stats"
+    const val CMD_PREVIEW = "preview"
     const val CMD_EXPORT_BRIDGE = "export_bridge"
     const val CMD_EXPORT_WEIGHT_CSV = "export_weight_csv"
     const val CMD_EXPORT_WEIGHT_JSON = "export_weight_json"
     const val CMD_EXPORT_ALL_ZIP = "export_all_zip"
     const val CMD_CLOUD_SYNC_NOW = "cloud_sync_now"
+    const val CMD_AUTO_CHECK = "auto_check"
+
+    private const val MAIN_NUDGE_THROTTLE_MS = 15 * 60_000L
 
     private val openDatabases = ConcurrentHashMap<String, WeakReference<Any>>()
+    private val seenDbIdentity = ConcurrentHashMap<Int, Boolean>()
+    private val lastMainNudgeMs = AtomicLong(0L)
     private val worker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -78,7 +87,7 @@ object HeyTapSqlCipherBridge {
             val dbClass = XposedHelpers.findClass(SQLCIPHER_DB_CLASS, classLoader)
             val resultCapture = object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
-                    param.result?.let { recordDatabase(it) }
+                    param.result?.let { captureIfNew(it, isDaemonProcess) }
                 }
             }
             XposedBridge.hookAllMethods(dbClass, "openDatabase", resultCapture)
@@ -86,7 +95,7 @@ object HeyTapSqlCipherBridge {
 
             val selfCapture = object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
-                    param.thisObject?.let { recordDatabase(it) }
+                    param.thisObject?.let { captureIfNew(it, isDaemonProcess) }
                 }
             }
             for (m in listOf("open", "query", "rawQuery")) {
@@ -96,18 +105,20 @@ object HeyTapSqlCipherBridge {
                 }
             }
 
-            val writeHook = object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val db = param.thisObject ?: return
-                    recordDatabase(db)
-                    val ctx = appContextRef?.get() ?: return
-                    AutoSyncManager.scheduleCheck(ctx, RehabBridgeSerializer.SOURCE_HEYTAP, autoSyncHooks)
+            if (isDaemonProcess) {
+                val writeHook = object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val db = param.thisObject ?: return
+                        captureIfNew(db, isDaemonProcess = true)
+                        val ctx = appContextRef?.get() ?: return
+                        AutoSyncManager.notifyPossibleWrite(ctx, RehabBridgeSerializer.SOURCE_HEYTAP, autoSyncHooks)
+                    }
                 }
-            }
-            for (methodName in listOf("endTransaction", "insertWithOnConflict", "replaceWithOnConflict")) {
-                try {
-                    XposedBridge.hookAllMethods(dbClass, methodName, writeHook)
-                } catch (_: Throwable) {
+                for (methodName in listOf("endTransaction", "insertWithOnConflict", "replaceWithOnConflict")) {
+                    try {
+                        XposedBridge.hookAllMethods(dbClass, methodName, writeHook)
+                    } catch (_: Throwable) {
+                    }
                 }
             }
             XposedBridge.log("[$TAG] Hooked SQLCipher in daemon=$isDaemonProcess")
@@ -125,6 +136,10 @@ object HeyTapSqlCipherBridge {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 val cmd = intent.getStringExtra("cmd") ?: return
+                if (cmd == CMD_AUTO_CHECK) {
+                    AutoSyncManager.notifyAppActive(ctx, RehabBridgeSerializer.SOURCE_HEYTAP, autoSyncHooks)
+                    return
+                }
                 val nonce = intent.getStringExtra("nonce") ?: return
                 worker.execute {
                     val reply = Intent(ACTION_RES).apply {
@@ -137,6 +152,12 @@ object HeyTapSqlCipherBridge {
                             CMD_STATS -> {
                                 reply.putExtra("ok", true)
                                 reply.putExtra("text", formatStats(dbs, ":SportDaemonService"))
+                            }
+                            CMD_PREVIEW -> {
+                                val payload = HeyTapDataExporter.buildBridgePayload(ctx, dbs, includeWorkouts = true)
+                                val snapshot = BridgePreviewBuilder.fromPayload(payload, maxItems = BridgePreviewBuilder.DEFAULT_MAX_ITEMS)
+                                reply.putExtra("ok", true)
+                                reply.putExtra("text", BridgePreviewBuilder.toJson(snapshot))
                             }
                             CMD_EXPORT_BRIDGE -> {
                                 val cfg = BridgeConfigStore.loadFromHookedApp(ctx)
@@ -240,6 +261,20 @@ object HeyTapSqlCipherBridge {
         return "$localReport\n\n────────────\n$daemonReport"
     }
 
+    fun fetchPreview(context: Context): BridgePreviewSnapshot {
+        val local = activeDatabases()
+        if (HeyTapDataExporter.hasHealthTables(local)) {
+            val payload = HeyTapDataExporter.buildBridgePayload(context, local, includeWorkouts = true)
+            return BridgePreviewBuilder.fromPayload(payload, maxItems = BridgePreviewBuilder.DEFAULT_MAX_ITEMS)
+        }
+        val intent = requestDaemon(context, CMD_PREVIEW, timeoutSec = 20L)
+        if (!intent.getBooleanExtra("ok", false)) {
+            throw IllegalStateException(intent.getStringExtra("error") ?: "获取预览数据失败")
+        }
+        val json = intent.getStringExtra("text") ?: throw IllegalStateException("预览数据返回为空")
+        return BridgePreviewBuilder.fromJson(json)
+    }
+
     fun triggerCloudSyncNow(context: Context): String {
         val local = activeDatabases()
         if (HeyTapDataExporter.hasHealthTables(local)) {
@@ -293,10 +328,37 @@ object HeyTapSqlCipherBridge {
         }
     }
 
-    private fun recordDatabase(db: Any) {
+    fun nudgeAutoSyncFromMain(context: Context) {
+        val now = System.currentTimeMillis()
+        val prev = lastMainNudgeMs.get()
+        if (now - prev < MAIN_NUDGE_THROTTLE_MS) return
+        if (!lastMainNudgeMs.compareAndSet(prev, now)) return
+        val appCtx = context.applicationContext ?: context
+        try {
+            appCtx.sendBroadcast(Intent(ACTION_CMD).apply {
+                setPackage(HEYTAP_PKG)
+                putExtra("cmd", CMD_AUTO_CHECK)
+            })
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun captureIfNew(db: Any, isDaemonProcess: Boolean) {
+        val id = System.identityHashCode(db)
+        if (seenDbIdentity.containsKey(id)) return
+        recordDatabase(db, id, isDaemonProcess)
+    }
+
+    private fun recordDatabase(db: Any, identity: Int, isDaemonProcess: Boolean) {
         val path = HeyTapDataExporter.getDatabasePath(db)
         if (path.isNotBlank() && HeyTapDataExporter.isDatabaseOpen(db)) {
             openDatabases[path] = WeakReference(db)
+            seenDbIdentity[identity] = true
+            if (isDaemonProcess && path.endsWith("database.db", ignoreCase = true)) {
+                appContextRef?.get()?.let { ctx ->
+                    AutoSyncManager.notifyAppActive(ctx, RehabBridgeSerializer.SOURCE_HEYTAP, autoSyncHooks)
+                }
+            }
         }
     }
 
