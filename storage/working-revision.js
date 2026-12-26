@@ -18,7 +18,7 @@ export function assertWorkingRevision(expected, stamp, metadata) {
 export function createWorkingRevision(key, host, ls, safeSet) {
     const prefix = key + ':emergency-v2:';
     const own = prefix + newRevision();
-    let trusted, inFlight, pending, goalFlight, journal, rowFlight=0, blocked = false, notice = 0, tail = Promise.resolve();
+    let trusted, inFlight, pending, goalFlight, journal, compatibility, rowFlight=0, blocked = false, notice = 0, tail = Promise.resolve();
     /** @template T @param {()=>T|Promise<T>} task @returns {Promise<T>} */
     function serialize(task) {
         const next = tail.then(task);
@@ -51,10 +51,33 @@ export function createWorkingRevision(key, host, ls, safeSet) {
         blocked=result.blocked;
         return result.candidate;
     }
+    const pendingWarning = '兼容快照失败，等待数据库保存，请勿退出。';
     function mirrorFailure() {
         if (notice) return;
         notice = 1;
-        host.toast?.show?.('兼容快照失败，等待数据库保存，请勿退出。', 'warn');
+        host.toast?.show?.(pendingWarning, 'warn');
+    }
+    async function reportCompatibility(compatible) {
+        // Optional diagnostic only, written AFTER native ACK. Never use this
+        // flag to recover data or to infer that a write succeeded.
+        const statusKey = key + ':compat-mirror-status-v1';
+        if (compatibility === undefined) {
+            try { compatibility = (await host.storageIdb?.get?.(statusKey)) === 'degraded'; }
+            catch { compatibility = false; }
+        }
+        const degraded = !compatible;
+        if (degraded !== compatibility) {
+            compatibility = degraded;
+            try { await host.storageIdb?.set?.(statusKey, degraded ? 'degraded' : 'ok'); } catch {}
+            if (degraded) try { host.toast?.show?.('已保存到 IndexedDB；兼容快照未更新，未删记录。', 'warn'); } catch {}
+        }
+        if (!pending && (compatible || notice < 2)) {
+            // Dismiss exactly our already-resolved pending warning; do not
+            // touch any unrelated or genuine persistence-error notification.
+            const toast = host.document?.getElementById?.('appToast');
+            if (toast?.querySelector?.('.app-toast-text')?.textContent === pendingWarning) toast.classList?.remove?.('show');
+        }
+        if (!pending) notice = degraded ? 2 : 0;
     }
     function writePending(meta, generation, retry = false) {
         if (!trusted || blocked) return false;
@@ -116,10 +139,7 @@ export function createWorkingRevision(key, host, ls, safeSet) {
                 compatible = safeSet(key, snapshot.metadata ?? JSON.stringify(meta));
             }
             pending = null;
-        }
-        if (!compatible && notice < 2) {
-            notice = 2;
-            host.toast?.show?.('已保存到 IndexedDB；兼容快照未更新，未删记录。', 'warn');
+            try { await reportCompatibility(compatible); } catch { /* advisory state cannot invalidate native ACK */ }
         }
     }
     async function commitRows(write, reconcile, allowForeign) {

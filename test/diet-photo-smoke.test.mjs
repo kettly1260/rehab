@@ -47,7 +47,7 @@ test('diet photo file picker is bound with event listeners and fallback statuses
 test('diet photo file input accepts images without forcing camera capture', async () => {
     const form = await readFile(new URL('../src/features/records/tide-diet-form.js', import.meta.url), 'utf8');
 
-    assert.match(form, /upload\.accept = 'image\/jpeg,image\/png,image\/webp,image\/heic,image\/heif'/);
+    assert.match(form, /upload\.accept = 'image\/jpeg,image\/png,image\/webp,image\/heic,image\/heif,\.heic,\.heif'/);
     assert.doesNotMatch(form, /capture\s*=/);
     assert.match(form, /图片识别/);
 });

@@ -88,6 +88,22 @@ test('native real quota: compatibility mirror fails once; atomic IDB retains ful
             return{history:db.history.length,advice:db.health.aiAdviceChat.length,food:db.health.foodLogs.length,weight:db.health.weights[0].value,earliest:db.health.aiAdviceChat.find(x=>x.id==='chat0').content,newest:db.health.aiAdviceChat.find(x=>x.id==='new-assistant').content};
         });
         assert.deepEqual(restored,{history:5000,advice:20002,food:50000,weight:88,earliest:'synthetic 0',newest:'fresh response'});
+        // A new page must not repeat the already-acknowledged compatibility
+        // status during another large native save. The new write is real.
+        const repeated=await page.evaluate(async()=>{
+            const key='rehab_pro_universal_db', adapter=storageMigrate.createIdbAdapter({dbKey:key});
+            const db=await adapter.read(key), notices=[];
+            window.toast={show:(...args)=>notices.push(args),sanitize:e=>String(e?.message||e)};
+            Object.assign(dataStore,{DB_KEY:key,CFG_KEY:'cfg',_readyState:'ready',_storageMode:'idb',_storage:adapter,cfg:null,db});
+            db.health.aiAdviceChat=db.health.aiAdviceChat.slice(-203);
+            db.health.weights[0].value=89;
+            dataStore.save({render:false,sync:false});await dataStore.flush();
+            const root=await storageIdb.get(key);
+            return {status:await storageIdb.get(key+':compat-mirror-status-v1'),notices:JSON.stringify(notices),rootFood:root.health.foodLogs.length,weight:root.health.weights[0].value,advice:await adviceCollections.count(),history:await storageCollections.count(),dirty:dataStore._dbDirty};
+        });
+        assert.equal(repeated.status,'degraded');
+        assert.doesNotMatch(repeated.notices,/已保存到 IndexedDB/);
+        assert.deepEqual({rootFood:repeated.rootFood,weight:repeated.weight,advice:repeated.advice,history:repeated.history,dirty:repeated.dirty},{rootFood:50000,weight:89,advice:20002,history:5000,dirty:false});
     });
 });
 test('native transaction faults rollback metadata, history clear and advice upsert; real restore fences and retry preserve authority',{timeout:60000},async()=>{

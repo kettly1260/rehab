@@ -1465,3 +1465,18 @@ test('managed Coach waits for initial ACK then final write uses exact pending pr
     await data.retryAdviceFrom(1,answer.id);
     assert.equal(writes,3);assert.equal(provider,1);assert.equal(data._adviceUnsavedReplies.has(answer.id),false);
 });
+
+test('version pruning reports only actual trims, preserves pinned and active versions',()=>{
+    const data=loadAdvicePanelHarness();
+    const records=Array.from({length:3},(_,i)=>({id:'variant'+i,replyToId:'u1',role:'assistant',content:'reply',versionIdx:i,versionActive:i===2,updatedAt:i+1}));
+    data.db.health.aiAdviceChat=records;
+    assert.equal(data.pruneAdviceVersionGroup('u1',10),false);
+    assert.equal(data.db.aiTrash.length,0);
+    records.push(...Array.from({length:9},(_,i)=>({id:'extra'+i,replyToId:'u1',role:'assistant',content:'reply',versionIdx:i+3,versionActive:false,versionPinned:i===0,updatedAt:i+4})));
+    assert.equal(data.pruneAdviceVersionGroup('u1',10),true);
+    assert.equal(data.db.aiTrash.length,2);
+    assert.equal(data.activeRecords(records).length,10);
+    assert.equal(data.activeRecords(records).some(r=>r.id==='variant2'),true);
+    assert.equal(data.activeRecords(records).some(r=>r.id==='extra0'),true);
+    assert.equal(data.pruneAdviceVersionGroup('u1',10),false);
+});

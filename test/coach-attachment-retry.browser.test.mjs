@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { syntheticHeicBase64 } from './fixtures/goal-synthetic-heic.mjs';
 import { launchAuditBrowser } from './helpers/browser-launch.mjs';
 
 const app = 'http://127.0.0.1:38639';
@@ -57,12 +58,23 @@ for (const width of [390,1180]) test('Coach attachment retries preserve original
     const png=async color=>Buffer.from(await page.evaluate(color=>{
         const c=document.createElement('canvas');c.width=44;c.height=56;const g=c.getContext('2d');g.fillStyle=color;g.fillRect(0,0,44,56);return c.toDataURL().split(',')[1];
     },color),'base64');
-    const exact=async expected=>page.waitForFunction(n=>!window.data._adviceSending&&window.data.db.health.aiAdviceChat.some(r=>r.role==='assistant'&&r.content==='合成回答 '+n),expected);
-    const latestId=async()=>page.evaluate(()=>window.data.db.health.aiAdviceChat.filter(r=>r.role==='assistant'&&!r.deleted).at(-1).id);
+    const exact=async expected=>{
+        await page.waitForFunction(n=>!window.data._adviceSending&&window.data.db.health.aiAdviceChat.some(r=>r.role==='assistant'&&r.content==='合成回答 '+n),expected);
+        const native=await page.evaluate(async n=>{
+            const d=window.data,row=d.db.health.aiAdviceChat.find(r=>r.role==='assistant'&&r.content==='合成回答 '+n);
+            const saved=await window.adviceCollections.getById(row.id);
+            return {pending:saved?.pending,content:saved?.content,unsaved:!!d._adviceUnsavedReplies?.has(row.id)};
+        },expected);
+        assert.deepEqual(native,{pending:false,content:'合成回答 '+expected,unsaved:false});
+    };
+    const latestId=async()=>page.evaluate(()=>window.data.db.health.aiAdviceChat.filter(r=>r.role==='assistant'&&!r.deleted&&!r.pending&&r.versionActive!==false).at(-1).id);
     const retry=async id=>{
         const bubble=page.locator('[data-advice-id="'+id+'"]');
-        if(!await bubble.locator('button[aria-label="重试"]').isVisible()) await bubble.locator('.v7-coach-action-toggle').click();
-        await bubble.locator('button[aria-label="重试"]').click();
+        // New Coach exposes direct actions. Wait for the durable reply to render rather than invoking the removed popover.
+        try { await bubble.getByRole('button',{name:'重试',exact:true}).click(); } catch (error) {
+            console.log('retry UI diagnostic',id,JSON.stringify(await page.evaluate(()=>({rows:window.data.db.health.aiAdviceChat.map(r=>({id:r.id,active:r.versionActive,pending:r.pending,error:r.error})), visible:[...document.querySelectorAll('[data-advice-id]')].map(el=>({id:el.dataset.adviceId,buttons:[...el.querySelectorAll('button')].map(b=>b.ariaLabel)})), sending:window.data._adviceSending}))));
+            throw error;
+        }
     };
     function assertWire(first, second){
         assert.equal(second.model,'vision');assert.deepEqual(second.images,first.images);
@@ -71,17 +83,18 @@ for (const width of [390,1180]) test('Coach attachment retries preserve original
     }
     try{
         await page.goto(app+'/index.html#/ai-coach');await setup();
-        const images=[{name:'red.png',mimeType:'image/png',buffer:await png('#b51c32')},{name:'blue.png',mimeType:'image/png',buffer:await png('#3244a1')}];
+        const images=[{name:'synthetic.HEIC',mimeType:'application/octet-stream',buffer:Buffer.from(syntheticHeicBase64,'base64')},{name:'blue.png',mimeType:'image/png',buffer:await png('#3244a1')}];
         const textFile={name:'example.txt',mimeType:'text/plain',buffer:Buffer.from(ORIGINAL_TEXT)};
         await page.locator('#adviceImageInput').setInputFiles(images);
         await page.waitForFunction(()=>window.data._adviceAttachments?.length===2&&window.data._adviceAttachments.every(a=>a.status==='ready'));
+        assert.equal(await page.evaluate(()=>window.data._adviceAttachments[0].thumb.startsWith('data:image/jpeg;base64,/9j/')),true);
         await page.locator('#adviceFileInput').setInputFiles(textFile);
         await page.waitForFunction(()=>window.data._adviceAttachments?.length===3&&window.data._adviceAttachments.every(a=>a.status==='ready'));
         await page.locator('#advicePrompt').fill('原创问题');
         // Failed initial request must preserve both images and the original parsed text.
         fail=true;await page.locator('#adviceSendBtn').click();
         await page.waitForFunction(()=>!window.data._adviceSending&&window.data.db.health.aiAdviceChat.some(r=>r.error&&r.retryPrompt==='原创问题'));
-        const failedId=await latestId();assert.equal(calls.length,1);assert.equal(calls[0].images.length,2);assert.notEqual(...calls[0].images);
+        const failedId=await latestId();assert.equal(calls.length,1);assert.equal(calls[0].images.length,2);assert.notEqual(...calls[0].images);assert.ok(calls[0].images.every(url=>url.startsWith('data:image/jpeg;base64,/9j/')));
         fail=false;
         await page.locator('#adviceFileInput').setInputFiles({name:'draft.txt',mimeType:'text/plain',buffer:Buffer.from(OTHER_TEXT)});
         await page.waitForFunction(()=>window.data._adviceAttachments?.[0]?.status==='ready');

@@ -3,7 +3,7 @@
     const MAX_ATTACHMENTS = 4;
     const MAX_TEXT_CHARS = 50000;
     const MAX_TOTAL_TEXT_CHARS = 90000;
-    const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif';
+    const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.heic,.heif';
     const FILE_ACCEPT = '.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.html,.htm,.xml,.log,.ini,.cfg,.conf,.yaml,.yml,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,text/*,application/json,application/pdf';
     const IMAGE_ICON_MARKUP = '<svg class="advice-image-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 16H5V5h14v14ZM10 6H8v2H6v2h2v2h2v-2h2V8h-2V6Zm-3 11h10l-3.5-4.5-2.5 3.01-1.5-1.81L7 17Z"/></svg>';
     const IMAGE_RE = /\.(jpe?g|png|webp|gif|heic|heif)$/i;
@@ -77,10 +77,15 @@
         });
     }
 
-    async function previewableImageFile(file) {
+    async function previewableImageFile(file, context) {
         if (!file) return file;
+        const heic = /\.(heic|heif)$/i.test(file.name || '') || /heic|heif/i.test(file.type || '');
+        if (heic && !window.ai?.preprocessVisionImageFile) await context.ensureAiRuntime?.();
+        if (heic && !window.ai?.preprocessVisionImageFile) throw new Error('HEIC/HEIF 本地解码器暂不可用。');
         if (window.ai?.preprocessVisionImageFile) {
-            try { return await window.ai.preprocessVisionImageFile(file); } catch {}
+            try { return await window.ai.preprocessVisionImageFile(file); } catch (error) {
+                if (heic) throw new Error('HEIC/HEIF 本地解码失败，请联网重试或更换 JPG。');
+            }
         }
         return file;
     }
@@ -246,9 +251,18 @@
             try {
                 if (att.kind === 'image') {
                     att.previewId = att.id;
-                    const previewFile = await previewableImageFile(att.file);
+                    const previewFile = await previewableImageFile(att.file, this);
+                    const thumb = await fileToThumb(previewFile || att.file);
+                    // A removed draft must not gain a late object URL.
+                    if (!getAttachmentList(this).includes(att)) return att;
                     try { previewStore(this)[att.previewId] = URL.createObjectURL(previewFile || att.file); } catch {}
-                    att.thumb = await fileToThumb(previewFile || att.file);
+                    att.thumb = thumb;
+                    if (window.ai?._isHeicFile?.(att.file) && (!att.thumb || previewFile.type !== 'image/jpeg')) {
+                        const url = previewStore(this)[att.previewId];
+                        if (url) URL.revokeObjectURL(url);
+                        delete previewStore(this)[att.previewId];
+                        throw new Error('HEIC/HEIF 照片无法预览，请重新选择。');
+                    }
                     att.status = 'ready';
                     return att;
                 }
@@ -328,7 +342,7 @@
                 title: '重新选择原附件',
                 bodyHtml: '<p>原附件仅暂存于本次页面会话。请按顺序选择原文件，确认后才会重新发送。不会使用输入框中的附件。</p>' +
                     metadata.map((att, i) => '<label style="display:block;margin:12px 0">' + this.escapeHtml(att.name || '附件') + ' · ' + fmt(att.size) +
-                        '<input type="file" data-retry-file="' + i + '" style="display:block;max-width:100%;margin-top:4px"></label>').join(''),
+                        '<input type="file" data-retry-file="' + i + '" accept="' + (att.kind === 'image' ? IMAGE_ACCEPT : FILE_ACCEPT) + '" style="display:block;max-width:100%;margin-top:4px"></label>').join(''),
                 actionsHtml: '<button type="button" class="md-btn" data-modal-close>取消</button><button type="button" class="md-btn md-btn-filled" data-reattach-confirm>确认并重试</button>',
                 onMount: (root, close) => {
                     const button = root.querySelector('[data-reattach-confirm]');

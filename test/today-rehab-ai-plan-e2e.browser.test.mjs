@@ -254,6 +254,7 @@ test('Section 4.1-4.3 E2E: direct AI Today flow, top model switch, preview cance
         if (await confirmAll.count()) await confirmAll.check();
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+        await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
 
         await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 45000 });
@@ -427,6 +428,7 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
         await page.waitForSelector('[data-plan-ai-confirm-save]', { timeout: 15000 });
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+        await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
         const tplSaved = await page.evaluate(() => {
             const p = window.data.getTodayDailyPlans()[0];
             return {
@@ -442,6 +444,9 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
         assert.equal(tplSaved.templateOriginalWork, 30, 'Editing draft must not mutate built-in template');
 
         // 3. Seed AI models + personal routine + unknown-dose mustKeep prescription -> test personal routine isolation & missing-dose blocking
+        // First boot may still be in its supported localStorage-to-IDB migration.
+        // Wait for the authoritative native adapter before direct synthetic writes.
+        await page.waitForFunction(() => window.data?._readyState === 'ready' && window.data._storageMode === 'idb' && !window.data._storageMigrationPromise, null, { timeout: 20000 });
         await page.evaluate(() => {
             window.data.db.dailyPlans = [];
             window.data.db.actions = [{ id: 'free-kept', name: '保留自由队列动作', sets: 3, reps: 10, work: 3, phase: 'main', libOnly: false, deleted: false }];
@@ -458,6 +463,16 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
             window.data.save();
             window.data.renderTodayPage();
         });
+        // The fixture writes the root DB directly. Commit that synthetic setup
+        // before reload instead of depending on the old shared mirror recovery.
+        const fixture = await page.evaluate(async () => {
+            const d = window.data;
+            await d.flush({sync:false});
+            const native = await window.storageIdb.get(d.DB_KEY);
+            const root = typeof native === 'string' ? JSON.parse(native) : native;
+            return {dirty:d._dbDirty, plans:root?.dailyPlans?.length, routine:root?.routines?.some(r=>r.id==='rt-user-1'), action:root?.actions?.[0]?.id};
+        });
+        assert.deepEqual(fixture, {dirty:false, plans:0, routine:true, action:'free-kept'});
         await page.evaluate(() => window.__rehabSeedAi());
         await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && typeof window.data?.openPlanTodayAiSheet === 'function', null, { timeout: 45000 });
@@ -483,6 +498,7 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
         await page.locator('.plan-ai-preview-item[data-missing-dose="true"] [data-preview-reps]').first().fill('9');
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+        await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
         assert.equal(await page.evaluate(() => window.data.db.actions[0].name), '保留自由队列动作', 'Confirming plan must still preserve db.actions');
 
         // 4. Independent manual creation button works cleanly when Today is empty
@@ -570,6 +586,7 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
         await wallRow.waitFor({ state: 'detached' });
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+        await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
         assert.equal(await page.evaluate(() => window.data.getTodayDailyPlans()[0].items.some((i) => i.name === '靠墙静蹲保持')), false);
 
         // 2. Action search adds empty prescription & "2组" prescription -> never 12, preserves 2 sets, blocks until completed
@@ -631,6 +648,7 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
         await page.locator('.plan-ai-preview-item[data-original-name="只写两组医嘱"] [data-preview-reps]').fill('10');
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+        await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
 
         // 3 & 4. Copy 7-main-action personal routine with 0s actionRest / 90s groupRest -> all 7 saved and 0s preserved across reload
         await page.evaluate(() => {
@@ -650,8 +668,44 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
         assert.equal(await page.locator('.plan-ai-preview-item').count(), 7, 'Preview must keep all 7 routine main actions');
         assert.equal(await page.locator('.plan-ai-preview-item').first().locator('[data-preview-rest]').inputValue(), '0', 'Preview must keep explicit 0s set rest instead of 90s item rest');
 
+        // Actual native first-write failure: keep the prepared plan in the
+        // preview, show a save-only retry, and do not duplicate its adjustment batch.
+        const priorAdjustments = await page.evaluate(async () => {
+            const d=window.data;await d.flush({sync:false});
+            const original=IDBObjectStore.prototype.put;
+            window.__planSaveFault=false;
+            IDBObjectStore.prototype.put=function(value,...args){
+                const request=original.call(this,value,...args);
+                if(this.name==='kv'&&args[0]===d.DB_KEY&&!window.__planSaveFault){
+                    window.__planSaveFault=true;IDBObjectStore.prototype.put=original;this.transaction.abort();
+                }
+                return request;
+            };
+            return d.db.planAdjustments?.map(x=>x.id)||[];
+        });
         await page.locator('[data-plan-ai-confirm-save]').click();
-        await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+        await page.getByRole('button',{name:'重试保存',exact:true}).waitFor({timeout:15000});
+        const preparedProof = await page.evaluate(async()=>{
+            const d=window.data,plan=d.getTodayDailyPlans()[0],db=await window.storageIdb.open(),tx=db.transaction('kv','readonly'),req=tx.objectStore('kv').get(d.DB_KEY);
+            await new Promise((r,j)=>{tx.oncomplete=r;tx.onabort=()=>j(tx.error);});
+            return {fault:window.__planSaveFault,id:plan.id,durable:req.result?.dailyPlans?.some(p=>p.id===plan.id&&!p.deleted)||false,batches:d.db.planAdjustments.map(x=>x.id)};
+        });
+        assert.equal(preparedProof.fault,true);assert.equal(preparedProof.durable,false);
+        assert.equal(preparedProof.batches.filter(id=>!priorAdjustments.includes(id)).length,1);
+        await page.getByRole('button',{name:'重试保存',exact:true}).click();
+        await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
+        const replayProof=await page.evaluate(()=>({id:window.data.getTodayDailyPlans()[0].id,batches:window.data.db.planAdjustments.map(x=>x.id)}));
+        assert.deepEqual(replayProof,{id:preparedProof.id,batches:preparedProof.batches});
+        // The UI closes the actual confirmation only after durable ACK.
+        const savedProof = await page.evaluate(async () => {
+            const d = window.data, plan = d.getTodayDailyPlans()[0], db = await window.storageIdb.open();
+            const tx = db.transaction('kv', 'readonly'), req = tx.objectStore('kv').get(d.DB_KEY);
+            await new Promise((resolve,reject) => { tx.oncomplete=resolve; tx.onabort=()=>reject(tx.error); });
+            const saved = req.result?.dailyPlans?.find(p=>p.id===plan.id&&!p.deleted);
+            return {dirty:d._dbDirty, persisting:d._persisting, count:saved?.items?.filter(i=>!i.deleted).length,
+                rest:saved?.items?.[0]?.spec?.actionRest, groupRest:saved?.items?.[0]?.spec?.groupRest};
+        });
+        assert.deepEqual(savedProof,{dirty:false,persisting:false,count:7,rest:0,groupRest:90});
 
         await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 45000 });
@@ -750,6 +804,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
         await page.locator('.plan-ai-preview-item[data-original-name="只写两组医嘱"] [data-preview-reps]').fill('9');
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+        await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
 
         await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 45000 });
@@ -836,6 +891,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
         await page.locator('[data-plan-ai-confirm-all]').check();
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+        await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
 
         await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 45000 });
@@ -882,6 +938,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
         assert.equal(await page.locator('.plan-ai-preview-item[data-original-name="资料测试甲"]').count(), 1);
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+        await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
         assert.equal(await page.evaluate(() => window.data.getTodayDailyPlans()[0].items.filter((i) => !i.deleted).length), 7);
 
         // 8 distinct mustKeep via an AI plan containing only one of them
@@ -925,6 +982,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
         assert.equal(await page.locator('.plan-ai-preview-item').count(), 8, 'All 8 mustKeep prescriptions must survive capItems');
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.waitForFunction(() => (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 10000 });
+        await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
         assert.equal(await page.evaluate(() => window.data.getTodayDailyPlans()[0].items.filter((i) => !i.deleted).length), 8);
 
         // 4. Gemini ②: note-only edit keeps actionRest: 0 & groupRest: 90, plus workout manual transition hint

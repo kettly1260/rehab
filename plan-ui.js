@@ -678,6 +678,16 @@
         },
 
         savePlanTaskEdit(planId, taskId) {
+            const durable = typeof this.flush === 'function';
+            const saver = window.planPreparedSave;
+            const pending = saver?.current(this);
+            if (pending) return saver.retry(this, pending);
+            if (durable && !saver?.writable(this)) {
+                window.toast?.show?.('本机草稿待核对，请刷新后重试，未修改计划。', 'error');
+                return;
+            }
+            const button = document.querySelector?.('[data-save-task-edit]');
+            const modal = this._activeModalEl;
             const { plan, task } = this.findTask?.(planId, taskId) || {};
             if (!plan || !task) return;
             const nameInput = document.getElementById('planEditName');
@@ -799,8 +809,17 @@
             if (prefs.askOnEdit === 'pass_default') task.userOverride = false;
             this.touchRecord(task, ['name', 'category', 'spec', 'aiReasoning', 'userOverride', 'actionKey', 'canonicalName', 'progressionGroup', 'progressionLevel', 'chainId', 'sourceActionId', 'prescriptionActionId', 'policy']);
             this.touchRecord(plan, ['items']);
-            this.save();
-            this._closeActiveModal();
+            if (!durable) { this.save(); this._closeActiveModal(); return; }
+            return saver.submit(this, {
+                button,
+                controls: 'input, select, textarea',
+                owns: () => this._activeModalEl === modal && button === document.querySelector?.('[data-save-task-edit]'),
+                finish: owned => {
+                    if (owned) this._closeActiveModal();
+                    this.render?.();
+                    if (!owned) window.toast?.show?.('计划修改已保存', 'success');
+                }
+            });
         },
 
         openAddPlanTaskModal(planId) {

@@ -549,6 +549,9 @@ test('Dual-tab concurrency E2E: modern strength, cardio and native settlement in
         const cardioWinEpoch = cardioStartStates.find((s) => s.owned).lock.epoch;
 
         // Cross-mode takeover: losing page switches to strength and takes over running Cardio tab
+        // A user switches to this tab before starting a different workout. The
+        // browser can suspend RAF-based visibility checks in background tabs.
+        await cardioLoserPage.bringToFront();
         await cardioLoserPage.evaluate(() => window.workout.setMode('strength'));
         cardioLoserPage.on('dialog', acceptHandler);
         // The hub primary button intentionally resumes a foreign journal when
@@ -565,6 +568,7 @@ test('Dual-tab concurrency E2E: modern strength, cardio and native settlement in
         assert.equal(await cardioWinnerPage.evaluate(() => window.cardio.timer === null && window.workoutTabLock.isYielded()), true);
 
         // Finish Strength session, then race simultaneous Cardio journal restore across both pages
+        await cardioLoserPage.bringToFront();
         const crossRun=await currentRunId(cardioLoserPage);
         await cardioLoserPage.locator('[data-testid="training-runtime-confirm-step"]').click({ noWaitAfter: true });
         await waitForDurableReceipt(cardioLoserPage,crossRun);

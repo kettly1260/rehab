@@ -405,6 +405,15 @@ test('Workout page executes selected Today Plan consistently with Today card, pr
             const sheet = document.querySelector('#tide-workout-plan-feedback[open]');
             return sheet?.getBoundingClientRect().height > 0;
         }, null, { timeout: 10_000, polling: 50 });
+        const durableFinish = await page.evaluate(async ({planId,runId}) => {
+            const d=window.data,db=await window.storageIdb.open(),tx=db.transaction(['kv','history'],'readonly');
+            const root=tx.objectStore('kv').get(d.DB_KEY),rows=tx.objectStore('history').getAll();
+            await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});
+            return {live:d.getTodayDailyPlans().find(p=>p.id===planId)?.lastSettlementRunId,
+                native:root.result?.dailyPlans?.find(p=>p.id===planId)?.lastSettlementRunId,
+                count:rows.result.filter(r=>r.finalizeId===runId&&!r.deleted).length,dirty:d._dbDirty};
+        },launchFromToday);
+        assert.deepEqual(durableFinish,{live:launchFromToday.runId,native:launchFromToday.runId,count:1,dirty:false});
         const projected = () => page.evaluate(() =>
             document.querySelector('#workout.active .tw-meta [data-tw="progress"] span')?.textContent.trim());
         // The underlying projection must settle without relying on the feedback click.

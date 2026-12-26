@@ -4,6 +4,73 @@
 
     const planRequests = new WeakMap();
     const previewOwners = new WeakMap();
+    // A prepared edit owns one plan/adjustment batch until durable ACK. Retrying
+    // must not re-run the business transformation or consume a newer preview.
+    const preparedPlanSaves = new WeakMap();
+    const planWritable = data => data._readyState === 'ready' && !data._dbWriteBlocked && !data._storage?.blocked;
+    const planReceipt = data => JSON.stringify([data.db.dailyPlans || [], data.db.planAdjustments || []]);
+    const samePrepared = (data, entry) => data.db === entry.db && planReceipt(data) === entry.receipt;
+    function preparedPlanNotice(data, entry, message) {
+        if (entry.owns()) entry.issue?.(message);
+        window.toast?.show?.(message, 'error', 6200);
+    }
+
+    async function persistPreparedPlan(data, entry) {
+        if (entry.saving) return;
+        if (!planWritable(data) || !samePrepared(data, entry) || !entry.owns()) {
+            preparedPlanNotice(data, entry, '已有待确认的计划保存，请刷新核对草稿，勿重复创建计划。');
+            return;
+        }
+        entry.saving = true;
+        const button = entry.button;
+        if (button) {
+            button.disabled = true;
+            button.textContent = '保存中…';
+            button.setAttribute?.('aria-busy', 'true');
+            // Preserve the submitted controls until this exact receipt is resolved.
+            for (const el of button.closest?.('.md-modal')?.querySelectorAll?.(entry.controls) || []) {
+                if (el !== button) el.disabled = true;
+            }
+        }
+        try {
+            data.save({ render: false });
+            await data.flush();
+            if (!planWritable(data) || data._dbDirty || data._persisting || !samePrepared(data, entry)) {
+                throw new Error('计划保存状态有变化，请刷新核对。');
+            }
+            preparedPlanSaves.delete(data);
+            try { entry.finish(entry.owns()); }
+            catch (error) {
+                window.errorBus?.report?.('plan.confirm-ui', error);
+                window.toast?.show?.('训练计划已保存，界面更新失败，请刷新查看。', 'warn');
+            }
+        } catch (error) {
+            const retryable = planWritable(data) && samePrepared(data, entry) && entry.owns();
+            if (button && entry.owns()) {
+                button.textContent = retryable ? '重试保存' : '刷新核对';
+                button.disabled = !retryable;
+            }
+            preparedPlanNotice(data, entry, retryable
+                ? '训练计划尚未确认保存，草稿已保留，请重试保存。'
+                : '计划保存状态有变化，请刷新核对保留的草稿，勿重复创建。');
+        } finally {
+            entry.saving = false;
+            button?.removeAttribute?.('aria-busy');
+        }
+    }
+
+    // Shared by the AI confirmation and inline task editor. Both must prove
+    // the same prepared plan receipt before reporting success.
+    window.planPreparedSave = {
+        writable: planWritable,
+        current: data => preparedPlanSaves.get(data),
+        retry: persistPreparedPlan,
+        submit(data, options) {
+            const entry = { ...options, db: data.db, receipt: planReceipt(data), saving: false };
+            preparedPlanSaves.set(data, entry);
+            return persistPreparedPlan(data, entry);
+        }
+    };
 
     function ownedPreview(data, modal) {
         const nav = window.navStack;
@@ -2080,6 +2147,8 @@
         },
 
         confirmPlanAiPlans(options = {}) {
+            const pending = preparedPlanSaves.get(this);
+            if (pending) return persistPreparedPlan(this, pending);
             if (!this.checkAiPrescriptionRevision) return window.dataPlanAi.commitPlanAiPreview.call(this, options);
             return this.confirmFreshPlanAiPreview(options);
         },
@@ -2100,13 +2169,20 @@
                     this.setPlanAiPreviewIssue?.(issue || '核对时计划有改动，请检查后重新确认。');
                     return;
                 }
-                return this.commitPlanAiPreview(options);
+                return await this.commitPlanAiPreview(options);
             } finally {
                 this._planAiConfirmActive = false;
             }
         },
 
         commitPlanAiPreview(options = {}) {
+            const pending = preparedPlanSaves.get(this);
+            if (pending) return persistPreparedPlan(this, pending);
+            const durable = typeof this.flush === 'function';
+            if (durable && !planWritable(this)) {
+                this.setPlanAiPreviewIssue?.('本机草稿待核对，请刷新后重试，未创建计划。');
+                return;
+            }
             const forceUserPlanOverwrite = options === true || options?.forceUserPlanOverwrite === true;
             const allowUserPlanMerge = !forceUserPlanOverwrite && (this._planAiAllowUserPlanMerge || hasUserPlanMergeIntent(this._lastPlanAiPrompt || ''));
             const confirmBtn = queryPlanAiPreview('[data-plan-ai-confirm-save]');
@@ -2296,19 +2372,30 @@
                 changes,
                 undo: { beforePlansRef: 'inline', canUndo: true }
             }, { save: false });
-            this._planAiDraft = null;
-            this._pendingPlanAiDraftOrigin = '';
-            this.save();
-            closeSavedPlanPreview(this, confirmBtn);
-            this.render?.();
             const localSummary = options?.localScheduleSummary?.(scheduleCheck);
-            if (localSummary) {
-                window.toast?.show?.(localSummary, 'success');
-            } else if (hasAutoFilled) {
-                window.toast?.show?.('训练计划已落库（部分字段由默认值补全，可进入「调整任务参数」修正）', 'info', 5000);
-            } else {
-                window.toast?.show?.('训练计划已生成', 'success');
-            }
+            const finish = (owned = true) => {
+                if (owned) {
+                    this._planAiDraft = null;
+                    this._pendingPlanAiDraftOrigin = '';
+                    closeSavedPlanPreview(this, confirmBtn);
+                }
+                this.render?.();
+                if (localSummary) {
+                    window.toast?.show?.(localSummary, 'success');
+                } else if (hasAutoFilled) {
+                    window.toast?.show?.('训练计划已落库（部分字段由默认值补全，可进入「调整任务参数」修正）', 'info', 5000);
+                } else {
+                    window.toast?.show?.('训练计划已生成', 'success');
+                }
+            };
+            if (!durable) { this.save(); finish(); return; }
+            const draft = this._pendingPlanAiPlans;
+            return window.planPreparedSave.submit(this, {
+                button: confirmBtn, finish,
+                owns: () => this._pendingPlanAiPlans === draft && confirmBtn === queryPlanAiPreview('[data-plan-ai-confirm-save]'),
+                issue: message => this.setPlanAiPreviewIssue?.(message),
+                controls: '.plan-ai-preview-plan :is(input, select, textarea, button)'
+            });
         }
     };
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

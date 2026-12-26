@@ -83,7 +83,8 @@ module.exports = [
   { name: 'staged-facade', path: 'storage/staged-facade.js', limit: '1.5 KB' },
   { name: 'staged-snapshot', path: 'storage/staged-snapshot.js', limit: '3 KB' },
   { name: 'working-row-commit', path: 'storage/working-row-commit.js', limit: '2 KB' },
-  { name: 'working-revision', path: 'storage/working-revision.js', limit: '2.5 KB' },
+  // +325 measured bytes for post-ACK compatibility status dedup; no authority change.
+  { name: 'working-revision', path: 'storage/working-revision.js', limit: '2.83 KB' },
   { name: 'goal-kv-write', path: 'storage/goal-kv-write.js', limit: '2 KB' },
   { name: 'goal-emergency-codec', path: 'storage/goal-emergency-codec.js', limit: '4 KB' },
   { name: 'goal-emergency-journal', path: 'storage/goal-emergency-journal.js', limit: '1.5 KB' },
@@ -116,7 +117,8 @@ module.exports = [
   { name: 'tide-workout-launch', path: 'src/features/workout/tide-launch.js', limit: '1.1 KB' },
   { name: 'tide-workout-library-sheet', path: 'src/features/workout/tide-library-sheet.js', limit: '1.2 KB' },
   { name: 'food-evidence-runtime', path: ['food-evidence-pure.mjs', 'food-evidence.js'], limit: '3.6 KB' },
-  { name: 'goal-plan', path: 'goal-plan.js', limit: '9.8 KB' },
+  // +432 measured bytes for independently validated requested/stage/recommended periods.
+  { name: 'goal-plan', path: 'goal-plan.js', limit: '10.24 KB' },
   { name: 'goal-draft-mirror', path: 'src/features/profile/goal-draft-mirror.js', limit: '0.9 KB' },
   { name: 'goal-draft-scope', path: 'src/features/profile/goal-draft-scope.js', limit: '1.3 KB' },
   { name: 'goal-draft-receipt', path: 'src/features/profile/goal-draft-receipt.js', limit: '2 KB' },
@@ -151,7 +153,7 @@ module.exports = [
   { name: 'tide-health-editor', path: 'src/features/profile/tide-health.js', limit: '5.8 KB' },
   { name: 'tide-rx-editor', path: 'src/features/profile/tide-rx.js', limit: '4.9 KB' },
   { name: 'tide-rx-review', path: 'src/features/profile/tide-rx-review.js', limit: '2 KB' },
-  { name: 'tide-goal-editor', path: 'src/features/profile/tide-goals.js', limit: '6.7 KB' },
+  { name: 'tide-goal-editor', path: 'src/features/profile/tide-goals.js', limit: '6.84 KB' },
   { name: 'tide-health-css', path: 'css-src/68-tide-health.css', limit: '2.2 KB' },
   { name: 'tide-theme-sheet', path: 'src/features/profile/theme-sheet.js', limit: '1.5 KB' },
   { name: 'tide-appearance-editor', path: 'src/features/profile/tide-appearance.js', limit: '6.6 KB' },
@@ -209,7 +211,8 @@ module.exports = [
   { name: 'profile-local-schedule-editor', path: 'src/features/profile/training-schedule-*.js', limit: '5.8 KB' },
   // Q1a + actual lazy insight/report readiness: 11,014 B combined; generic route drops the optional report/weekly/volume assets.
   // Q1b: measured 11,070 B (+56 B) for bounded date validation; critical/aggregate caps unchanged.
-  { name: 'tide-records-view', path: ['src/features/records/tide-view.js', 'src/features/records/snapshot.js'], limit: '11.08 KB' },
+  // +68 measured bytes for correct first-click collapse in the lazy Records view.
+  { name: 'tide-records-view', path: ['src/features/records/tide-view.js', 'src/features/records/snapshot.js'], limit: '11.15 KB' },
   { name: 'tide-records-journal', path: 'src/features/records/tide-journal.js', limit: '3.6 KB' },
   { name: 'tide-records-ledger', path: 'src/features/records/tide-ledger.js', limit: '3.2 KB' },
   { name: 'tide-records-report', path: 'src/features/records/tide-report.js', limit: '4.4 KB' },
@@ -235,7 +238,8 @@ module.exports = [
   // This remains a lazy AI-only bundle, with no new first-paint dependencies.
   // P1b: session/IME/ACK safety and bounded Unicode-aware live reveal: 194,786 B; reviewed 194.8 KB cap (first paint unchanged).
   // Boot-only foreign workout mirror: measured 194,881 B; actual lock probe is a separate lazy 623 B module.
-  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '194.9 KB' },
+  // Explicit local HEIF metadata bounds, single-flight retryable decoder, JPEG output; lazy AI only.
+  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '196.4 KB' },
   // Rehab policy: parsePrescriptionDose partial-dose & rest-clause parsing, conditional precaution distinction, fromAiPayload confirmation guard, and mustKeep/routine uncapped retention.
   // Sol: the checkpoint already measured ~14.0 KB; version-bound dose and undo checks keep it below 14.7 KB.
   { name: 'rehab-policy', path: 'rehab-policy.js', limit: '14.7 KB' },
@@ -252,7 +256,9 @@ module.exports = [
   // 8) B1/A2/B2 Today AI direct entry, top model picker, explicit reps/hold/alt modes, target load/RPE, separated missingDose & risk confirmation, preselected action preservation, partial prescription dose & 0s actionRest / groupRest preservation.
   // Sol adds launch preflight and checked batch publication; this stays outside the first-paint budget.
   { name: 'manual-plan-completion', path: 'src/features/plan-studio/manual-completion.js', limit: '2.5 KB' },
-  { name: 'plan-bundle', path: 'plan-*.js', limit: '92 KB' },
+  // Explicit plan save ACK, immutable save-only retry and preserved settlement identity, measured ~1.23 KB
+  // above the earlier lazy bundle limit; first-paint budget is unchanged.
+  { name: 'plan-bundle', path: 'plan-*.js', limit: '93.25 KB' },
   { name: 'debug-bundle', path: 'debug-*.js', limit: '10 KB' },
   {
     name: 'records-bundle',

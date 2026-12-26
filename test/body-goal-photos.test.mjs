@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import * as aiJsonPure from '../ai-json-pure.mjs';
+import { syntheticHeicBase64 } from './fixtures/goal-synthetic-heic.mjs';
 import { manualFallbackTarget } from '../ai-routing-pure.mjs';
 
 const source = readFileSync(new URL('../ai-api.js', import.meta.url), 'utf8');
@@ -119,4 +120,19 @@ test('food vision and Coach attachment both observe image transport, text-only f
     assert.ok(JSON.stringify(calls[0].body.messages).includes('image_url'));
     assert.ok(JSON.stringify(calls[1].body.messages).includes('image_url'));
     assert.ok(!JSON.stringify(calls[2].body.messages).includes('image_url'));
+});
+
+test('HEIF metadata guard accepts real rotated image, rejects corrupt and overlarge extents before decoding',async()=>{
+    const {client}=harness('openai',{});
+    const original=Buffer.from(syntheticHeicBase64,'base64');
+    const blobLike=bytes=>({size:bytes.length,arrayBuffer:async()=>Uint8Array.from(bytes).buffer});
+    await client._validateHeicPhoto(blobLike(original));
+    const oversized=Buffer.from(original);
+    const extent=oversized.indexOf(Buffer.from('ispe'));
+    assert.ok(extent>0);
+    oversized.writeUInt32BE(90000,extent+8);
+    oversized.writeUInt32BE(90000,extent+12);
+    await assert.rejects(client._validateHeicPhoto(blobLike(oversized)),/dimensions exceed/);
+    await assert.rejects(client._validateHeicPhoto(blobLike(Buffer.from('corrupt'))),/invalid HEIF/);
+    await assert.rejects(client._validateHeicPhoto({size:33*1024*1024,arrayBuffer:()=>assert.fail('read oversized file')}),/invalid HEIF size/);
 });

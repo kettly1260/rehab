@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { syntheticHeicBase64 } from './fixtures/goal-synthetic-heic.mjs';
 import { launchAuditBrowser } from './helpers/browser-launch.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -83,12 +84,34 @@ for (const [width, height] of [[390,844],[1024,768]]) {
                 const c = canvas.getContext('2d'); c.fillStyle = '#fd8833'; c.fillRect(0,0,24,48);
                 return canvas.toDataURL('image/png').split(',')[1];
             }), 'base64');
+            const heic = Buffer.from(syntheticHeicBase64, 'base64');
+            const fixture = angle => angle === '正面'
+                ? {name:'SYNTHETIC-PRIVATE-NAME.HEIC',mimeType:'application/octet-stream',buffer:heic}
+                : angle === '侧面' ? {name:'SYNTHETIC-PRIVATE-NAME.heif',mimeType:'image/heif',buffer:heic}
+                : {name:'SYNTHETIC-PRIVATE-NAME.png',mimeType:'image/png',buffer:png};
             const attach = async angle => {
                 await form.getByLabel('上传' + angle + '照片', { exact: true })
-                    .setInputFiles({ name: 'SYNTHETIC-PRIVATE-NAME.png', mimeType: 'image/png', buffer: png });
+                    .setInputFiles(fixture(angle));
                 await form.getByAltText(angle + '照片预览').waitFor({ state: 'visible' });
             };
+            assert.match(await form.getByLabel('上传正面照片').getAttribute('accept'), /image\/heic,image\/heif,\.heic,\.heif/);
+            await form.getByLabel('上传正面照片').setInputFiles({name:'corrupt.HEIC',mimeType:'image/heic',buffer:Buffer.from('not an image')});
+            await form.locator('#planPhotoStatus').filter({hasText:'读取失败'}).waitFor();
+            assert.equal(posts.length,0);
+            if(width===390) {
+                // Real fallback decoder request fails once, then must load again.
+                const decoderUrl = origin + '/assets/heic2any.min.js';
+                await ctx.route(decoderUrl, route=>route.abort(),{times:1});
+                await form.getByLabel('上传正面照片').setInputFiles(fixture('正面'));
+                await form.locator('#planPhotoStatus').filter({hasText:'读取失败'}).waitFor();
+                assert.equal(await page.locator('script[data-heic2any]').count(),0);
+                assert.equal(posts.length,0);
+            }
             await attach('正面'); await attach('侧面'); await attach('背面');
+            const dimensions=await form.getByAltText('正面照片预览').evaluate(async img=>{await img.decode();return [img.naturalWidth,img.naturalHeight]});
+            assert.deepEqual(dimensions,[96,64], 'HEIF irot applied before private JPEG encoding');
+            assert.equal(await page.locator('script[data-heic2any]').count(),1);
+            assert.equal(await page.evaluate(()=>window.ai._lastHeicTranscodeMeta?.outputName?.includes('SYNTHETIC-PRIVATE-NAME')||false),false);
             assert.equal(posts.length, 0);
             assert.equal(await form.getByRole('button', { name: 'AI 分析并发送照片（3）' }).isDisabled(), true);
             assert.match(await form.locator('#planPhotoRoute').innerText(), /未确认支持图片/);

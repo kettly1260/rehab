@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { syntheticHeicBase64 } from './fixtures/goal-synthetic-heic.mjs';
 import { launchAuditBrowser } from './helpers/browser-launch.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -41,6 +42,7 @@ test('Tide Coach drawer shows only local attachment state and uses real pickers 
                 page.setDefaultTimeout(8000);
                 page.on('pageerror', err => errors.push(err.message));
                 await page.goto(base + '/#/ai-coach');
+                await page.waitForFunction(()=>window.rehabV7?.lifecycle?.activeId==='ai-coach'&&window.data?._readyState==='ready'&&document.getElementById('adviceAttachButton')?.getAttribute('aria-label')==='添加图片或文件附件');
                 const trigger = page.locator('#adviceAttachButton');
                 const dialog = page.getByRole('dialog', { name: '附件与读取状态' });
                 const open = async () => { await trigger.tap(); await dialog.waitFor(); };
@@ -73,6 +75,15 @@ test('Tide Coach drawer shows only local attachment state and uses real pickers 
                 await page.waitForFunction(() => window.data._adviceAttachments?.some(a => a.kind === 'image' && a.status === 'ready'));
                 await open();
                 await dialog.getByText(/图片已就绪/).waitFor();
+                await pick('添加图片',{name:'broken.HEIC',mimeType:'application/octet-stream',buffer:Buffer.from('not a valid HEIC')});
+                await page.waitForFunction(()=>window.data._adviceAttachments.some(a=>a.name==='broken.HEIC'&&a.status==='failed'));
+                await open();
+                await dialog.getByRole('button',{name:'移除附件：broken.HEIC'}).tap();
+                await pick('添加图片',{name:'actual.heif',mimeType:'image/heif',buffer:Buffer.from(syntheticHeicBase64,'base64')});
+                await page.waitForFunction(()=>window.data._adviceAttachments.some(a=>a.name==='actual.heif'&&a.status==='ready'&&a.thumb.startsWith('data:image/jpeg')));
+                await open();
+                await dialog.getByRole('button',{name:'移除附件：actual.heif'}).tap();
+
                 await dialog.getByRole('button', { name: '移除附件：metadata-only.pdf' }).tap();
                 assert.match(await dialog.getByRole('status').innerText(), /2\/4/);
                 assert.equal(await dialog.getByText('metadata-only.pdf', { exact: true }).count(), 0);

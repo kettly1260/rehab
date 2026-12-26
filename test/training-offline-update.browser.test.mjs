@@ -84,6 +84,8 @@ test('O01-O09: SW precaches all training modules, offline full workflow runs, an
     const cacheNameMatch = swSrc.match(/const CACHE = ['"]([^'"]+)['"]/);
     assert.ok(cacheNameMatch, 'sw.js CACHE constant must exist');
     const cacheName = cacheNameMatch[1];
+    const cacheVersion = cacheName.match(/-v(\d+)$/)?.[1];
+    assert.ok(cacheVersion, 'SW cache must identify its release version');
 
     const stage = await mkdtemp(path.join(os.tmpdir(), 'rehab-workout-release-'));
     const releaseRoot = path.join(stage, 'public');
@@ -117,7 +119,7 @@ test('O01-O09: SW precaches all training modules, offline full workflow runs, an
             return keys.map((req) => new URL(req.url).pathname + new URL(req.url).search);
         }, cacheName);
 
-        for (const mod of ['workout-tab-lock.js', 'training-dose-pure.js', 'training-catalog-pure.js', 'training-migration-pure.js', 'training-compiler-pure.js', 'training-ui.js', 'training-runtime.js', 'src/features/workout/settlement-commit.js?v=546']) {
+        for (const mod of ['workout-tab-lock.js', 'training-dose-pure.js', 'training-catalog-pure.js', 'training-migration-pure.js', 'training-compiler-pure.js', 'training-ui.js', 'training-runtime.js', 'src/features/workout/settlement-commit.js?v=' + cacheVersion]) {
             assert.ok(cachedAssets.some((k) => k.includes(mod)), `SW cache must include ${mod}`);
         }
 

@@ -837,7 +837,7 @@ Object.assign(ai, {
 
     async _loadImageBitmapLike(file) {
         if (typeof createImageBitmap === 'function') {
-            return await createImageBitmap(file);
+            try { return await createImageBitmap(file); } catch {}
         }
         const url = URL.createObjectURL(file);
         try {
@@ -851,48 +851,43 @@ Object.assign(ai, {
         }
     },
 
-    async _canDecodeImage(file) {
-        let bitmap;
-        try {
-            bitmap = await this._loadImageBitmapLike(file);
-            return true;
-        } catch {
-            return false;
-        } finally {
-            try { bitmap?.close?.(); } catch {}
-        }
-    },
-
     async _ensureHeicDecoder() {
         if (typeof window.heic2any === 'function') return window.heic2any;
-        await new Promise((resolve, reject) => {
-            const existing = document.querySelector('script[data-heic2any]');
-            if (existing) {
-                existing.addEventListener('load', resolve, { once: true });
-                existing.addEventListener('error', reject, { once: true });
-                return;
-            }
-            const script = document.createElement('script');
-            script.src = 'assets/heic2any.min.js';
-            script.async = true;
-            script.dataset.heic2any = 'true';
-            script.onload = resolve;
-            script.onerror = () => reject(this._makeAiError('HEIC_DECODE_FAILED', { code: 'HEIC_DECODE_FAILED' }));
-            document.head.appendChild(script);
-        });
-        if (typeof window.heic2any !== 'function') throw this._makeAiError('HEIC_DECODE_FAILED', { code: 'HEIC_DECODE_FAILED' });
-        return window.heic2any;
+        if (!this._heicDecoderPromise) {
+            this._heicDecoderPromise = new Promise((resolve, reject) => {
+                // All callers share one local load. Remove a failed script so a
+                // retry after reconnecting can actually load the cached asset.
+                const script = document.createElement('script');
+                script.src = 'assets/heic2any.min.js';
+                script.async = true;
+                script.dataset.heic2any = 'true';
+                const settle = (ok) => {
+                    clearTimeout(timer);
+                    script.onload = script.onerror = null;
+                    if (ok && typeof window.heic2any === 'function') resolve(window.heic2any);
+                    else {
+                        script.remove();
+                        reject(this._makeAiError('HEIC_DECODE_FAILED', { code: 'HEIC_DECODE_FAILED' }));
+                    }
+                };
+                const timer = setTimeout(() => settle(false), 15000);
+                script.onload = () => settle(true);
+                script.onerror = () => settle(false);
+                document.head.appendChild(script);
+            }).finally(() => { this._heicDecoderPromise = null; });
+        }
+        return this._heicDecoderPromise;
     },
 
-    async _transcodeHeicToJpeg(file) {
+    async _transcodeHeicToJpeg(file, { privatePhoto = false } = {}) {
         const started = performance.now?.() || Date.now();
         try {
             const heic2any = await this._ensureHeicDecoder();
             const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.9 });
             const blob = Array.isArray(converted) ? converted[0] : converted;
-            if (!blob) throw new Error('empty converted image');
-            const jpeg = new File([blob], this._withJpegName(file), { type: 'image/jpeg', lastModified: file?.lastModified || Date.now() });
-            this._lastHeicTranscodeMeta = {
+            if (!blob || blob.type !== 'image/jpeg' || !blob.size) throw new Error('empty converted image');
+            const jpeg = new File([blob], privatePhoto ? 'body-photo.jpg' : this._withJpegName(file), { type: 'image/jpeg' });
+            if (!privatePhoto) this._lastHeicTranscodeMeta = {
                 heicTranscoded: true,
                 transcodeMs: Math.round((performance.now?.() || Date.now()) - started),
                 outputBytes: jpeg.size,
@@ -902,7 +897,82 @@ Object.assign(ai, {
             return jpeg;
         } catch (e) {
             if (e?.code === 'HEIC_DECODE_FAILED') throw e;
-            throw this._makeAiError('HEIC_DECODE_FAILED', { code: 'HEIC_DECODE_FAILED', cause: e });
+            throw this._makeAiError('HEIC_DECODE_FAILED', { code: 'HEIC_DECODE_FAILED' });
+        }
+    },
+
+    // Reject renamed/non-HEIF input and oversized still images before asking a
+    // native or WASM decoder to allocate pixels. Walk only HEIF metadata boxes,
+    // not arbitrary byte matches in compressed image data.
+    async _validateHeicPhoto(file, maxBytes = 32 * 1024 * 1024) {
+        if (!(file?.size > 0 && file.size <= maxBytes)) throw new Error('invalid HEIF size');
+        const view = new DataView(await file.arrayBuffer());
+        const tag = n => String.fromCharCode(...[0, 1, 2, 3].map(i => view.getUint8(n + i)));
+        let format = false, dimensions = 0;
+        function walk(start, end, level = 0) {
+            for (let p = start; p + 8 <= end;) {
+                let size = view.getUint32(p), header = 8;
+                const kind = tag(p + 4);
+                if (size === 1) {
+                    if (p + 16 > end || view.getUint32(p + 8)) throw new Error('invalid box');
+                    size = view.getUint32(p + 12); header = 16;
+                } else if (!size) size = end - p;
+                if (size < header || p + size > end) throw new Error('invalid box');
+                const body = p + header, stop = p + size;
+                if (level === 0 && kind === 'ftyp' && stop - body >= 8) {
+                    const brands = [tag(body)];
+                    for (let k = body + 8; k + 4 <= stop; k += 4) brands.push(tag(k));
+                    format = brands.some(b => /^(?:heic|heix|heim|heis|hevc|hevx|mif1|msf1)$/.test(b)) &&
+                        !brands.some(b => /^(?:avif|avis)$/.test(b));
+                } else if (level === 0 && kind === 'meta' && body + 4 <= stop) walk(body + 4, stop, 1);
+                else if ((level === 1 && kind === 'iprp') || (level === 2 && kind === 'ipco')) walk(body, stop, level + 1);
+                else if (level === 3 && kind === 'ispe') {
+                    if (body + 12 > stop) throw new Error('invalid image extent');
+                    const w = view.getUint32(body + 4), h = view.getUint32(body + 8);
+                    if (!w || !h || w * h > 40_000_000) throw new Error('image dimensions exceed limit');
+                    dimensions++;
+                }
+                p = stop;
+            }
+        }
+        walk(0, view.byteLength);
+        if (!format || !dimensions) throw new Error('invalid HEIF image');
+    },
+
+    async _localPhotoJpeg(file, { privatePhoto = false, heic = false, maxDimension = 1024, quality = .85 } = {}) {
+        let bitmap, canvas;
+        try {
+            if (heic) {
+                await this._validateHeicPhoto(file, privatePhoto ? 15 * 1024 * 1024 : undefined);
+                if (!String(file.type).startsWith('image/')) file = new File([file], file.name, { type: 'image/heic' });
+            }
+            try { bitmap = await this._loadImageBitmapLike(file); }
+            catch(e) {
+                if (!heic) throw e;
+                bitmap = await this._loadImageBitmapLike(await this._transcodeHeicToJpeg(file, { privatePhoto }));
+            }
+            const w = bitmap.width || bitmap.naturalWidth || 0;
+            const h = bitmap.height || bitmap.naturalHeight || 0;
+            if (!w || !h || w * h > 40_000_000) throw new Error('invalid image dimensions');
+            const scale = Math.min(1, Math.max(256, Math.min(2048, Number(maxDimension) || 1024)) / Math.max(w, h));
+            canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(w * scale));
+            canvas.height = Math.max(1, Math.round(h * scale));
+            const ctx = canvas.getContext('2d', { alpha: false });
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+            if (!jpeg || jpeg.type !== 'image/jpeg' || !jpeg.size) throw new Error('encoding failed');
+            if (!privatePhoto) this._lastResizeImageMeta = {
+                resized:true, inputWidth:w, inputHeight:h, outputWidth:canvas.width, outputHeight:canvas.height, outputBytes:jpeg.size
+            };
+            return new File([jpeg], privatePhoto ? 'body-photo.jpg' : this._withJpegName(file), { type: 'image/jpeg' });
+        } catch {
+            throw this._makeAiError(privatePhoto ? '照片无法读取或过大，请选用 JPG、PNG、WebP、HEIC 或 HEIF 照片' : 'HEIC_DECODE_FAILED',
+                { code: privatePhoto ? 'BODY_PHOTO_DECODE' : 'HEIC_DECODE_FAILED' });
+        } finally {
+            if (canvas) canvas.width = canvas.height = 1;
+            try { bitmap?.close?.(); } catch {}
         }
     },
 
@@ -916,8 +986,7 @@ Object.assign(ai, {
             return file;
         }
         opts.onProgress?.({ stage: 'heic' });
-        if (await this._canDecodeImage(file)) return file;
-        return await this._transcodeHeicToJpeg(file);
+        return await this._localPhotoJpeg(file, { heic: true, maxDimension: opts.maxDimension, quality: opts.quality });
     },
 
     async _resizeImageBlob(file, maxDimension = 1024, outMime = 'image/jpeg', quality = 0.85) {
@@ -981,7 +1050,9 @@ Object.assign(ai, {
         const original = file;
         const preprocessed = await this.preprocessVisionImageFile(file, opts);
         opts.onProgress?.({ stage: 'resize' });
-        const resized = await this._resizeImageBlob(preprocessed, opts.maxDimension ?? 1024, opts.outMime ?? 'image/jpeg', opts.quality ?? 0.85);
+        const heic = this._isHeicFile(original);
+        // HEIC preprocessing already produced a bounded JPEG, even with native decode.
+        const resized = heic ? preprocessed : await this._resizeImageBlob(preprocessed, opts.maxDimension ?? 1024, opts.outMime ?? 'image/jpeg', opts.quality ?? 0.85);
         const dataUrl = await this._blobToDataUrl(resized);
         const base64 = (dataUrl.split(',')[1] || '').trim();
         const mimeType = resized?.type || opts.outMime || file?.type || 'image/jpeg';
@@ -997,7 +1068,7 @@ Object.assign(ai, {
             payloadMime: mimeType,
             payloadBytes: resized?.size || 0
         });
-        return { dataUrl, base64, mimeType, transportReady: resized !== preprocessed, fileName: resized?.name || preprocessed?.name || original?.name || '' };
+        return { dataUrl, base64, mimeType, transportReady: heic || resized !== preprocessed, fileName: resized?.name || preprocessed?.name || original?.name || '' };
     },
 
     async callVisionTextImage(promptText, imageFile, maxTokens = 2000, systemText = '', opts = {}) {
@@ -1733,31 +1804,12 @@ Object.assign(ai, {
     // Goal photos are deliberately separate from the conversational attachment
     // store: no filenames, EXIF, original bytes or raw provider error bodies.
     async prepareBodyGoalPhoto(file) {
-        const mime = String(file?.type || '');
-        if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime) || !(file.size > 0 && file.size <= 15 * 1024 * 1024))
-            throw this._makeAiError('请选择 15 MB 以内的 JPG、PNG 或 WebP 照片', { code: 'BODY_PHOTO_FORMAT' });
-        let bitmap;
-        try {
-            bitmap = await this._loadImageBitmapLike(file);
-            const w = bitmap.width || bitmap.naturalWidth || 0;
-            const h = bitmap.height || bitmap.naturalHeight || 0;
-            if (!w || !h || w * h > 40_000_000) throw new Error('invalid image dimensions');
-            const scale = Math.min(1, 1024 / Math.max(w, h));
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.round(w * scale));
-            canvas.height = Math.max(1, Math.round(h * scale));
-            const ctx = canvas.getContext('2d', { alpha: false });
-            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-            const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .85));
-            canvas.width = canvas.height = 1;
-            if (!jpeg || jpeg.type !== 'image/jpeg' || !jpeg.size) throw new Error('encoding failed');
-            return new File([jpeg], 'body-photo.jpg', { type: 'image/jpeg' });
-        } catch {
-            throw this._makeAiError('照片无法读取或过大，请选用普通 JPG、PNG 或 WebP 照片', { code: 'BODY_PHOTO_DECODE' });
-        } finally {
-            try { bitmap?.close?.(); } catch {}
-        }
+        const mime = String(file?.type || '').toLowerCase();
+        const heic = /^(?:image|application)\/(?:x-)?(?:heic|heif)(?:-sequence)?$/.test(mime) ||
+            ((!mime || mime === 'application/octet-stream') && this._isHeicFile(file));
+        if ((!heic && !['image/jpeg', 'image/png', 'image/webp'].includes(mime)) || !(file.size > 0 && file.size <= 15 * 1024 * 1024))
+            throw this._makeAiError('请选择 15 MB 以内的 JPG、PNG、WebP、HEIC 或 HEIF 照片', { code: 'BODY_PHOTO_FORMAT' });
+        return await this._localPhotoJpeg(file, { privatePhoto: true, heic });
     },
 
     bodyGoalPhotoRoute() {
@@ -1895,7 +1947,7 @@ Object.assign(ai, {
                 throw new Error('自定义目标周期无效');
             // One request, one option. Do not generate three unused paces.
             prompt = prompt.slice(0, prompt.lastIndexOf('请严格只返回')) +
-                `自定义周期：${days} 天，目标日期：${date}，目标变化：${rate} kg/周。按此期望周期评估，用户目标不可擅自替换。不能承诺达成或用极端热量缺口、额外冲击训练凑目标。不可行时 custom.feasibility 填 "conflict"，desc 说明原因，不提供极端数值；可另提供 recommended 安全阶段方案（其 days 为独立建议周期，包含同样的营养字段及 feasibility 为 feasible），期望日期仍保留。\n` +
+                `自定义周期：${days} 天，目标日期：${date}，目标变化：${rate} kg/周。必须优先按此期望周期给出方案，custom.days 固定为用户指定天数，不得替换。速度提示只是参考（本地提示：${params.feasibility || '未评估'}），不能承诺达成或用极端热量缺口、额外冲击训练凑目标。不可行时 custom.feasibility 填 "conflict"，desc 解释；同时尽可能提供 stage（同样的 days、独立且安全可达的 targetWeight、feasibility 为 feasible、同样营养字段）作为同一期限内的阶段参考。另可提供 recommended（独立建议天数与同样营养字段），只作备选，不替换期望日期。\n` +
                 `仅返回 JSON：{"custom":{"days":${days},"feasibility":"feasible","dailyCal":每日摄入kcal,"${isGain ? 'calorieDelta' : 'deficit'}":每日热量差绝对值,"proteinGoal":蛋白质克,"carbGoal":碳水克,"fatGoal":脂肪克,"desc":"说明"},"tips":["建议"]}`;
         }
         const notes = String(params.notes || '').slice(0, 2000).trim();

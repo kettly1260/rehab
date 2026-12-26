@@ -80,7 +80,7 @@ async function seed(page) {
         health.exerciseLogs = [
             { id: 'tide-qa-ex', date: previous, type: 'walk', minutes: 27, note: '历史步行', calories: 101, updatedAt: 6 }
         ];
-        health.dietGoal = { goalType: 'loss', dailyCal: 1800, targetWeight: 68 };
+        health.dietGoal = { goalType: 'loss', dailyCal: 1800, targetWeight: 68, proteinGoal:150, carbGoal:120, fatGoal:50 };
         data.db.dailyPlans = [{ id: 'records-qa-plan', date, items: [
             { id: 'records-qa-item', name: '体感记录', feedback: { painScore: 0, rpe: 3, submittedAt: 7 } }
         ] }];
@@ -142,6 +142,38 @@ test('Tide diet actions wrap with a visible gap on a 320px phone', { timeout: 30
     } finally {
         await browser.close();
     }
+});
+
+test('Tide nutrition ledger stays styled and usable at 280px and in dark mode', { timeout: 45000 }, async () => {
+    const { browser } = await launchAuditBrowser(require('playwright').chromium);
+    try {
+        for (const [width,mode] of [[280,'light'],[390,'dark']]) {
+            const { context,page,errors } = await sandbox(browser,width,844);
+            await page.emulateMedia({colorScheme:mode});
+            await ready(page,'/records/diet');
+            const {date} = await seed(page);
+            await page.evaluate(day => {
+                document.documentElement.dataset.themeMode = day.mode;
+                const d=window.data;
+                d.db.health.foodLogs.push({id:'qa-long',date:day.date,meal:'lunch',name:'合成测试：超长名称蔬菜鸡肉杂粮套餐',grams:320,cal:550,pro:31,carb:53,fat:17});
+                d.renderRecordsPage();
+            },{date,mode});
+            await page.locator('.tr-portion').filter({hasText:'合成测试'}).waitFor();
+            const proof=await page.evaluate(()=>({
+                overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,
+                mealOverflow:[...document.querySelectorAll('.tr-meal,.tr-portion')].map(el=>el.scrollWidth-el.clientWidth),
+                tracks:[...document.querySelectorAll('.tr-macros progress')].map(el=>({height:el.offsetHeight, width:el.offsetWidth})),
+                scheme:getComputedStyle(document.documentElement).colorScheme
+            }));
+            assert.ok(proof.overflow<=1 && proof.mealOverflow.every(x=>x<=1),JSON.stringify(proof));
+            assert.ok(proof.tracks.length===3&&proof.tracks.every(t=>t.height===5&&t.width>40));
+            assert.match(proof.scheme,new RegExp(mode));
+            await assertSeparateActions(page.locator('.tr-portion-actions').first(),2);
+            await page.screenshot({path:path.join(evidence,'diet-nutrition-'+width+'-'+mode+'.png')});
+            assert.deepEqual(errors,[]);
+            await context.close();
+        }
+    } finally { await browser.close(); }
 });
 
 const viewports = [[390, 844], [531, 1213], [820, 1180], [1180, 820]];
@@ -250,6 +282,33 @@ for (const [width, height] of viewports) {
             assert.match(page.url(), /#\/records\/diet$/);
             await assertSeparateActions(dietActions(page), 2);
             await assertSeparateActions(page.locator('.tr-portion-actions').first(), 2);
+            const mealStyle = await page.locator('.tr-meal-head').first().evaluate(el => {
+                const s = getComputedStyle(el), r=el.getBoundingClientRect();
+                return {display:s.display,border:s.borderTopWidth,height:r.height, width:r.width, parent:el.parentElement.clientWidth};
+            });
+            assert.equal(mealStyle.display,'flex'); assert.equal(mealStyle.border,'0px');
+            assert.ok(mealStyle.height>=44 && mealStyle.parent-mealStyle.width<=25);
+            const tracks = await page.locator('.tr-macros progress').evaluateAll(els=>els.map(el=>({
+                height:el.getBoundingClientRect().height,width:el.getBoundingClientRect().width,
+                appearance:getComputedStyle(el).appearance,color:getComputedStyle(el).color,
+                value:el.value,max:el.max,top:el.getBoundingClientRect().top
+            })));
+            assert.equal(tracks.length,3);
+            assert.ok(tracks.every(t=>t.height===5 && t.width>40 && t.appearance==='none'));
+            assert.equal(new Set(tracks.map(t=>t.color)).size,3);
+            assert.deepEqual(tracks.map(t=>[t.value,t.max]),[[20,150],[39,120],[11,50]]);
+            assert.ok(Math.max(...tracks.map(t=>t.top))-Math.min(...tracks.map(t=>t.top))<=1);
+            const portionStyle = await page.locator('.tr-portion').first().evaluate(el=>({
+                layout:getComputedStyle(el).display,
+                nutrients:getComputedStyle(el.querySelector('small')).display,
+                overflow:el.scrollWidth-el.clientWidth
+            }));
+            assert.deepEqual(portionStyle,{layout:'grid',nutrients:'block',overflow:0});
+            assert.equal(await page.locator('.tr-manage').evaluate(el=>getComputedStyle(el).appearance),'none');
+            const meal = page.locator('.tr-meal-head').first();
+            await meal.tap(); await page.locator('.tr-meal-head[aria-expanded=false]').waitFor();
+            assert.equal(await page.locator('.tr-portion').count(),0);
+            await meal.tap(); await page.locator('.tr-portion').first().waitFor();
             await page.screenshot({ path: path.join(evidence, 'diet-' + filename + '.png') });
             if (width === 390) {
                 await page.evaluate(() => history.back());

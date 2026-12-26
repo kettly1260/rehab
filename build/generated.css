@@ -209,7 +209,7 @@
     font-style: normal;
     font-weight: 400;
     font-display: block;
-    src: url("../assets/material-symbols-rounded.woff2?v=547") format("woff2");
+    src: url("../assets/material-symbols-rounded.woff2?v=548") format("woff2");
 }
 
 .material-symbols-rounded {
@@ -17372,6 +17372,137 @@ button.tr-row { width: 100%; }
     [data-tide-shell] #app > #records.v7-feature-records { padding-block-start: 0; }
     .tr-content { grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr); padding: 26px 30px 34px; }
     .tr-side { position: sticky; top: 18px; }
+}
+
+/* Diet and training ledger: the live Tide markup shares the prototype's
+   three nutrient tracks, grouped meal rows and compact controls. */
+.tide-records .tr-manage {
+    appearance: none;
+    flex: none;
+    min-height: 44px;
+    padding-inline: 13px;
+    border: 0;
+    border-radius: 24px;
+    background: var(--tide-mist);
+    color: var(--tide-accent);
+    font-size: .8125rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+.tide-records .tr-macros {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0,1fr));
+    gap: 12px;
+    padding-block: 4px;
+}
+.tide-records .tr-macros > div {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+}
+.tide-records .tr-macros b { font-weight: 620; }
+.tide-records .tr-macros small { color: var(--tide-dim); font-size: .6875rem; }
+.tide-records .tr-macros progress {
+    grid-column: 1 / -1;
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 5px;
+    border: 0;
+    border-radius: 99px;
+    overflow: hidden;
+    background: var(--tide-line);
+    color: var(--tide-rehab);
+}
+.tide-records .tr-macros > div:nth-child(2) progress { color: var(--tide-strength); }
+.tide-records .tr-macros > div:nth-child(3) progress { color: var(--tide-cardio); }
+.tide-records .tr-macros progress::-webkit-progress-bar { background: var(--tide-line); }
+.tide-records .tr-macros progress::-webkit-progress-value { background: currentColor; border-radius: 99px; }
+.tide-records .tr-macros progress::-moz-progress-bar { background: currentColor; border-radius: 99px; }
+.tide-records .tr-actions .tr-primary {
+    color: var(--tide-cta-ink);
+    background: linear-gradient(150deg, var(--tide-cta), var(--tide-cta-end));
+}
+.tide-records .tr-meal {
+    min-width: 0;
+    border-radius: 16px;
+    padding: 2px 12px;
+    background: var(--tide-inlay);
+}
+.tide-records .tr-meal-head {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-height: 44px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--tide-ink);
+    cursor: pointer;
+    text-align: start;
+}
+.tide-records .tr-meal-head strong { flex: none; font-size: .875rem; }
+.tide-records .tr-meal-head small {
+    flex: 1;
+    min-width: 0;
+    text-align: end;
+    color: var(--tide-dim);
+    font-size: .6875rem;
+    font-variant-numeric: tabular-nums;
+}
+.tide-records .tr-meal-head .material-symbols-rounded { flex: none; color: var(--tide-accent); }
+.tide-records .tr-portion {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto auto;
+    align-items: center;
+    column-gap: 8px;
+    padding-block: 8px;
+    border-top: 1px solid var(--tide-line);
+    min-width: 0;
+}
+.tide-records .tr-portion > * { min-width: 0; }
+.tide-records .tr-portion > div:first-child strong,
+.tide-records .tr-portion > div:first-child small { display: block; overflow-wrap: anywhere; }
+.tide-records .tr-portion > div:first-child strong { font-size: .875rem; font-weight: 590; }
+.tide-records .tr-portion > div:first-child small { color: var(--tide-dim); font-size: .75rem; margin-top: 3px; }
+.tide-records .tr-portion > b { font-size: .8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tide-records .tr-portion-actions { margin: 0; gap: 6px; }
+.tide-records .tr-portion-actions button {
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--tide-dim);
+}
+.tide-records .tr-portion-actions button:hover { background: var(--tide-hover); color: var(--tide-accent); }
+.tide-records .tr-portion > :nth-child(n+4) { grid-column: 1 / -1; }
+.tide-records .tr-training-ledger {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0,1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 8px 0;
+    border-top: 1px solid var(--tide-line);
+}
+.tide-records .tr-training-ledger dt { font-size: .75rem; color: var(--tide-dim); }
+.tide-records .tr-training-ledger dd { margin: 2px 0 0; font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+    .tide-records .tr-training-ledger { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .tide-records .tr-macros { gap: 8px; }
+    .tide-records .tr-macros > div { grid-template-columns: minmax(0,1fr); }
+    .tide-records .tr-portion { grid-template-columns: minmax(0,1fr) auto; gap: 4px 6px; }
+    .tide-records .tr-portion > div:first-child { grid-row: span 2; }
+    .tide-records .tr-portion > b, .tide-records .tr-portion-actions { justify-self: end; }
+}
+@media (forced-colors: active) {
+    .tide-records .tr-macros progress { forced-color-adjust: auto; }
+    .tide-records .tr-meal-head, .tide-records .tr-manage { border: 1px solid ButtonText; }
 }
 
 .tide-records .tr-lens-select { margin-block-end: 0.6rem; }

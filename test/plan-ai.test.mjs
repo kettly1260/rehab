@@ -1966,3 +1966,51 @@ test('plan AI confirmation blocks unconfirmed non-prescription suggestions', () 
   assert.match(ctx.reopenedPreview.options.issue.message, /还有 1 个风险确认未勾选/);
   assert.equal(ctx.reopenedPreview.options.issue.item.name, '低风险膝关节控制练习');
 });
+
+function deferredPlanAckFixture() {
+  const api=loadPlanAi(), ctx=createContext(api);
+  const messages=[], holds=[];
+  api.__testWindow.toast.show=(message,kind)=>messages.push({message,kind});
+  ctx._readyState='ready';ctx._dbDirty=false;ctx.db.planAdjustments=[];
+  ctx._pendingPlanAiPlans=[{id:'draft'}];ctx._planAiDraft={prompt:'keep while pending'};
+  ctx.collectPlanAiPreviewPlans=()=>[{date:solDate,type:'custom',items:[{id:'new',name:'本地验收动作',category:'main',spec:solSpec,userOverride:true,requiresUserConfirm:true,userConfirmed:true}]}];
+  ctx.ensureTaskShape=x=>x;ctx.ensureDailyPlanShape=x=>x;
+  ctx.getDailyPlans=date=>ctx.db.dailyPlans.filter(p=>p.date===date&&!p.deleted);
+  ctx.saveDailyPlan=plan=>{const saved={...plan,id:'new-plan'};ctx.db.dailyPlans.push(saved);return saved;};
+  ctx.createPlanAdjustmentBatch=batch=>{ctx.db.planAdjustments.push({...batch,id:'new-batch'});};
+  ctx.save=()=>{ctx._dbDirty=true;ctx.saveCount=(ctx.saveCount||0)+1;};
+  ctx.flush=()=>new Promise((resolve,reject)=>{holds.push({accept(){ctx._dbDirty=false;resolve(undefined);},reject});});
+  ctx.closePlanAiSheet=()=>{ctx.closed=(ctx.closed||0)+1;};
+  ctx.setPlanAiPreviewIssue=message=>{ctx.issue=message;};
+  return {ctx,messages,holds};
+}
+
+test('explicit plan confirmation closes and reports success only after durable ACK',async()=>{
+  const {ctx,messages,holds}=deferredPlanAckFixture();
+  const first=ctx.confirmPlanAiPlans();
+  assert.equal(ctx.db.dailyPlans.length,1);assert.equal(ctx.db.planAdjustments.length,1);
+  assert.equal(ctx.closed,undefined);assert.equal(messages.some(x=>x.kind==='success'),false);assert.ok(ctx._planAiDraft);
+  await ctx.confirmPlanAiPlans();
+  assert.equal(holds.length,1);assert.equal(ctx.db.planAdjustments.length,1);
+  holds[0].accept();await first;
+  assert.equal(ctx.closed,1);assert.equal(ctx._planAiDraft,null);assert.ok(messages.some(x=>x.kind==='success'));
+});
+
+test('plan save failure preserves pending receipt; retry only persists existing plan and batch',async()=>{
+  const {ctx,messages,holds}=deferredPlanAckFixture();
+  const p=ctx.confirmPlanAiPlans();holds[0].reject(new Error('synthetic IDB failure'));await p;
+  assert.equal(ctx.closed,undefined);assert.ok(ctx._planAiDraft);assert.equal(messages.some(x=>x.kind==='success'),false);
+  const retry=ctx.confirmPlanAiPlans();assert.equal(holds.length,2);assert.equal(ctx.saveCount,2);
+  assert.equal(ctx.db.dailyPlans.length,1);assert.equal(ctx.db.planAdjustments.length,1);
+  holds[1].accept();await retry;
+  assert.equal(ctx.closed,1);assert.ok(messages.some(x=>x.kind==='success'));
+});
+
+test('blocked storage or changed prepared receipt never creates or retries another plan',async()=>{
+  const blocked=deferredPlanAckFixture();blocked.ctx._dbWriteBlocked=true;
+  await blocked.ctx.confirmPlanAiPlans();
+  assert.equal(blocked.ctx.db.dailyPlans.length,0);assert.equal(blocked.holds.length,0);
+  const {ctx,holds}=deferredPlanAckFixture();const p=ctx.confirmPlanAiPlans();holds[0].reject(new Error('write rejected'));await p;
+  ctx.db.dailyPlans[0].notes='changed elsewhere';
+  await ctx.confirmPlanAiPlans();assert.equal(holds.length,1);assert.equal(ctx.db.planAdjustments.length,1);
+});

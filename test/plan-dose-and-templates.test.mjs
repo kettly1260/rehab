@@ -631,3 +631,23 @@ test('Section 5 counter-examples: forged AI userConfirmed, AI/text/conditional d
     assert.equal(data.db.dailyPlans[0].items[0].spec.actionRest, 0);
     assert.equal(data.db.dailyPlans[0].items[0].spec.groupRest, 90);
 });
+
+test('task note edit uses the same native ACK and save-only retry as plan confirmation', async()=>{
+    const fields={planEditName:{value:'桥式',getAttribute:()=>''},planEditCategory:{value:'main'},
+        planEditMode:{value:'reps'},planEditSets:{value:'1'},planEditReps:{value:'8'},planEditWork:{value:'2'},
+        planEditRest:{value:'0'},planEditRepRest:{value:'0'},planEditIsAlt:{checked:false},planEditReason:{value:'仅修改备注'}};
+    const doc={getElementById:id=>fields[id]||null,querySelector:()=>null,querySelectorAll:()=>[]};
+    const {data}=loadModules(['plan-ai-pure.js','rehab-policy.js','plan-store.js','plan-ai.js','plan-ui.js'],{document:doc});
+    const task={id:'task',name:'桥式',category:'main',spec:{sets:1,reps:8,work:2,actionRest:0,groupRest:90,mode:'reps'}};
+    const plan={id:'plan',items:[task],date:'2026-06-10',type:'rehab'};data.db.dailyPlans=[plan];
+    data.findTask=()=>({plan,task});data._readyState='ready';data._dbDirty=false;
+    const pending=[];let closes=0,saves=0,touches=0;
+    data.touchRecord=()=>{touches++;};
+    data._closeActiveModal=()=>{closes++;};data.save=()=>{saves++;data._dbDirty=true;};
+    data.flush=()=>new Promise((resolve,reject)=>pending.push({accept(){data._dbDirty=false;resolve(undefined);},reject}));
+    const first=data.savePlanTaskEdit('plan','task');
+    assert.equal(task.aiReasoning,'仅修改备注');assert.equal(task.spec.actionRest,0);assert.equal(task.spec.groupRest,90);assert.equal(closes,0);
+    pending[0].reject(new Error('native abort'));await first;assert.equal(closes,0);const touchCount=touches;
+    const retry=data.savePlanTaskEdit('plan','task');assert.equal(touches,touchCount,'retry never applies the edit again');assert.equal(saves,2);
+    pending[1].accept();await retry;assert.equal(closes,1);
+});

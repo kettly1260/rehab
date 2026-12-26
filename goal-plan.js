@@ -3,7 +3,7 @@
     const field = key => document.getElementById('plan' + key);
     const sameRoute = (a,b) => a.length === b.length && a.every((r,i) => r ? b[i]?.length === r.length && r.every((v,j)=>v===b[i][j]) : !b[i]);
     const paces = gain => gain ? ['conservative', 'moderate', 'aggressive'] : ['fast', 'moderate', 'slow'];
-    const label = (pace, gain) => ({ custom: '自定义', recommended: '推荐阶段', conservative: '精益', moderate: gain ? '稳定' : '中等', aggressive: '进取', fast: '快速', slow: '慢速' })[pace] || '原方案';
+    const label = (pace, gain) => ({ custom: '自定义', stage: '同期阶段', recommended: '独立推荐', conservative: '精益', moderate: gain ? '稳定' : '中等', aggressive: '进取', fast: '快速', slow: '慢速' })[pace] || '原方案';
     const numeric = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : '';
     const bodyPane = () => field('Status')?.closest?.('[data-tide-goals], .weightloss-card');
     function refreshBodyPlan(data) {
@@ -30,7 +30,7 @@
         if (!c) return '按 AI 推荐节奏，或指定天数、周数或目标日期。';
         if (c.requiredWeeklyChangeKg == null) return '请填写与目标方向一致的当前和目标体重。';
         return `期望 ${c.desiredDurationDays} 天 · ${c.desiredTargetDate} · ${c.requiredWeeklyChangeKg} kg/周。` +
-            (c.alternativeDays ? `周期过快${c.feasibility === 'conflict_rehab' ? '，与康复约束冲突' : ''}，建议改为 ${c.alternativeDays} 天。` : '仅为目标速度，不保证达成。');
+            (c.alternativeDays ? `周期过快${c.feasibility === 'conflict_rehab' ? '，与康复约束冲突' : ''}，可参考 ${c.alternativeDays} 天；你的期望日期不变。` : '仅为目标速度，不保证达成。');
     }
 
     const direction = data => data.db.health.goalType === 'gain' ? 'gain' : 'loss';
@@ -282,34 +282,54 @@
             const rateKey = gain ? 'weeklyChange' : 'weeklyLoss';
             const defaults = gain ? [0.15, 0.3, 0.5] : [0.8, 0.5, 0.25];
             const fixed = { goalType, meta, cycleMode: meta.cycleMode || 'recommended', tips: Array.isArray(plan.tips) ? plan.tips : [] };
-            const conflict = custom && (meta.feasibility !== 'feasible' || plan.custom?.feasibility === 'conflict');
-            if (conflict) {
-                fixed.advisoryOnly = true;
-                const reason = String(plan.custom?.desc || plan.custom?.reason || '').slice(0, 1000);
-                fixed.tips = ['期望目标日期已保留。当前不应为达成日期而强行加大热量缺口或训练强度。', ...(reason ? [reason] : []), ...fixed.tips];
-                // Optional, independently validated recommendation with its own
-                // cycle. Never present the requested unsafe cycle as executable.
-                const p = plan.recommended;
-                const safe = p && usableCustom(p) && Number.isSafeInteger(Number(p.days)) &&
-                    cycleFor(this, Number(p.days), '', meta.currentWeight, meta.targetWeight);
-                if (safe?.feasibility === 'feasible' && p.feasibility !== 'conflict') {
-                    const item = { pace: 'recommended', days: safe.desiredDurationDays, targetDate: safe.desiredTargetDate,
-                        [rateKey]: Math.abs(safe.requiredWeeklyChangeKg), desc: String(p.desc || '') };
+            if (custom) {
+                const p = plan.custom, days = meta.desiredDurationDays, date = meta.desiredTargetDate;
+                const exact = Number(p?.days) === days;
+                const localRisk = meta.feasibility !== 'feasible';
+                const modelConflict = p?.feasibility === 'conflict';
+                const valid = exact && p?.feasibility === 'feasible' && usableCustom(p);
+                const pack = (pace, row, cycle) => {
+                    const item = { pace, days: cycle.desiredDurationDays, targetDate: cycle.desiredTargetDate,
+                        [rateKey]: Math.abs(cycle.requiredWeeklyChangeKg), desc: String(row.desc || '').slice(0,1000) };
                     for (const k of ['dailyCal', 'proteinGoal', 'carbGoal', 'fatGoal', gain ? 'calorieDelta' : 'deficit'])
-                        item[k] = Math.round(numeric(p[k]) || 0);
-                    fixed.recommended = item;
-                    fixed.advisoryOnly = false;
+                        item[k] = Math.round(numeric(row[k]) || 0);
+                    return item;
+                };
+                fixed.requestedOutcome = { days, targetDate: date, targetWeight: meta.targetWeight,
+                    status: valid ? localRisk ? 'reference' : 'matched' : 'not_met',
+                    reason: modelConflict ? String(p.desc || '模型认为该期限有风险。').slice(0,1000) : !exact ? '模型未按期望天数返回完整方案。' :
+                        !valid ? '模型未提供可执行的完整营养预算。' : localRisk ? '本地速度提示仅作风险参考，不保证在期望日期达到最终体重。' : '' };
+                if (valid) {
+                    fixed.custom = { ...pack('custom', p, meta), ...(localRisk ? { referenceOnly:true, [rateKey]: null } : {}) };
                 }
+                // If the final target is not assured, the model may explicitly
+                // offer a safe intermediate target within the original window.
+                const stage = plan.stage;
+                const stageWeight = numeric(stage?.targetWeight);
+                const between = gain ? stageWeight > meta.currentWeight && stageWeight <= meta.targetWeight :
+                    stageWeight < meta.currentWeight && stageWeight >= meta.targetWeight;
+                const stageCycle = between && cycleFor(this, days, date, meta.currentWeight, stageWeight);
+                if (stage?.feasibility === 'feasible' && Number(stage.days) === days && usableCustom(stage) && stageCycle?.feasibility === 'feasible') {
+                    fixed.stage = { ...pack('stage', stage, stageCycle), stageTargetWeight:stageWeight };
+                }
+                const rec = plan.recommended;
+                const recCycle = rec && usableCustom(rec) && Number.isSafeInteger(Number(rec.days)) &&
+                    cycleFor(this, Number(rec.days), '', meta.currentWeight, meta.targetWeight);
+                if (recCycle?.feasibility === 'feasible' && rec.feasibility === 'feasible')
+                    fixed.recommended = pack('recommended', rec, recCycle);
+                // A malformed/mismatched reply without an evaluated conflict
+                // or usable alternative cannot overwrite a previous preview.
+                if (!valid && !modelConflict && !fixed.stage && !fixed.recommended)
+                    throw new Error('模型未满足期望 ' + days + ' 天（' + date + '）的限制，原目标和已应用方案均保留。请重试。');
+                fixed.advisoryOnly = !fixed.custom && !fixed.stage && !fixed.recommended;
                 return fixed;
             }
-            const keys = custom ? ['custom'] : paces(gain);
+            const keys = paces(gain);
             keys.forEach((pace, i) => {
                 const p = plan[pace];
-                if (custom && (!usableCustom(p) || (p.days != null && Number(p.days) !== meta.desiredDurationDays)
-                    || (p.feasibility && p.feasibility !== 'feasible'))) throw new Error('未获得完整的可执行营养方案，期望目标仍已保留。');
                 if (!p) return;
-                const rate = custom ? Math.abs(meta.requiredWeeklyChangeKg) : numeric(p[rateKey]) || defaults[i];
-                const days = custom ? meta.desiredDurationDays : Math.max(1, Math.round(Math.abs(meta.targetWeight - meta.currentWeight) * 7 / rate));
+                const rate = numeric(p[rateKey]) || defaults[i];
+                const days = Math.max(1, Math.round(Math.abs(meta.targetWeight - meta.currentWeight) * 7 / rate));
                 const item = { pace, days, [rateKey]: rate, desc: String(p.desc || '') };
                 for (const k of ['dailyCal', 'proteinGoal', 'carbGoal', 'fatGoal', gain ? 'calorieDelta' : 'deficit']) item[k] = Math.round(numeric(p[k]) || 0);
                 fixed[pace] = item;
@@ -322,14 +342,17 @@
             const goalType = this.db.health.goalType || 'loss';
             const plan = this.db.health.bodyPlan || this.db.health.weightPlan;
             if (!plan || this._bodyPreviewClosed || (plan.draftUpdatedAt && plan.draftUpdatedAt !== draftRecord(this)?.updatedAt) || (plan.goalType && plan.goalType !== goalType)
-                || !(plan.cycleMode === 'custom' ? ['custom', 'recommended'] : paces(goalType === 'gain')).includes(pace)) return alert('请重新生成方案');
+                || !(plan.cycleMode === 'custom' ? ['custom', 'stage', 'recommended'] : paces(goalType === 'gain')).includes(pace)) return alert('请重新生成方案');
             const p = plan[pace];
             if (!numeric(p?.dailyCal)) return alert('方案数据不完整，请重新生成');
             const meta = plan.meta || {};
-            if (pace === 'custom' || pace === 'recommended') {
+            if (['custom','stage','recommended'].includes(pace)) {
                 const check = selectedCycle(this);
-                const safe = pace === 'recommended' ? cycleFor(this, p.days, p.targetDate, meta.currentWeight, meta.targetWeight) : check;
-                if (!usableCustom(p) || safe?.feasibility !== 'feasible' || safe.desiredDurationDays !== p.days || check?.desiredTargetDate !== meta.desiredTargetDate
+                const safe = pace === 'recommended' ? cycleFor(this, p.days, p.targetDate, meta.currentWeight, meta.targetWeight) :
+                    pace === 'stage' ? cycleFor(this, p.days, p.targetDate, meta.currentWeight, p.stageTargetWeight) : check;
+                const safeBudget = pace === 'custom' && p.referenceOnly ? !!check && check.desiredDurationDays === p.days : safe?.feasibility === 'feasible';
+                if ((pace === 'custom' || pace === 'stage') && p.targetDate && p.targetDate !== meta.desiredTargetDate) return alert('期望日期不一致，请重新生成。');
+                if (!usableCustom(p) || !safeBudget || safe?.desiredDurationDays !== p.days || check?.desiredTargetDate !== meta.desiredTargetDate
                     || Number(field('CurrentWeight').value) !== meta.currentWeight || Number(field('TargetWeight').value) !== meta.targetWeight)
                     return alert('目标或约束已变化，请重新生成方案');
             }
@@ -340,13 +363,14 @@
             this.db.health.dietGoal = {
                 ...(previous?.goalType === goalType ? trainingBudget(previous) : {}),
                 ...(reviewed ? review.values : trainingBudget(plan.draftBudget)),
-                goalType, pace, source: pace === 'custom' ? 'user_custom_cycle' : 'ai_recommended',
+                goalType, pace, source: pace === 'stage' ? 'user_cycle_stage' : pace === 'custom' ? 'user_custom_cycle' : 'ai_recommended',
+                ...(plan.cycleMode === 'custom' ? { requestedDurationDays:meta.desiredDurationDays, requestedTargetDate:meta.desiredTargetDate, requestedTargetWeight:meta.targetWeight, referenceOnly:!!p.referenceOnly } : {}),
                 desiredDurationDays: p.days, targetDate: p.targetDate || meta.desiredTargetDate, needsReeval: false,
                 dailyCal: p.dailyCal,
                 currentWeight: plan?.meta?.currentWeight,
-                targetWeight: plan?.meta?.targetWeight,
-                calorieDelta: isGain ? p.calorieDelta : undefined,
-                deficit: isGain ? undefined : p.deficit,
+                targetWeight: pace === 'stage' ? p.stageTargetWeight : p.referenceOnly ? undefined : plan?.meta?.targetWeight,
+                calorieDelta: isGain && !p.referenceOnly ? p.calorieDelta : undefined,
+                deficit: isGain || p.referenceOnly ? undefined : p.deficit,
                 weeklyChange: isGain ? p.weeklyChange : undefined,
                 weeklyLoss: isGain ? undefined : p.weeklyLoss,
                 days: p.days,
@@ -448,7 +472,7 @@
             const days = cycle?.desiredDurationDays ?? draft.desiredDurationDays ?? '';
             return { goalType, isGain, profile, plan, goal, budget, currentWeight, targetWeight, days, cycle, params,
                 targetDate: cycle?.desiredTargetDate || draft.desiredTargetDate || '', cycleWeeksInput: cycle ? +(cycle.desiredDurationDays / 7).toFixed(3) : draft.cycleWeeksInput || '',
-                intent: record?.intent, draftStatus: window.goalDraftReceipt.status(this), intentLabel: window.goalDraftReceipt.intentLabel(this), hint: !cycle && (draft.desiredTargetDate || draft.desiredDurationDays || draft.cycleWeeksInput) ? '期望日期已过或周期无效，请重新选择；原目标仍保存。' : cycleHint(cycle), options: (plan?.cycleMode === 'custom' ? ['custom', 'recommended'] : paces(isGain))
+                intent: record?.intent, draftStatus: window.goalDraftReceipt.status(this), intentLabel: window.goalDraftReceipt.intentLabel(this), hint: !cycle && (draft.desiredTargetDate || draft.desiredDurationDays || draft.cycleWeeksInput) ? '期望日期已过或周期无效，请重新选择；原目标仍保存。' : cycleHint(cycle), options: (plan?.cycleMode === 'custom' ? ['custom', 'stage', 'recommended'] : paces(isGain))
                     .filter(pace => plan?.[pace]).map(pace => ({ pace, title: label(pace, isGain), item: plan[pace] })) };
         },
 
@@ -543,7 +567,8 @@
             ${this.renderGoalSafetyPanel()}
             ${plan ? `<div id="planPreview" class="weightloss-options">
                 <div class="weightloss-option-head"><b>方案预览 · 确认后生效</b><button class="md-btn" type="button" onclick="data.closeBodyPreview()">关闭预览</button></div>
-                ${(plan.cycleMode === 'custom' ? ['custom', 'recommended'] : paces(isGain)).map(pace => {
+                ${plan.requestedOutcome ? '<p>期望 ' + esc(plan.requestedOutcome.days) + ' 天 · ' + esc(plan.requestedOutcome.targetDate) + ' · ' + esc(plan.requestedOutcome.reason) + '</p>' : ''}
+                ${(plan.cycleMode === 'custom' ? ['custom', 'stage', 'recommended'] : paces(isGain)).map(pace => {
                     const p = plan[pace];
                     if (!p) return '';
                     const isActive = goal?.pace === pace && goal.days === p.days && goal.dailyCal === p.dailyCal && !goal.needsReeval;
@@ -558,7 +583,7 @@
                             <b>${numeric(p.dailyCal) || '—'} kcal/日</b>
                         </div>
                         <small>${esc(p.desc || '')}</small>
-                        ${pace === 'custom' ? `<div>蛋白 ${numeric(p.proteinGoal)}g · 碳水 ${numeric(p.carbGoal)}g · 脂肪 ${numeric(p.fatGoal)}g</div>` : ''}
+                        ${['custom','stage','recommended'].includes(pace) ? `<div>蛋白 ${numeric(p.proteinGoal)}g · 碳水 ${numeric(p.carbGoal)}g · 脂肪 ${numeric(p.fatGoal)}g</div>` : ''}
                         <button type="button" class="md-btn md-btn-tonal" onclick="data.applyWeightLossPlan('${pace}')">确认应用到饮食目标</button>
                     </div>`;
                 }).join('')}

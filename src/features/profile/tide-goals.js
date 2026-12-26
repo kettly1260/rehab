@@ -120,7 +120,7 @@ export function goalPage(model, props, kit) {
     let photoRoute = null, photoAbort = null, photoObserver = null;
     let disposedPhotos = false, photoBusy = false;
     for (const angle of ['正面', '侧面', '背面']) {
-        const fileInput = input('goalPhoto' + angle, '', 'file', { accept: 'image/jpeg,image/png,image/webp' });
+        const fileInput = input('goalPhoto' + angle, '', 'file', { accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif' });
         fileInput.setAttribute('aria-label', '上传' + angle + '照片');
         // Button keeps the compact three-slot layout; actual picker reachable
         // through the labelled control and keyboard.
@@ -142,6 +142,7 @@ export function goalPage(model, props, kit) {
             removePhoto(angle);
             const serial = ++slot.serial;
             slot.loading = true;
+            photoStatus.textContent = '正在本地准备照片，尚未发送。';
             refreshPhotos();
             try {
                 await api.ensureAiRuntime?.();
@@ -155,7 +156,7 @@ export function goalPage(model, props, kit) {
                 remove.hidden = false;
                 photoStatus.textContent = '照片已在本页准备，尚未发送。';
             } catch {
-                if (!disposedPhotos && serial === slot.serial) photoStatus.textContent = '读取失败：请选择 15 MB 以内的 JPG、PNG 或 WebP。';
+                if (!disposedPhotos && serial === slot.serial) photoStatus.textContent = '读取失败：请选择 15 MB 以内的 JPG、PNG、WebP、HEIC 或 HEIF；首次 HEIC 本地解码可能需要联网加载组件。';
             } finally {
                 if (serial === slot.serial) { slot.loading = false; refreshPhotos(); }
             }
@@ -214,13 +215,13 @@ export function goalPage(model, props, kit) {
         request.disabled = photoBusy || loading || (count > 0 && !photoRoute?.eligible);
         cancelPhoto.hidden = !photoBusy;
         for (const slot of all) {
-            slot.choose.disabled = photoBusy;
+            slot.choose.disabled = photoBusy || loading;
             slot.remove.disabled = photoBusy;
-            slot.fileInput.disabled = photoBusy;
+            slot.fileInput.disabled = photoBusy || loading;
         }
     }
     async function submitGoal() {
-        if (photoBusy || disposedPhotos || api._bodyPending) return;
+        if (photoBusy || disposedPhotos || api._bodyPending || [...photoSlots.values()].some(slot => slot.loading)) return;
         const photos = [...photoSlots].filter(([,slot]) => slot.file).map(([angle,slot]) => ({ angle, file: slot.file }));
         if (!photos.length) { await api.requestWeightLossPlan(); return; }
         const declared = photoRoute, current = host.ai?.bodyGoalPhotoRoute?.();
@@ -313,12 +314,12 @@ export function goalPage(model, props, kit) {
         const choices = options.map(({ pace, title: name, item }) => {
             const marked = goal?.pace === pace && goal.days === item.days && goal.dailyCal === item.dailyCal && !goal.needsReeval;
             const rate = isGain ? item.weeklyChange : item.weeklyLoss;
-            const apply = btn('确认应用到饮食目标', () => api.applyWeightLossPlan(pace), 'solid');
+            const apply = btn(item.referenceOnly ? '确认应用参考营养预算' : '确认应用到饮食目标', () => api.applyWeightLossPlan(pace), 'solid');
             apply.dataset.applyPace = pace;
             return wrap('pfCard inset', wrap('pfRowTitleLine', el('strong', '', name + title), marked && badge('当前方案', 'ok')),
-                kv([['目标速度', (isGain ? '+' : '−') + (rate || '—') + ' kg/周'], ['建议执行周期', (item.days || '—') + ' 天' + (item.targetDate ? ' · ' + item.targetDate : '')],
-                    ['每日热量', (item.dailyCal || '—') + ' kcal']]), item.desc && note(item.desc),
-                (pace === 'custom' || pace === 'recommended') && note('蛋白 ' + item.proteinGoal + 'g · 碳水 ' + item.carbGoal + 'g · 脂肪 ' + item.fatGoal + 'g'),
+                kv([['执行期参考速度', rate == null ? '不承诺达成速度' : (isGain ? '+' : '−') + rate + ' kg/周'], [pace === 'recommended' ? 'AI 独立建议周期' : '期望执行周期', (item.days || '—') + ' 天' + (item.targetDate ? ' · ' + item.targetDate : '')],
+                    ['每日热量', (item.dailyCal || '—') + ' kcal']]), item.desc && note(item.desc), item.referenceOnly && note('期望日期不变；仅应用安全营养参考，不承诺达到最终体重。'), item.stageTargetWeight && note('同期阶段目标：' + item.stageTargetWeight + ' kg；最终目标保持不变。'),
+                ['custom','stage','recommended'].includes(pace) && note('蛋白 ' + item.proteinGoal + 'g · 碳水 ' + item.carbGoal + 'g · 脂肪 ' + item.fatGoal + 'g'),
                 wrap('tideActions', apply));
         });
         const links = (host.searchEvidenceUi?.normalizeSources?.(plan.searchEvidence) || []).map(source => {
@@ -329,6 +330,7 @@ export function goalPage(model, props, kit) {
             return a;
         });
         const result = card('方案预览 · 确认后生效', '', [
+            plan.requestedOutcome && wrap('pfCard inset', el('strong', '', '我的期望：' + plan.requestedOutcome.days + ' 天 · ' + plan.requestedOutcome.targetDate + ' · ' + plan.requestedOutcome.targetWeight + ' kg'), note(plan.requestedOutcome.reason || '方案按所选期限评估；实际结果不保证。')),
             plan.advisoryOnly && note('期望日期已保留。当前没有适合直接执行的方案，不改变已应用营养目标。'), ...choices, ...(Array.isArray(plan.tips) ? plan.tips.map(note) : []), links.length && fold('联网来源 · ' + links.length, links)
         ], btn('关闭预览', () => api.closeBodyPreview()));
         result.id = 'planPreview';

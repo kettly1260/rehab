@@ -255,3 +255,25 @@ test('undo adjustment restores touched plans without replacing unrelated later e
   assert.equal(ctx.saved, 1);
   assert.equal(ctx.rendered, true);
 });
+
+test('plan normalization preserves preexisting settlement identity without inventing or transferring it', () => {
+  const api = loadPlanStore(), ctx = createContext(api);
+  ctx.ensureRecordMeta = () => {};
+  ctx.generateRecordId = () => 'replacement-id';
+  const p = ctx.db.dailyPlans[0];
+  p.lastSettlementRunId = 'run-preserved-1';
+  p.__fieldUpdatedAt = { lastSettlementRunId: '2026-12-26T10:20:27.273Z' };
+  for(let i=0;i<3;i++){
+    ctx.ensurePlanBootstrap();
+    const result = ctx.getTodayDailyPlans('2026-05-25').find(r=>r.id==='rehab');
+    assert.equal(result.lastSettlementRunId,'run-preserved-1');
+    assert.equal(result.__fieldUpdatedAt.lastSettlementRunId,'2026-12-26T10:20:27.273Z');
+  }
+  for(const invalid of [undefined,null,'','  ',123,{}]) {
+    assert.equal(Object.hasOwn(ctx.ensureDailyPlanShape({...p,lastSettlementRunId:invalid}),'lastSettlementRunId'),false);
+  }
+  assert.equal(Object.hasOwn(ctx.ensureDailyPlanShape({...p,id:undefined}),'lastSettlementRunId'),false);
+  const replacement=ctx.createDailyPlan({id:'new',date:p.date,type:p.type,items:[]},{save:false});
+  assert.equal(Object.hasOwn(replacement,'lastSettlementRunId'),false);
+  assert.equal(ctx.saved,0);
+});

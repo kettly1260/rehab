@@ -79,7 +79,7 @@ export function buildDietForm(data, content, withAi = true) {
         photo.title = data.dietPhotoTitle?.() || '图片识别';
         const upload = input('dietPhotoInput', 'file');
         upload.className = 'hidden';
-        upload.accept = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
+        upload.accept = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif';
         const status = el('small', 'food-ai-status');
         status.id = 'foodAiStatus';
         status.setAttribute('role', 'status');

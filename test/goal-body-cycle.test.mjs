@@ -39,7 +39,8 @@ function harness() {
     };
     ctx.ai.runJson = async request => {
         calls.push(request);
-        return { value: { custom: { dailyCal: 1900, weeklyLoss: 9, proteinGoal: 110, carbGoal: 230, fatGoal: 60 }, tips: [] } };
+        const days = Number(request.messages[1].content.match(/自定义周期：(\d+) 天/)?.[1]);
+        return { value: { custom: { days, feasibility:'feasible', dailyCal: 1900, weeklyLoss: 9, proteinGoal: 110, carbGoal: 230, fatGoal: 60 }, tips: [] } };
     };
     return { data, health, input, calls, fields, alerts, ai: ctx.ai, cycle: ctx.window.healthSummaryPure.bodyCycle,
         saved: () => saved, backups: () => backups };
@@ -104,7 +105,7 @@ test('21 vs 42 days changes the request and rate; editing date works across year
     assert.equal(fields.CycleWeeks.value, '');
 });
 
-test('invalid dates never generate; conflicting periods are preserved as advisory only', async () => {
+test('invalid dates never generate; local rate warning is advisory and exact period budget is explicit reference only', async () => {
     const { data, input, calls, fields, health, cycle, backups } = harness();
     const old = health.dietGoal;
     for (const desiredTargetDate of ['2027-02-29', '2027-01-01', '2026-11-30', 'bad']) {
@@ -121,16 +122,22 @@ test('invalid dates never generate; conflicting periods are preserved as advisor
     health.prescriptionActions = [{ status: 'active' }];
     input('TargetWeight', '66.5');
     data.chooseBodyDays(7);
-    assert.match(fields.CycleHint.textContent, /康复约束.*建议改为/);
+    assert.match(fields.CycleHint.textContent, /康复约束.*可参考.*期望日期不变/);
     await data.requestWeightLossPlan();
     assert.equal(calls.length, 1);
     assert.equal(health.bodyGoalDrafts[0].intent.desiredDurationDays, 7);
     assert.equal(health.bodyGoalDrafts[0].intent.desiredTargetDate, '2027-01-04');
-    assert.equal(health.bodyPlan.advisoryOnly, true);
-    assert.equal(health.bodyPlan.custom, undefined);
-    data.applyWeightLossPlan('custom');
-    assert.equal(backups(), 0);
+    assert.equal(health.bodyPlan.advisoryOnly, false);
+    assert.equal(health.bodyPlan.requestedOutcome.status,'reference');
+    assert.equal(health.bodyPlan.custom.days,7);
+    assert.equal(health.bodyPlan.custom.referenceOnly,true);
     assert.equal(health.dietGoal.dailyCal, old.dailyCal);
+    data.applyWeightLossPlan('custom');
+    assert.equal(backups(),1);
+    assert.equal(health.dietGoal.requestedDurationDays,7);
+    assert.equal(health.dietGoal.requestedTargetWeight,66.5);
+    assert.equal(health.dietGoal.weeklyLoss,null);
+    assert.equal(health.dietGoal.deficit,undefined);
 });
 
 test('stale, mismatched, malformed and failed responses cannot replace previous plans or active targets', async () => {
@@ -142,7 +149,7 @@ test('stale, mismatched, malformed and failed responses cannot replace previous 
     const task = data.requestWeightLossPlan();
     input('CycleDays', 7);
     await task;
-    const good = { dailyCal: 1900, proteinGoal: 110, carbGoal: 230, fatGoal: 60 };
+    const good = { days:7, feasibility:'feasible', dailyCal: 1900, proteinGoal: 110, carbGoal: 230, fatGoal: 60 };
     for (const p of [{ ...good, days: 8 }, { ...good, dailyCal: 10 }, { dailyCal: 1900 }, null]) {
         ai.runJson = async () => {
             if (p === null) throw new Error('mock failure');
@@ -237,14 +244,32 @@ test('explicit generation includes multiline notes, failure preserves draft, saf
     await data.requestWeightLossPlan();
     assert.equal(health.bodyGoalDrafts[0].intent.desiredDurationDays, 3);
     assert.equal(JSON.stringify(health.dietGoal), before);
-    ai.runJson = async () => ({ custom: { feasibility: 'conflict', desc: '周期过短' },
+    ai.runJson = async () => ({ custom: { days:3, feasibility: 'conflict', desc: '周期过短' },
         recommended: { days: 60, feasibility: 'feasible', dailyCal: 1900, proteinGoal: 110, carbGoal: 230, fatGoal: 60, deficit: 450 }, tips: [] });
     await data.requestWeightLossPlan();
     assert.equal(health.bodyPlan.custom, undefined);
     assert.equal(health.bodyPlan.recommended.days, 60);
     assert.equal(health.bodyPlan.meta.desiredDurationDays, 3);
+    assert.equal(health.bodyPlan.requestedOutcome.status,'not_met');
     data.applyWeightLossPlan('recommended');
     assert.equal(health.dietGoal.desiredDurationDays, 60);
     assert.equal(health.bodyGoalDrafts[0].intent.desiredDurationDays, 3);
     assert.equal(health.bodyGoalDrafts[0].intent.desiredTargetDate, '2026-12-31');
+});
+
+test('a conflicting final goal can offer a safe same-date stage and separate recommendation without changing the final intent',async()=>{
+    const {data,input,health,ai}=harness();
+    input('TargetWeight','66.5');input('CycleDays',3);
+    const budget={feasibility:'feasible',dailyCal:1900,proteinGoal:110,carbGoal:230,fatGoal:60,deficit:450};
+    ai.runJson=async()=>({custom:{days:3,feasibility:'conflict',desc:'最终目标不保证'},stage:{...budget,days:3,targetWeight:69.7},recommended:{...budget,days:60},tips:[]});
+    await data.requestWeightLossPlan();
+    assert.equal(health.bodyPlan.requestedOutcome.targetWeight,66.5);
+    assert.equal(health.bodyPlan.stage.days,3);assert.equal(health.bodyPlan.stage.stageTargetWeight,69.7);
+    assert.equal(health.bodyPlan.recommended.days,60);
+    assert.equal(health.bodyPlan.custom,undefined);
+    data.applyWeightLossPlan('stage');
+    assert.equal(health.dietGoal.days,3);assert.equal(health.dietGoal.targetWeight,69.7);
+    assert.equal(health.dietGoal.requestedTargetWeight,66.5);
+    assert.equal(health.bodyGoalDrafts[0].intent.targetWeight,66.5);
+    assert.equal(health.bodyGoalDrafts[0].intent.desiredDurationDays,3);
 });

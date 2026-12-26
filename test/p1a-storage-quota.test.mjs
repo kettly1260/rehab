@@ -102,6 +102,33 @@ test('IDB compatibility mirror quota does not mask primary failure or delete cha
     assert.doesNotMatch(h.toasts[1][0],/已自动清理/);
     assert.equal(h.local.get('db'),'{"old":"untouched"}');
 });
+test('compatibility mirror warning appears only on degraded transition after native ACK, retains pending failure and re-arms on recovery',async()=>{
+    const h=harness(), key='db', status=key+':compat-mirror-status-v1';
+    h.kv.set(key,{lastModified:1,health:{},history:[]});
+    async function save(failLocal,failIdb=false) {
+        const adapter=h.window.storageMigrate.createIdbAdapter({dbKey:key});
+        const store=h.use(adapter);
+        await adapter.read(key);
+        h.setFailLocal(failLocal);h.setFailIdb(failIdb);
+        h.toasts.length=0;
+        store.save({render:false,sync:false});
+        if(failIdb) await assert.rejects(store.flush(),/primary failed/);
+        else await store.flush();
+        return h.toasts.map(t=>t[0]);
+    }
+    assert.match((await save(true)).join(' '),/已保存到 IndexedDB/);
+    assert.equal(h.kv.get(status),'degraded');
+    const repeated=await save(true);
+    assert.match(repeated.join(' '),/等待数据库保存/);
+    assert.doesNotMatch(repeated.join(' '),/已保存到 IndexedDB/);
+    const primaryFail=await save(true,true);
+    assert.match(primaryFail.join(' '),/等待数据库保存/);
+    assert.doesNotMatch(primaryFail.join(' '),/已保存到 IndexedDB/);
+    assert.equal(h.kv.get(status),'degraded');
+    await save(false);
+    assert.equal(h.kv.get(status),'ok');
+    assert.match((await save(true)).join(' '),/已保存到 IndexedDB/);
+});
 test('IDB synchronous emergency metadata projection does not serialize/history-chat bodies',async()=>{
     const h=harness(),store=h.use(h.window.storageMigrate.createIdbAdapter({dbKey:'db'}));
     h.kv.set('db',{lastModified:0,history:[],health:{}});

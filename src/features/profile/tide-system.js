@@ -80,6 +80,14 @@ export function mountSystem({ host, content, jump }) {
             if (section.isConnected) refresh();
         }
     }, 'accent');
+    const compatibilityNotice = note('');
+    let compatibilityStatus = 'unknown';
+    void Promise.resolve(host.storageIdb?.get?.(api.DB_KEY + ':compat-mirror-status-v1')).then(value => {
+        if (!section.isConnected) return;
+        compatibilityStatus = value === 'degraded' ? 'degraded' : value === 'ok' ? 'ok' : 'unknown';
+        compatibilityNotice.textContent = compatibilityStatus === 'degraded' ? '主数据库上次已成功保存；浏览器兼容副本未更新，请勿清除站点数据。' : '';
+        refresh();
+    }).catch(() => {});
     const diagnostics = el('pre', 'pfMonoBox', '');
     diagnostics.id = 'pfSanitizedDiagOutput';
     const copyStatus = note('');
@@ -99,7 +107,7 @@ export function mountSystem({ host, content, jump }) {
         card('应用信息与 PWA 更新保护', '检查不会直接重启；活动训练时由真实更新保护阻止立即替换。',
             details, updateStatus, actions(checkUpdate, copyVersion)),
         fold('调试与诊断工具（默认脱敏）', note('仅含结构计数和运行状态，不包含凭据、服务地址、健康档案或 AI 正文。'),
-            diagnostics, copyStatus, act('pfExportDiagBtn', '复制脱敏诊断报告', () => copy(diagnostics.textContent))));
+            compatibilityNotice, diagnostics, copyStatus, act('pfExportDiagBtn', '复制脱敏诊断报告', () => copy(diagnostics.textContent))));
     function refresh() {
         ble.checked = !!api.db?.prefs?.experiments?.miScaleBle;
         acp.checked = !!api.isAcpPluginEnabled?.();
@@ -130,6 +138,7 @@ export function mountSystem({ host, content, jump }) {
         diagnostics.textContent = JSON.stringify({
             version, serviceWorkerVersion: cache, pwa, syncMode: api.cfg.mode || 'none',
             syncState: host.syncStatus?.meta?.state || 'unknown',
+            compatibilitySnapshot: compatibilityStatus,
             enabledProviders: active.filter(p => p.enabled !== false && !p.archived).length,
             taskOverrides: Object.keys(routes).length,
             experiments: { miScaleBle: ble.checked, acp: acp.checked }, redacted: true

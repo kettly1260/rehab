@@ -169,6 +169,8 @@
                 pendingCooldowns: uniq(plan.pendingCooldowns).filter((id) => items.some((item) => item.id === id)),
                 createdAt: Number(plan.createdAt || nowTs),
                 updatedAt: Number(plan.updatedAt || nowTs),
+                ...(plan.id && typeof plan.lastSettlementRunId === 'string' && plan.lastSettlementRunId.trim()
+                    ? { lastSettlementRunId: plan.lastSettlementRunId } : {}),
                 deleted: !!plan.deleted,
                 __fieldUpdatedAt: plan.__fieldUpdatedAt && typeof plan.__fieldUpdatedAt === 'object' ? plan.__fieldUpdatedAt : {}
             };

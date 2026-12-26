@@ -9,6 +9,7 @@ import test from 'node:test';
 import { chromium } from 'playwright';
 import { prepareWebRelease } from '../scripts/prepare-web-release.mjs';
 import { startCoachPreview } from '../scripts/serve-coach-preview.mjs';
+import { syntheticHeicBase64 } from './fixtures/goal-synthetic-heic.mjs';
 import { launchAuditBrowser } from './helpers/browser-launch.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const profileId='synthetic-food-profile';
@@ -34,6 +35,7 @@ test('actual food picker text request works without a global default, photo inde
             const req=route.request(),body=req.postDataJSON();
             const keyCorrect=req.headers().authorization==='Bearer '+fakeKey;
             requests.push({model:body.model,keyCorrect,hasImage:JSON.stringify(body.messages).includes('image_url')||JSON.stringify(body.messages).includes('data:image/'),textPresent:JSON.stringify(body.messages).includes('合成食物')});
+            if (requests.at(-1).hasImage) assert.match(JSON.stringify(body.messages), /data:image\/jpeg;base64,\/9j\//);
             const isAlias=JSON.stringify(body.messages).includes('合并同一种食物');
             if(isAlias){ requests.at(-1).alias=true; requests.at(-1).onlyNames=JSON.stringify(body.messages).includes('合成米饭'); }
             const content=JSON.stringify(isAlias?[{canonical:'合成食物',aliases:['合成食物','合成米饭']}]:[{name:body.model===visionId?'合成照片食物':'合成食物',grams:100,cal:120,pro:4,carb:20,fat:2}]);
@@ -131,8 +133,7 @@ test('actual food picker text request works without a global default, photo inde
         await choose('food.vision','合成视觉模型');
         const photoState=await page.evaluate(()=>({global:window.ai.getEffectiveConfig().enabled,vision:window.data.getDietPhotoSupportInfo().supported,model:window.ai.resolveTaskConfig('food.vision').modelId}));
         assert.deepEqual(photoState,{global:false,vision:true,model:visionId});
-        const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=32;const ctx=c.getContext('2d');ctx.fillStyle='#408060';ctx.fillRect(0,0,32,32);return c.toDataURL('image/png').split(',')[1];});
-        await page.locator('#dietPhotoInput').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+        await page.locator('#dietPhotoInput').setInputFiles({name:'synthetic.HEIC',mimeType:'application/octet-stream',buffer:Buffer.from(syntheticHeicBase64,'base64')});
         await page.waitForFunction(()=>document.getElementById('foodAiStatus')?.textContent?.includes('已识别 1 项')&&document.getElementById('foodAiResults')?.textContent?.includes('合成照片食物'));
         assert.equal(requests.length,2);assert.equal(requests[1].model,visionId);assert.equal(requests[1].hasImage,true);assert.equal(requests[1].keyCorrect,true);
 
@@ -175,11 +176,15 @@ test('actual food picker text request works without a global default, photo inde
         await offlinePage.evaluate(async()=>window.quickRecord?.choose?window.quickRecord.choose('diet'):window.data.openDietModal());
         await offlinePage.locator('#dietModal:not(.hidden)').waitFor();
         assert.equal(await offlinePage.evaluate(()=>performance.getEntriesByType('resource').some(r=>r.name.includes('food-alias-dedupe.js'))),false);
-        await offlinePage.waitForFunction(()=>typeof window.ai?.getTaskReadiness==='function');
+        // The picker begins loading after the modal appears. Wait for all AI
+        // runtime scripts before installing test doubles, not just ai-routing.
+        await offlinePage.evaluate(()=>window.data.ensureAiRuntime());
+        await offlinePage.waitForFunction(()=>window.data._aiRuntimeReady===true && window.data._aiPickerRuntimeGate?.state==='ready' && typeof window.ai?.parseFood==='function');
         await offlinePage.evaluate(()=>{
             window.ai.getTaskReadiness=()=>({ready:true,candidate:{profileId:'synthetic',modelId:'synthetic'}});
             window.ai.getTaskNetworkPolicy=()=>({mode:'required',fallback:'fail'});
-            window.ai.parseFood=async()=>[{name:'合成离线食物',grams:100,cal:123}];
+            window.__offlineFoodCalls=0;
+            window.ai.parseFood=async()=>{window.__offlineFoodCalls++;return [{name:'合成离线食物',grams:100,cal:123}];};
             window.ai.run=async()=>{throw Error('synthetic offline lookup unavailable');};
         });
         assert.equal(await offlinePage.evaluate(()=>!!window.foodEvidence),false);
@@ -187,6 +192,7 @@ test('actual food picker text request works without a global default, photo inde
         await offlinePage.locator('#foodAiText').fill('合成离线食物');
         await offlinePage.getByRole('button',{name:'文本识别',exact:true}).click();
         await offlinePage.waitForFunction(()=>document.getElementById('foodAiStatus')?.textContent?.includes('已识别 1 项'));
+        assert.equal(await offlinePage.evaluate(()=>window.__offlineFoodCalls),1);
         assert.equal(await offlinePage.evaluate(()=>!!window.foodEvidence&&!!window.foodEvidencePure),true);
         assert.equal(await offlinePage.evaluate(()=>window.data.aiFoodSaveDecision(0).allowed),false);
         assert.equal(await offlinePage.evaluate(()=>window.data._aiFoodVerification[0].state),'unavailable');

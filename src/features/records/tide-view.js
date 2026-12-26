@@ -594,7 +594,15 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         else if (key.rcTrainingLens) { state.trainingLens = key.rcTrainingLens; schedule(); }
         else if (key.rcRehabWeek) { state.rehabWeek = key.rcRehabWeek; schedule(); }
         else if (key.rcKind) { state.kind = key.rcKind; schedule(); }
-        else if (key.rcMeal) { data.toggleCollapse?.('diet_meal_' + key.rcMeal); schedule(); }
+        else if (key.rcMeal) {
+            // Tide's button is delegated, not the legacy inline collapse control.
+            // Seed the actual displayed state before the generic toggle.
+            const id = 'diet_meal_' + key.rcMeal;
+            data._collapse = data._collapse || {};
+            data._collapse[id] = button.getAttribute('aria-expanded') !== 'true';
+            data.toggleCollapse?.(id);
+            schedule();
+        }
         else if (key.rcFoodEdit) data.startEditFoodLog?.(key.rcFoodEdit);
         else if (key.rcFoodDelete) data.deleteFoodLog?.(key.rcFoodDelete);
         else if (key.rcEdit) data.startEditManualExercise?.(key.rcEdit);

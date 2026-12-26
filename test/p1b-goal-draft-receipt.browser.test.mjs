@@ -22,10 +22,11 @@ test('actual goal UI coalesced inputs, durable status and exact KV proof, abort 
         const errors=[],out=[];
         await context.route(url=>url.origin!==preview.origin,route=>{if(['xhr','fetch'].includes(route.request().resourceType()))out.push(route.request().url());return route.abort();});
         const posts=[];
+        let goalResponse={custom:{days:30,feasibility:'feasible',dailyCal:1800,proteinGoal:100,carbGoal:200,fatGoal:50},tips:['合成建议']};
         await context.route(preview.origin+'/synthetic-goal/v1/chat/completions',r=>{
             const req=r.request();
             posts.push({body:req.postDataJSON(),keyMatches:req.headers().authorization==='Bearer synthetic-key'});
-            return r.fulfill({contentType:'application/json',body:JSON.stringify({choices:[{message:{content:JSON.stringify({custom:{days:30,feasibility:'feasible',dailyCal:1800,proteinGoal:100,carbGoal:200,fatGoal:50},tips:['合成建议']})},finish_reason:'stop'}]})});
+            return r.fulfill({contentType:'application/json',body:JSON.stringify({choices:[{message:{content:JSON.stringify(goalResponse)},finish_reason:'stop'}]})});
         });
         const page=await context.newPage();
         page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
@@ -112,6 +113,33 @@ test('actual goal UI coalesced inputs, durable status and exact KV proof, abort 
         assert.deepEqual(await page.evaluate(()=>({goal:window.data.db.health.dietGoal.dailyCal,notes:window.data.db.health.bodyGoalDrafts[0].notes})),{goal:1900,notes:'blocked synthetic note'});
         await page.evaluate(()=>window.data.flush({sync:false}));
         assert.deepEqual(await page.evaluate(()=>window.storageIdb.get(window.data.CFG_KEY)),seeded.cfg);
+        // Actual wire and rendered cards: local speed hint is not a hard
+        // interval override. Only explicit application changes diet budget.
+        await form.locator('#planTargetWeight').fill('75');
+        await form.locator('#planCycleDays').fill('14');
+        goalResponse={custom:{days:14,feasibility:'feasible',dailyCal:1850,proteinGoal:105,carbGoal:210,fatGoal:55},recommended:{days:70,feasibility:'feasible',dailyCal:1800,proteinGoal:105,carbGoal:200,fatGoal:55},tips:[]};
+        await form.getByRole('button',{name:'AI 预览减重方案',exact:true}).click();
+        await form.locator('#planPreview').getByText(/我的期望：14 天/).waitFor();
+        assert.match(JSON.stringify(posts.at(-1).body.messages),/自定义周期：14 天/);
+        assert.ok(await form.locator('#planPreview').getByRole('button',{name:'确认应用参考营养预算'}).isVisible());
+        assert.match(await form.locator('#planPreview').innerText(),/70 天/);
+        await form.getByRole('button',{name:'确认应用参考营养预算'}).click();
+        await page.waitForFunction(()=>window.data.db.health.dietGoal.days===14);
+        await page.evaluate(()=>window.data.flush({sync:false}));
+        assert.deepEqual(await page.evaluate(()=>({days:window.data.db.health.dietGoal.days,reference:window.data.db.health.dietGoal.referenceOnly,requested:window.data.db.health.bodyGoalDrafts[0].intent.desiredDurationDays,rate:window.data.db.health.dietGoal.weeklyLoss})),{days:14,reference:true,requested:14,rate:null});
+        // When the model cannot reach the final target safely, an independent
+        // stage retains the entered date rather than silently extending it.
+        await form.locator('#planCycleDays').fill('7');
+        goalResponse={custom:{days:7,feasibility:'conflict',desc:'最终目标不保证'},stage:{days:7,targetWeight:79.5,feasibility:'feasible',dailyCal:1850,proteinGoal:105,carbGoal:210,fatGoal:55},recommended:{days:70,feasibility:'feasible',dailyCal:1800,proteinGoal:105,carbGoal:200,fatGoal:55},tips:[]};
+        await form.getByRole('button',{name:'AI 预览减重方案',exact:true}).click();
+        await form.locator('#planPreview').getByText(/我的期望：7 天/).waitFor();
+        assert.match(await form.locator('#planPreview').innerText(),/同期阶段目标：79.5 kg/);
+        assert.ok(await form.locator('#planPreview [data-apply-pace="stage"]').isVisible());
+        await form.locator('#planPreview [data-apply-pace="stage"]').click();
+        await page.waitForFunction(()=>window.data.db.health.dietGoal.pace==='stage');
+        await page.evaluate(()=>window.data.flush({sync:false}));
+        assert.deepEqual(await page.evaluate(async()=>{const h=(await window.storageIdb.get(window.data.DB_KEY)).health;return{days:h.dietGoal.days,stage:h.dietGoal.targetWeight,requested:h.bodyGoalDrafts[0].intent.targetWeight,requestedDays:h.bodyGoalDrafts[0].intent.desiredDurationDays}}),{days:7,stage:79.5,requested:75,requestedDays:7});
+
         assert.deepEqual(errors,[]);assert.deepEqual(out,[]);console.log('goal input batch/counts',counts,first.counts,repeated,'native abort, no AI until exact retry ACK PASS');
     }finally{await context?.close();await browser?.close();await preview?.close();await rm(temp,{recursive:true,force:true});}
 });

@@ -292,7 +292,8 @@ const advicePanel = {
 
     pruneAdviceVersionGroup(rootId, maxVersions = 10) {
         const group = this.getAdviceVersionGroup(rootId).sort((a, b) => Number(a.versionIdx || 0) - Number(b.versionIdx || 0));
-        if (group.length <= maxVersions) return;
+        if (group.length <= maxVersions) return false;
+        let pruned = false;
         const active = group.find(item => this._isVersionActive(item, group));
         const removable = group
             .filter(item => !item.versionPinned && item.id !== active?.id)
@@ -302,12 +303,14 @@ const advicePanel = {
             const idx = group.findIndex(item => item.id === target.id);
             if (idx >= 0) group.splice(idx, 1);
             this.softDeleteById(this.db.health.aiAdviceChat, target.id);
+            pruned = true;
             this.db.aiTrash.push({
                 id: target.id,
                 deletedAt: Date.now(),
                 payload: { ...target }
             });
         }
+        return pruned;
     },
 
     buildAdviceTemplateVars(context = {}) {
@@ -3108,8 +3111,7 @@ const advicePanel = {
         });
         if (rootId && sent) {
             if (this.checkAiPrescriptionRevision && await this.checkAiPrescriptionRevision()) return;
-            this.pruneAdviceVersionGroup(rootId, 10);
-            this.save({ render: false });
+            if (!this.getAdviceVersionGroup(rootId).some(row => this._adviceUnsavedReplies?.has(row.id)) && this.pruneAdviceVersionGroup(rootId, 10)) this.save({ render: false });
         }
         window.haptics?.light?.();
     },
@@ -3312,7 +3314,9 @@ const advicePanel = {
                 contextMode
             });
             return result.then(accepted => {
-                if (accepted) { this.pruneAdviceVersionGroup(rootId, 10); this.save({ render: false }); }
+                // The touched version rows already have their native ACK.
+                // A no-op prune must not queue a stale whole-snapshot write.
+                if (accepted && !this.getAdviceVersionGroup(rootId).some(row => this._adviceUnsavedReplies?.has(row.id)) && this.pruneAdviceVersionGroup(rootId, 10)) this.save({ render: false });
                 return accepted;
             });
         }
