@@ -61,6 +61,7 @@ const ASSETS = [
     'storage/local-restore-adapter.js?v=555',
     'storage/local-backup-restore.js?v=555',
     'storage/local-backup-ai.js?v=555',
+    'storage/s3-append-scope-pure.js',
     'storage/local-ai-config-restore.js?v=555',
     'storage/local-ai-config-export.js?v=555',
     'storage/local-restore-merge.js?v=555',
@@ -349,6 +350,18 @@ const ASSETS = [
 ];
 
 let voiceTtsHosts = new Set();
+const CURRENT_SYNC_LAZY_ASSETS = new Set([
+    'storage/s3-append-scope-pure.js',
+    'storage/s3-append-dispatch-pure.js',
+    'storage/s3-append-native-adapter-pure.js',
+    'storage/s3-append-business-projection-pure.js',
+    'storage/s3-append-protocol-pure.js',
+    'storage/s3-append-epoch-pure.js',
+    'storage/s3-append-verified-cache-pure.js',
+    'storage/sync-conflict-review.mjs',
+    'src/features/profile/tide-append-conflict-review-pure.js',
+    'src/features/profile/tide-append-epoch-review-pure.js',
+]);
 const RUNTIME_CACHE_FIRST_ASSETS = new Set([
     'assets/model-icons/claude.svg',
     'assets/model-icons/deepseek.svg',
@@ -908,14 +921,15 @@ function isVersionedAsset(url) {
     return url.searchParams.has('v');
 }
 
-function isRuntimeCacheFirstAsset(url) {
+function isRuntimeCacheFirstAsset(url, assets=RUNTIME_CACHE_FIRST_ASSETS) {
     const pathname = url.pathname.replace(/^\/+/, '');
-    if (RUNTIME_CACHE_FIRST_ASSETS.has(pathname)) return true;
-    return [...RUNTIME_CACHE_FIRST_ASSETS].some((asset) => pathname.endsWith('/' + asset));
+    if (assets.has(pathname)) return true;
+    return [...assets].some((asset) => pathname.endsWith('/' + asset));
 }
 
-async function fetchRuntimeCacheFirst(request) {
-    const cached = await caches.match(request);
+async function fetchRuntimeCacheFirst(request,currentOnly=false) {
+    const source=currentOnly?await caches.open(CACHE):caches;
+    const cached = await source.match(request);
     if (cached) return cached;
     try {
         const res = await fetch(request, { credentials: 'same-origin', cache: 'no-store' });
@@ -926,7 +940,7 @@ async function fetchRuntimeCacheFirst(request) {
         }
         return res;
     } catch (err) {
-        const fallback = await caches.match(request);
+        const fallback = await source.match(request);
         if (fallback) return fallback;
         throw err;
     }
@@ -978,6 +992,11 @@ self.addEventListener('fetch', (event) => {
 
     if (event.request.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname === '/') {
         event.respondWith(fetchNavigation(event.request));
+        return;
+    }
+
+    if(isRuntimeCacheFirstAsset(url,CURRENT_SYNC_LAZY_ASSETS)){
+        event.respondWith(fetchRuntimeCacheFirst(event.request,true));
         return;
     }
 

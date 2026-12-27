@@ -2,7 +2,7 @@
 
 This is an isolated protocol experiment for S3 implementations that support
 ordinary PUT/GET/ListObjectsV2 but do not support reliable conditional writes.
-It now has a QA-only native dispatch under an in-memory opt-in flag; normal startup never enables it. Existing conditional-write protocol is preserved. Do not set the QA flag or switch a production bucket to this candidate.
+Stage 5 offers an explicit S3 compatibility preview in the real settings UI only when S3 is selected. No hidden global flag is required; default local/strict modes remain unchanged. Saving configuration performs a native local CAS only, not cloud upload or seed. Do not deploy this candidate before independent review.
 
 ## What is tested
 
@@ -39,7 +39,7 @@ origins. It does not contact an actual S3 provider or use personal data.
 
 ## Remaining production acceptance gates
 
-1. Review the QA-only explicitly selected S3-compatible option connected to the native
+1. Review the explicitly selected S3-compatible preview option connected to the native
    storage facade, capturing a *complete* trusted snapshot with revision
    fencing (including cold Coach/history collections). Store the causal
    frontier, exact revision projection and all record changes in the same
@@ -129,6 +129,25 @@ activation guard remain required before calling this production-ready.
 Large snapshots exceeding the single 16 MiB genesis cap require a future
 split checkpoint protocol. Long epoch chains increase LIST/request cost;
 this candidate bounds the chain at 64 and does not delete prior archives.
-Mixed older client operation is not supported. Keep QA flag disabled in
-normal production until these constraints and the intended provider pass
-independent review.
+Mixed older client operation is not supported. The preview is deliberately opt-in and must not be released until these constraints and the intended provider pass independent review.
+
+
+### Scope switching and release cache boundary
+
+Configuration changes retain prior compatible-mode receipts keyed by the
+exact SHA-256 identity of mode, space, endpoint, region, bucket and access
+key ID (never secret). Returning to a known target restores its causal
+frontier and pauses background upload until an explicit download or
+confirmed manual upload; different buckets/accounts cannot reuse it. Up
+to eight inactive scopes are preserved without eviction; at capacity the
+configuration change fails with a backup/review message. Local backup
+restore parks only existing local receipts and does not accept imported
+receipts. A new target with existing remote history cannot be reseeded
+from a device that has no matching receipt.
+
+All new compatibility runtime modules are listed in the current-release
+lazy cache and the release fingerprint/manifest scanners. Only the small
+scope-archive helper is precached to permit local settings changes offline.
+The new lazy runtime uses the current release cache only, never a stale
+previous-release module. No S3 responses or credentials are cached by the
+service worker (cross-origin requests bypass this cache).

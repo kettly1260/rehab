@@ -75,9 +75,7 @@ const sync = {
     },
 
     isAppendSpace(cfg = data.cfg) {
-        // QA acceptance gate: no default production activation before complete
-        // migration, conflict resolution and retention acceptance.
-        return window.rehabAppendOnlyEnabled === true && cfg.mode === 's3' && cfg.solSyncSpace === 'append-only-v3';
+        return cfg.mode==='s3'&&cfg.solSyncSpace==='append-only-v3';
     },
 
     isWritableSpace(cfg = data.cfg) {
@@ -317,7 +315,8 @@ const sync = {
                 solScope: this._scope,
                 heldQueue: [...(Array.isArray(current.heldQueue) ? current.heldQueue : []),
                     ...(Array.isArray(current.pendingQueue) ? current.pendingQueue : [])],
-                conflictLog: current.conflictLog
+                conflictLog: current.conflictLog,
+                ...(current.appendScopeArchive?{appendScopeArchive:current.appendScopeArchive}:{})
             };
         }
         db.syncMeta.lastSyncAt = Number(db.syncMeta.lastSyncAt || 0);
@@ -987,7 +986,7 @@ const sync = {
 
     async processRetryQueue() {
         if(this.isAppendSpace()){
-            if(!data.db.syncMeta?.appendReceipt)return {attempted:0,remaining:0};
+            if(!data.db.syncMeta?.appendReceipt||data.db.syncMeta.appendNeedsReview)return {attempted:0,remaining:0};
             const result=await this.pushChanges({quiet:true});
             return {attempted:1,remaining:result?.ok?0:1};
         }
@@ -1138,7 +1137,7 @@ const sync = {
     },
 
     markAppendRestore(owner,list,record) {
-            if(window.rehabAppendOnlyEnabled===true&&this.isAppendSpace()){
+            if(this.isAppendSpace()){
                 const receipt=owner.db?.syncMeta?.appendReceipt;
                 if(receipt){
                     const entry=Object.entries(this.remoteEntityMapFromDb(owner.db)).find(([,rows])=>rows===list);
@@ -1355,12 +1354,7 @@ const sync = {
     },
 
     async push() {
-        if(this.isAppendSpace()){
-            const seedApproved=!data.db.syncMeta?.appendReceipt;
-            if(seedApproved&&!confirm('将本机已核验的完整记录加入新的追加同步空间？旧空间不会改变；请先停止其他设备的旧模式写入。'))return;
-            await this.pushChanges({seedApproved});
-            return;
-        }
+        if(this.isAppendSpace())return this.appendOperation('push',{manual:true});
         await this.pushChanges();
     },
 
@@ -1385,7 +1379,7 @@ const sync = {
             const local = data.db.syncMeta;
             // Saving settings is not consent to seed a new destination. Require a successful
             // explicit backup or pull on this exact target before enabling background pushes.
-            if (target !== this.targetIdentity() || this._activeTarget || this._configSaving || local?.solScope !== scope || !(this.isAppendSpace()?local.appendReceipt:local.appliedManifest)
+            if (target !== this.targetIdentity() || this._activeTarget || this._configSaving || local?.solScope !== scope || !(this.isAppendSpace()?local.appendReceipt&&!local.appendNeedsReview:local.appliedManifest)
                 || intent && window.dataSyncDebt?.get(data)?.seq !== intent.seq) return;
             if (intent && (data._dbDirty || data._persisting)) return window.dataSyncDebt.arm(data);
             if (intent && (data._adviceSending || data._adviceUnsavedReplies?.size)) return;
@@ -1425,9 +1419,9 @@ const sync = {
             if (previous !== this.targetIdentity(nextCfg)) {
                 const meta = this.getSyncMeta(next);
                 const heldQueue = [...(Array.isArray(meta.heldQueue) ? meta.heldQueue : []), ...meta.pendingQueue];
-                const legacyAppliedManifest=this.isAppendSpace(nextCfg)
-                    ? await (await import('./storage/s3-append-dispatch-pure.js')).legacyMigrationReceipt(this,previous,nextCfg,meta):null;
-                next.syncMeta = { heldQueue, conflictLog: meta.conflictLog, pendingQueue: [], ...(legacyAppliedManifest?{legacyAppliedManifest}:{}) };
+                const appendMeta=this.isAppendSpace()||this.isAppendSpace(nextCfg)||meta.appendScopeArchive
+                    ? await (await import('./storage/s3-append-scope-pure.js')).transitionAppendScope(this,previous,nextCfg,meta):{};
+                next.syncMeta = { heldQueue, conflictLog: meta.conflictLog, pendingQueue: [], ...appendMeta };
             }
             // Same native transaction commits settings + scoped queue metadata.
             // No live target change, cloud PUT or success until durable ACK.

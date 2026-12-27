@@ -20,9 +20,10 @@ test('Knip discovers classic and lazy roots without promoting unreachable prereq
         '</script>'
     ].join('\n');
     const sw = "const ASSETS = ['offline.js?v=99', 'style.css?v=99'];" +
-        "const RUNTIME_CACHE_FIRST_ASSETS = new Set(['runtime.cjs', 'https://example.org/outside.js']);";
+        "const RUNTIME_CACHE_FIRST_ASSETS = new Set(['runtime.cjs', 'https://example.org/outside.js']);" +
+        "const CURRENT_SYNC_LAZY_ASSETS = new Set(['compat-on-demand.js']);";
     assert.deepEqual(collectKnipBrowserEntries(html, sw), [
-        'classic.js', 'leaf.mjs', 'offline.js', 'prompt.js', 'runtime.cjs', 'screen.js',
+        'classic.js', 'compat-on-demand.js', 'leaf.mjs', 'offline.js', 'prompt.js', 'runtime.cjs', 'screen.js',
         'src/app/bootstrap.js', 'src/explicit.js'
     ]);
     const browserFiles = {
@@ -50,7 +51,7 @@ test('Knip discovers roots from the actual app and service worker manifests', ()
     );
     for (const name of [
         'data.js', 'history-view.js', 'health-summary-pure.js', 'ai-reasoning-pure.mjs',
-        'src/app/bootstrap.js', 'pwa-support.js', 'assets/heic2any.min.js', 'mi-scale-web-bluetooth.js'
+        'src/app/bootstrap.js', 'pwa-support.js', 'assets/heic2any.min.js', 'mi-scale-web-bluetooth.js', 'storage/s3-append-scope-pure.js', 'storage/s3-append-epoch-pure.js'
     ]) {
         assert.ok(entries.includes(name), name + ' must not be reported as an unused file');
     }

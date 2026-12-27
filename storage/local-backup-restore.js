@@ -84,7 +84,10 @@ export async function applyLocalBackup(owner, file, mode, host = window) {
         const stagedAi = planLocalBackupAi(local, fence.backupAi, db);
         snapshot.lastModified = Math.max(Date.now(), stamp + 1);
         const syncMeta = local.syncMeta || {};
+        const appendArchive=syncMeta.appendReceipt||syncMeta.appendScopeArchive
+            ? (await import('./s3-append-scope-pure.js')).parkAppendScope(syncMeta):null;
         snapshot.syncMeta = {
+            ...(appendArchive?{appendScopeArchive:appendArchive}:{}),
             heldQueue: [...(syncMeta.heldQueue || []), ...(syncMeta.pendingQueue || [])],
             pendingQueue: [],
             ...(syncMeta.conflictLog ? { conflictLog: syncMeta.conflictLog } : {})

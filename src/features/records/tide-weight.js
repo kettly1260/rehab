@@ -67,7 +67,7 @@ export function tideWeightModel(data, snapshot, state) {
     if (aligned) tone = direction > 0 ? '符合增重方向' : '符合减重方向';
     const hb = data.db?.prefs?.healthBridge || {};
     const c = hb.inboxCursors || {};
-    const ready = data.cfg?.solSyncSpace === 'isolated-v2' && (data.cfg.mode === 's3' || data.cfg.mode === 'webdav');
+    const ready = data.cfg?.solSyncSpace === 'isolated-v2' && (data.cfg.mode === 's3' || data.cfg.mode === 'webdav') || data.cfg?.mode==='s3'&&data.cfg.solSyncSpace==='append-only-v3';
     const st = k => ({ synced: '已获取', 'up-to-date': '最新', empty: '暂无', error: '失败' })[c[k]?.status] || '未查';
     const bridgeSummary = hb.mode === 'local-only' ? '同步桥：纯本地 PWA 模式'
         : !ready ? '同步桥：未配置云端（支持文件导入 / 本地通知）'

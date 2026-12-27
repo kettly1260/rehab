@@ -98,6 +98,7 @@ export async function executeNativeAppend({sync,data,transport,mode,scope,legacy
                 fail('本机因果回执损坏');
             // Preserve unrelated local sync metadata and set verified scope receipt.
             next.syncMeta.appendRestoreIntents={};
+            delete next.syncMeta.appendNeedsReview;
             next.syncMeta.lastSyncAt=Date.now();
             next.syncMeta.solScope=scope;
             const committed=await sync.commitLocal(native,next,false);

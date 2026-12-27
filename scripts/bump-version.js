@@ -116,7 +116,7 @@ function cacheManagedFiles(swText) {
 
 function cacheManagedExtensionFiles(swText) {
     const files = new Set();
-    addDeclaredAssets(files, swText, ['RUNTIME_CACHE_FIRST_ASSETS']);
+    addDeclaredAssets(files, swText, ['RUNTIME_CACHE_FIRST_ASSETS','CURRENT_SYNC_LAZY_ASSETS']);
     addDeclaredLazyScripts(files, fs.readFileSync(htmlPath, 'utf8'));
     const primary = new Set(cacheManagedFiles(swText));
     return [...files]

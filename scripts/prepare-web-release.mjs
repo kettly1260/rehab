@@ -44,7 +44,7 @@ export async function prepareWebRelease(root, output) {
         throw new Error('Release input missing: ' + id);
     }
     const sw = await readFile(path.join(root, 'sw.js'), 'utf8');
-    for (const [, entries] of sw.matchAll(/const\s+(?:ASSETS|RUNTIME_CACHE_FIRST_ASSETS|OFFLINE_ESSENTIAL_ASSETS)\s*=\s*(?:new Set\()?\[([\s\S]*?)\]/g)) {
+    for (const [, entries] of sw.matchAll(/const\s+(?:ASSETS|RUNTIME_CACHE_FIRST_ASSETS|CURRENT_SYNC_LAZY_ASSETS|OFFLINE_ESSENTIAL_ASSETS)\s*=\s*(?:new Set\()?\[([\s\S]*?)\]/g)) {
         for (const [, raw] of entries.matchAll(/['"]([^'"\r\n]+)['"]/g)) {
             if (raw.startsWith('https://') || raw === './' || raw === '/') continue;
             const id = raw.replace(/^\.\//, '').split(/[?#]/)[0];

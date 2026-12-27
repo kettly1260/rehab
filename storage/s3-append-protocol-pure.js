@@ -453,6 +453,7 @@ export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,
     if(mode==='pull'&&changes.length) fail('本机存在待上传修改，请先上传再下载，避免覆盖');
     if(mode==='push'&&changes.length) {
         if(!captured.receipt&&!seedApproved) fail('首次追加同步需要明确确认迁移');
+        if(!captured.receipt&&before.commits.length)fail('此云端同步空间已有历史，请先下载或审阅加入；本机已有记录请先备份');
         // Use only previously applied parents. Newly found remote commits are
         // not causal ancestors of offline changes which did not observe them.
         const pending=await buildAppendCommit(captured.receipt?.tips||[],changes,cryptoApi,scope);

@@ -86,6 +86,12 @@ export function mountSync({ host, content, jump, retainedForm }) {
         for (const n of seg.children) n.setAttribute('aria-pressed', String(n.id === 'pfSyncMode_' + choice.value));
         sync?.toggleFields?.(choice.value);
         local.hidden = choice.value !== 'none';
+        const compatibility=spaceField.querySelector('option[value="append-only-v3"]');
+        if(compatibility){compatibility.hidden=compatibility.disabled=choice.value!=='s3';}
+        if(choice.value!=='s3'&&spaceField.value==='append-only-v3')spaceField.value='legacy-readonly';
+        spaceNote.textContent=choice.value==='s3'&&spaceField.value==='append-only-v3'
+            ? '兼容同步预览：需要 HTTPS、CORS 允许 GET / PUT / ListObjectsV2 及签名请求头，并具备列举、读取、写入权限。不依赖条件写或 ETag；请先备份并停止其他旧版设备写入。保存配置仅在本机生效，不上传文件。'
+            : '旧空间只检查，不写入或自动恢复。独立同步需要服务端拒绝冲突写入。';
     }
     for (const [value, label] of MODES) {
         const n = act('pfSyncMode_' + value, label, () => {
@@ -108,7 +114,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
     const dav = fields('webdavFields', [
         input('davUrl', 'WebDAV URL'), input('davUser', '用户名'), input('davPath', '远程目录 / 文件')
     ], input('davPass', '密码 / App Password（默认遮蔽）', true));
-    const spaceField = select('syncSpace', [['legacy-readonly', '旧同步空间（只读检查）'], ['isolated-v2', '独立同步空间'], ...(host.rehabAppendOnlyEnabled===true?[['append-only-v3','S3 兼容同步（验证模式）']]:[])]);
+    const spaceField = select('syncSpace', [['legacy-readonly', '旧同步空间（只读检查）'], ['isolated-v2', '独立同步空间'], ['append-only-v3','S3 兼容同步（需列举权限）']]);
     spaceField.setAttribute('aria-describedby', 'syncSpaceNote');
     const spaceNote = note('旧空间只检查，不写入或自动恢复。独立空间使用专用目录，服务端必须拒绝冲突写入。');
     spaceNote.id = 'syncSpaceNote';
@@ -190,7 +196,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
         const mode = data.cfg.mode || 'none';
         const configured = mode !== 'none';
         const offline = host.navigator.onLine === false;
-        const append=host.rehabAppendOnlyEnabled===true&&data.cfg.mode==='s3'&&data.cfg.solSyncSpace==='append-only-v3';
+        const append=data.cfg.mode==='s3'&&data.cfg.solSyncSpace==='append-only-v3';
         const isIsolated = configured && (data.cfg.solSyncSpace === 'isolated-v2'||append);
         const stateValue = offline ? 'offline' : configured ? (meta.state || (isIsolated ? 'isolated' : 'legacy')) : 'local';
         const [label, tone] = offline ? ['当前离线（本地记录独立保存）', 'warn'] : STATES[stateValue] || STATES.local;
@@ -198,7 +204,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
         const held = store.heldQueue?.length || 0;
         const conflicts = store.conflictLog?.length || 0;
         const format = value => status?.formatTime?.(value) || '暂无';
-        const times = configured ? format(meta.lastAttemptAt) + ' / ' + format(meta.lastSuccessAt) : '暂无 / 暂无';
+        const times = configured&&!store.appendNeedsReview ? format(meta.lastAttemptAt) + ' / ' + format(meta.lastSuccessAt) : '暂无 / 暂无';
         const result = [MODES.find(([id]) => id === mode)?.[1] || '仅本地', label, times,
             '待重试 ' + pending + ' 项 · 冲突 ' + conflicts + ' 项', format(store.lastArchiveDate)];
         for (const [index, node] of values.entries()) if (node.textContent !== result[index]) node.textContent = result[index];
@@ -206,7 +212,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
         if (statusBadge.textContent !== label) statusBadge.textContent = label;
         connectionState.textContent = offline ? '离线' : '未检测到离线';
         connectionState.className = 'pfTagBadge ' + (offline ? 'warn' : '');
-        statusLine.textContent = configured ? (append?'S3 兼容追加空间':isIsolated ? '独立同步空间' : '旧空间仅供检查，不会自动上传。') :
+        statusLine.textContent = configured ? (append?(store.appendNeedsReview?'已返回旧同步目标：请手动确认上传或先下载核对':'S3 兼容追加空间（预览）'):isIsolated ? '独立同步空间' : '旧空间仅供检查，不会自动上传。') :
             '本机可在不配置云端账号的情况下正常记录。';
         operation.textContent = configured ? label : '当前为仅本地模式。';
         queue.textContent = pending || held || conflicts
@@ -215,7 +221,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
         dirtyStatus.textContent = saving ? '正在保存本机设置…' : dirty ? '设置尚未保存；保存之前不能执行云端操作。' : '';
         for (const n of [push, pull, rebuild, inspect]) n.disabled = saving || dirty || offline;
         rebuild.hidden=append;review.hidden=epochReview.hidden=!append;review.disabled=epochReview.disabled=saving||dirty||offline;if(!append)reviewPanel.hidden=true;
-        retry.disabled = saving || dirty || offline || (!pending&&!append);
+        retry.disabled = saving || dirty || offline || store.appendNeedsReview || (!pending&&!append);
         retry.setAttribute('aria-disabled', String(retry.disabled));
         diagnostic.textContent = JSON.stringify({ mode, status: stateValue, isIsolated, offline, pending, held, conflicts,
             lastAttemptAt: configured ? meta.lastAttemptAt || null : null,
@@ -226,7 +232,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
         const hb = data.db?.prefs?.healthBridge || {};
         const curs = hb.inboxCursors || {};
         const mode = data.cfg.mode || 'none';
-        const ready = (data.cfg.solSyncSpace === 'isolated-v2' && (mode === 's3' || mode === 'webdav'))||host.rehabAppendOnlyEnabled===true&&mode==='s3'&&data.cfg.solSyncSpace==='append-only-v3';
+        const ready = (data.cfg.solSyncSpace === 'isolated-v2' && (mode === 's3' || mode === 'webdav'))||mode==='s3'&&data.cfg.solSyncSpace==='append-only-v3';
         const mLabel = hb.mode === 'local-only' ? '纯本地 PWA' : !ready ? '待配云端' : hb.autoPullInbox === false ? '手动检查' : '自动检查';
         bridgeBadge.textContent = mLabel;
         bridgeBadge.className = 'pfTagBadge ' + (hb.mode === 'local-only' ? '' : ready ? 'ok' : 'warn');

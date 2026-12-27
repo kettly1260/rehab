@@ -1,9 +1,17 @@
-// Loaded only by explicit QA-compatible S3 operations; strict v2 and startup
+// Loaded only by explicitly selected S3 compatibility operations; strict v2 and startup
 // do not fetch the new protocol, projection, cache or review modules.
 /** @param {any} owner @param {any} data @param {string} mode @param {any} options */
 export async function dispatchAppendOperation(owner,data,mode,options={}) {
     if (!owner.isAppendSpace()) throw new Error('追加模式尚未启用');
     try {
+        if(mode==='push'&&options.manual){
+            const seedApproved=!data.db.syncMeta?.appendReceipt;
+            if(seedApproved&&!window.confirm('将本机已核验的完整记录加入新的追加同步空间？旧空间不会改变；请先停止其他设备的旧模式写入。'))return {ok:false,cancelled:true};
+            const resumeApproved=!data.db.syncMeta?.appendNeedsReview||window.confirm('已返回之前的同步目标。确认把本机待上传修改同步到该目标？若仅查看历史，请先下载。');
+            if(!resumeApproved)return {ok:false,cancelled:true};
+            options={...options,seedApproved,resumeApproved};
+        }
+        if(mode==='push'&&data.db.syncMeta?.appendNeedsReview&&!options.resumeApproved)throw Error('已返回旧同步目标，请手动确认上传或先下载核对');
         if (['pull','resolve','checkpoint-create','checkpoint-join'].includes(mode) && window.workout?.isPlaying && !options.forceDuringActiveWorkout) {
             owner._pendingRemotePull = true;
             return { deferred: true };
@@ -46,11 +54,4 @@ export async function requestAppendInbox(owner,data,method,remotePath){
         {assertCurrent:()=>owner.assertTarget(target)});
     const content=await transport.legacyRead(remotePath,true);
     return new Response(content,{status:content===null?404:200});
-}
-/** @param {any} owner @param {any} nextCfg @param {any} meta */
-export async function legacyMigrationReceipt(owner,previous,nextCfg,meta){
-    const sameOldTarget=owner.isIsolatedSpace()&&previous===owner.targetIdentity({...nextCfg,solSyncSpace:'isolated-v2'});
-    if(!sameOldTarget)return undefined;
-    const hash=await owner.sha256(previous);
-    return meta.solScope===hash&&meta.appliedManifest?{scope:hash,hash:meta.appliedManifest}:undefined;
 }

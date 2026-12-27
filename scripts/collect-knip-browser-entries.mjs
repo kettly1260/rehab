@@ -112,7 +112,7 @@ export function collectKnipBrowserEntries(html, sw, exists = () => true, { readS
     }
     if (includeOffline) {
         const offline = declarations(parse(sw));
-        for (const manifest of ['ASSETS', 'RUNTIME_CACHE_FIRST_ASSETS']) {
+        for (const manifest of ['ASSETS', 'RUNTIME_CACHE_FIRST_ASSETS','CURRENT_SYNC_LAZY_ASSETS']) {
             for (const asset of strings(offline.get(manifest), manifest)) addPath(asset);
         }
     }

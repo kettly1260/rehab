@@ -228,3 +228,14 @@ test('version gate rejects changed precache, runtime-cache-first, and nested laz
     assert.notEqual(changedNestedLazy.status, 0);
     assert.match(changedNestedLazy.stderr, /runtime-cache-first or nested lazy asset fingerprint changed without a version bump/);
 });
+
+test('compatibility runtime is current-release lazy cache, only local scope helper is precached',()=>{
+    const swText=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+    const precache=swText.match(/const ASSETS = \[([\s\S]*?)\];/)?.[1]||'';
+    const lazy=swText.match(/const CURRENT_SYNC_LAZY_ASSETS = new Set\(\[([\s\S]*?)\]\)/)?.[1]||'';
+    assert.match(precache,/storage\/s3-append-scope-pure\.js/);
+    assert.doesNotMatch(precache,/storage\/s3-append-protocol-pure\.js/);
+    assert.match(lazy,/storage\/s3-append-protocol-pure\.js/);
+    assert.match(swText,/fetchRuntimeCacheFirst\(event\.request,true\)/);
+    assert.match(swText,/currentOnly\?await caches\.open\(CACHE\):caches/);
+});
