@@ -333,9 +333,30 @@ for (const [width, height] of viewports) {
             await hasText(hero(page), '70.70');
             const weightActions = hero(page).locator('.tr-weight-actions');
             const hasScale = await page.evaluate(() => !!window.data.isMiScaleExperimentEnabled?.());
-            const expectedActions = ['add-weight', ...(hasScale ? ['scan-weight'] : []), 'report', 'weight-ai'];
+            const expectedActions = ['add-weight', 'import-health', ...(hasScale ? ['scan-weight'] : []), 'report', 'weight-ai'];
             assert.deepEqual(await weightActions.locator('button').evaluateAll(nodes => nodes.map(node => node.dataset.rcAction)), expectedActions);
             await assertSeparateActions(weightActions, expectedActions.length);
+            // The bridge is a real weight-page action in v555, not a competing
+            // Records subview. Opening and dismissing it must preserve selection.
+            const importButton = weightActions.locator('[data-rc-action="import-health"]');
+            const selectedBeforeImport = await dateInput(page).inputValue();
+            assert.equal(selectedBeforeImport, date);
+            await importButton.tap();
+            const importSheet = page.getByRole('dialog', { name: '健康数据导入与同步', exact: true });
+            await importSheet.waitFor({ state: 'visible' });
+            assert.equal(await importSheet.evaluate(node => node instanceof HTMLDialogElement && node.open), true);
+            assert.match(await importSheet.locator('input[type="file"]').getAttribute('accept'), /\.json,\.csv/);
+            const syncModes = importSheet.getByRole('group', { name: '自动同步模式' });
+            for (const mode of ['纯本地 PWA', '自动', '云端收件箱']) {
+                await syncModes.getByRole('button', { name: mode, exact: true }).waitFor({ state: 'visible' });
+            }
+            await importSheet.getByRole('button', { name: '关闭', exact: true }).tap();
+            await importSheet.waitFor({ state: 'hidden' });
+            await page.waitForURL(/#\/records\/weight$/);
+            assert.equal(await tabs(page, 'weight').getAttribute('aria-selected'), 'true');
+            assert.equal(await dateInput(page).inputValue(), selectedBeforeImport);
+            assert.equal(await importButton.evaluate(node => node === document.activeElement), true);
+            await hasText(hero(page), '70.70');
             const trendWrap = page.locator('.tr-weight-figure .tr-weight-canvas');
             await trendWrap.locator('svg').waitFor({state:'visible'});
             assert.ok(await trendWrap.locator('svg path').count() > 0);
