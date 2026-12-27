@@ -42,7 +42,7 @@ if ((printCacheRevisionMode || printCacheExtensionRevisionMode) && (checkMode ||
 
 const CACHE_REVISION_PATTERN = /const CACHE_ASSET_REVISION = ['"]([a-f0-9]{64})['"]/;
 const CACHE_EXTENSION_REVISION_PATTERN = /const CACHE_ASSET_EXTENSION_REVISION = ['"]([a-f0-9]{64})['"]/;
-const CACHE_ASSET_EXTENSION_REVISION = 'ac3c958421e0a5c64bea6a70cdcb9f057086524229d1d6f78cb8c4dcea5ba495';
+const CACHE_ASSET_EXTENSION_REVISION = 'f532428c2e51ac4704e389f8fbd47916718d0493f08290bb84882cc58166aa90';
 
 function runCollectIcons() {
     const result = spawnSync(process.execPath, [collectIconsPath], {

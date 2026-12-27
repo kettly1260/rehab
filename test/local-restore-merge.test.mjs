@@ -32,8 +32,9 @@ test('replace restores business data, clears omitted collections, and retains li
     assert.deepEqual(next.health.profile, { allergies: ['A'] });
     assert.deepEqual(next.weeklyPlan, archived.weeklyPlan);
     assert.equal(next.health.weeklyGoalSessions, 0);
-    assert.equal(next.health.dietInputMode, 'manual');
-    for (const key of ['deviceId', 'schemaVersion', 'syncMeta', 'aiProfiles', 'aiCipher', 'encryptedAi', 'voice', 'prefs', 'voiceToken']) {
+    assert.equal(next.health.dietInputMode, 'ai');
+    assert.equal(next.prefs.haptics, true);
+    for (const key of ['deviceId', 'schemaVersion', 'syncMeta', 'aiProfiles', 'aiCipher', 'encryptedAi', 'voice', 'voiceToken']) {
         assert.deepEqual(next[key], original[key], key);
     }
     assert.equal(next.history[0].id, 'only-archived');

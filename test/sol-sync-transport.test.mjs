@@ -1,3 +1,4 @@
+import * as fieldPolicy from '../storage/sync-field-policy-pure.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto, createHash } from 'node:crypto';
@@ -15,7 +16,7 @@ function setup(statuses = [], mode = 'webdav') {
         dav: { url: 'https://dav.invalid/home/', path: '/chosen/old.json', user: 'a', pass: '合成' },
         s3: { endpoint: 'https://s3.invalid', region: 'us-east-1', bucket: 'sample', key: 'EXAMPLE', secret: 'synthetic' }
     };
-    const window = { syncPure: {} };
+    const window = { syncPure: { ...fieldPolicy } };
     const sandbox = vm.createContext({
         window, data: { cfg }, TextEncoder, Uint8Array, ArrayBuffer, URL, btoa, crypto: webcrypto,
         fetch: async (url, opts) => {

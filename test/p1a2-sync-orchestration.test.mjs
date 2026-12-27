@@ -1,3 +1,4 @@
+import * as fieldPolicy from '../storage/sync-field-policy-pure.js';
 // Read-only sync orchestration fault contract. Real sync.js in VM; mocked storage/transport,
 // not a substitute for native IDB CAS integration. No network, no real user data.
 import test from 'node:test';
@@ -55,7 +56,7 @@ function setup({fault='',onGet,flushGate}={}){
  const window={syncUi:{setStatus(a,b){status.push([a,b]);},toggleFields(){}},adviceCollections:{
    async getAll(){log.push('cold-read');return copy(state.advice);},
    async putMany(rows){log.push('RAW-ADVICE-WRITE');state.advice=copy(rows);puts.push(copy(rows));}
- },syncPure:{},syncAdapters:{
+ },syncPure:{...fieldPolicy},syncAdapters:{
    async davReq(method,path,body,headers){
     calls.push({method,path,body,headers});
     if(method==='PUT')return new Response(null,{status:201});

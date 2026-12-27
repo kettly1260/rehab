@@ -40,7 +40,8 @@ export async function dispatchAppendOperation(owner,data,mode,options={}) {
         owner.setStatus('error', (mode==='push'?'追加上传失败: ':'追加下载失败: ')+error.message);
         if(!options.quiet)alert(error.message);
         if(options.rethrow)throw error;
-        return {ok:false,reason:error.message};
+        return {ok:false,reason:error.message,...(error.name==='AppendSchemaUnsupportedError'&&error.schemaAudit?
+            {code:'APPEND_SCHEMA_UNSUPPORTED',schemaAudit:error.schemaAudit}:{})};
     }
 }
 

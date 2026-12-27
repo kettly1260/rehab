@@ -182,3 +182,77 @@ test('native nested projection converges after preserving stopped actions, advic
     assert.deepEqual(a.data.db.health.aiAdviceChat,b.data.db.health.aiAdviceChat);
     assert.deepEqual(a.data.db.health.dailyActivity,b.data.db.health.dailyActivity);
 });
+
+test('legacy prescription action search preference is kept locally without blocking or crossing append sync',()=>{
+    const local=blank();
+    local.prescriptionActionSearch='fixture-private-search-text';
+    const result=projectBusinessSnapshot(local,{joinClean:true});
+    assert.ok(result.audit.localOnlyTop.includes('prescriptionActionSearch'));
+    assert.ok(Object.values(result.entities).every(rows=>rows.length===0));
+    assert.doesNotMatch(JSON.stringify(result.entities),/fixture-private-search-text|prescriptionActionSearch/);
+    const next=applyBusinessProjection(local,{weights:[{id:'fixture-weight',weight:70}]},{scope:'fixture'});
+    assert.equal(next.prescriptionActionSearch,local.prescriptionActionSearch);
+    assert.equal(next.health.weights.length,1);
+    assert.deepEqual(auditBusinessSnapshot(next).unknownTop,[]);
+    assert.throws(()=>applyBusinessProjection(local,{settings:[{id:'top:prescriptionActionSearch',value:'remote value'}]},{scope:'fixture'}),/未授权/);
+});
+
+test('schema blocker retains fail closed and exposes only bounded safe field names, not values or suspicious names',()=>{
+    const local=blank();
+    local.ordinaryLegacyField='FIXTURE_SECRET_VALUE';
+    local.health.apiTokenHint='FIXTURE_SECRET_VALUE';
+    local.health['https://fixture.invalid/private']='FIXTURE_SECRET_VALUE';
+    local.health.anotherLegacyField='FIXTURE_SECRET_VALUE';
+    assert.throws(()=>projectBusinessSnapshot(local),error=>{
+        const typed=/** @type {any} */ (error);
+        assert.equal(typed.name,'AppendSchemaUnsupportedError');
+        assert.deepEqual(typed.schemaAudit,{top:{count:1,names:['ordinaryLegacyField']},health:{count:3,names:['anotherLegacyField']},prefs:{count:0,names:[]},bridge:{count:0,names:[]}});
+        assert.doesNotMatch(JSON.stringify(typed.schemaAudit),/FIXTURE_SECRET_VALUE|apiTokenHint|https:/);
+        return true;
+    });
+});
+
+test('both review screens explain schema blockage with names only and do not offer cloud mutations',async()=>{
+    const {openAppendConflictReview}=await import('../src/features/profile/tide-append-conflict-review-pure.js');
+    const {openEpochReview}=await import('../src/features/profile/tide-append-epoch-review-pure.js');
+    /** @type {any} */
+    const doc={createElement:tag=>({tag,textContent:'',className:''})};
+    /** @type {any} */
+    const container={ownerDocument:doc,hidden:true,children:[],replaceChildren(...nodes){this.children=nodes;}};
+    const audit={top:{count:1,names:['oldSearchField']},health:{count:2,names:['legacyMetric']}};
+    const modes=[];
+    const sync={appendOperation:async mode=>{modes.push(mode);return {ok:false,reason:'本机存在未纳入新增协议的字段，同步已暂停',code:'APPEND_SCHEMA_UNSUPPORTED',schemaAudit:audit};}};
+    for(const open of [openAppendConflictReview,openEpochReview]){
+        await open({host:{},sync,container});
+        assert.equal(container.hidden,false);
+        assert.deepEqual(container.children.map(n=>n.tag),['p','p','pre']);
+        assert.match(container.children[2].textContent,/oldSearchField/);
+        assert.match(container.children[2].textContent,/legacyMetric/);
+        assert.deepEqual(JSON.parse(container.children[2].textContent),audit);
+    }
+    assert.deepEqual(modes,['inspect','checkpoint-inspect']);
+});
+
+test('future preference additions need intentional classification rather than silently disappearing; local consent/cursors remain local',()=>{
+    const local=blank();
+    local.prefs.healthBridge.directMergeFromHash=true;
+    let audit=auditBusinessSnapshot(local);
+    assert.deepEqual(audit.unknownPrefs,[]);
+    assert.deepEqual(audit.unknownBridge,[]);
+    assert.ok(audit.localOnlyBridge.includes('directMergeFromHash'));
+    const wire=JSON.stringify(projectBusinessSnapshot(local,{seed:true}).entities);
+    assert.doesNotMatch(wire,/directMergeFromHash|inboxCursors/);
+    local.prefs.futurePortablePreference='future-value';
+    local.prefs.healthBridge.futurePortableBridge='future-value';
+    audit=auditBusinessSnapshot(local);
+    assert.deepEqual(audit.unknownPrefs,['futurePortablePreference']);
+    assert.deepEqual(audit.unknownBridge,['futurePortableBridge']);
+    assert.throws(()=>projectBusinessSnapshot(local),error=>{
+        const typed=/** @type {any} */(error);
+        assert.equal(typed.name,'AppendSchemaUnsupportedError');
+        assert.deepEqual(typed.schemaAudit.prefs,{count:1,names:['futurePortablePreference']});
+        assert.deepEqual(typed.schemaAudit.bridge,{count:1,names:['futurePortableBridge']});
+        assert.doesNotMatch(JSON.stringify(typed.schemaAudit),/future-value/);
+        return true;
+    });
+});

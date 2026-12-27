@@ -300,6 +300,7 @@ module.exports = [
   { name: 'routine-bundle', path: 'routine-*.js', limit: '25 KB' },
   { name: 'training-bundle', path: 'training-*.js', limit: '48.5 KB' },
   // QA-only compatibility runtime; native strict sync and first paint don't load it.
+  { name: 'sync-field-policy', path: 'storage/sync-field-policy-pure.js', limit: '4 KB' },
   { name: 'sync-conflict-review', path: 'storage/sync-conflict-review.mjs', limit: '1.3 KB' },
   { name: 's3-append-scope', path: 'storage/s3-append-scope-pure.js', limit: '1.5 KB' },
   { name: 's3-append-epoch', path: 'storage/s3-append-epoch-pure.js', limit: '4.5 KB' },
@@ -310,7 +311,8 @@ module.exports = [
   { name: 's3-append-cache', path: 'storage/s3-append-verified-cache-pure.js', limit: '1.3 KB' },
   { name: 's3-append-dispatch', path: 'storage/s3-append-dispatch-pure.js', limit: '2 KB' },
   { name: 's3-append-review', path: 'src/features/profile/tide-append-conflict-review-pure.js', limit: '1.7 KB' },
-  { name: 'sync-bundle', path: ['backup.js', 'backup-import-pure.js', 'backup-ring-pure.js', 'sync.js', 'sync-pure.js', 'sync-ui.js', 'sync-adapters.js'], limit: '30 KB' },
+  // Strict legacy settings reconciliation adds ~3.4 KB compressed to the sync-only runtime; preserve a tight budget.
+  { name: 'sync-bundle', path: ['backup.js', 'backup-import-pure.js', 'backup-ring-pure.js', 'sync.js', 'sync-pure.js', 'sync-ui.js', 'sync-adapters.js'], limit: '34 KB' },
   { name: 'voice-bundle', path: 'voice-*.js', limit: '12 KB' },
   { name: 'device-bundle', path: 'mi-scale-*.js', limit: '8 KB' },
   // ACP bundle: lazy remote ACP protocol/client runtime, including native thought_level discovery, catalog persistence, and custom level switching.

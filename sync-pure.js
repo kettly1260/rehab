@@ -1,3 +1,5 @@
+import { portableSettingsProjection, applyPortableSettingsProjection, isPortableSettingDefault, stableFieldValue, auditPreferenceFields, auditSyncRootFields, preserveLocalSyncPreferences, omitPortableSettingProjection, strictPortableProjection, applyStrictPortableProjection, omitStrictPortableProjection, isStrictPortableDefault } from './storage/sync-field-policy-pure.js';
+
 /**
  * @param {Array<{id?: string, updatedAt?: number, deletedAt?: number|null, deleted?: boolean, [key: string]: any}>} localList
  * @param {Array<{id?: string, updatedAt?: number, deletedAt?: number|null, deleted?: boolean, [key: string]: any}>} remoteList
@@ -321,7 +323,8 @@ export {
     countSnapshotItems,
     compareSnapshotCountDrop,
     hasRemoteSourceData,
-    shouldSkipRemoteReadSource
+    shouldSkipRemoteReadSource,
+    portableSettingsProjection, applyPortableSettingsProjection, isPortableSettingDefault, stableFieldValue, auditPreferenceFields, auditSyncRootFields, preserveLocalSyncPreferences, omitPortableSettingProjection, strictPortableProjection, applyStrictPortableProjection, omitStrictPortableProjection, isStrictPortableDefault
 };
 
 if (typeof window !== 'undefined') {
@@ -334,6 +337,7 @@ if (typeof window !== 'undefined') {
         mergeAdviceVersions, mergeAdviceRecord,
         validatePayload, compareCounts, prepareRemoteSnapshotDb, backupCounts,
         countSnapshotItems, compareSnapshotCountDrop,
-        hasRemoteSourceData, shouldSkipRemoteReadSource
+        hasRemoteSourceData, shouldSkipRemoteReadSource,
+        portableSettingsProjection, applyPortableSettingsProjection, isPortableSettingDefault, stableFieldValue, auditPreferenceFields, auditSyncRootFields, preserveLocalSyncPreferences, omitPortableSettingProjection, strictPortableProjection, applyStrictPortableProjection, omitStrictPortableProjection, isStrictPortableDefault
     });
 }

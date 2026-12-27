@@ -1,3 +1,4 @@
+import * as fieldPolicy from '../storage/sync-field-policy-pure.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ function loadSync(dataOverrides = {}) {
     };
     bindSyncAuthority(data);
     const context = {
-        window: { syncPure: {}, syncUi: { setStatus() {} }, syncAdapters: {}, backup: null },
+        window: { syncPure: { ...fieldPolicy }, syncUi: { setStatus() {} }, syncAdapters: {}, backup: null },
         data,
         console,
         alert() {},

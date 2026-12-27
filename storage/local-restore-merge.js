@@ -1,10 +1,13 @@
 import { mergeAdviceRecord, mergeDailyActivityRecord } from '../sync-pure.js';
+import { portableSettingsProjection, applyPortableSettingsProjection, TOP_COLLECTIONS, HEALTH_COLLECTIONS } from './sync-field-policy-pure.js';
 
 // A local data restore does not change the device, cloud target, credentials,
 // provider configuration, active runtime session, or local sync cursors.
-const topCollections = ['actions', 'routines', 'history', 'dailyPlans', 'workoutDrafts', 'planAdjustments', 'progressionChains'];
-const healthCollections = ['weights', 'foodLogs', 'exerciseLogs', 'reports', 'rehabWeekly', 'prescriptionActions', 'aiAdviceChat', 'foodAliasGroups'];
-const healthSettings = ['profile', 'goalType', 'bodyPlan', 'weightPlan', 'dietGoal', 'weeklyGoalSessions', 'trainingLabelClassifications'];
+const topCollections = TOP_COLLECTIONS;
+const healthCollections = HEALTH_COLLECTIONS.filter(name=>name!=='dailyActivity'&&name!=='bodyGoalDrafts');
+// Keep the pre-existing timestamp comparison for established health settings.
+// Newer unversioned preferences never overwrite an existing local choice in merge.
+const datedHealthSettings = new Set(['goalType', 'bodyPlan', 'weightPlan', 'dietGoal', 'weeklyGoalSessions', 'trainingLabelClassifications']);
 const unsafeKeys = new Set([
     'proto', 'constructor', 'prototype', 'authorization', 'cookie', 'apikey', 'apikeys',
     'password', 'passwords', 'passphrase', 'secret', 'secrets', 'secretkey', 'token',
@@ -275,16 +278,31 @@ export function buildLocalRestoreSnapshot(local, incoming, mode) {
     if (mode === 'merge' && Object.hasOwn(archiveHealth, 'rehabWeekly')) {
         liveHealth.rehabWeekly = preserveSameWeekStops(liveHealth.rehabWeekly);
     }
-    for (const key of healthSettings) {
-        if (!Object.hasOwn(archiveHealth, key)) continue;
-        if (mode === 'replace' || !Object.hasOwn(liveHealth, key) ||
-            (isObject(archiveHealth[key]) && latestTime(archiveHealth[key]) > latestTime(liveHealth[key]))) {
-            liveHealth[key] = archiveHealth[key];
-        }
-    }
-    for (const key of ['weeklyPlan', 'planAdjustmentPrefs']) {
-        if (Object.hasOwn(archive, key) && (mode === 'replace' || !Object.hasOwn(live, key))) live[key] = archive[key];
+    // Health profile is a singleton business record, not a portable setting.
+    // Its established restore/sanitization behavior remains intact.
+    if (Object.hasOwn(archiveHealth, 'profile') && (mode === 'replace' || !Object.hasOwn(liveHealth, 'profile') ||
+            (isObject(archiveHealth.profile) && latestTime(archiveHealth.profile) > latestTime(liveHealth.profile)))) {
+        liveHealth.profile = archiveHealth.profile;
     }
     live.health = liveHealth;
+
+    // Validate the original explicitly present values rather than the stripped
+    // archive: removing a credential key before validation could mask an unsafe
+    // setting. The policy limits paths and never returns provider/device state.
+    const portable = portableSettingsProjection(incoming);
+    const chosen = Object.fromEntries(Object.entries(portable).filter(([id, value]) => {
+        if (mode === 'replace') return true;
+        const [domain, key] = id.split(':');
+        const owner = domain === 'top' ? live : domain === 'health' ? live.health
+            : domain === 'pref' ? live.prefs : live.prefs?.healthBridge;
+        // The pre-canonical prefs.rehab alias is still a local user choice.
+        // An incoming canonical plan must not override that choice on merge.
+        if (domain === 'pref' && key === 'plan' && isObject(owner) &&
+            !Object.hasOwn(owner, key) && Object.hasOwn(owner, 'rehab')) return false;
+        if (!isObject(owner) || !Object.hasOwn(owner, key)) return true;
+        return domain === 'health' && datedHealthSettings.has(key) &&
+            isObject(value) && latestTime(value) > latestTime(owner[key]);
+    }));
+    applyPortableSettingsProjection(live, chosen);
     return live;
 }

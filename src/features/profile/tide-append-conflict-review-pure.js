@@ -5,7 +5,15 @@ export async function openAppendConflictReview({host,sync,container}){
     const el=(tag,text)=>{const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
     container.hidden=false;container.replaceChildren(el('p','正在核验云端并发记录…'));
     const review=await sync.appendOperation('inspect',{quiet:true});
-    if(!review.ok){container.replaceChildren(el('p',review.reason||'检查未完成'));return;}
+    if(!review.ok){
+        const reason=el('p',review.reason||'检查未完成');
+        if(review.code==='APPEND_SCHEMA_UNSUPPORTED'){
+            const {top,health,prefs,bridge}=review.schemaAudit||{};
+            const details=el('pre',JSON.stringify({top,health,prefs,bridge},null,2));details.className='pfMonoBox';
+            container.replaceChildren(reason,el('p','仅显示本机未识别字段名与数量，不含数据内容。请勿删除记录或清空云端。'),details);
+        }else container.replaceChildren(reason);
+        return;
+    }
     if(!review.conflicts.length){container.replaceChildren(el('p','当前没有待审阅冲突'));return;}
     const form=el('form'),choices=new Map();
     form.className='tideForm';

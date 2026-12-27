@@ -119,8 +119,8 @@ export function mountBackup({ host, content, jump }) {
             } else close();
         });
         const message = card('确认' + label, '只写入本机，不会自动同步。',
-            note(replace ? '将用备份中的记录替换本机记录，备份中没有的本机记录将移出当前数据。覆盖前会保存本机回退快照。'
-                : '会补充备份中的记录并合并同一条记录的新版本；本机独有记录不会被删除。'));
+            note(replace ? '将恢复备份中的记录及明确包含的可迁移设置。备份中没有的记录将移出当前数据；未包含的设置及本机凭据、导入授权、浏览状态保持不变。覆盖前会保存回退快照。'
+                : '会补充备份中的记录并合并同一条记录的新版本；本机独有记录不会被删除。本机已有的普通设置优先，旧有版本化健康资料按时间合并。'));
         if (unchecked) message.append(note('此旧备份没有校验和，请确认文件可信。'));
         message.append(actions(back, act('pfConfirmLocalRestoreBtn', '确认' + label, async () => {
             if (!mounted || restoring || ticket !== generation || !frame.isConnected || !message.isConnected) return;

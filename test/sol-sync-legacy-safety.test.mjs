@@ -1,3 +1,4 @@
+import * as fieldPolicy from '../storage/sync-field-policy-pure.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -52,7 +53,7 @@ function client(server, { mode = 's3', legacy = false, now = 900010, secure = tr
     let saves = 0, schedules = 0;
     const window = {
         syncUi: { setStatus() {}, toggleFields() {} },
-        syncPure: {},
+        syncPure: { ...fieldPolicy },
         syncAdapters: {
             s3Req: (sync, method, path, body, headers, options) =>
                 server.request(method, options.s3Root ? path : sync.s3ObjectKey(path), body, headers),
@@ -360,7 +361,7 @@ test('daily activity independent entity survives old snapshots, offline changes 
     const prefix='rehab/sol-v2/';
     const a = client(server,{now:900010});
     const b = client(server,{now:900020});
-    a.window.syncPure = pure; b.window.syncPure = pure;
+    a.window.syncPure = { ...fieldPolicy, ...pure }; b.window.syncPure = { ...fieldPolicy, ...pure };
     await a.sync.pushChanges({rethrow:true});
     const first = {id:'activity:heytap-health:2026-12-26:',date:'2026-12-26',source:'heytap-health',steps:20,updatedAt:900011,observedAt:900011};
     a.data.db.health.dailyActivity=[first];

@@ -6,59 +6,21 @@ import { normalizeBackupAiCipher, inspectBackupAiCipher } from './local-backup-a
 import { hasMeaningfulHealthProfile, mergeAdviceRecord, mergeDailyActivityRecord } from '../sync-pure.js';
 import { mergeDoseV2Records, mergeWorkoutDraftRecord } from '../training-migration-pure.js';
 
-const topCollections=['actions','routines','history','dailyPlans','workoutDrafts','progressionChains','planAdjustments'];
-const healthCollections=['prescriptionActions','weights','foodLogs','exerciseLogs','dailyActivity','reports','rehabWeekly','bodyGoalDrafts','aiAdviceChat','foodAliasGroups'];
-const topSettings=['rate','voice','cardio','weeklyPlan','planAdjustmentPrefs','planPrefs','rehabPolicy','aiProfiles','aiActiveId','aiRequestTimeoutMs','aiTaskRoutes','aiSearchConfig','aiTemplates','aiTemplateActiveId','aiPromptPrefs','aiRetryMode','aiTrash'];
-const healthSettings=['goalType','bodyPlan','weightPlan','dietGoal','weeklyGoalSessions','dayCutoffHour','dietInputMode','height','trainingLabelClassifications'];
-const prefSettings=['haptics','plan'];
-const bridgeSettings=['mode','includeWorkouts','autoPullInbox','crossSourceDedup'];
-const localOnlyTop=['schemaVersion','syncMeta','deviceId','lastModified','cfg','cache','aiModels','libraryView','libraryFilterTag','lastActionDraft','actualSetsBuffer','lastPlanAutoAdjust','planDraft','onboarded','encryptedAi','aiCipher'];
-const localOnlyHealth=['profile','aiInsightCache','_rehabMigrationV'];
-const unsafeKey=/^(?:proto|constructor|prototype|authorization|cookie|setcookie|apikeys?|passwords?|passphrases?|secrets?|secretkey|tokens?|apitoken|accesstoken|refreshtoken|accesskeyid|accesskey|secretaccesskey|privatekey|clientsecret|credentials?|bearertoken|syncmeta|syncconfig|pendingqueue|deviceid|cfg|keymap)$/i;
+import { TOP_COLLECTIONS as topCollections, HEALTH_COLLECTIONS as healthCollections,
+    APPEND_TOP_SETTINGS as topSettings, PORTABLE_HEALTH as healthSettings,
+    PORTABLE_PREFS as prefSettings, PORTABLE_BRIDGE as bridgeSettings,
+    LOCAL_ONLY_TOP as localOnlyTop, LOCAL_ONLY_HEALTH as localOnlyHealth,
+    safeSyncValue as safeValue, stableFieldValue as stable, auditPreferenceFields, auditSyncRootFields,
+    isPortableSettingDefault } from './sync-field-policy-pure.js';
 const isObj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const fail=message=>{throw new Error(message);};
-const keyName=k=>k.toLowerCase().replace(/[^a-z0-9]/g,'');
-function secretString(s) {
-    // Detect explicit credential URL forms. Secret paths/custom headers cannot
-    // reliably be inferred and are rejected by restricted config fields.
-    return /^https?:\/\/[^/\s]*@/i.test(s)||/[?&](?:api[_-]?key|token|access[_-]?token|secret|password|signature|x-amz-signature)=/i.test(s);
-}
-function safeValue(value,path,settings=false) {
-    if(Array.isArray(value))return value.map(child=>safeValue(child,path,settings));
-    if(isObj(value)) {
-        const result={};
-        for(const [key,child] of Object.entries(value)) {
-            if(unsafeKey.test(keyName(key))) {
-                if(child!==undefined&&child!==null&&child!=='') fail('不允许同步含凭据字段的配置或记录: '+path);
-                continue;
-            }
-            if(settings&&/^headers?$/i.test(key)&&isObj(child)&&Object.keys(child).some(h=>!['accept','content-type'].includes(h.toLowerCase())))
-                fail('含自定义认证请求头的配置需单独加密迁移: '+path);
-            if(settings&&/^headers?$/i.test(key)&&typeof child==='string'&&child.trim()) fail('含未解析请求头的设置需单独加密迁移: '+path);
-            result[key]=safeValue(child,path,settings);
-        }
-        return result;
-    }
-    if(settings&&typeof value==='string'&&secretString(value)) fail('含认证地址的配置需单独加密迁移: '+path);
-    return value;
-}
-function stable(value) {
-    if(Array.isArray(value))return '['+value.map(stable).join(',')+']';
-    if(isObj(value))return '{'+Object.keys(value).sort().filter(k=>value[k]!==undefined).map(k=>JSON.stringify(k)+':'+stable(value[k])).join(',')+'}';
-    return JSON.stringify(value);
-}
-const DEFAULTS={
-    'top:rate':1.1,'top:voice':{priority:'online-first',engines:[],cache:true,timeoutMs:4000},
-    'top:cardio':{weight:70,target:30,type:'walk'},'top:weeklyPlan':{},'top:planAdjustmentPrefs':{shortTermRejects:[],longTermPrefs:[]},
-    'top:aiProfiles':[],'top:aiActiveId':'','top:aiRequestTimeoutMs':300000,'top:aiTaskRoutes':{},
-    'top:aiTemplates':[],'top:aiTemplateActiveId':'','top:aiPromptPrefs':{},'top:aiRetryMode':'versioned','top:aiTrash':[],
-    'health:goalType':'loss','health:bodyPlan':null,'health:weightPlan':null,'health:dietGoal':null,'health:weeklyGoalSessions':5,
-    'health:trainingLabelClassifications':{},'health:dayCutoffHour':4,'health:dietInputMode':'ai',
-    'top:aiSearchConfig':{searchSchemaVersion:1,searchProviders:[],networkDefaults:normalizeNetworkDefaults({})},'pref:haptics':true,
-    'bridge:mode':'auto','bridge:includeWorkouts':true,'bridge:autoPullInbox':true,'bridge:crossSourceDedup':true
+const APPEND_DEFAULTS={
+    'top:voice':{priority:'online-first',engines:[],cache:true,timeoutMs:4000},
+    'top:aiProfiles':[],'top:aiActiveId':'','top:aiRequestTimeoutMs':300000,'top:aiTaskRoutes':{},'top:aiTrash':[],
+    'top:aiSearchConfig':{searchSchemaVersion:1,searchProviders:[],networkDefaults:normalizeNetworkDefaults({})}
 };
 function defaultValue(id,value) {
-    return Object.hasOwn(DEFAULTS,id)&&stable(DEFAULTS[id])===stable(value);
+    return isPortableSettingDefault(id,value)||(Object.hasOwn(APPEND_DEFAULTS,id)&&stable(APPEND_DEFAULTS[id])===stable(value));
 }
 function collection(db,entity) {
     return topCollections.includes(entity)?db[entity]:db.health?.[entity];
@@ -79,8 +41,9 @@ function settingsRows(db) {
     for(const [prefix,owner,names] of [['top',db,topSettings],['health',db.health||{},healthSettings],
         ['pref',db.prefs||{},prefSettings],['bridge',db.prefs?.healthBridge||{},bridgeSettings]]) {
         for(const name of names) {
-            if(!Object.hasOwn(owner,name))continue;
-            const value=safeValue(owner[name],prefix+':'+name,true);
+            const raw=Object.hasOwn(owner,name)?owner[name]:prefix==='pref'&&name==='plan'&&Object.hasOwn(owner,'rehab')?owner.rehab:undefined;
+            if(raw===undefined)continue;
+            const value=safeValue(raw,prefix+':'+name,true);
             if(prefix==='top'&&name==='aiSearchConfig'&&isObj(value))
                 value.networkDefaults={...value.networkDefaults,...normalizeNetworkDefaults(value.networkDefaults)};
             rows.push({id:prefix+':'+name,value});
@@ -92,18 +55,21 @@ function settingsRows(db) {
 // Explicitly enumerate omissions. Unknown fields block migration rather than
 // quietly advertising complete equivalence of the two protocols.
 export function auditBusinessSnapshot(db) {
-    const topAllowed=new Set([...topCollections,...topSettings,...localOnlyTop,'health','prefs']);
-    const healthAllowed=new Set([...healthCollections,...healthSettings,...localOnlyHealth]);
-    return {unknownTop:Object.keys(db||{}).filter(k=>!topAllowed.has(k)),
-        unknownHealth:Object.keys(db?.health||{}).filter(k=>!healthAllowed.has(k)),
-        localOnlyTop:localOnlyTop.filter(k=>Object.hasOwn(db,k)),
-        localOnlyPrefs:Object.keys(db?.prefs||{}).filter(k=>!prefSettings.includes(k)&&k!=='healthBridge'),
-        localOnlyBridge:Object.keys(db?.prefs?.healthBridge||{}).filter(k=>!bridgeSettings.includes(k))};
+    return {...auditSyncRootFields(db),localOnlyTop:localOnlyTop.filter(k=>Object.hasOwn(db,k)),...auditPreferenceFields(db)};
 }
 export function projectBusinessSnapshot(db,{seed=false,joinClean=false,localDefaults={},priorRevisions={}}={}) {
     if(!isObj(db)||!isObj(db.health))fail('完整业务数据库尚未就绪');
     const audit=auditBusinessSnapshot(db);
-    if(audit.unknownTop.length||audit.unknownHealth.length) fail('存在未纳入新增协议的业务字段，请先审阅');
+    if(audit.unknownTop.length||audit.unknownHealth.length||audit.unknownPrefs.length||audit.unknownBridge.length) {
+        // The review UI can explain this local schema gate without exposing any
+        // values, record IDs, credentials or arbitrary user-defined key text.
+        const describe = keys => ({count:keys.length,names:keys.filter(k=>
+            /^[A-Za-z_$][A-Za-z0-9_$]{0,47}$/.test(k)&&
+            !/(?:key|secret|token|pass|auth|cookie|credential|session|bearer)/i.test(k)).sort().slice(0,20)});
+        throw Object.assign(new Error('本机存在未纳入新增协议的字段，同步已暂停。此问题不是云端冲突；请打开审阅查看字段清单，保留本机备份，等待兼容修复。'),{
+            name:'AppendSchemaUnsupportedError',schemaAudit:{top:describe(audit.unknownTop),health:describe(audit.unknownHealth),prefs:describe(audit.unknownPrefs),bridge:describe(audit.unknownBridge)}
+        });
+    }
     const entities={};
     for(const entity of [...topCollections,...healthCollections]) {
         const input=collection(db,entity);

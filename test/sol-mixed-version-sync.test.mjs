@@ -1,3 +1,4 @@
+import * as fieldPolicy from '../storage/sync-field-policy-pure.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { TextEncoder } from 'node:util';
@@ -28,7 +29,7 @@ function oldClient(remote, actions, mode = 's3') {
     };
     const sandbox = {
         data,
-        window: { syncPure: {}, syncUi: { setStatus() {} } },
+        window: { syncPure: { ...fieldPolicy }, syncUi: { setStatus() {} } },
         crypto: webcrypto,
         Date: FixtureDate,
         TextEncoder,

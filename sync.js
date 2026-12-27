@@ -875,6 +875,7 @@ const sync = {
             else remoteRef.set(this.mergeRecordLists(localRef.get(), remoteRef.get(), next));
         }
         this.normalizeStage(next);
+        this.fieldSettingsPolicy().preserveLocalSyncPreferences(localBefore, next);
         return next;
     },
 
@@ -1082,13 +1083,244 @@ const sync = {
         return snapshot;
     },
 
-    async publishSnapshot(base, manifest, captured) {
+    fieldSettingsPolicy() {
+        const policy = window.syncPure;
+        if (!policy?.strictPortableProjection || !policy.applyStrictPortableProjection || !policy.stableFieldValue ||
+            !policy.isStrictPortableDefault || !policy.auditPreferenceFields || !policy.auditSyncRootFields || !policy.preserveLocalSyncPreferences) {
+            throw new Error('同步字段策略尚未加载，请刷新后重新同步');
+        }
+        return policy;
+    },
+
+    portableSnapshotDb(snapshot) {
+        return snapshot?.db && typeof snapshot.db === 'object' && !Array.isArray(snapshot.db) ? snapshot.db : snapshot;
+    },
+
+    async portableSettingsHashes(values) {
+        const policy = this.fieldSettingsPolicy();
+        const pairs = await Promise.all(Object.entries(values).map(async ([id, value]) =>
+            [id, await this.sha256(policy.stableFieldValue(value))]));
+        return Object.fromEntries(pairs);
+    },
+
+    portableSettingsReceipt(meta) {
+        const receipt = meta?.portableSettingsReceipt;
+        const hashMap = value => value && typeof value === 'object' && !Array.isArray(value)
+            && Object.values(value).every(hash => /^[0-9a-f]{64}$/.test(hash));
+        return receipt?.version === 1 && receipt.scope === this._scope && meta.solScope === this._scope
+            && hashMap(receipt.local) && hashMap(receipt.remote) ? receipt : null;
+    },
+
+    portableSettingsNeedReview(db, receipt) {
+        if (!receipt) return true;
+        const policy = this.fieldSettingsPolicy();
+        const projected = policy.strictPortableProjection(db);
+        return Object.entries(projected).some(([id, value]) => !Object.hasOwn(receipt.local, id) && !policy.isStrictPortableDefault(id, value))
+            || Object.keys(receipt.local).some(id => !Object.hasOwn(projected, id));
+    },
+
+    newPortableReceipt(local, remote) {
+        return { version: 1, scope: this._scope, local, remote };
+    },
+
+    async strictSettingsPushPlan(meta, base, manifest, captured) {
+        const policy = this.fieldSettingsPolicy();
+        const localValues = policy.strictPortableProjection(captured.snapshot);
+        const localHashes = await this.portableSettingsHashes(localValues);
+        const latest = meta.appliedManifest === await this.sha256(JSON.stringify(base.data));
+        let receipt = this.portableSettingsReceipt(meta);
+        let receiptChanged = false;
+        if (!receipt) {
+            // First upgraded run: establish a baseline only from the previous
+            // exact, verified cloud receipt and its actual snapshot. Don't
+            // turn an existing unclassified local preference into a new write.
+            if (!latest) return { needsReview: true, dirty: [] };
+            const remote = this.portableSnapshotDb(await this.readSnapshot(manifest));
+            if (!remote) return { needsReview: true, dirty: [] };
+            const remoteHashes = await this.portableSettingsHashes(policy.strictPortableProjection(remote));
+            const mismatch = Object.keys(remoteHashes).some(id => localHashes[id] !== remoteHashes[id])
+                || Object.keys(localValues).some(id => !Object.hasOwn(remoteHashes, id) && !policy.isStrictPortableDefault(id, localValues[id]));
+            if (mismatch) return { needsReview: true, dirty: [] };
+            receipt = this.newPortableReceipt(localHashes, remoteHashes);
+            meta.portableSettingsReceipt = receipt;
+            receiptChanged = true;
+        }
+        const dirty = [];
+        let needsReview = false;
+        const nextLocal = { ...receipt.local };
+        for (const [id, hash] of Object.entries(localHashes)) {
+            if (receipt.local[id] === hash) continue;
+            if (!Object.hasOwn(receipt.local, id)) {
+                // A new registry key or a materialized default is not evidence
+                // of deliberate editing. An actual pull can establish it.
+                if (!policy.isStrictPortableDefault(id, localValues[id])) needsReview = true;
+                else if (latest && !Object.hasOwn(receipt.remote, id)) {
+                    // This known default was materialized after an exact receipt
+                    // that already established absence from the remote snapshot.
+                    // A later edit can now be recognized, without uploading it.
+                    nextLocal[id] = hash;
+                    receiptChanged = true;
+                }
+                continue;
+            }
+            if (receipt.remote[id] === hash) {
+                nextLocal[id] = hash;
+                receiptChanged = true;
+            } else dirty.push(id);
+        }
+        if (Object.keys(receipt.local).some(id => !Object.hasOwn(localHashes, id))) needsReview = true;
+        if (receiptChanged) meta.portableSettingsReceipt = this.newPortableReceipt(nextLocal, receipt.remote);
+        return { dirty, needsReview, latest, receiptChanged, receipt, localValues, localHashes };
+    },
+
+    async strictSettingsPullPlan(local, snapshot, next, options = {}) {
+        const policy = this.fieldSettingsPolicy();
+        const localValues = policy.strictPortableProjection(local);
+        const remoteValues = policy.strictPortableProjection(this.portableSnapshotDb(snapshot) || {});
+        const localHashes = await this.portableSettingsHashes(localValues);
+        const remoteHashes = await this.portableSettingsHashes(remoteValues);
+        const receipt = this.portableSettingsReceipt(local.syncMeta);
+        const pendingLocal = new Set(), conflicts = [], additions = [];
+        const selected = {};
+        for (const id of new Set([...Object.keys(localValues), ...Object.keys(remoteValues)])) {
+            if (!Object.hasOwn(remoteValues, id)) {
+                // Legacy writer omitted this setting. Omission isn't a delete
+                // nor proof of a user change. Keep the local value.
+                if (Object.hasOwn(localValues, id)) selected[id] = localValues[id];
+                if (receipt && Object.hasOwn(receipt.local, id)) {
+                    if (localHashes[id] !== receipt.local[id]) pendingLocal.add(id);
+                } else if (Object.hasOwn(localValues, id) && !policy.isStrictPortableDefault(id, localValues[id])) additions.push(id);
+                continue;
+            }
+            if (!Object.hasOwn(localValues, id) || localHashes[id] === remoteHashes[id]) {
+                selected[id] = remoteValues[id];
+                continue;
+            }
+            const known = receipt && Object.hasOwn(receipt.local, id);
+            if (!known) {
+                // A clean client can adopt remote settings; a populated,
+                // different setting without causal evidence needs a choice.
+                if (policy.isStrictPortableDefault(id, localValues[id])) selected[id] = remoteValues[id];
+                else conflicts.push(id);
+                continue;
+            }
+            const localChanged = localHashes[id] !== receipt.local[id];
+            const remoteChanged = remoteHashes[id] !== receipt.remote[id];
+            if (!localChanged) selected[id] = remoteValues[id];
+            else if (!remoteChanged) { selected[id] = localValues[id]; pendingLocal.add(id); }
+            else conflicts.push(id);
+        }
+        if (additions.length) {
+            const title = '云端旧快照未记录以下本机业务设置：' + additions.join('、');
+            if (options.quiet || typeof confirm !== 'function' || !confirm(title + '\n确定保留本机设置并在下一次同步上传；取消则中止拉取。')) {
+                throw new Error(title + '。已保留本机，请手动拉取并核对');
+            }
+            for (const id of additions) pendingLocal.add(id);
+        }
+        if (conflicts.some(id => id === 'top:planAdjustments' || id === 'health:foodAliasGroups')) {
+            throw new Error('计划调整或食物别名两端均有尚未核对的记录，本机未更改。请保留两端备份并人工合并后再拉取');
+        }
+        if (conflicts.length) {
+            const title = '以下业务设置在本机和云端存在无法自动判断的差异：' + conflicts.join('、');
+            if (options.quiet || typeof confirm !== 'function') {
+                throw new Error(title + '。本机未更改，请手动拉取并选择保留本机或使用云端设置');
+            }
+            const useLocal = confirm(title + '\n确定：保留本机这些设置（其他数据仍正常合并）。\n取消：选择是否使用云端设置。');
+            if (!useLocal && !confirm('确定使用云端上述设置？取消则中止拉取，本机数据不变。')) {
+                throw new Error('用户取消设置冲突审阅，本机数据未修改');
+            }
+            for (const id of conflicts) {
+                selected[id] = useLocal ? localValues[id] : remoteValues[id];
+                if (useLocal) pendingLocal.add(id);
+            }
+        }
+        policy.applyStrictPortableProjection(next, selected);
+        // The caller normalizes before calculating the acknowledged local
+        // hashes. Only explicit retained edits remain dirty for the next push.
+        return { remoteHashes, pendingLocal, receipt };
+    },
+
+    async finishStrictSettingsPull(next, plan) {
+        const localHashes = await this.portableSettingsHashes(this.fieldSettingsPolicy().strictPortableProjection(next));
+        for (const id of plan.pendingLocal) {
+            // Explicitly keep the old baseline to retain a pending local edit,
+            // except a true conflict choice where the user has now reviewed
+            // the current remote value. Its hash becomes the comparison base.
+            const old = plan.receipt?.local[id];
+            if (Object.hasOwn(plan.remoteHashes, id)) localHashes[id] = plan.remoteHashes[id];
+            else if (old) localHashes[id] = old;
+            // An explicitly reviewed new field, absent from the old protocol,
+            // remains a local edit, not a false acknowledgment of mirroring.
+            else localHashes[id] = await this.sha256('rehab-portable-absent-v1');
+        }
+        return this.newPortableReceipt(localHashes, plan.remoteHashes);
+    },
+
+    portableSettingsPolicyInput(snapshot) {
+        const policy = this.fieldSettingsPolicy(), db = this.portableSnapshotDb(snapshot);
+        const result = {};
+        policy.applyStrictPortableProjection(result, policy.strictPortableProjection(db || {}));
+        if (db?.syncMeta) result.syncMeta = { solScope: db.syncMeta.solScope, portableSettingsReceipt: db.syncMeta.portableSettingsReceipt };
+        return result;
+    },
+
+    strictProtectedKeys() {
+        return ['voice','aiProfiles','aiActiveId','aiRequestTimeoutMs','aiTaskRoutes','aiSearchConfig','aiTrash'];
+    },
+
+    strictNonportablePending(local, snapshot) {
+        const stable = this.fieldSettingsPolicy().stableFieldValue;
+        // Separately managed integration config must not be falsely acknowledged.
+        return this.strictProtectedKeys().some(k => stable(local[k]) !== stable(snapshot[k]));
+    },
+
+    preserveStrictPendingConfig(local, next) {
+        for (const key of this.strictProtectedKeys()) {
+            if (Object.hasOwn(local, key) && local[key] !== undefined) next[key] = JSON.parse(JSON.stringify(local[key]));
+            else delete next[key];
+        }
+    },
+
+    async strictSettingsSnapshot(captured, remote, plan) {
+        const policy = this.fieldSettingsPolicy();
+        const old = this.portableSnapshotDb(remote);
+        if (!old || typeof old !== 'object' || Array.isArray(old)) throw Error('设置同步需要完整云端快照，请先拉取');
+        for (const source of [captured.snapshot, old]) {
+            const audit = policy.auditPreferenceFields(source);
+            const root = policy.auditSyncRootFields(source);
+            if (audit.unknownPrefs.length || audit.unknownBridge.length || root.unknownTop.length || root.unknownHealth.length) {
+                throw new Error('存在尚未分类的业务或偏好字段（顶层 ' + root.unknownTop.length
+                    + '，健康 ' + root.unknownHealth.length + '，偏好 ' + audit.unknownPrefs.length
+                    + '，健康桥 ' + audit.unknownBridge.length + '），已暂停自动重建。请保留本机备份并审阅兼容字段');
+            }
+        }
+        const remoteHashes = await this.portableSettingsHashes(policy.strictPortableProjection(old));
+        if (policy.stableFieldValue(remoteHashes) !== policy.stableFieldValue(plan.receipt.remote)) {
+            throw new Error('云端设置快照已改变，请先完整拉取并审阅设置；本机修改仍保留');
+        }
+        const snapshotDb = this.remoteSnapshotDb(old);
+        // Rebuild from the acknowledged prior snapshot and complete record
+        // authority. This preserves remote nonportable/unknown config and
+        // avoids exporting a newly materialized local-only/default preference.
+        const current = this.remoteEntityMapFromDb(captured.snapshot);
+        for (const [entity, records] of Object.entries(current)) {
+            this.getEntityRef(snapshotDb, entity).set(JSON.parse(JSON.stringify(records)));
+        }
+        if (captured.snapshot.aiCipher) {
+            snapshotDb.encryptedAi = captured.snapshot.aiCipher.deleted || captured.snapshot.aiCipher.deletedAt ? null : captured.snapshot.aiCipher.payload || null;
+        }
+        policy.applyStrictPortableProjection(snapshotDb, Object.fromEntries(plan.dirty.map(id => [id, plan.localValues[id]])));
+        snapshotDb.schemaVersion = Math.max(Number(snapshotDb.schemaVersion || 0), Number(captured.snapshot.schemaVersion || data.SCHEMA_VERSION || 2));
+        return snapshotDb;
+    },
+
+    async publishSnapshot(base, manifest, captured, settingsPlan = null) {
         const remote = await this.readSnapshot(manifest);
         const meta = this.getSyncMeta(captured.snapshot);
         if ((remote && !base.data) || base.data && meta.appliedManifest !== await this.sha256(JSON.stringify(base.data))) {
             throw new Error('当前设备尚未完整拉取最新清单，已阻止自动全量覆盖');
         }
-        const snapshotDb = this.remoteSnapshotDb(captured.snapshot);
+        const snapshotDb = settingsPlan ? await this.strictSettingsSnapshot(captured, remote, settingsPlan) : this.remoteSnapshotDb(captured.snapshot);
         if (remote) {
             const warns = this.compareSnapshotCountDrop(this.snapshotItemCounts(snapshotDb), this.snapshotItemCounts(remote));
             if (warns.length) throw new Error(`已阻止自动全量覆盖：${this.formatSnapshotDropWarning(warns)}`);
@@ -1101,16 +1333,23 @@ const sync = {
             snapshotTs, snapshotPath, snapshotHash, lastIncrementalTs: snapshotTs,
             schemaVersion: Number(data.SCHEMA_VERSION || 2), entities: {}
         };
+        const policy = this.fieldSettingsPolicy();
+        const settingsReceipt = this.newPortableReceipt(
+            await this.portableSettingsHashes(policy.strictPortableProjection(captured.snapshot)),
+            await this.portableSettingsHashes(policy.strictPortableProjection(snapshotDb)));
+        // Local-only/credential-oriented config did not participate in a
+        // settings-triggered rebuild. Preserve any outstanding unsent work.
+        const deferred = settingsPlan && this.strictNonportablePending(captured.snapshot, snapshotDb);
         await this.ensureConditionalWrites();
         await this.withRetry(async () => {
             await this.assertCaptureTrusted(captured);
             return this.writeJson(snapshotPath, snapshotDb);
         });
-        await this.commitManifest(base, next, versions, captured);
-        this.setStatus('cloud', '全量备份完成');
+        await this.commitManifest(base, next, versions, captured, { settingsReceipt, nonportablePending: Boolean(deferred), coverDebt: !deferred });
+        this.setStatus('cloud', settingsPlan ? (deferred ? '业务设置同步完成；其他配置或全量专属记录仍需单独处理' : '业务设置同步完成') : '全量备份完成');
     },
 
-    async commitManifest(base, next, versions, captured) {
+    async commitManifest(base, next, versions, captured, options = {}) {
         const meta = this.getSyncMeta(captured.snapshot);
         const caughtUp = !base.data || meta.appliedManifest === await this.sha256(JSON.stringify(base.data));
         const hash = await this.sha256(JSON.stringify(next));
@@ -1129,11 +1368,16 @@ const sync = {
         meta.lastSyncAt = Date.now();
         meta.lastIncrementalTs = next.lastIncrementalTs;
         if (caughtUp) meta.appliedManifest = hash;
+        if (options.settingsReceipt && caughtUp) {
+            meta.portableSettingsReceipt = options.settingsReceipt;
+            if (options.nonportablePending) meta.portableSettingsNonportablePending = true;
+            else delete meta.portableSettingsNonportablePending;
+        }
         meta.uploadedVersions = versions;
         meta.pendingQueue = [];
         try { await this.commitLocal(captured, captured.snapshot, true); }
         catch (error) { throw new Error('云端清单可能已提交，但本机同步回执未保存，请刷新后拉取核对：' + error.message); }
-        window.dataSyncDebt?.cover(data, captured.debt);
+        if (options.coverDebt !== false && !meta.portableSettingsNonportablePending) window.dataSyncDebt?.cover(data, captured.debt);
     },
 
     markAppendRestore(owner,list,record) {
@@ -1178,14 +1422,22 @@ const sync = {
                 const meta = this.getSyncMeta(captured.snapshot);
                 const { changes, versions } = await this.collectChanges(meta.uploadedVersions, captured.snapshot);
                 const entities = Object.keys(changes).filter(entity => changes[entity].length > 0);
+                const settingsPlan = await this.strictSettingsPushPlan(meta, base, manifest, captured);
+                if (settingsPlan.dirty.length) {
+                    if (!settingsPlan.latest || settingsPlan.needsReview) throw new Error('设置存在未同步修改，已保留本机。请先完整拉取并审阅云端设置');
+                    return this.publishSnapshot(base, manifest, captured, settingsPlan);
+                }
+                if (!entities.length && settingsPlan.needsReview)
+                    throw new Error('尚未核对同步设置，请先手动完整拉取。本机数据未更改');
                 if (!entities.length) {
                     await this.assertCaptureTrusted(captured);
-                    if (meta.pendingQueue.length) {
+                    if (meta.pendingQueue.length || settingsPlan.receiptChanged) {
                         meta.pendingQueue = [];
                         await this.commitLocal(captured, captured.snapshot, true);
                     }
-                    window.dataSyncDebt?.cover(data, captured.debt);
-                    this.setStatus('cloud', '没有待上传的增量变更');
+                    if (!meta.portableSettingsNonportablePending) window.dataSyncDebt?.cover(data, captured.debt);
+                    this.setStatus('cloud', meta.portableSettingsNonportablePending
+                        ? '业务数据已同步，其他配置仍需按独立流程处理' : '没有待上传的增量变更');
                     return;
                 }
                 const keys = this.replayKeys(manifest);
@@ -1213,11 +1465,11 @@ const sync = {
                     manifest.entities[entity] = info;
                 }
                 manifest.lastIncrementalTs = ts;
-                await this.commitManifest(base, manifest, versions, captured);
+                await this.commitManifest(base, manifest, versions, captured, { coverDebt: !settingsPlan.needsReview });
                 // Compaction must be explicit and follow a complete pull; never publish
                 // an incomplete snapshot just because the local clock looks newer.
                 if (keys.length + entities.length >= this.COMPACTION_THRESHOLD) {
-                    this.setStatus('cloud', '增量上传完成，未自动重建快照');
+                    this.setStatus('cloud', settingsPlan.needsReview ? '记录增量已上传，设置仍需先完整拉取核对' : '增量上传完成，未自动重建快照');
                     return;
                 }
                 try {
@@ -1238,7 +1490,7 @@ const sync = {
                 } catch (e) {
                     console.warn('daily archive failed', e);
                 }
-                this.setStatus('cloud', `增量上传完成（${entities.length} 个实体）`);
+                this.setStatus('cloud', settingsPlan.needsReview ? '记录增量已上传，设置仍需先完整拉取核对' : `增量上传完成（${entities.length} 个实体）`);
                 this.debugEvent('push:success', { changedEntities: entities, elapsedMs: Date.now() - started });
             });
         } catch (e) {
@@ -1271,7 +1523,7 @@ const sync = {
                 const manifest = this.ensureManifestShape(base.data);
                 const hash = await this.sha256(JSON.stringify(base.data));
                 const local = captured.snapshot.syncMeta;
-                if (manifest.snapshotPath && local?.solScope === this._scope && local?.appliedManifest === hash) {
+                if (manifest.snapshotPath && local?.solScope === this._scope && local?.appliedManifest === hash && !local.portableSettingsNonportablePending && !this.portableSettingsNeedReview(captured.snapshot, this.portableSettingsReceipt(local))) {
                     await this.assertCaptureTrusted(captured);
                     this.setStatus('cloud', '清单未变化，无需重复拉取');
                     this.triggerHealthBridgeCheck?.();
@@ -1296,13 +1548,27 @@ const sync = {
                 this.assertTarget();
                 // Every reference is validated before detached merging. Commit
                 // complete business rows AND cursor in one native transaction.
+                // Take settings evidence from the raw, hash-verified snapshot
+                // before applySnapshot can materialize defaults or merge aliases.
+                const rawSettings = snapshot ? this.portableSettingsPolicyInput(snapshot) : null;
+                const beforeSettings = this.portableSettingsPolicyInput(captured.snapshot);
+                const preservePendingConfig = local?.solScope === this._scope && local.portableSettingsNonportablePending;
+                const pendingConfig = preservePendingConfig && (!snapshot || this.strictNonportablePending(captured.snapshot, this.portableSnapshotDb(snapshot)));
                 const next = snapshot ? await this.applySnapshot(snapshot, captured.snapshot) : captured.snapshot;
+                if (pendingConfig) this.preserveStrictPendingConfig(captured.snapshot, next);
+                // An older incremental-only manifest contains no evidence of
+                // portable settings at all. Keep previous receipt (if any)
+                // and local settings; apply only its validated record deltas.
+                const settingsPull = snapshot ? await this.strictSettingsPullPlan(beforeSettings, rawSettings, next, options) : null;
                 for (const { entity, records } of staged) {
                     this.assertCaptureCurrent(captured);
                     await this.mergeEntityRecords(entity, records, next);
                 }
                 this.normalizeStage(next);
                 const meta = this.getSyncMeta(next);
+                if (settingsPull) meta.portableSettingsReceipt = await this.finishStrictSettingsPull(next, settingsPull);
+                if (pendingConfig) meta.portableSettingsNonportablePending = true;
+                else delete meta.portableSettingsNonportablePending;
                 meta.sourceLastIncrementalTs['isolated-v2'] = manifest.lastIncrementalTs;
                 meta.appliedManifest = hash;
                 meta.uploadedVersions = versions;
@@ -1312,7 +1578,7 @@ const sync = {
                 data.advice?.setActiveRecords?.(data.activeRecords(data.advice.workingSet), 'recent');
                 if (typeof ai !== 'undefined') await ai.init({ saveData: false, renderData: false });
                 data.render();
-                this.setStatus('cloud', '拉取完成');
+                this.setStatus('cloud', settingsPull ? '拉取完成' : '记录已拉取；云端尚无可核对业务设置快照');
                 this.debugEvent('pull:success', { elapsedMs: Date.now() - started });
                 this.triggerHealthBridgeCheck?.();
                 return { ok: true };
