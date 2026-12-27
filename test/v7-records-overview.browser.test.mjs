@@ -402,7 +402,7 @@ test('Imported daily-only bridge snapshot persists across native reload without 
         try {
             await page.waitForFunction(() => window.data?._readyState === 'ready' && window.data._storageMode === 'idb' && !window.data._storageMigrationPromise, null, { timeout: 20000 });
             const day = await page.evaluate(() => data.logicalDateKey());
-            async function upload(steps, exportedAt, distanceMeters) {
+            const upload = async (steps, exportedAt, distanceMeters) => {
                 await page.locator('#records [data-rc-action="import-health"]').first().click();
                 const file = page.locator('#thHealthFileInput');
                 await file.waitFor({state: 'attached'});
@@ -415,7 +415,7 @@ test('Imported daily-only bridge snapshot persists across native reload without 
                 await confirm.click();
                 await page.locator('#tideHealthImportDialog').waitFor({state:'hidden'});
                 await page.evaluate(async () => { await data.flush({sync:false}); });
-            }
+            };
             const before = await page.evaluate(() => ({ exercises: data.db.health.exerciseLogs.length, weights: data.db.health.weights.length }));
             await upload(1234, day + 'T08:00:00Z', 876);
             await upload(2345, day + 'T09:00:00Z', undefined);
