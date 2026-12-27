@@ -2,9 +2,7 @@
 
 This is an isolated protocol experiment for S3 implementations that support
 ordinary PUT/GET/ListObjectsV2 but do not support reliable conditional writes.
-It is deliberately outside the published PWA script roots; the existing
-conditional-write protocol and settings are untouched. Do not expose a new
-setting or switch a production bucket to this prototype.
+It now has a QA-only native dispatch under an in-memory opt-in flag; normal startup never enables it. Existing conditional-write protocol is preserved. Do not set the QA flag or switch a production bucket to this candidate.
 
 ## What is tested
 
@@ -26,8 +24,7 @@ setting or switch a production bucket to this prototype.
   overwrite the local snapshot if conflicting heads remain.
 - A callback contract for complete trusted native records, applied causal
   frontier, pending local changes, and immutable local CAS receipt. Dirty pull
-  fails rather than creating a false causal relationship. The caller must
-  implement capture/commit fences and scope binding.
+  fails rather than creating a false causal relationship. The QA adapter uses native CAS capture/commit fences and scoped receipts. A separate verified, bounded cache avoids repeat GETs without substituting for complete LIST.
 
 Run:
 ```
@@ -40,7 +37,7 @@ origins. It does not contact an actual S3 provider or use personal data.
 
 ## Remaining production acceptance gates
 
-1. Connect only an explicitly selected S3-compatible option to the native
+1. Review the QA-only explicitly selected S3-compatible option connected to the native
    storage facade, capturing a *complete* trusted snapshot with revision
    fencing (including cold Coach/history collections). Store the causal
    frontier, exact revision projection and all record changes in the same
@@ -56,9 +53,8 @@ origins. It does not contact an actual S3 provider or use personal data.
    user undo/restore intent; ordinary edits and old backups are not restores.
 3. Existing full snapshots carry non-entity settings: voice/rate/cardio,
    health goal/plan settings, weekly plans, preferences, AI templates,
-   non-secret configuration and other runtime fields. This experimental
-   protocol does not serialize them. Design explicit scoped, versioned
-   whitelist records and preserve local-only settings; audit the existing
+   non-secret configuration and other runtime fields. The candidate now serializes explicitly allowlisted settings; complete audit
+   and round-trip acceptance remain necessary. Preserve local-only settings; audit the existing
    key-store separation and encrypted AI payload. Never serialize CFG_KEY,
    sync receipts, native keyMap, tokens or other authentication secrets.
    Do not directly clone remoteDb over the local database. Existing

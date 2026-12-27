@@ -108,7 +108,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
     const dav = fields('webdavFields', [
         input('davUrl', 'WebDAV URL'), input('davUser', '用户名'), input('davPath', '远程目录 / 文件')
     ], input('davPass', '密码 / App Password（默认遮蔽）', true));
-    const spaceField = select('syncSpace', [['legacy-readonly', '旧同步空间（只读检查）'], ['isolated-v2', '独立同步空间']]);
+    const spaceField = select('syncSpace', [['legacy-readonly', '旧同步空间（只读检查）'], ['isolated-v2', '独立同步空间'], ...(host.rehabAppendOnlyEnabled===true?[['append-only-v3','S3 兼容同步（验证模式）']]:[])]);
     spaceField.setAttribute('aria-describedby', 'syncSpaceNote');
     const spaceNote = note('旧空间只检查，不写入或自动恢复。独立空间使用专用目录，服务端必须拒绝冲突写入。');
     spaceNote.id = 'syncSpaceNote';
@@ -176,7 +176,8 @@ export function mountSync({ host, content, jump, retainedForm }) {
         const mode = data.cfg.mode || 'none';
         const configured = mode !== 'none';
         const offline = host.navigator.onLine === false;
-        const isIsolated = configured && data.cfg.solSyncSpace === 'isolated-v2';
+        const append=host.rehabAppendOnlyEnabled===true&&data.cfg.mode==='s3'&&data.cfg.solSyncSpace==='append-only-v3';
+        const isIsolated = configured && (data.cfg.solSyncSpace === 'isolated-v2'||append);
         const stateValue = offline ? 'offline' : configured ? (meta.state || (isIsolated ? 'isolated' : 'legacy')) : 'local';
         const [label, tone] = offline ? ['当前离线（本地记录独立保存）', 'warn'] : STATES[stateValue] || STATES.local;
         const pending = isIsolated ? (store.pendingQueue?.length || 0) : 0;
@@ -191,7 +192,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
         if (statusBadge.textContent !== label) statusBadge.textContent = label;
         connectionState.textContent = offline ? '离线' : '未检测到离线';
         connectionState.className = 'pfTagBadge ' + (offline ? 'warn' : '');
-        statusLine.textContent = configured ? (isIsolated ? '独立同步空间' : '旧空间仅供检查，不会自动上传。') :
+        statusLine.textContent = configured ? (append?'S3 兼容追加空间':isIsolated ? '独立同步空间' : '旧空间仅供检查，不会自动上传。') :
             '本机可在不配置云端账号的情况下正常记录。';
         operation.textContent = configured ? label : '当前为仅本地模式。';
         queue.textContent = pending || held || conflicts
@@ -199,7 +200,8 @@ export function mountSync({ host, content, jump, retainedForm }) {
             : '当前没有待重试或冲突记录。';
         dirtyStatus.textContent = saving ? '正在保存本机设置…' : dirty ? '设置尚未保存；保存之前不能执行云端操作。' : '';
         for (const n of [push, pull, rebuild, inspect]) n.disabled = saving || dirty || offline;
-        retry.disabled = saving || dirty || offline || !pending;
+        rebuild.hidden=append;
+        retry.disabled = saving || dirty || offline || (!pending&&!append);
         retry.setAttribute('aria-disabled', String(retry.disabled));
         diagnostic.textContent = JSON.stringify({ mode, status: stateValue, isIsolated, offline, pending, held, conflicts,
             lastAttemptAt: configured ? meta.lastAttemptAt || null : null,
@@ -210,7 +212,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
         const hb = data.db?.prefs?.healthBridge || {};
         const curs = hb.inboxCursors || {};
         const mode = data.cfg.mode || 'none';
-        const ready = data.cfg.solSyncSpace === 'isolated-v2' && (mode === 's3' || mode === 'webdav');
+        const ready = (data.cfg.solSyncSpace === 'isolated-v2' && (mode === 's3' || mode === 'webdav'))||host.rehabAppendOnlyEnabled===true&&mode==='s3'&&data.cfg.solSyncSpace==='append-only-v3';
         const mLabel = hb.mode === 'local-only' ? '纯本地 PWA' : !ready ? '待配云端' : hb.autoPullInbox === false ? '手动检查' : '自动检查';
         bridgeBadge.textContent = mLabel;
         bridgeBadge.className = 'pfTagBadge ' + (hb.mode === 'local-only' ? '' : ready ? 'ok' : 'warn');

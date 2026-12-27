@@ -74,6 +74,16 @@ const sync = {
         return cfg?.solSyncSpace === 'isolated-v2' && (cfg.mode === 's3' || cfg.mode === 'webdav');
     },
 
+    isAppendSpace(cfg = data.cfg) {
+        // QA acceptance gate: no default production activation before complete
+        // migration, conflict resolution and retention acceptance.
+        return window.rehabAppendOnlyEnabled === true && cfg.mode === 's3' && cfg.solSyncSpace === 'append-only-v3';
+    },
+
+    isWritableSpace(cfg = data.cfg) {
+        return this.isIsolatedSpace(cfg) || this.isAppendSpace(cfg);
+    },
+
     // The fingerprint never includes a password. Only its digest may enter syncMeta.
     targetIdentity(cfg = data.cfg) {
         const { mode, solSyncSpace, s3 = {}, dav = {} } = cfg;
@@ -83,7 +93,7 @@ const sync = {
 
     assertTarget(target = this._activeTarget) {
         if (this._configSaving) throw new Error('同步配置正在保存，请稍后重试');
-        if (!this.isIsolatedSpace()) throw new Error('旧空间只读，请先保存独立同步空间配置');
+        if (!this.isWritableSpace()) throw new Error('旧空间只读，请先保存已验收的独立同步空间配置');
         if (target && target !== this.targetIdentity()) throw new Error('同步目标已改变，已中止本次操作');
         this.assertLocalReady();
     },
@@ -237,6 +247,7 @@ const sync = {
 
     guardRequest(method, path, options = {}) {
         if (this._activeTarget) this.assertTarget();
+        if (this.isAppendSpace()) throw new Error('追加空间禁止使用旧版读写接口');
         if (this.isIsolatedSpace() && (options.s3Root || !/^[\w./-]+$/.test(path) || path.split('/').some(p => !p || p === '..' || p === '.'))) {
             throw new Error('同步路径不在独立空间内');
         }
@@ -260,7 +271,7 @@ const sync = {
     scheduleAutoPush(opts = {}) {
         const intent = opts.intent || window.dataSyncDebt?.get(data);
         const current = () => window.dataSyncDebt?.get(data)?.seq === intent?.seq && !!intent
-            && this.isIsolatedSpace() && !this._activeTarget && !this._configSaving;
+            && this.isWritableSpace() && !this._activeTarget && !this._configSaving;
         if (!current() || this.__attemptedIntent === intent.seq || this.__pushIntent === intent.seq || this.__autoBusyIntent === intent.seq) return;
         clearTimeout(this.__pushTimer);
         this.__pushIntent = intent.seq;
@@ -939,6 +950,14 @@ const sync = {
     },
 
     async syncReq(method, remotePath, body = null, extraHeaders = {}, options = {}) {
+        if (this.isAppendSpace() && method === 'GET' && /^inbox\/(zepp-life|heytap-health)\.json$/.test(remotePath)) {
+            const target=this.targetIdentity();
+            const {createAppendOnlyTransport}=await import('./storage/s3-append-protocol-pure.js');
+            const transport=createAppendOnlyTransport({...data.cfg.s3,mode:'s3',solSyncSpace:'append-only-v3'},
+                {assertCurrent:()=>this.assertTarget(target)});
+            const content=await transport.legacyRead(remotePath,true);
+            return new Response(content,{status:content===null?404:200});
+        }
         this.guardRequest(method, remotePath, options);
         if (data.cfg.mode === 's3') return this.s3Req(method, remotePath, body, extraHeaders, options);
         if (data.cfg.mode === 'webdav') return this.davReq(method, remotePath, body, extraHeaders);
@@ -996,6 +1015,11 @@ const sync = {
     },
 
     async processRetryQueue() {
+        if(this.isAppendSpace()){
+            if(!data.db.syncMeta?.appendReceipt)return {attempted:0,remaining:0};
+            const result=await this.pushChanges({quiet:true});
+            return {attempted:1,remaining:result?.ok?0:1};
+        }
         const queue = data.db.syncMeta?.pendingQueue || [];
         if (!this.isIsolatedSpace() || this._activeTarget || this._configSaving || !queue.length) return { attempted: 0, remaining: queue.length };
         const target = this.targetIdentity();
@@ -1142,7 +1166,43 @@ const sync = {
         window.dataSyncDebt?.cover(data, captured.debt);
     },
 
+    async appendOperation(mode, options = {}) {
+        if (!this.isAppendSpace()) throw new Error('追加模式尚未启用');
+        try {
+            if (mode === 'pull' && window.workout?.isPlaying && !options.forceDuringActiveWorkout) {
+                this._pendingRemotePull = true;
+                return { deferred: true };
+            }
+            const result=await this.runScoped(async () => {
+                const {createAppendOnlyTransport}=await import('./storage/s3-append-protocol-pure.js');
+                const {executeNativeAppend}=await import('./storage/s3-append-native-adapter-pure.js');
+                const {createAppendVerifiedCache}=await import('./storage/s3-append-verified-cache-pure.js');
+                const target=this._activeTarget;
+                const transport=createAppendOnlyTransport({...data.cfg.s3,mode:'s3',solSyncSpace:'append-only-v3'},
+                    {assertCurrent:()=>this.assertTarget(target)});
+                const legacyScope=await this.sha256(this.targetIdentity({...data.cfg,solSyncSpace:'isolated-v2'}));
+                const cache=createAppendVerifiedCache(this._scope);
+                try {
+                    this.setStatus('syncing', mode==='push'?'追加上传中':'追加下载中');
+                    const outcome=await executeNativeAppend({sync:this,data,mode,scope:this._scope,legacyScope,transport,
+                        seedApproved:options.seedApproved===true,verifiedCache:cache});
+                    this.setStatus('cloud','追加同步完成');
+                    data.render?.();
+                    return outcome;
+                } finally {await cache.close();}
+            },true);
+            if(result?.ok)this.triggerHealthBridgeCheck();
+            return result;
+        } catch(error) {
+            this.setStatus('error', (mode==='push'?'追加上传失败: ':'追加下载失败: ')+error.message);
+            if(!options.quiet)alert(error.message);
+            if(options.rethrow)throw error;
+            return {ok:false,reason:error.message};
+        }
+    },
+
     async fullBackup() {
+        if (this.isAppendSpace()) throw new Error('追加空间不支持旧式全量重建，请使用追加上传');
         return this.runScoped(async () => {
             const captured = await this.captureLocal();
             const base = await this.fetchJson(this.REMOTE_MANIFEST, true);
@@ -1151,6 +1211,7 @@ const sync = {
     },
 
     async pushChanges(options = {}) {
+        if(this.isAppendSpace())return this.appendOperation('push',options);
         const started = Date.now();
         try {
             return await this.runScoped(async () => {
@@ -1235,6 +1296,7 @@ const sync = {
     },
 
     async pullChanges(options = {}) {
+        if(this.isAppendSpace())return this.appendOperation('pull',options);
         const started = Date.now();
         try {
             this.assertTarget();
@@ -1337,6 +1399,12 @@ const sync = {
     },
 
     async push() {
+        if(this.isAppendSpace()){
+            const seedApproved=!data.db.syncMeta?.appendReceipt;
+            if(seedApproved&&!confirm('将本机已核验的完整记录加入新的追加同步空间？旧空间不会改变；请先停止其他设备的旧模式写入。'))return;
+            await this.pushChanges({seedApproved});
+            return;
+        }
         await this.pushChanges();
     },
 
@@ -1346,7 +1414,7 @@ const sync = {
 
     async autoBackup(reason = 'auto', intent) {
         if (intent && window.dataSyncDebt?.get(data)?.seq !== intent.seq) return;
-        if (!this.isIsolatedSpace() || this._activeTarget || this._configSaving) return;
+        if (!this.isWritableSpace() || this._activeTarget || this._configSaving) return;
         if (data.cfg.mode === 's3') {
             const { endpoint, region, bucket, key, secret } = data.cfg.s3 || {};
             if (!endpoint || !region || !bucket || !key || !secret) return;
@@ -1361,7 +1429,7 @@ const sync = {
             const local = data.db.syncMeta;
             // Saving settings is not consent to seed a new destination. Require a successful
             // explicit backup or pull on this exact target before enabling background pushes.
-            if (target !== this.targetIdentity() || this._activeTarget || this._configSaving || local?.solScope !== scope || !local.appliedManifest
+            if (target !== this.targetIdentity() || this._activeTarget || this._configSaving || local?.solScope !== scope || !(this.isAppendSpace()?local.appendReceipt:local.appliedManifest)
                 || intent && window.dataSyncDebt?.get(data)?.seq !== intent.seq) return;
             if (intent && (data._dbDirty || data._persisting)) return window.dataSyncDebt.arm(data);
             if (intent && (data._adviceSending || data._adviceUnsavedReplies?.size)) return;
@@ -1393,7 +1461,7 @@ const sync = {
             const form = window.syncUi.readConfigForm(data.cfg);
             const nextCfg = {
                 ...data.cfg, ...form,
-                solSyncSpace: form.solSyncSpace === 'isolated-v2' ? 'isolated-v2' : 'legacy-readonly'
+                solSyncSpace: form.solSyncSpace === 'append-only-v3' && this.isAppendSpace(form) ? 'append-only-v3' : form.solSyncSpace === 'isolated-v2' ? 'isolated-v2' : 'legacy-readonly'
             };
             const captured = await this.captureLocal(true);
             if (JSON.stringify(data.cfg) !== previousCfg) throw new Error('配置已改变，请重新保存');
@@ -1401,7 +1469,12 @@ const sync = {
             if (previous !== this.targetIdentity(nextCfg)) {
                 const meta = this.getSyncMeta(next);
                 const heldQueue = [...(Array.isArray(meta.heldQueue) ? meta.heldQueue : []), ...meta.pendingQueue];
-                next.syncMeta = { heldQueue, conflictLog: meta.conflictLog, pendingQueue: [] };
+                const sameOldTarget=this.isAppendSpace(nextCfg) && this.isIsolatedSpace() &&
+                    previous===this.targetIdentity({...nextCfg,solSyncSpace:'isolated-v2'});
+                const hash=sameOldTarget?await this.sha256(previous):'';
+                const legacyAppliedManifest=sameOldTarget&&meta.solScope===hash&&meta.appliedManifest
+                    ? {scope:hash,hash:meta.appliedManifest}:undefined;
+                next.syncMeta = { heldQueue, conflictLog: meta.conflictLog, pendingQueue: [], ...(legacyAppliedManifest?{legacyAppliedManifest}:{}) };
             }
             // Same native transaction commits settings + scoped queue metadata.
             // No live target change, cloud PUT or success until durable ACK.
@@ -1429,8 +1502,8 @@ const sync = {
 
     renderSpaceStatus() {
         window.syncUi.renderSpaceControls?.(data.cfg);
-        this.setStatus(data.cfg.mode === 'none' ? 'local' : this.isIsolatedSpace() ? 'isolated' : 'legacy', data.cfg.mode === 'none' ? '当前仅保存本地数据'
-            : this.isIsolatedSpace() ? '独立空间已配置，尚未同步' : '旧空间只读，未启用自动上传');
+        this.setStatus(data.cfg.mode === 'none' ? 'local' : this.isWritableSpace() ? 'isolated' : 'legacy', data.cfg.mode === 'none' ? '当前仅保存本地数据'
+            : this.isAppendSpace()?'追加同步空间已配置，尚未同步':this.isIsolatedSpace() ? '独立空间已配置，尚未同步' : '旧空间只读，未启用自动上传');
     },
 
     initUI() {

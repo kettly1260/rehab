@@ -4,7 +4,7 @@ export const APPEND_PREFIX = 'rehab/sync-v3/commits/';
 export const APPEND_SCHEMA = 'rehab-append-v1';
 const DIGEST = /^[a-f0-9]{64}$/;
 const RANDOM = /^[a-f0-9]{32}$/;
-const ENTITY = new Set(['actions','routines','history','dailyPlans','workoutDrafts','progressionChains','prescriptionActions','weights','foodLogs','exerciseLogs','dailyActivity','reports','rehabWeekly','bodyGoalDrafts','healthProfile','aiAdviceChat','aiInsightCache','aiCipher']);
+const ENTITY = new Set(['actions','routines','history','dailyPlans','workoutDrafts','progressionChains','prescriptionActions','weights','foodLogs','exerciseLogs','dailyActivity','reports','rehabWeekly','bodyGoalDrafts','healthProfile','aiAdviceChat','aiInsightCache','aiCipher','planAdjustments','foodAliasGroups','settings']);
 const MAX_COMMIT_BYTES = 16 * 1024 * 1024;
 const MAX_COMMITS = 512;
 const MAX_RECORDS = 40000;
@@ -114,7 +114,8 @@ export function replayAppendCommits(commits) {
         (entities[entity] ||= []).push(structuredClone(winner.op.record));
         if (winner.op.intent==='delete') tombstones[key]=allDeletes.map(h=>h.id).sort();
         const unresolved=history.filter(h=>h.op.intent!=='delete' && !permitted.includes(h) && allDeletes.some(d=>!ancestors.get(d.id).has(h.id)));
-        const alternativeIds=[...new Set([...candidates,...unresolved].filter(h=>h.id!==winner.id).map(h=>h.id))].sort();
+        const sameEdit=h=>h.op.intent==='edit'&&winner.op.intent==='edit'&&canonicalRecord(h.op.record)===canonicalRecord(winner.op.record);
+        const alternativeIds=[...new Set([...candidates.filter(h=>!sameEdit(h)),...unresolved].filter(h=>h.id!==winner.id).map(h=>h.id))].sort();
         if (alternativeIds.length) conflicts.push({entity,recordId,winner:winner.id,alternatives:alternativeIds});
     }
     for (const rows of Object.values(entities)) rows.sort((a,b)=>a.id.localeCompare(b.id));
@@ -138,9 +139,12 @@ export function createAppendOnlyTransport(cfg, {fetchImpl=globalThis.fetch, cryp
     if (cfg.mode !== 's3' || cfg.solSyncSpace !== 'append-only-v3' || url.protocol!=='https:' || url.pathname!=='/' ||
         url.search || url.hash || url.username || url.password || !/^[a-zA-Z0-9][\w.-]*$/.test(bucket||'') ||
         !region || !key || !secret) fail('追加同步必须明确启用并使用 HTTPS S3');
-    async function request(method, objectKey, query={}, text='', allowMissing=false) {
+    async function request(method, objectKey, query={}, text='', allowMissing=false, legacyRead=false) {
         assertCurrent();
-        if (objectKey) keyId(objectKey);
+        if (legacyRead) {
+            if (method!=='GET'||!/^rehab\/sol-v2\/(?:manifest\.json|rehab_pro_data\.json|snapshot-[a-f0-9]{32}\.json|incremental\/[A-Za-z]+\/\d+\.json|inbox\/(?:zepp-life|heytap-health)\.json)$/.test(objectKey))
+                fail('旧同步空间仅允许已登记的只读对象');
+        } else if (objectKey) keyId(objectKey);
         if (method==='PUT' && !objectKey) fail('禁止写入共享目录');
         const canonical=canonicalQuery(query);
         const path='/'+bucket+(objectKey?'/'+objectKey:'');
@@ -186,6 +190,7 @@ export function createAppendOnlyTransport(cfg, {fetchImpl=globalThis.fetch, cryp
             return parseS3ListPage(await request('GET','',{'list-type':'2',prefix:APPEND_PREFIX,'max-keys':'100',...(token?{'continuation-token':token}:{})}));
         },
         get(key) { return request('GET',key); },
+        legacyRead(path,allowMissing=false) { return request('GET','rehab/sol-v2/'+path,{},'',allowMissing,true); },
         async put(commit) {
             await verifyAppendCommit(commit.key,commit.text,cryptoApi);
             const previous=await request('GET',commit.key,{},'',true);
@@ -253,7 +258,8 @@ export function parseS3ListPage(xml) {
     if(!['true','false'].includes(trunc)||(trunc==='true'&&(!token||token.length>4096))||(trunc==='false'&&token)) fail('S3 列表分页无效');
     return {keys,nextToken:token};
 }
-export async function readAppendHistory(transport,cryptoApi=globalThis.crypto) {
+/** @param {any} transport @param {Crypto} [cryptoApi] @param {{get:(key:string)=>any,put:(key:string,text:string)=>any}} [verifiedCache] */
+export async function readAppendHistory(transport,cryptoApi=globalThis.crypto,verifiedCache=undefined) {
     const keys=new Set(), tokens=new Set();
     let token='';
     do {
@@ -270,10 +276,20 @@ export async function readAppendHistory(transport,cryptoApi=globalThis.crypto) {
     const commits=[];
     let totalBytes=0;
     for (const key of [...keys].sort()) {
-        const text=await transport.get(key);
+        let text;
+        try{text=await verifiedCache?.get(key);}catch{}
+        let entry=null;
+        if(typeof text==='string'){
+            try { entry=await verifyAppendCommit(key,text,cryptoApi); } catch {}
+        }
+        if(!entry){
+            text=await transport.get(key);
+            entry=await verifyAppendCommit(key,text,cryptoApi);
+            try{await verifiedCache?.put(key,text);}catch{}
+        }
         totalBytes+=str.encode(text).length;
         if (totalBytes>64*1024*1024) fail('追加历史超过读取资源上限');
-        commits.push(await verifyAppendCommit(key,text,cryptoApi));
+        commits.push(entry);
     }
     return replayAppendCommits(commits);
 }
@@ -294,9 +310,14 @@ function identifyRecords(entities) {
     }
     return map;
 }
+function canonicalRecord(value) {
+    if(Array.isArray(value))return '['+value.map(canonicalRecord).join(',')+']';
+    if(isObject(value))return '{'+Object.keys(value).sort().filter(k=>value[k]!==undefined).map(k=>JSON.stringify(k)+':'+canonicalRecord(value[k])).join(',')+'}';
+    return JSON.stringify(value);
+}
 async function revisionMap(entities,cryptoApi) {
     const revisions=Object.create(null);
-    for(const [key,{record}] of identifyRecords(entities)) revisions[key]=await digest(JSON.stringify(record),cryptoApi);
+    for(const [key,{record}] of identifyRecords(entities)) revisions[key]=await digest(canonicalRecord(record),cryptoApi);
     return revisions;
 }
 function validateReceipt(receipt,scope) {
@@ -329,13 +350,14 @@ async function captureOperations(captured,scope,cryptoApi) {
 function ensureNoRemoteRegression(receipt,remote) {
     if(receipt?.commits.some(id=>!remote.commits.includes(id))) fail('云端历史缺少已确认提交，暂不应用同步结果');
 }
-export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,transport,scope,seedApproved=false,cryptoApi=globalThis.crypto}) {
+/** @param {any} options */
+export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,transport,scope,seedApproved=false,cryptoApi=globalThis.crypto,verifiedCache=undefined}) {
     if(!['pull','push'].includes(mode)||!scope||typeof assertCurrent!=='function') fail('追加同步操作无效');
     const captured=await capture();
     if(!captured?.complete) fail('本机完整数据库未就绪');
     validateReceipt(captured.receipt,scope);
     const changes=await captureOperations(captured,scope,cryptoApi);
-    const before=await readAppendHistory(transport,cryptoApi);
+    const before=await readAppendHistory(transport,cryptoApi,verifiedCache);
     ensureNoRemoteRegression(captured.receipt,before);
     assertCurrent(captured);
     if(mode==='pull'&&changes.length) fail('本机存在待上传修改，请先上传再下载，避免覆盖');
@@ -347,7 +369,7 @@ export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,
         assertCurrent(captured);
         await transport.put(pending);
         assertCurrent(captured);
-        const after=await readAppendHistory(transport,cryptoApi);
+        const after=await readAppendHistory(transport,cryptoApi,verifiedCache);
         ensureNoRemoteRegression({commits:[...before.commits,pending.id]},after);
         if(after.conflicts.length) fail('云端存在需人工审阅的并发记录；已保存独立提交，本机未覆盖');
         return apply(after);

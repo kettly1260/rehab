@@ -4,7 +4,7 @@
         readConfigForm(current = {}) {
             return {
                 mode: document.getElementById('syncMode')?.value || current.mode || 'none',
-                solSyncSpace: document.getElementById('syncSpace')?.value === 'isolated-v2' ? 'isolated-v2' : 'legacy-readonly',
+                solSyncSpace: window.rehabAppendOnlyEnabled===true && document.getElementById('syncMode')?.value==='s3' && document.getElementById('syncSpace')?.value==='append-only-v3'?'append-only-v3':document.getElementById('syncSpace')?.value === 'isolated-v2' ? 'isolated-v2' : 'legacy-readonly',
                 s3: {
                     endpoint: document.getElementById('s3Endpoint')?.value || '',
                     region: document.getElementById('s3Region')?.value || 'us-east-1',
@@ -38,22 +38,22 @@
             set('davPass', dav.pass || '');
             set('davPath', dav.path || 'training_assistant_data.json');
             set('syncMode', cfg.mode || 'none');
-            set('syncSpace', cfg.solSyncSpace === 'isolated-v2' ? 'isolated-v2' : 'legacy-readonly');
+            set('syncSpace', window.rehabAppendOnlyEnabled===true&&cfg.mode==='s3'&&cfg.solSyncSpace==='append-only-v3'?'append-only-v3':cfg.solSyncSpace === 'isolated-v2' ? 'isolated-v2' : 'legacy-readonly');
             this.renderSpaceControls(cfg);
         },
 
         renderSpaceControls(cfg) {
             const active = cfg.mode === 'webdav' || cfg.mode === 's3';
-            const isolated = cfg.solSyncSpace === 'isolated-v2';
+            const isolated = cfg.solSyncSpace === 'isolated-v2'||window.rehabAppendOnlyEnabled===true&&cfg.mode==='s3'&&cfg.solSyncSpace==='append-only-v3';
             document.getElementById('syncIsolatedActions')?.classList.toggle('hidden', !active || !isolated);
             document.getElementById('syncLegacyActions')?.classList.toggle('hidden', !active || isolated);
         },
 
         async inspectLegacy() {
-            if (data.cfg.solSyncSpace === 'isolated-v2') return;
+            if (window.sync.isWritableSpace?.()) return;
             try {
                 const result = await window.sync.verifyRemote();
-                if (data.cfg.solSyncSpace === 'isolated-v2') return;
+                if (window.sync.isWritableSpace?.()) return;
                 window.sync.setStatus('legacy', result.ok ? '旧快照可读取；本机数据未改动' : result.reason);
             } catch {
                 window.sync.setStatus('legacy', '无法读取旧空间，请检查地址和凭据');

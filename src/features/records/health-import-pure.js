@@ -58,7 +58,7 @@ export function normalizeHealthBridgePrefs(raw) {
 }
 
 export function isCloudSyncConfigured(cfg) {
-    return Boolean(cfg && cfg.solSyncSpace === 'isolated-v2' && (cfg.mode === 's3' || cfg.mode === 'webdav'));
+    return Boolean(cfg && (cfg.solSyncSpace === 'isolated-v2' && (cfg.mode === 's3' || cfg.mode === 'webdav') || cfg.mode==='s3'&&cfg.solSyncSpace==='append-only-v3'));
 }
 
 const BRIDGE_STATUS_META = {

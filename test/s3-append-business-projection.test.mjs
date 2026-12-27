@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {projectBusinessSnapshot, applyBusinessProjection,auditBusinessSnapshot} from '../storage/s3-append-business-projection-pure.js';
+
+/** @returns {any} */
+const blank=()=>({
+    schemaVersion:3,deviceId:'local-device',cfg:{s3:{secret:'NEVER_SYNC'}},syncMeta:{pendingQueue:['local']},
+    actions:[],routines:[],history:[],dailyPlans:[],workoutDrafts:[],progressionChains:[],planAdjustments:[],
+    rate:1.1,voice:{priority:'online-first',engines:[],cache:true,timeoutMs:4000},cardio:{weight:70,target:30,type:'walk'},
+    weeklyPlan:{},planAdjustmentPrefs:{shortTermRejects:[],longTermPrefs:[]},
+    prefs:{haptics:true,experiments:{miScaleBle:true},healthBridge:{mode:'auto',includeWorkouts:true,autoPullInbox:true,crossSourceDedup:true,inboxCursors:{private:'NEVER_SYNC'}}},
+    health:{weights:[],foodLogs:[],exerciseLogs:[],dailyActivity:[],reports:[],rehabWeekly:[],prescriptionActions:[],aiAdviceChat:[],foodAliasGroups:[],bodyGoalDrafts:[],
+      profile:{id:'default-generated',updatedAt:1700000000000,deleted:false,gender:'male',age:null,conditions:[],examResults:[],allergies:[],preferences:{equipment:[],sports:[]},vitals:{restingHR:null}},
+      goalType:'loss',bodyPlan:null,weightPlan:null,dietGoal:null,weeklyGoalSessions:5,dayCutoffHour:4,dietInputMode:'ai',trainingLabelClassifications:{}},
+    aiProfiles:[],aiActiveId:'',aiRequestTimeoutMs:300000,aiTaskRoutes:{},aiSearchConfig:{searchSchemaVersion:1,searchProviders:[],networkDefaults:{}},aiModels:[],aiTemplates:[],aiTemplateActiveId:'',aiRetryMode:'versioned',aiTrash:[],
+    cache:{prByAction:{}},lastActionDraft:null
+});
+test('blank normalized client joins existing space without seeding defaults, later unchanged local defaults suppressed',()=>{
+    const local=blank();
+    const first=projectBusinessSnapshot(local,{joinClean:true});
+    assert.ok(Object.values(first.entities).every(rows=>rows.length===0));
+    assert.ok(Object.keys(first.localDefaults).length>5);
+    const next=applyBusinessProjection(local,{weights:[{id:'w1',weight:68}],settings:[{id:'health:weeklyGoalSessions',value:3}]},{scope:'fixture'}, {localDefaults:first.localDefaults});
+    assert.equal(next.health.weights[0].weight,68);
+    assert.equal(next.health.weeklyGoalSessions,3);
+    assert.equal(next.cfg.s3.secret,'NEVER_SYNC');
+    assert.equal(next.prefs.healthBridge.inboxCursors.private,'NEVER_SYNC');
+    assert.equal(next.deviceId,'local-device');
+    const recapture=projectBusinessSnapshot(next,{localDefaults:next.syncMeta.appendReceipt.localDefaults});
+    assert.equal(recapture.entities.settings.length,1);
+});
+test('settings, health fields, plan adjustments, aliases and AI nonsecret config all appear in explicit migration; credentials blocked',()=>{
+    const db=blank();
+    db.rate=1.2; db.health.weeklyGoalSessions=3;db.health.height=175;
+    db.planAdjustments=[{id:'pa',updatedAt:1}];
+    db.health.foodAliasGroups=[{canonical:'苹果',aliases:['苹果','红苹果']}];
+    db.aiProfiles=[{id:'provider',provider:'openai',baseUrl:'https://fixture.invalid/v1',model:'model'}];
+    assert.throws(()=>projectBusinessSnapshot(db,{joinClean:true}),/空白/);
+    const result=projectBusinessSnapshot(db,{seed:true});
+    assert.equal(result.entities.planAdjustments.length,1);
+    assert.equal(result.entities.foodAliasGroups[0].id,'food-alias:'+encodeURIComponent('苹果'));
+    assert.ok(result.entities.settings.some(row=>row.id==='health:height'&&row.value===175));
+    assert.ok(result.entities.settings.some(row=>row.id==='top:rate'&&row.value===1.2));
+    assert.doesNotMatch(JSON.stringify(result.entities),/NEVER_SYNC|local-device|pendingQueue|inboxCursors/);
+    db.aiProfiles[0].apiKey='secret';
+    assert.throws(()=>projectBusinessSnapshot(db,{seed:true}),/凭据字段/);
+    delete db.aiProfiles[0].apiKey;
+    db.voice.engines=[{id:'voice',url:'https://fixture.invalid/say?api_key=secret'}];
+    assert.throws(()=>projectBusinessSnapshot(db,{seed:true}),/认证地址/);
+    db.voice.engines=[];
+    db.voice.engines=[{id:'voice',url:'https://fixture.invalid/say',header:{'X-Special':'secret'}}];
+    assert.throws(()=>projectBusinessSnapshot(db,{seed:true}),/认证请求头/);
+});
+test('unknown fields stop migration; unapproved configuration cannot be applied',()=>{
+    const local=blank();
+    local.health.unknownFutureField=1;
+    assert.deepEqual(auditBusinessSnapshot(local).unknownHealth,['unknownFutureField']);
+    assert.throws(()=>projectBusinessSnapshot(local),/未纳入/);
+    assert.throws(()=>applyBusinessProjection(local,{settings:[{id:'top:cfg',value:{s3:{secret:'x'}}}]},{scope:'s'}),/未授权/);
+});
+test('nested rehabilitation stop, advice versions and tombstones survive projection without local credential replacement',()=>{
+    const local=blank();
+    local.health.rehabWeekly=[{id:'week',weekStart:'2026-12-26',updatedAt:1,actions:[{prescriptionActionId:'a',status:'stopped'}]}];
+    local.health.aiAdviceChat=[{id:'chat',updatedAt:1,versions:[{id:'v1',createdAt:1}]}];
+    local.health.weights=[{id:'w',weight:70,updatedAt:100}];
+    const next=applyBusinessProjection(local,{rehabWeekly:[{id:'week',weekStart:'2026-12-26',updatedAt:2,actions:[{prescriptionActionId:'a',status:'continued'}]}],
+        aiAdviceChat:[{id:'chat',updatedAt:2,versions:[{id:'v2',createdAt:2}]}],weights:[{id:'w',deleted:true}]},{scope:'s'});
+    assert.equal(next.health.rehabWeekly[0].actions[0].status,'stopped');
+    assert.deepEqual(next.health.aiAdviceChat[0].versions.map(v=>v.id),['v1','v2']);
+    assert.ok(next.health.weights[0].deleted);
+    assert.equal(next.cfg.s3.secret,'NEVER_SYNC');
+});
+
+test('native append adapter publishes scoped receipt with the complete snapshot in one CAS; stale capture preserves local DB',async()=>{
+    const {executeNativeAppend}=await import('../storage/s3-append-native-adapter-pure.js');
+    const {webcrypto}=await import('node:crypto');
+    const cryptoApi=/** @type {Crypto} */ (/** @type {unknown} */ (webcrypto));
+    const objects=new Map();
+    const transport={legacyRead:async()=>null,listPage:async()=>({keys:[...objects.keys()],nextToken:''}),
+        get:async key=>objects.get(key),put:async c=>{objects.set(c.key,c.text);}};
+    const scope='fixture';
+    function client(snapshot) {
+        const data={cfg:{mode:'s3',solSyncSpace:'append-only-v3'},db:snapshot};
+        let revision=1,commits=0;
+        const sync={_scope:scope,captureLocal:async()=>({snapshot:structuredClone(data.db),adapter:{snapshotCas:true},revision}),
+            assertCaptureCurrent:c=>{if(c.revision!==revision)throw Error('stale native revision');},
+            assertCaptureTrusted:async c=>sync.assertCaptureCurrent(c),normalizeStage:()=>{},
+            commitLocal:async(c,next)=>{sync.assertCaptureCurrent(c);data.db=next;revision++;commits++;return {reconciled:true};}};
+        return {data,sync,exec:(mode,seedApproved=false)=>executeNativeAppend({sync,data,transport,mode,scope,seedApproved,cryptoApi}),
+            commits:()=>commits,change:()=>{revision++;}};
+    }
+    const first=blank();first.health.weights=[{id:'w1',weight:70}];
+    const a=client(first),b=client(blank());
+    await a.exec('push',true);
+    assert.equal(a.commits(),1);
+    assert.equal(a.data.db.syncMeta.appendReceipt.scope,scope);
+    assert.equal(a.data.db.syncMeta.appendReceipt.commits.length,1);
+    await b.exec('pull');
+    assert.equal(b.commits(),1); assert.equal(b.data.db.health.weights[0].weight,70);
+    assert.equal(b.data.db.cfg.s3.secret,'NEVER_SYNC');
+    // Fault after capture before durable commit: keep both local business data and receipt.
+    const before=JSON.stringify(b.data.db);
+    const original=b.sync.commitLocal;
+    b.sync.commitLocal=async(c,next)=>{b.change();return original(c,next);};
+    await assert.rejects(b.exec('pull'),/stale native revision/);
+    assert.equal(JSON.stringify(b.data.db),before);
+});
+test('v2 migration requires exact previously-applied scope/hash and all snapshot+incremental references; never writes old objects',async()=>{
+    const {verifyLegacyMigration}=await import('../storage/s3-append-native-adapter-pure.js');
+    const {createHash,webcrypto}=await import('node:crypto');
+    const cryptoApi=/** @type {Crypto} */ (/** @type {unknown} */ (webcrypto));
+    const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const snapshot={health:{weights:[{id:'w1',weight:70}]}};
+    const path='snapshot-'+ 'a'.repeat(32)+'.json';
+    const manifest={schemaVersion:3,snapshotPath:path,snapshotHash:hash(snapshot),snapshotTs:1,entities:{weights:{windows:[2],count:1}}};
+    const oldScope='verified-old';
+    const config={legacyScope:oldScope,legacyAppliedManifest:{scope:oldScope,hash:hash(manifest)},cryptoApi};
+    const objects=new Map([['manifest.json',JSON.stringify(manifest)],[path,JSON.stringify(snapshot)],
+        ['incremental/weights/2.json',JSON.stringify({entity:'weights',ts:2,records:[{id:'w2',weight:69}]})]]);
+    const transport={legacyRead:async (key,missing=false)=>{if(!objects.has(key)&&!missing)throw Error('404');return objects.get(key)??null;}};
+    assert.equal((await verifyLegacyMigration(transport,config)).references,1);
+    await assert.rejects(verifyLegacyMigration(transport,{...config,legacyAppliedManifest:{scope:'wrong',hash:hash(manifest)}}),/未完整拉取/);
+    objects.set(path,JSON.stringify({health:{}}));
+    await assert.rejects(verifyLegacyMigration(transport,config),/校验失败/);
+    objects.set(path,JSON.stringify(snapshot));
+    let reads=0;
+    const unstable={legacyRead:async (key)=>key==='manifest.json'&&++reads===2?JSON.stringify({...manifest,snapshotTs:10}):objects.get(key)};
+    await assert.rejects(verifyLegacyMigration(unstable,config),/有变化/);
+    objects.delete('manifest.json');objects.set('rehab_pro_data.json','{}');
+    await assert.rejects(verifyLegacyMigration(transport,config),/未登记/);
+});
+
+test('health inbox defaults materialized after seed are not accidental edits; known setting reset to default stays explicit',()=>{
+    const db=blank();
+    const absent=projectBusinessSnapshot(db,{priorRevisions:{}});
+    assert.ok(!absent.entities.settings.some(r=>r.id.startsWith('bridge:')));
+    const known=projectBusinessSnapshot(db,{priorRevisions:{'["settings","bridge:mode"]':'prior'}});
+    assert.ok(known.entities.settings.some(r=>r.id==='bridge:mode'&&r.value==='auto'));
+});

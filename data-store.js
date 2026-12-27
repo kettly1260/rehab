@@ -686,7 +686,7 @@
             if (this._readyState !== 'ready' || this._dbWriteBlocked || this._storage?.blocked || this._storage?.isolated || !this._storage?.snapshotCas) return null;
             try {
                 const { mode, solSyncSpace, s3 = {}, dav = {} } = this.cfg || {};
-                if (solSyncSpace !== 'isolated-v2' || !['s3', 'webdav'].includes(mode)) return null;
+                if (solSyncSpace !== 'isolated-v2' && !(solSyncSpace==='append-only-v3'&&mode==='s3'&&window.rehabAppendOnlyEnabled===true) || !['s3', 'webdav'].includes(mode)) return null;
                 const target = JSON.stringify([mode, solSyncSpace, ...(mode === 's3'
                     ? [s3.endpoint, s3.region, s3.bucket, s3.key] : [dav.url, dav.path, dav.user])]);
                 return { seq: ++nextIntent, target, adapter: this._storage, generation: window.localStorage?.getItem('rehab:local-restore-generation') || '', immediate };

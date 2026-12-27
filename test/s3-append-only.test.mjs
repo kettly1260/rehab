@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {webcrypto} from 'node:crypto';
-import {APPEND_PREFIX,buildAppendCommit,verifyAppendCommit,replayAppendCommits,createAppendOnlyTransport,readAppendHistory,parseS3ListPage} from '../tools/s3-append-only/protocol-pure.js';
+import {APPEND_PREFIX,buildAppendCommit,verifyAppendCommit,replayAppendCommits,createAppendOnlyTransport,readAppendHistory,parseS3ListPage} from '../storage/s3-append-protocol-pure.js';
 const cryptoApi=/** @type {Crypto} */ (/** @type {unknown} */ (webcrypto));
 /** @param {string[]} [restores] */
 const op=(entity,id,value,extra={},intent='edit',restores=undefined)=>({entity,intent,record:{id,value,...extra},...(restores?{restores}:{})});
@@ -80,7 +80,7 @@ test('malformed/prefix escape or looping list fails, and v2 config cannot open a
 
 test('local CAS stores verified record collection and causal frontier atomically; dirty pull, stale local revision and missing object fail closed',async()=>{
     const {transport,objects}=fakeS3();
-    const {executeAppendSync}=await import('../tools/s3-append-only/protocol-pure.js');
+    const {executeAppendSync}=await import('../storage/s3-append-protocol-pure.js');
     const scope='fixture-scope';
     function client(entities) {
         let state=/** @type {any} */ ({entities,receipt:null,version:0});
@@ -119,7 +119,7 @@ test('local CAS stores verified record collection and causal frontier atomically
 
 test('a previously observed independent tip omitted by LIST cannot replace the local frontier or baseline',async()=>{
     const {transport,objects}=fakeS3();
-    const {executeAppendSync}=await import('../tools/s3-append-only/protocol-pure.js');
+    const {executeAppendSync}=await import('../storage/s3-append-protocol-pure.js');
     const a=await build([], [op('weights','a',1)]),b=await build([], [op('weights','b',2)]);
     await transport.put(a);await transport.put(b);
     let local=/** @type {any} */ ({entities:{},receipt:null});
@@ -146,4 +146,33 @@ test('same key with different preexisting bytes is rejected; malformed or trunca
         '<ListBucketResult><IsTruncated>false</IsTruncated><KeyCount>2</KeyCount><Contents><Key>'+a.key+'</Key></Contents></ListBucketResult>',
         '<!DOCTYPE invalid><ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>'
     ]) assert.throws(()=>parseS3ListPage(xml),/格式|闭合|数量/);
+});
+
+test('verified cache avoids repeated object GETs but full listing still controls presence; corrupted cache repaired from cloud',async()=>{
+    const {transport,calls}=fakeS3();
+    const a=await build([], [op('weights','a',1)]),b=await build([], [op('weights','b',2)]);
+    await transport.put(a);await transport.put(b);
+    const cache=new Map();
+    const verifiedCache={get:key=>cache.get(key),put:(key,text)=>cache.set(key,text)};
+    const offset=calls.length;
+    await readAppendHistory(transport,cryptoApi,verifiedCache);
+    assert.equal(calls.slice(offset).filter(c=>!c.request.includes('list-type')).length,2);
+    const nextOffset=calls.length;
+    await readAppendHistory(transport,cryptoApi,verifiedCache);
+    assert.equal(calls.slice(nextOffset).filter(c=>!c.request.includes('list-type')).length,0);
+    assert.equal(calls.slice(nextOffset).filter(c=>c.request.includes('list-type')).length,2);
+    cache.set(a.key,'corrupt');
+    const repairOffset=calls.length;
+    await readAppendHistory(transport,cryptoApi,verifiedCache);
+    assert.equal(calls.slice(repairOffset).filter(c=>!c.request.includes('list-type')).length,1);
+    assert.equal(cache.get(a.key),a.text);
+});
+
+test('byte-equivalent logical edits coalesce without erasing genuinely different concurrent edits',async()=>{
+    const one=await build([], [op('settings','bridge:mode',{a:1,b:2})]);
+    const two=await build([], [op('settings','bridge:mode',{b:2,a:1})]);
+    assert.equal((await replay([one,two])).conflicts.length,0);
+    const different=await build([], [op('settings','bridge:mode',{b:3,a:1})]);
+    const merged=await replay([one,two,different]);assert.equal(merged.conflicts.length,1);
+    assert.equal(merged.commits.length,3);
 });

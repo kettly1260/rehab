@@ -138,7 +138,7 @@ export async function checkHealthBridgeInbox({ host = globalThis, data = host.da
             try { await host.loadAppScript('sync'); } catch {}
         }
         const sync = host.sync;
-        if (!sync?.syncReq || (sync.isIsolatedSpace && !sync.isIsolatedSpace())) {
+        if (!sync?.syncReq || (sync.isWritableSpace ? !sync.isWritableSpace() : sync.isIsolatedSpace && !sync.isIsolatedSpace())) {
             return { skipped: 'no-cloud' };
         }
         const nextCursors = { ...prefs.inboxCursors };

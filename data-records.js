@@ -44,6 +44,18 @@
             if (!record) return false;
             record.deleted = false;
             record.updatedAt = Date.now();
+            if(window.rehabAppendOnlyEnabled===true&&window.sync?.isAppendSpace?.()){
+                const receipt=this.db?.syncMeta?.appendReceipt;
+                if(receipt){
+                    const entry=Object.entries(window.sync.remoteEntityMapFromDb(this.db)).find(([,rows])=>rows===list);
+                    const key=entry?JSON.stringify([entry[0],record.id]):'';
+                    const tombstones=receipt.tombstones?.[key];
+                    if(tombstones?.length){
+                        this.db.syncMeta.appendRestoreIntents ||= {};
+                        this.db.syncMeta.appendRestoreIntents[key]={scope:receipt.scope,tombstones:[...tombstones]};
+                    }
+                }
+            }
             return true;
         },
 
