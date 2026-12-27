@@ -1,6 +1,14 @@
 // @ts-nocheck
 (function () {
     window.dataStoreDeferred = {
+        restoreActionDraft() {
+            const draft=this.db.lastActionDraft;
+            if(!draft)return;
+            for(const key of ['sets','reps','work','repRest','actionRest','groupRest']){
+                const el=document.getElementById(key);
+                if(el&&draft[key]!=null)el.value=draft[key];
+            }
+        },
         async runStorageMigration(options) {
             return (await import('./storage/migration-handoff.js')).runStorageMigration(this, options, window, localStorage);
         },

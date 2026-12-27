@@ -4,7 +4,7 @@
 export async function dispatchAppendOperation(owner,data,mode,options={}) {
     if (!owner.isAppendSpace()) throw new Error('追加模式尚未启用');
     try {
-        if (['pull','resolve'].includes(mode) && window.workout?.isPlaying && !options.forceDuringActiveWorkout) {
+        if (['pull','resolve','checkpoint-create','checkpoint-join'].includes(mode) && window.workout?.isPlaying && !options.forceDuringActiveWorkout) {
             owner._pendingRemotePull = true;
             return { deferred: true };
         }
@@ -21,12 +21,12 @@ export async function dispatchAppendOperation(owner,data,mode,options={}) {
                 owner.setStatus('syncing', mode==='push'?'追加上传中':'追加下载中');
                 const outcome=await executeNativeAppend({sync:owner,data,mode,scope:owner._scope,legacyScope,transport,
                     seedApproved:options.seedApproved===true,verifiedCache:cache,review:options.review});
-                if(mode!=='inspect'){const usage=outcome.receipt?.usage;owner.setStatus('cloud',usage&&(usage.commits>=usage.maxCommits*.75||usage.bytes>=usage.maxBytes*.75)?'追加同步完成；历史容量接近上限，需要备份迁移':'追加同步完成');data.render?.();}
-                else owner.setStatus(outcome.conflicts.length?'error':'isolated',outcome.conflicts.length?'存在需审阅的同步记录':'未发现并发冲突');
+                if(!['inspect','checkpoint-inspect'].includes(mode)){const usage=outcome.receipt?.usage;owner.setStatus('cloud',usage&&(usage.commits>=usage.maxCommits*.75||usage.bytes>=usage.maxBytes*.75)?'追加同步完成；历史容量接近上限，需要备份迁移':'追加同步完成');data.render?.();}
+                else owner.setStatus(outcome.conflicts?.length?'error':'isolated',outcome.conflicts?.length?'存在需审阅的同步记录':'审阅已完成，未写入云端');
                 return outcome;
             } finally {await cache.close();}
         },true);
-        if(result?.ok&&mode!=='inspect')owner.triggerHealthBridgeCheck();
+        if(result?.ok&&!['inspect','checkpoint-inspect'].includes(mode))owner.triggerHealthBridgeCheck();
         return result;
     } catch(error) {
         owner.setStatus('error', (mode==='push'?'追加上传失败: ':'追加下载失败: ')+error.message);

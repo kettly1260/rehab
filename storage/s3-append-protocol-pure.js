@@ -1,6 +1,8 @@
 // Opt-in protocol core for S3 servers without conditional writes. Not wired to
 // legacy Sol-v2 routes: no shared manifest, no delete/overwrite/compact API.
 export const APPEND_PREFIX = 'rehab/sync-v3/commits/';
+export const CHECKPOINT_PREFIX='rehab/sync-v3/checkpoints/';
+const epochPrefix=epoch=>epoch==='root'?APPEND_PREFIX:'rehab/sync-v3/epochs/'+epoch+'/commits/';
 export const APPEND_SCHEMA = 'rehab-append-v1';
 const DIGEST = /^[a-f0-9]{64}$/;
 const RANDOM = /^[a-f0-9]{32}$/;
@@ -180,7 +182,7 @@ export function createAppendOnlyTransport(cfg, {fetchImpl=globalThis.fetch, cryp
         if (legacyRead) {
             if (method!=='GET'||!/^rehab\/sol-v2\/(?:manifest\.json|rehab_pro_data\.json|snapshot-[a-f0-9]{32}\.json|incremental\/[A-Za-z]+\/\d+\.json|inbox\/(?:zepp-life|heytap-health)\.json)$/.test(objectKey))
                 fail('旧同步空间仅允许已登记的只读对象');
-        } else if (objectKey) keyId(objectKey);
+        } else if (objectKey && !/^rehab\/sync-v3\/(?:commits\/|checkpoints\/|epochs\/[a-f0-9]{64}\/commits\/)[a-f0-9]{64}\.json$/.test(objectKey)) fail('无效的追加对象路径');
         if (method==='PUT' && !objectKey) fail('禁止写入共享目录');
         const canonical=canonicalQuery(query);
         const path='/'+bucket+(objectKey?'/'+objectKey:'');
@@ -221,23 +223,38 @@ export function createAppendOnlyTransport(cfg, {fetchImpl=globalThis.fetch, cryp
         assertCurrent();
         return result;
     }
-    return {
-        async listPage(token='') {
-            return parseS3ListPage(await request('GET','',{'list-type':'2',prefix:APPEND_PREFIX,'max-keys':'100',...(token?{'continuation-token':token}:{})}));
-        },
-        get(key) { return request('GET',key); },
-        legacyRead(path,allowMissing=false) { return request('GET','rehab/sol-v2/'+path,{},'',allowMissing,true); },
-        async put(commit) {
+    async function immutablePut(path,text){
+        const previous=await request('GET',path,{},'',true);
+        if(previous!==null){if(previous!==text)fail('已有追加对象内容冲突，禁止覆盖');return previous;}
+        await request('PUT',path,{},text);
+        const readback=await request('GET',path);
+        if(readback!==text)fail('追加提交读回不一致');
+        return readback;
+    }
+    const list=(prefix,token='')=>request('GET','',{'list-type':'2',prefix,'max-keys':'100',...(token?{'continuation-token':token}:{})});
+    function forEpoch(epoch='root'){
+        if(epoch!=='root'&&!DIGEST.test(epoch))fail('追加分代 ID 无效');
+        const prefix=epochPrefix(epoch);
+        const actual=key=>prefix+keyId(key)+'.json';
+        return {
+            async listPage(token=''){
+                const page=parseS3ListPage(await list(prefix,token),prefix);
+                return {...page,keys:page.keys.map(key=>APPEND_PREFIX+key.slice(prefix.length))};
+            },
+            get(key){return request('GET',actual(key));},
+            async put(commit){
             await verifyAppendCommit(commit.key,commit.text,cryptoApi);
-            const previous=await request('GET',commit.key,{},'',true);
-            if(previous!==null) {
-                if(previous!==commit.text) fail('已有追加对象内容冲突，禁止覆盖');
-                return verifyAppendCommit(commit.key,previous,cryptoApi);
+                return verifyAppendCommit(commit.key,await immutablePut(actual(commit.key),commit.text),cryptoApi);
             }
-            await request('PUT',commit.key,{},commit.text);
-            const readback=await request('GET',commit.key);
-            if (readback!==commit.text) fail('追加提交读回不一致');
-            return verifyAppendCommit(commit.key,readback,cryptoApi);
+        };
+    }
+    return {...forEpoch(),forEpoch,
+        legacyRead(path,allowMissing=false) { return request('GET','rehab/sol-v2/'+path,{},'',allowMissing,true); },
+        async listCheckpoints(token=''){return parseS3ListPage(await list(CHECKPOINT_PREFIX,token),CHECKPOINT_PREFIX);},
+        async getCheckpoint(id){if(!DIGEST.test(id))fail('检查点 ID 无效');return request('GET',CHECKPOINT_PREFIX+id+'.json');},
+        async putCheckpoint(id,text){
+            if(!DIGEST.test(id)||await digest(text,cryptoApi)!==id)fail('检查点摘要无效');
+            return immutablePut(CHECKPOINT_PREFIX+id+'.json',text);
         }
     };
 }
@@ -253,7 +270,7 @@ function xmlText(value) {
         return String.fromCodePoint(n);
     });
 }
-export function parseS3ListPage(xml) {
+export function parseS3ListPage(xml,prefix=APPEND_PREFIX) {
     if (typeof xml!=='string' || xml.length>1024*1024 || /<!DOCTYPE|<!ENTITY/i.test(xml)) fail('S3 列表格式无效');
     // Strict bounded XML subset; disallow malformed tails, unmatched tags,
     // duplicate roots, processing instructions except XML declaration/DTD.
@@ -287,15 +304,15 @@ export function parseS3ListPage(xml) {
     };
     const root=roots[0];
     if(children(root,'CommonPrefixes').length) fail('S3 列表不应分组');
-    const keys=children(root,'Contents').map(node=>{const key=one(node,'Key');keyId(key);return key;});
+    const keys=children(root,'Contents').map(node=>{const key=one(node,'Key');if(!key.startsWith(prefix)||!DIGEST.test(key.slice(prefix.length,-5))||!key.endsWith('.json'))fail('S3 列表对象路径无效');return key;});
     const count=one(root,'KeyCount',false);
     if(count && (!/^\d+$/.test(count)||Number(count)!==keys.length)) fail('S3 列表数量不一致');
     const trunc=one(root,'IsTruncated'), token=one(root,'NextContinuationToken',false);
     if(!['true','false'].includes(trunc)||(trunc==='true'&&(!token||token.length>4096))||(trunc==='false'&&token)) fail('S3 列表分页无效');
     return {keys,nextToken:token};
 }
-/** @param {any} transport @param {Crypto} [cryptoApi] @param {{get:(key:string)=>any,put:(key:string,text:string)=>any}} [verifiedCache] */
-export async function readAppendHistory(transport,cryptoApi=globalThis.crypto,verifiedCache=undefined) {
+/** @param {any} transport */
+export async function listAppendKeys(transport) {
     const keys=new Set(), tokens=new Set();
     let token='';
     do {
@@ -309,9 +326,14 @@ export async function readAppendHistory(transport,cryptoApi=globalThis.crypto,ve
         if (keys.size>MAX_COMMITS || tokens.has(token) || tokens.size>MAX_COMMITS) fail('S3 列表不完整或历史超过上限');
         if (token) tokens.add(token);
     } while(token);
+    return [...keys].sort();
+}
+/** @param {any} transport @param {Crypto} [cryptoApi] @param {{get:(key:string)=>any,put:(key:string,text:string)=>any}} [verifiedCache] */
+export async function readAppendHistory(transport,cryptoApi=globalThis.crypto,verifiedCache=undefined) {
+    const keys=await listAppendKeys(transport);
     const commits=[];
     let totalBytes=0;
-    for (const key of [...keys].sort()) {
+    for (const key of keys) {
         let text;
         try{text=await verifiedCache?.get(key);}catch{}
         let entry=null;
@@ -327,7 +349,7 @@ export async function readAppendHistory(transport,cryptoApi=globalThis.crypto,ve
         if (totalBytes>MAX_HISTORY_BYTES) fail('追加历史超过读取资源上限');
         commits.push(entry);
     }
-    return {...replayAppendCommits(commits),totalBytes};
+    return {...replayAppendCommits(commits),totalBytes,roots:commits.filter(c=>!c.tx.parents.length).map(c=>c.id).sort()};
 }
 
 // Pure adapter contract for a later production integration. The caller must
@@ -351,7 +373,7 @@ function canonicalRecord(value) {
     if(isObject(value))return '{'+Object.keys(value).sort().filter(k=>value[k]!==undefined).map(k=>JSON.stringify(k)+':'+canonicalRecord(value[k])).join(',')+'}';
     return JSON.stringify(value);
 }
-async function revisionMap(entities,cryptoApi) {
+export async function revisionMap(entities,cryptoApi) {
     const revisions=Object.create(null);
     for(const [key,{record}] of identifyRecords(entities)) revisions[key]=await digest(canonicalRecord(record),cryptoApi);
     return revisions;
@@ -367,7 +389,7 @@ function assertAppendCapacity(before,commit){
     if(before.commits.length>=MAX_COMMITS||before.totalBytes+str.encode(commit.text).length>MAX_HISTORY_BYTES)
         fail('追加历史已达到安全容量上限；保留所有原始记录，请先备份并审阅迁移到新空间');
 }
-async function captureOperations(captured,scope,cryptoApi) {
+export async function captureOperations(captured,scope,cryptoApi) {
     const {receipt,entities,explicitRestores=[]}=captured;
     validateReceipt(receipt,scope);
     const local=identifyRecords(entities), versions=await revisionMap(entities,cryptoApi);
@@ -388,18 +410,18 @@ async function captureOperations(captured,scope,cryptoApi) {
     }
     return changes;
 }
-function ensureNoRemoteRegression(receipt,remote) {
+export function ensureNoRemoteRegression(receipt,remote) {
     if(receipt?.commits.some(id=>!remote.commits.includes(id))) fail('云端历史缺少已确认提交，暂不应用同步结果');
 }
 /** @param {any} options */
-export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,transport,scope,seedApproved=false,cryptoApi=globalThis.crypto,verifiedCache=undefined,review=undefined}) {
+export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,transport,scope,seedApproved=false,cryptoApi=globalThis.crypto,verifiedCache=undefined,review=undefined,epoch='root',validateRemote=()=>{}}) {
     if(!['pull','push','inspect','resolve'].includes(mode)||!scope||typeof assertCurrent!=='function') fail('追加同步操作无效');
     const captured=await capture();
     if(!captured?.complete) fail('本机完整数据库未就绪');
     validateReceipt(captured.receipt,scope);
     const changes=await captureOperations(captured,scope,cryptoApi);
     const before=await readAppendHistory(transport,cryptoApi,verifiedCache);
-    ensureNoRemoteRegression(captured.receipt,before);
+    validateRemote(before);ensureNoRemoteRegression(captured.receipt,before);
     assertCurrent(captured);
     if(mode==='inspect'||mode==='resolve') {
         const token=await digest(JSON.stringify([scope,before.commits]),cryptoApi);
@@ -424,7 +446,7 @@ export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,
         const resolution=await buildAppendCommit(before.tips,operations,cryptoApi,scope);
         assertAppendCapacity(before,resolution);assertCurrent(captured);await transport.put(resolution);assertCurrent(captured);
         const after=await readAppendHistory(transport,cryptoApi,verifiedCache);
-        ensureNoRemoteRegression({commits:[...before.commits,resolution.id]},after);
+        validateRemote(after);ensureNoRemoteRegression({commits:[...before.commits,resolution.id]},after);
         if(after.conflicts.length)fail('其他设备新增冲突；本次独立审阅提交已保留，请重新检查');
         return apply(after);
     }
@@ -438,14 +460,14 @@ export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,
         await transport.put(pending);
         assertCurrent(captured);
         const after=await readAppendHistory(transport,cryptoApi,verifiedCache);
-        ensureNoRemoteRegression({commits:[...before.commits,pending.id]},after);
+        validateRemote(after);ensureNoRemoteRegression({commits:[...before.commits,pending.id]},after);
         if(after.conflicts.length) fail('云端存在需人工审阅的并发记录；已保存独立提交，本机未覆盖');
         return apply(after);
     }
     if(before.conflicts.length) fail('云端存在需人工审阅的并发记录，本机未覆盖');
     return apply(before);
     async function apply(remote) {
-        const receipt={schema:APPEND_SCHEMA,scope,tips:remote.tips,commits:remote.commits,tombstones:remote.tombstones,
+        const receipt={schema:APPEND_SCHEMA,scope,epoch,tips:remote.tips,commits:remote.commits,tombstones:remote.tombstones,
             revisions:await revisionMap(remote.entities,cryptoApi),usage:{commits:remote.commits.length,bytes:remote.totalBytes,maxCommits:MAX_COMMITS,maxBytes:MAX_HISTORY_BYTES}};
         assertCurrent(captured);
         // Atomic CAS takes BOTH payload and frontier; no split success.

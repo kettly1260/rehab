@@ -69,7 +69,7 @@ origins. It does not contact an actual S3 provider or use personal data.
    complete local records, and publish a v3 root commit. Keep v2 read-only
    and never overwrite it. Upgrade all writers; no silent mixed-version
    guarantee. Preserve the existing Health Bridge inbox path independently.
-5. Production retention/checkpoint and bounded read design: no deletion
+5. Verify production retention/checkpoint and bounded read design: no deletion
    without safe proof; an S3 provider must allow ListBucket/GetObject/
    PutObject and consistent discovery. Eventual listing may temporarily
    omit unseen concurrent writes, so later enumerations must rediscover
@@ -82,16 +82,53 @@ origins. It does not contact an actual S3 provider or use personal data.
 This is not an equivalent replacement for Rehab's complete cloud sync and is
 not suitable for enabling on a production bucket before those gates pass.
 
-### Retention / cutover still required
+### Explicit epoch checkpoint now implemented in QA
 
-Full LIST is mandatory even on cached runs; cache bytes are SHA-verified and
-prior observed object omission remains an error. The limit is finite: at one
-commit every eight seconds 4,096 commits is only 9.1 hours of continuous writes.
-This implementation never silently prunes originals. Before production, add an
-explicit checkpoint/epoch transition: close or update all writers, validate
-all listed commits and the old native receipt, create an immutable checkpoint
-carrying live records, causal tombstone frontier and covered commit IDs, and
-migrate to a distinct epoch prefix. Keep the old epoch read-only until each
-writer acknowledges the cutover; do not accept late old-epoch edits as new
-causal descendants. This is a proposed boundary, **not implemented**. A user
-must not enter this candidate mode outside isolated QA.
+- Checkpoint inspection is read-only and returns an exact cloud-state review
+  token. Creation requires explicit confirmation, a clean native snapshot,
+  an applied receipt covering the entire old history, no unresolved
+  conflicts, and user confirmation that all other writers have stopped.
+- A deterministic genesis contains every currently live and deleted record;
+  live entries remain live, tombstones become explicit delete operations in
+  the new causal epoch. Resolved conflict alternatives remain in their
+  original immutable source objects. Unresolved conflicts block checkpoint.
+- Genesis is written and verified first under a new content-addressed epoch
+  prefix, then the immutable descriptor (parent, covered commit IDs, tips,
+  genesis ID) is published. A failed genesis without descriptor is inert.
+  Same old history produces the same descriptor/genesis identity. Registry
+  forks, missing objects or changed sealed prefixes fail closed.
+- An updated stale client cannot write until it explicitly joins; joining
+  with dirty local changes fails. A clean new client replays the sealed old
+  graph and verifies the deterministic genesis once. Thereafter every
+  operation still lists all sealed prefixes, and verifies exact identity
+  against each descriptor. Native snapshot and new epoch receipt commit
+  atomically. No old commit or descriptor is ever physically deleted.
+- 4,096 current commits/64 MiB, 16 MiB single genesis and 64 epochs are hard
+  resource bounds. Full LIST is mandatory even with cached bytes. At eight
+  seconds per commit 4,096 submissions is 9.1 hours of continuous writes;
+  the explicit checkpoint enables a fresh current epoch.
+
+### Residual production blockers / recovery boundary
+
+Actual provider CORS/ListBucket/GetObject/PutObject authorization and LIST
+consistency must be verified on the intended provider; only synthetic
+no-conditional-header HTTPS transport and real browser application fixtures
+have been tested. The old strict S3/WebDAV protocol remains untouched.
+
+No unconditional write protocol can prevent an older incompatible writer
+from writing to a previous immutable prefix. An updated client detects new,
+missing, or competing sealed objects and stops rather than losing data.
+There is not yet an automated causal repair/export-and-rejoin wizard for
+late writes or competing checkpoints. Preserve **all** original cloud
+objects, pause other devices, export complete local backups using existing
+Backup and Export, and manually reconcile both histories in a separate
+verified candidate. Never delete the late object, reset receipt, or silently
+reseed. Explicit recovery/import of both causal histories and a safe
+activation guard remain required before calling this production-ready.
+
+Large snapshots exceeding the single 16 MiB genesis cap require a future
+split checkpoint protocol. Long epoch chains increase LIST/request cost;
+this candidate bounds the chain at 64 and does not delete prior archives.
+Mixed older client operation is not supported. Keep QA flag disabled in
+normal production until these constraints and the intended provider pass
+independent review.

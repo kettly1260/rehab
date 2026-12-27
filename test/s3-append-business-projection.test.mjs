@@ -76,7 +76,7 @@ test('native append adapter publishes scoped receipt with the complete snapshot 
     const {webcrypto}=await import('node:crypto');
     const cryptoApi=/** @type {Crypto} */ (/** @type {unknown} */ (webcrypto));
     const objects=new Map();
-    const transport={legacyRead:async()=>null,listPage:async()=>({keys:[...objects.keys()],nextToken:''}),
+    const transport={legacyRead:async()=>null,listCheckpoints:async()=>({keys:[],nextToken:''}),forEpoch:()=>transport,listPage:async()=>({keys:[...objects.keys()],nextToken:''}),
         get:async key=>objects.get(key),put:async c=>{objects.set(c.key,c.text);}};
     const scope='fixture';
     function client(snapshot) {
@@ -136,4 +136,49 @@ test('health inbox defaults materialized after seed are not accidental edits; kn
     assert.ok(!absent.entities.settings.some(r=>r.id.startsWith('bridge:')));
     const known=projectBusinessSnapshot(db,{priorRevisions:{'["settings","bridge:mode"]':'prior'}});
     assert.ok(known.entities.settings.some(r=>r.id==='bridge:mode'&&r.value==='auto'));
+});
+
+test('native nested projection converges after preserving stopped actions, advice versions, known daily values and local-only fields',async()=>{
+    const {executeNativeAppend}=await import('../storage/s3-append-native-adapter-pure.js');
+    const {webcrypto}=await import('node:crypto');
+    const cryptoApi=/** @type {Crypto} */(/** @type {unknown} */(webcrypto));
+    const objects=new Map(),plane={listPage:async()=>({keys:[...objects.keys()].sort(),nextToken:''}),
+        get:async key=>objects.get(key),put:async commit=>{objects.set(commit.key,commit.text);}};
+    const transport={legacyRead:async()=>null,listCheckpoints:async()=>({keys:[],nextToken:''}),forEpoch:()=>plane};
+    const scope='nested-fixture';
+    function client(db){
+        const data={cfg:{mode:'s3',solSyncSpace:'append-only-v3'},db};
+        const sync={_scope:scope,captureLocal:async()=>({snapshot:structuredClone(data.db),adapter:{snapshotCas:true}}),
+            assertCaptureCurrent(){},async assertCaptureTrusted(){},normalizeStage(){},
+            async commitLocal(_,next){data.db=structuredClone(next);return {reconciled:true};}};
+        return {data,run:(mode,seedApproved=false)=>executeNativeAppend({sync,data,transport,mode,scope,seedApproved,cryptoApi}),
+            reload(){data.db=JSON.parse(JSON.stringify(data.db));}};
+    }
+    const initial=blank();
+    initial.health.rehabWeekly=[{id:'week',weekStart:'2026-12-26',updatedAt:1,actions:[{prescriptionActionId:'a',status:'stopped'}]}];
+    initial.health.aiAdviceChat=[{id:'chat',updatedAt:1,versions:[{id:'v1',createdAt:1}]}];
+    initial.health.dailyActivity=[{id:'day',source:'zepp-life',sourceId:'zepp-life:2026-12-26',date:'2026-12-26',steps:8,floors:0,observedAt:100,updatedAt:1}];
+    const a=client(initial),b=client(blank());
+    await a.run('push',true);await b.run('pull');
+    b.data.db.health.rehabWeekly[0]={id:'week',weekStart:'2026-12-26',updatedAt:2,actions:[{prescriptionActionId:'a',status:'continued'}]};
+    b.data.db.health.aiAdviceChat[0]={id:'chat',updatedAt:2,versions:[{id:'v2',createdAt:2}]};
+    b.data.db.health.dailyActivity[0]={id:'day',source:'zepp-life',sourceId:'zepp-life:2026-12-26',date:'2026-12-26',steps:11,observedAt:200,updatedAt:2};
+    b.data.db.health.weeklyGoalSessions=3;
+    await b.run('push');await a.run('pull');
+    assert.equal(a.data.db.health.rehabWeekly[0].actions[0].status,'stopped');
+    assert.deepEqual(a.data.db.health.aiAdviceChat[0].versions.map(v=>v.id),['v1','v2']);
+    assert.equal(a.data.db.health.dailyActivity[0].steps,11);
+    assert.equal(a.data.db.health.dailyActivity[0].floors,0);
+    assert.equal(a.data.db.health.weeklyGoalSessions,3);
+    assert.equal(a.data.db.cfg.s3.secret,'NEVER_SYNC');
+    assert.equal(a.data.db.prefs.healthBridge.inboxCursors.private,'NEVER_SYNC');
+    await a.run('push');await b.run('pull');
+    const count=objects.size;
+    for(let i=0;i<3;i++){
+        for(const client of [a,b]){client.reload();await client.run('push');await client.run('pull');}
+    }
+    assert.equal(objects.size,count,'nested merge must converge, not create endless synthetic changes');
+    assert.deepEqual(a.data.db.health.rehabWeekly,b.data.db.health.rehabWeekly);
+    assert.deepEqual(a.data.db.health.aiAdviceChat,b.data.db.health.aiAdviceChat);
+    assert.deepEqual(a.data.db.health.dailyActivity,b.data.db.health.dailyActivity);
 });

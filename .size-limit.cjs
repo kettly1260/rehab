@@ -300,6 +300,9 @@ module.exports = [
   { name: 'routine-bundle', path: 'routine-*.js', limit: '25 KB' },
   { name: 'training-bundle', path: 'training-*.js', limit: '48.5 KB' },
   // QA-only compatibility runtime; native strict sync and first paint don't load it.
+  { name: 'sync-conflict-review', path: 'storage/sync-conflict-review.mjs', limit: '1.3 KB' },
+  { name: 's3-append-epoch', path: 'storage/s3-append-epoch-pure.js', limit: '4.5 KB' },
+  { name: 's3-append-epoch-review', path: 'src/features/profile/tide-append-epoch-review-pure.js', limit: '1.5 KB' },
   { name: 's3-append-protocol', path: 'storage/s3-append-protocol-pure.js', limit: '9.5 KB' },
   { name: 's3-append-business', path: 'storage/s3-append-business-projection-pure.js', limit: '5 KB' },
   { name: 's3-append-native', path: 'storage/s3-append-native-adapter-pure.js', limit: '2.8 KB' },

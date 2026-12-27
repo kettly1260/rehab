@@ -1,5 +1,6 @@
 // Candidate projection boundary. Deliberately not used by production until
 // migration, native CAS receipt/UI conflict review and full tests pass.
+import { normalizeNetworkDefaults } from '../search-policy-pure.mjs';
 import { buildLocalRestoreSnapshot } from './local-restore-merge.js';
 import { normalizeBackupAiCipher, inspectBackupAiCipher } from './local-backup-ai.js';
 import { hasMeaningfulHealthProfile, mergeAdviceRecord, mergeDailyActivityRecord } from '../sync-pure.js';
@@ -53,7 +54,7 @@ const DEFAULTS={
     'top:aiTemplates':[],'top:aiTemplateActiveId':'','top:aiPromptPrefs':{},'top:aiRetryMode':'versioned','top:aiTrash':[],
     'health:goalType':'loss','health:bodyPlan':null,'health:weightPlan':null,'health:dietGoal':null,'health:weeklyGoalSessions':5,
     'health:trainingLabelClassifications':{},'health:dayCutoffHour':4,'health:dietInputMode':'ai',
-    'top:aiSearchConfig':{searchSchemaVersion:1,searchProviders:[],networkDefaults:{}},'pref:haptics':true,
+    'top:aiSearchConfig':{searchSchemaVersion:1,searchProviders:[],networkDefaults:normalizeNetworkDefaults({})},'pref:haptics':true,
     'bridge:mode':'auto','bridge:includeWorkouts':true,'bridge:autoPullInbox':true,'bridge:crossSourceDedup':true
 };
 function defaultValue(id,value) {
@@ -79,7 +80,10 @@ function settingsRows(db) {
         ['pref',db.prefs||{},prefSettings],['bridge',db.prefs?.healthBridge||{},bridgeSettings]]) {
         for(const name of names) {
             if(!Object.hasOwn(owner,name))continue;
-            rows.push({id:prefix+':'+name,value:safeValue(owner[name],prefix+':'+name,true)});
+            const value=safeValue(owner[name],prefix+':'+name,true);
+            if(prefix==='top'&&name==='aiSearchConfig'&&isObj(value))
+                value.networkDefaults={...value.networkDefaults,...normalizeNetworkDefaults(value.networkDefaults)};
+            rows.push({id:prefix+':'+name,value});
         }
     }
     return rows;

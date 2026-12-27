@@ -285,7 +285,7 @@
                 this.render();
                 done();
                 done = this._bootPerf('post-render');
-                this.restoreActionDraft();
+                await this.restoreActionDraft();
                 if (window.cardio) cardio.initUI();
                 done();
                 window.errorBus?.event?.('storage', 'init:success', {
@@ -324,14 +324,8 @@
             }
         },
 
-        restoreActionDraft() {
-            const draft = this.db.lastActionDraft;
-            if (!draft) return;
-            const fields = { sets: 'sets', reps: 'reps', work: 'work', repRest: 'repRest', actionRest: 'actionRest', groupRest: 'groupRest' };
-            Object.entries(fields).forEach(([key, id]) => {
-                const el = document.getElementById(id);
-                if (el && draft[key] != null) el.value = draft[key];
-            });
+        async restoreActionDraft() {
+            if (this.db.lastActionDraft) await this.runDeferredStoreTask('restoreActionDraft');
         },
 
         storageDebugCounts() {

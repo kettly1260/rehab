@@ -154,7 +154,13 @@ export function mountSync({ host, content, jump, retainedForm }) {
         await m.openAppendConflictReview({host,sync,container:reviewPanel});
     });
     review.hidden=true;
-    const isolated = actions(push,pull,retry,rebuild,review);
+    const epochReview=act('pfAppendEpochReview','审阅同步分代',async()=>{
+        if(dirty||!sync?.isAppendSpace?.())return;
+        const m=await import('./tide-append-epoch-review-pure.js');
+        await m.openEpochReview({host,sync,container:reviewPanel});
+    });
+    epochReview.hidden=true;
+    const isolated = actions(push,pull,retry,rebuild,review,epochReview);
     isolated.id = 'syncIsolatedActions';
     const legacy = actions(inspect);
     legacy.id = 'syncLegacyActions';
@@ -208,7 +214,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
             : '当前没有待重试或冲突记录。';
         dirtyStatus.textContent = saving ? '正在保存本机设置…' : dirty ? '设置尚未保存；保存之前不能执行云端操作。' : '';
         for (const n of [push, pull, rebuild, inspect]) n.disabled = saving || dirty || offline;
-        rebuild.hidden=append;review.hidden=!append;review.disabled=saving||dirty||offline;if(!append)reviewPanel.hidden=true;
+        rebuild.hidden=append;review.hidden=epochReview.hidden=!append;review.disabled=epochReview.disabled=saving||dirty||offline;if(!append)reviewPanel.hidden=true;
         retry.disabled = saving || dirty || offline || (!pending&&!append);
         retry.setAttribute('aria-disabled', String(retry.disabled));
         diagnostic.textContent = JSON.stringify({ mode, status: stateValue, isIsolated, offline, pending, held, conflicts,
