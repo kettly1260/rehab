@@ -108,9 +108,9 @@ export function mountSync({ host, content, jump, retainedForm }) {
     const dav = fields('webdavFields', [
         input('davUrl', 'WebDAV URL'), input('davUser', '用户名'), input('davPath', '远程目录 / 文件')
     ], input('davPass', '密码 / App Password（默认遮蔽）', true));
-    const spaceField = select('syncSpace', [['legacy-readonly', '旧同步空间（只读检查）'], ['isolated-v2', 'Sol 独立同步空间']]);
+    const spaceField = select('syncSpace', [['legacy-readonly', '旧同步空间（只读检查）'], ['isolated-v2', '独立同步空间']]);
     spaceField.setAttribute('aria-describedby', 'syncSpaceNote');
-    const spaceNote = note('旧空间只检查，不写入或自动恢复。Sol 使用独立目录，服务端必须拒绝冲突写入。');
+    const spaceNote = note('旧空间只检查，不写入或自动恢复。独立空间使用专用目录，服务端必须拒绝冲突写入。');
     spaceNote.id = 'syncSpaceNote';
     const space = box('tideForm hidden', field('同步空间', spaceField), spaceNote);
     space.id = 'syncSpaceFields';
@@ -144,7 +144,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
     const retry = act('syncRetryBtn', '重试失败队列', () => { if (!dirty) sync?.flushQueue?.(); });
     const push = act('pfSyncUploadBtn', '备份到云端（本地 → 云端）', () => { if (!dirty) sync?.push?.(); }, 'solid');
     const pull = act('pfSyncDownloadBtn', '从云端下载（云端 → 本地）', () => { if (!dirty) sync?.pull?.(); }, 'accent');
-    const rebuild = act('', '重建 Sol 独立快照', () => { if (!dirty) host.syncUi?.rebuildIsolated?.(); });
+    const rebuild = act('', '重建独立快照', () => { if (!dirty) host.syncUi?.rebuildIsolated?.(); });
     const inspect = act('', '检查旧同步空间', () => { if (!dirty) host.syncUi?.inspectLegacy?.(); });
     const isolated = actions(push, pull, retry, rebuild);
     isolated.id = 'syncIsolatedActions';
@@ -191,7 +191,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
         if (statusBadge.textContent !== label) statusBadge.textContent = label;
         connectionState.textContent = offline ? '离线' : '未检测到离线';
         connectionState.className = 'pfTagBadge ' + (offline ? 'warn' : '');
-        statusLine.textContent = configured ? (isIsolated ? 'Sol 独立同步空间' : '旧空间仅供检查，不会自动上传。') :
+        statusLine.textContent = configured ? (isIsolated ? '独立同步空间' : '旧空间仅供检查，不会自动上传。') :
             '本机可在不配置云端账号的情况下正常记录。';
         operation.textContent = configured ? label : '当前为仅本地模式。';
         queue.textContent = pending || held || conflicts

@@ -444,7 +444,7 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             });
             panel.append(copyUrlBtn);
         } else if (!cloudReady) {
-            panel.append(el(doc, 'p', 'th-hint', '当前尚未配置 Sol 独立云同步空间（S3 / WebDAV）。纯本地使用时可切换至「纯本地 PWA」，或先配置云端同步启用无感收件箱。'));
+            panel.append(el(doc, 'p', 'th-hint', '当前尚未配置独立云同步空间（S3 / WebDAV）。纯本地使用时可切换至「纯本地 PWA」，或先配置云端同步启用无感收件箱。'));
             const goSync = el(doc, 'button', 'th-btn th-btn-block');
             goSync.type = 'button';
             goSync.append(glyph(doc, 'settings'), el(doc, 'span', '', '前往配置云同步（可选）'));

@@ -83,7 +83,7 @@ const sync = {
 
     assertTarget(target = this._activeTarget) {
         if (this._configSaving) throw new Error('同步配置正在保存，请稍后重试');
-        if (!this.isIsolatedSpace()) throw new Error('旧空间只读，请先保存独立的 Sol 同步空间配置');
+        if (!this.isIsolatedSpace()) throw new Error('旧空间只读，请先保存独立同步空间配置');
         if (target && target !== this.targetIdentity()) throw new Error('同步目标已改变，已中止本次操作');
         this.assertLocalReady();
     },
@@ -902,7 +902,7 @@ const sync = {
     },
 
     remoteReadSources() {
-        if (this.isIsolatedSpace()) return [{ key: 'isolated-v2', label: 'Sol 独立空间', options: {} }];
+        if (this.isIsolatedSpace()) return [{ key: 'isolated-v2', label: '独立空间', options: {} }];
         if (data.cfg.mode === 's3') {
             return [
                 { key: 's3:prefixed', label: 'rehab目录', options: { s3Root: false } },
@@ -1244,7 +1244,7 @@ const sync = {
                 return { deferred: true };
             }
             return await this.runScoped(async () => {
-                this.setStatus('syncing', '正在拉取 Sol 独立空间');
+                this.setStatus('syncing', '正在拉取独立空间');
                 const captured = await this.captureLocal();
                 const base = await this.withRetry(() => this.fetchJson(this.REMOTE_MANIFEST, true));
                 if (!base.data) {
@@ -1430,7 +1430,7 @@ const sync = {
     renderSpaceStatus() {
         window.syncUi.renderSpaceControls?.(data.cfg);
         this.setStatus(data.cfg.mode === 'none' ? 'local' : this.isIsolatedSpace() ? 'isolated' : 'legacy', data.cfg.mode === 'none' ? '当前仅保存本地数据'
-            : this.isIsolatedSpace() ? 'Sol 独立空间已配置，尚未同步' : '旧空间只读，未启用自动上传');
+            : this.isIsolatedSpace() ? '独立空间已配置，尚未同步' : '旧空间只读，未启用自动上传');
     },
 
     initUI() {

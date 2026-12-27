@@ -192,7 +192,7 @@ class MainActivity : Activity() {
 
         // Cloud inbox section
         cloudSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        cloudSection.addView(sectionDesc("仅写入隔离的 sol-v2/inbox/ 目录，绝不修改 Rehab 主同步 manifest.json 或历史快照。", d, isDark))
+        cloudSection.addView(sectionDesc("仅写入独立收件箱目录，绝不修改 Rehab 主同步 manifest.json 或历史快照。", d, isDark))
         cloudSection.addView(actionButton("从剪贴板导入 Rehab 配置", d, isDark, primary = false) {
             importPairingFromClipboard(d, isDark)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {

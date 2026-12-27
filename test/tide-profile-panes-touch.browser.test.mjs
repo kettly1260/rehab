@@ -122,6 +122,8 @@ for (const [width, height] of [[390, 844], [820, 1180]]) {
             assert.equal(await sync.locator('.pfKvCell').count(), 5);
             assert.equal(await sync.locator('#syncMode').isVisible(), false);
             await sync.getByRole('button', { name: 'WebDAV', exact: true }).tap();
+            assert.equal(await sync.locator('#syncSpace option[value="isolated-v2"]').textContent(), '独立同步空间');
+            assert.doesNotMatch(await sync.textContent(), /\bSol\b/);
             assert.equal(await sync.locator('#davPass').getAttribute('type'), 'password');
             assert.equal(await sync.getByRole('button', { name: 'WebDAV', exact: true }).getAttribute('aria-pressed'), 'true');
             assert.equal(await page.evaluate(() => window.data.cfg.mode), 'none');

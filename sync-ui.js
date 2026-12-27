@@ -61,7 +61,7 @@
         },
 
         async rebuildIsolated() {
-            if (!window.sync.isIsolatedSpace() || !confirm('请先确认已拉取云端最新内容。重建只影响 Sol 独立空间，不删除旧空间或原快照。确定继续？')) return;
+            if (!window.sync.isIsolatedSpace() || !confirm('请先确认已拉取云端最新内容。重建只影响独立空间，不删除旧空间或原快照。确定继续？')) return;
             try {
                 await window.sync.fullBackup();
             } catch (error) {
@@ -76,7 +76,7 @@
             const map = {
                 local: ['cloud_off', '本地'],
                 legacy: ['lock', '旧空间只读'],
-                isolated: ['cloud_off', 'Sol 独立空间'],
+                isolated: ['cloud_off', '独立空间'],
                 syncing: ['sync', '同步中'],
                 cloud: ['cloud_done', '云端'],
                 error: ['cloud_alert', '同步失败']

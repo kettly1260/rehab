@@ -136,7 +136,7 @@ export function profileIdentity(data, host) {
     })[db.planPrefs?.stage];
     const themeMode = ({ light: '浅色', dark: '深色', auto: '跟随系统' })[host.theme?.cfg?.colorMode] || '跟随系统';
     const syncMode = cfg.mode === 's3' ? 'S3' : cfg.mode === 'webdav' ? 'WebDAV' : '';
-    const syncLabel = syncMode ? syncMode + (cfg.solSyncSpace === 'isolated-v2' ? ' · Sol 独立空间' : ' · 旧空间只读') : '仅本地保存';
+    const syncLabel = syncMode ? syncMode + (cfg.solSyncSpace === 'isolated-v2' ? ' · 独立空间' : ' · 旧空间只读') : '仅本地保存';
     const name = String(profile.name || old.name || '').trim();
     return {
         name: name || '未命名档案', initial: [...name][0] || '我',
