@@ -1,0 +1,84 @@
+# Experimental S3 append-only sync core (not production-enabled)
+
+This is an isolated protocol experiment for S3 implementations that support
+ordinary PUT/GET/ListObjectsV2 but do not support reliable conditional writes.
+It is deliberately outside the published PWA script roots; the existing
+conditional-write protocol and settings are untouched. Do not expose a new
+setting or switch a production bucket to this prototype.
+
+## What is tested
+
+- Explicit `append-only-v3` transport construction, HTTPS, frozen credentials,
+  SigV4 for both object requests and sorted paged bucket listing.
+- Only `rehab/sync-v3/commits/<SHA256>.json` is writable. Each object carries a
+  random nonce (deterministic for the same unacknowledged local transaction)
+  and commits an entire operation batch. Existing different bytes are refused,
+  identical retry is a no-op, new PUT is read back and verified.
+- No shared manifest, no deletion/compaction, no unconditional legacy path,
+  no dependence on ETag or If-Match headers.
+- Strict bounded XML listing, URL encoding, complete parent graph and content
+  verification. Missing prior-seen independent tips as well as missing DAG
+  parents are errors. 512-commit, 16 MiB per commit and 64 MiB total read bounds
+  fail closed; these are experimental limits, not production retention policy.
+- Clock-independent causal observed-delete protection: only explicit restore
+  referencing all relevant observed tombstones permits a live descendant.
+  Conflicts retain both immutable source commits; orchestrator refuses to
+  overwrite the local snapshot if conflicting heads remain.
+- A callback contract for complete trusted native records, applied causal
+  frontier, pending local changes, and immutable local CAS receipt. Dirty pull
+  fails rather than creating a false causal relationship. The caller must
+  implement capture/commit fences and scope binding.
+
+Run:
+```
+node --test test/s3-append-only.test.mjs
+PLAYWRIGHT_EXECUTABLE_PATH=/path/to/chromium node tools/s3-append-only/browser-probe-pure.mjs
+```
+The second command drives two isolated Chromium contexts with actual
+WebCrypto and IndexedDB native transactions against intercepted synthetic HTTPS
+origins. It does not contact an actual S3 provider or use personal data.
+
+## Remaining production acceptance gates
+
+1. Connect only an explicitly selected S3-compatible option to the native
+   storage facade, capturing a *complete* trusted snapshot with revision
+   fencing (including cold Coach/history collections). Store the causal
+   frontier, exact revision projection and all record changes in the same
+   `commitStagedSnapshot` transaction. Keep the current configuration
+   transaction/debt/target fence; never infer consent from saving config.
+2. Existing entity business rules must survive the projection: nested
+   prescription stop and dosage merges, trainer state, advice versions,
+   daily activity source fields, singleton health/AI records and the
+   existing encrypted AI conflict resolution. The generic experimental
+   deterministic display winner is not a substitute for those rules.
+   The UI must present competing versions from immutable source commits and
+   allow deliberate resolution with causal parents. Persist explicit
+   user undo/restore intent; ordinary edits and old backups are not restores.
+3. Existing full snapshots carry non-entity settings: voice/rate/cardio,
+   health goal/plan settings, weekly plans, preferences, AI templates,
+   non-secret configuration and other runtime fields. This experimental
+   protocol does not serialize them. Design explicit scoped, versioned
+   whitelist records and preserve local-only settings; audit the existing
+   key-store separation and encrypted AI payload. Never serialize CFG_KEY,
+   sync receipts, native keyMap, tokens or other authentication secrets.
+   Do not directly clone remoteDb over the local database. Existing
+   prepareRemoteSnapshotDb only removes syncMeta; it is not a full secret
+   scrubber by itself.
+4. Explicit migration/cutover: ask the user to close old writers, validate
+   the v2 manifest + snapshot and every incremental reference, verify the
+   old manifest remained identical throughout its read, merge safely with
+   complete local records, and publish a v3 root commit. Keep v2 read-only
+   and never overwrite it. Upgrade all writers; no silent mixed-version
+   guarantee. Preserve the existing Health Bridge inbox path independently.
+5. Production retention/checkpoint and bounded read design: no deletion
+   without safe proof; an S3 provider must allow ListBucket/GetObject/
+   PutObject and consistent discovery. Eventual listing may temporarily
+   omit unseen concurrent writes, so later enumerations must rediscover
+   all commits. Previously observed omission must fail closed.
+6. Add opt-in controls, migration preview, conflict review, status/error
+   messaging, cache policy, resource budgets, and browser regression for
+   actual app routes, backup/restore, PWA and WebDAV. Current v2 remains
+   protected by its original conditional write tests.
+
+This is not an equivalent replacement for Rehab's complete cloud sync and is
+not suitable for enabling on a production bucket before those gates pass.
