@@ -537,6 +537,10 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
         await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && typeof window.data?.openPlanTodayAiSheet === 'function', null, { timeout: 45000 });
 
+        // This regression deliberately aborts a native save transaction. The
+        // normal deferred localStorage-to-IDB migration may still be pending
+        // after the Today route is ready; never inject a fault into migration.
+        await page.waitForFunction(() => window.data?._readyState === 'ready' && window.data._storageMode === 'idb' && !window.data._storageMigrationPromise, null, { timeout: 20000 });
         await page.evaluate(() => {
             window.data.db.dailyPlans = [];
             window.data.db.health.rehabWeekly = [{
@@ -670,27 +674,48 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
 
         // Actual native first-write failure: keep the prepared plan in the
         // preview, show a save-only retry, and do not duplicate its adjustment batch.
-        const priorAdjustments = await page.evaluate(async () => {
-            const d=window.data;await d.flush({sync:false});
-            const original=IDBObjectStore.prototype.put;
-            window.__planSaveFault=false;
-            IDBObjectStore.prototype.put=function(value,...args){
-                const request=original.call(this,value,...args);
-                if(this.name==='kv'&&args[0]===d.DB_KEY&&!window.__planSaveFault){
-                    window.__planSaveFault=true;IDBObjectStore.prototype.put=original;this.transaction.abort();
+        const prior = await page.evaluate(async () => {
+            const d = window.data;
+            await d.flush({sync:false});
+            const root = await window.storageIdb.get(d.DB_KEY);
+            const baseline = {
+                adapter: d._storageMode, migrating: !!d._storageMigrationPromise,
+                dirty: d._dbDirty, hasNativeRoot: !!root,
+                activePlans: root?.dailyPlans?.filter(p => !p.deleted).length,
+                durableAdjustments: (root?.planAdjustments || []).map(x => x.id),
+                adjustments: (d.db.planAdjustments || []).map(x => x.id)
+            };
+            const original = IDBObjectStore.prototype.put;
+            window.__planSaveFault = null;
+            IDBObjectStore.prototype.put = function(value, ...args) {
+                const request = original.call(this, value, ...args);
+                // Correlate the failed transaction with this prepared plan,
+                // not a background database write (or the migration itself).
+                const prepared = this.name === 'kv' && args[0] === d.DB_KEY
+                    && value?.dailyPlans?.find(p => !p.deleted && p.items?.length === 7 && p.items[0]?.name === '方案动作_1');
+                if (prepared && !window.__planSaveFault) {
+                    window.__planSaveFault = { id: prepared.id, batches: (value.planAdjustments || []).map(x => x.id) };
+                    IDBObjectStore.prototype.put = original;
+                    this.transaction.abort();
                 }
                 return request;
             };
-            return d.db.planAdjustments?.map(x=>x.id)||[];
+            return baseline;
         });
+        assert.deepEqual({adapter:prior.adapter,migrating:prior.migrating,dirty:prior.dirty,hasNativeRoot:prior.hasNativeRoot,activePlans:prior.activePlans},
+            {adapter:'idb',migrating:false,dirty:false,hasNativeRoot:true,activePlans:0});
+        assert.deepEqual(prior.durableAdjustments,prior.adjustments);
+        const priorAdjustments = prior.adjustments;
         await page.locator('[data-plan-ai-confirm-save]').click();
         await page.getByRole('button',{name:'重试保存',exact:true}).waitFor({timeout:15000});
         const preparedProof = await page.evaluate(async()=>{
             const d=window.data,plan=d.getTodayDailyPlans()[0],db=await window.storageIdb.open(),tx=db.transaction('kv','readonly'),req=tx.objectStore('kv').get(d.DB_KEY);
             await new Promise((r,j)=>{tx.oncomplete=r;tx.onabort=()=>j(tx.error);});
-            return {fault:window.__planSaveFault,id:plan.id,durable:req.result?.dailyPlans?.some(p=>p.id===plan.id&&!p.deleted)||false,batches:d.db.planAdjustments.map(x=>x.id)};
+            return {fault:window.__planSaveFault,id:plan.id,durable:req.result?.dailyPlans?.some(p=>p.id===plan.id&&!p.deleted)||false,durableBatches:(req.result?.planAdjustments||[]).map(x=>x.id),batches:d.db.planAdjustments.map(x=>x.id)};
         });
-        assert.equal(preparedProof.fault,true);assert.equal(preparedProof.durable,false);
+        assert.deepEqual(preparedProof.fault,{id:preparedProof.id,batches:preparedProof.batches});
+        assert.equal(preparedProof.durable,false);
+        assert.deepEqual(preparedProof.durableBatches,priorAdjustments);
         assert.equal(preparedProof.batches.filter(id=>!priorAdjustments.includes(id)).length,1);
         await page.getByRole('button',{name:'重试保存',exact:true}).click();
         await page.locator('[data-plan-ai-confirm-save]').waitFor({ state: 'hidden', timeout: 15000 });
@@ -702,10 +727,10 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
             const tx = db.transaction('kv', 'readonly'), req = tx.objectStore('kv').get(d.DB_KEY);
             await new Promise((resolve,reject) => { tx.oncomplete=resolve; tx.onabort=()=>reject(tx.error); });
             const saved = req.result?.dailyPlans?.find(p=>p.id===plan.id&&!p.deleted);
-            return {dirty:d._dbDirty, persisting:d._persisting, count:saved?.items?.filter(i=>!i.deleted).length,
+            return {dirty:d._dbDirty, persisting:d._persisting, batches:(req.result?.planAdjustments||[]).map(x=>x.id),count:saved?.items?.filter(i=>!i.deleted).length,
                 rest:saved?.items?.[0]?.spec?.actionRest, groupRest:saved?.items?.[0]?.spec?.groupRest};
         });
-        assert.deepEqual(savedProof,{dirty:false,persisting:false,count:7,rest:0,groupRest:90});
+        assert.deepEqual(savedProof,{dirty:false,persisting:false,batches:preparedProof.batches,count:7,rest:0,groupRest:90});
 
         await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForFunction(() => window.rehabV7?.lifecycle?.activeId === 'today' && (window.data?.getTodayDailyPlans?.() || []).length === 1, null, { timeout: 45000 });
