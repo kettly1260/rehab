@@ -83,8 +83,8 @@ module.exports = [
   { name: 'staged-facade', path: 'storage/staged-facade.js', limit: '1.5 KB' },
   { name: 'staged-snapshot', path: 'storage/staged-snapshot.js', limit: '3 KB' },
   { name: 'working-row-commit', path: 'storage/working-row-commit.js', limit: '2 KB' },
-  // +325 measured bytes for post-ACK compatibility status dedup; no authority change.
-  { name: 'working-revision', path: 'storage/working-revision.js', limit: '2.83 KB' },
+  // 2907 bytes measured, including a bounded grace period for compatibility-only warnings.
+  { name: 'working-revision', path: 'storage/working-revision.js', limit: '2.93 KB' },
   { name: 'goal-kv-write', path: 'storage/goal-kv-write.js', limit: '2 KB' },
   { name: 'goal-emergency-codec', path: 'storage/goal-emergency-codec.js', limit: '4 KB' },
   { name: 'goal-emergency-journal', path: 'storage/goal-emergency-journal.js', limit: '1.5 KB' },

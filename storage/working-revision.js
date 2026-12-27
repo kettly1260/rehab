@@ -18,7 +18,7 @@ export function assertWorkingRevision(expected, stamp, metadata) {
 export function createWorkingRevision(key, host, ls, safeSet) {
     const prefix = key + ':emergency-v2:';
     const own = prefix + newRevision();
-    let trusted, inFlight, pending, goalFlight, journal, compatibility, rowFlight=0, blocked = false, notice = 0, tail = Promise.resolve();
+    let trusted, inFlight, pending, goalFlight, journal, compatibility, rowFlight=0, blocked = false, notice = false, noticeTimer, tail = Promise.resolve();
     /** @template T @param {()=>T|Promise<T>} task @returns {Promise<T>} */
     function serialize(task) {
         const next = tail.then(task);
@@ -52,12 +52,28 @@ export function createWorkingRevision(key, host, ls, safeSet) {
         return result.candidate;
     }
     const pendingWarning = '兼容快照失败，等待数据库保存，请勿退出。';
-    function mirrorFailure() {
+    function mirrorFailure(immediate = false) {
         if (notice) return;
-        notice = 1;
-        host.toast?.show?.(pendingWarning, 'warn');
+        const show = () => {
+            noticeTimer = undefined;
+            if (!pending || pending.ok) return;
+            notice = true;
+            host.toast?.show?.(pendingWarning, 'warn');
+        };
+        // Most fallback copies fail because localStorage is full. Give the
+        // authoritative write its normal debounce/transaction window first.
+        // A real failed commit must still warn immediately.
+        if (immediate) { clearTimeout(noticeTimer); show(); }
+        else if (noticeTimer === undefined) noticeTimer = setTimeout(show, 2000);
     }
     async function reportCompatibility(compatible) {
+        if (!pending) {
+            clearTimeout(noticeTimer);
+            noticeTimer = undefined;
+            notice = false;
+            const toast = host.document?.getElementById?.('appToast');
+            if (toast?.querySelector?.('.app-toast-text')?.textContent === pendingWarning) toast.classList?.remove?.('show');
+        }
         // Optional diagnostic only, written AFTER native ACK. Never use this
         // flag to recover data or to infer that a write succeeded.
         const statusKey = key + ':compat-mirror-status-v1';
@@ -71,13 +87,6 @@ export function createWorkingRevision(key, host, ls, safeSet) {
             try { await host.storageIdb?.set?.(statusKey, degraded ? 'degraded' : 'ok'); } catch {}
             if (degraded) try { host.toast?.show?.('已保存到 IndexedDB；兼容快照未更新，未删记录。', 'warn'); } catch {}
         }
-        if (!pending && (compatible || notice < 2)) {
-            // Dismiss exactly our already-resolved pending warning; do not
-            // touch any unrelated or genuine persistence-error notification.
-            const toast = host.document?.getElementById?.('appToast');
-            if (toast?.querySelector?.('.app-toast-text')?.textContent === pendingWarning) toast.classList?.remove?.('show');
-        }
-        if (!pending) notice = degraded ? 2 : 0;
     }
     function writePending(meta, generation, retry = false) {
         if (!trusted || blocked) return false;
@@ -120,6 +129,7 @@ export function createWorkingRevision(key, host, ls, safeSet) {
         try {
             await write({ expectedRevision: base, nextRevision: token });
         } catch (error) {
+            if (mirror && !ok) mirrorFailure(true);
             if (error?.code === 'STALE_WORKING_SNAPSHOT') {
                 blocked = true;
                 event('stale-working-snapshot', {});

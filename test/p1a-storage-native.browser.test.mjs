@@ -106,6 +106,32 @@ test('native real quota: compatibility mirror fails once; atomic IDB retains ful
         assert.deepEqual({rootFood:repeated.rootFood,weight:repeated.weight,advice:repeated.advice,history:repeated.history,dirty:repeated.dirty},{rootFood:50000,weight:89,advice:20002,history:5000,dirty:false});
     });
 });
+test('cold reload with a known degraded compatibility copy does not flash a warning on a prompt native save',{timeout:60000},async()=>{
+    await fixture(async(page,load)=>{
+        const key='rehab_pro_universal_db';
+        await page.evaluate(async key=>{
+            const revisions=await import('/storage/working-revision.js');
+            await storageIdb.writeWorkingSnapshot(key,{meta:{lastModified:1,history:[],health:{aiAdviceChat:[],weights:[{id:'w',value:61}]}},history:[],advice:[]},{expectedRevision:revisions.revisionState(null,null),nextRevision:revisions.newRevision()});
+            await storageIdb.set(key+':compat-mirror-status-v1','degraded');
+        },key);
+        for(const weight of [62,63]) {
+            await load();
+            const result=await page.evaluate(async({key,weight})=>{
+                const adapter=storageMigrate.createIdbAdapter({dbKey:key}),db=await adapter.read(key),notices=[];
+                window.toast={show:(msg)=>notices.push(msg),sanitize:e=>String(e.message||e)};
+                const original=Storage.prototype.setItem;
+                Storage.prototype.setItem=function(k,v){if(k.startsWith(key+':emergency-v2:'))throw new DOMException('synthetic quota','QuotaExceededError');return original.call(this,k,v);};
+                try {
+                    Object.assign(dataStore,{DB_KEY:key,CFG_KEY:'cfg',_readyState:'ready',_storageMode:'idb',_storage:adapter,cfg:null,db});
+                    db.health.weights[0].value=weight;
+                    dataStore.save({render:false,sync:false});await dataStore.flush();
+                    return {notices,weight:(await storageIdb.get(key)).health.weights[0].value,dirty:dataStore._dbDirty,status:await storageIdb.get(key+':compat-mirror-status-v1')};
+                } finally {Storage.prototype.setItem=original;}
+            },{key,weight});
+            assert.deepEqual(result,{notices:[],weight,dirty:false,status:'degraded'});
+        }
+    });
+});
 test('native transaction faults rollback metadata, history clear and advice upsert; real restore fences and retry preserve authority',{timeout:60000},async()=>{
     await fixture(async page=>{
         const outcome=await page.evaluate(async()=>{

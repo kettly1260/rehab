@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { createWorkingRevision } from '../storage/working-revision.js';
 
 const read = name => readFileSync(new URL('../'+name, import.meta.url), 'utf8');
 function harness() {
@@ -88,7 +89,7 @@ test('IDB compatibility mirror quota does not mask primary failure or delete cha
     await assert.rejects(store.flush(),/primary failed/);
     assert.equal(h.calls.filter(x=>x.key.startsWith('db:emergency-v2:')).length,1);
     assert.equal(store._dbDirty,true);
-    assert.equal(h.toasts.length,1,'emergency mirror failure is visible immediately');
+    assert.equal(h.toasts.length,1,'a rejected primary write exposes the emergency mirror failure immediately');
     assert.doesNotMatch(h.toasts[0][0],/已保存到 IndexedDB/);
     assert.equal(store.db.health.aiAdviceChat.length,201);
     assert.equal(h.local.get('db'),'{"old":"untouched"}');
@@ -119,7 +120,7 @@ test('compatibility mirror warning appears only on degraded transition after nat
     assert.match((await save(true)).join(' '),/已保存到 IndexedDB/);
     assert.equal(h.kv.get(status),'degraded');
     const repeated=await save(true);
-    assert.match(repeated.join(' '),/等待数据库保存/);
+    assert.deepEqual(repeated,[],'a promptly acknowledged save after reload does not flash a pending warning');
     assert.doesNotMatch(repeated.join(' '),/已保存到 IndexedDB/);
     const primaryFail=await save(true,true);
     assert.match(primaryFail.join(' '),/等待数据库保存/);
@@ -128,6 +129,33 @@ test('compatibility mirror warning appears only on degraded transition after nat
     await save(false);
     assert.equal(h.kv.get(status),'ok');
     assert.match((await save(true)).join(' '),/已保存到 IndexedDB/);
+});
+test('a genuinely slow pending save warns, and only its own resolved warning disappears after primary ACK',async t=>{
+    t.mock.timers.enable({apis:['setTimeout']});
+    const h=harness(), key='db', status=key+':compat-mirror-status-v1';
+    h.kv.set(status,'degraded');
+    let visible='', dismissals=0, release;
+    h.window.toast.show=(msg)=>{visible=msg;h.toasts.push(msg);};
+    h.window.document={getElementById:()=>({querySelector:()=>({textContent:visible}),classList:{remove:()=>{dismissals++;visible='';}}})};
+    const manager=createWorkingRevision(key,h.window,h.localStorage,()=>false);
+    manager.setTrusted(null,{lastModified:1});
+    const next={lastModified:2,health:{}};
+    manager.writePending(next,'test');
+    const writing=manager.commit(next,'test',()=>new Promise(resolve=>{release=resolve;}));
+    t.mock.timers.tick(1999);
+    assert.deepEqual(h.toasts,[]);
+    t.mock.timers.tick(1);
+    assert.match(visible,/等待数据库保存/);
+    release();await writing;
+    assert.equal(dismissals,1);
+    const latest={lastModified:3,health:{}};
+    manager.writePending(latest,'test');
+    const finishing=manager.commit(latest,'test',()=>new Promise(resolve=>{release=resolve;}));
+    t.mock.timers.tick(2000);
+    visible='其他保存错误';
+    release();await finishing;
+    assert.equal(dismissals,1);
+    assert.equal(visible,'其他保存错误');
 });
 test('IDB synchronous emergency metadata projection does not serialize/history-chat bodies',async()=>{
     const h=harness(),store=h.use(h.window.storageMigrate.createIdbAdapter({dbKey:'db'}));
