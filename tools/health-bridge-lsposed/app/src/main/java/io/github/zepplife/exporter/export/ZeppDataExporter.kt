@@ -269,7 +269,7 @@ object ZeppDataExporter {
         return result.sortedBy { it.startTimeMs }
     }
 
-    private fun collectDailyActivity(context: Context): List<DailyActivityRecord> {
+    fun collectDailyActivity(context: Context): List<DailyActivityRecord> {
         val rows = ArrayList<DailyActivityRecord>()
         for (file in SqliteSnapshotHelper.discoverSqliteDatabases(context)) {
             try {

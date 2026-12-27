@@ -194,7 +194,7 @@ object ExportOverlayController {
         actions.add(
             LiquidGlassUi.GlassAction(
                 title = "预览已解析数据（导出前核对）",
-                subtitle = "查看运动类型、时长、热量、体重与 Rehab 桥接 JSON 样例"
+                subtitle = "查看运动、每日活动、体重与 Rehab 桥接 JSON 样例"
             ) {
                 runPreviewTask(activity, isHeyTap, config)
             }
@@ -461,10 +461,11 @@ object ExportOverlayController {
         if (summaries.isEmpty()) return "未发现任何本地数据库文件。"
         val totalWeight = summaries.sumOf { it.weightCount }
         val totalWorkouts = ZeppDataExporter.collectWorkouts(activity.applicationContext).size
+        val totalDaily = ZeppDataExporter.collectDailyActivity(activity.applicationContext).size
         return buildString {
             append("[Zepp Life 主进程]\n")
             append("共发现 ").append(summaries.size).append(" 个 SQLite 数据库\n")
-            append("可解析：体重 ").append(totalWeight).append(" 条 / 运动 ").append(totalWorkouts).append(" 条\n\n")
+            append("可解析：体重 ").append(totalWeight).append(" 条 / 运动 ").append(totalWorkouts).append(" 条 / 每日活动 ").append(totalDaily).append(" 天\n\n")
             for (s in summaries) {
                 append("• ").append(s.fileName)
                     .append(" (").append(ExportFormatUtils.formatBytes(s.sizeBytes)).append(")\n")

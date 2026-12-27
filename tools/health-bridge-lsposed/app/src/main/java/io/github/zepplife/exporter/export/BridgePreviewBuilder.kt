@@ -22,7 +22,10 @@ data class BridgePreviewSnapshot(
     val anomalies: List<String>,
     val workoutItems: List<PreviewItem>,
     val weightItems: List<PreviewItem>,
-    val sampleBridgeJson: String
+    val sampleBridgeJson: String,
+    val totalDailyActivity: Int = 0,
+    val dailyActivityDateRange: String? = null,
+    val dailyActivityItems: List<PreviewItem> = emptyList()
 )
 
 object BridgePreviewBuilder {
@@ -40,8 +43,13 @@ object BridgePreviewBuilder {
             .filter { it.date.isNotBlank() }
             .sortedByDescending { it.startTimeMs }
 
+        val sortedDaily = payload.dailyActivity
+            .filter { it.date.isNotBlank() }
+            .sortedByDescending { it.date }
+
         val weightRange = buildDateRange(sortedWeights.map { it.date })
         val workoutRange = buildDateRange(sortedWorkouts.map { it.date })
+        val dailyRange = buildDateRange(sortedDaily.map { it.date })
 
         val typeCounter = HashMap<String, Int>()
         for (wk in sortedWorkouts) {
@@ -57,6 +65,7 @@ object BridgePreviewBuilder {
 
         val workoutItems = sortedWorkouts.take(safeMax).map { wk -> toWorkoutItem(wk) }
         val weightItems = sortedWeights.take(safeMax).map { w -> toWeightItem(w) }
+        val dailyItems = sortedDaily.take(safeMax).map { d -> toDailyActivityItem(d) }
 
         val samplePayload = BridgePayload(
             sourceApp = payload.sourceApp,
@@ -65,7 +74,8 @@ object BridgePreviewBuilder {
             exportedAt = payload.exportedAt,
             users = payload.users.take(2),
             weights = sortedWeights.take(2),
-            workouts = sortedWorkouts.take(2)
+            workouts = sortedWorkouts.take(2),
+            dailyActivity = sortedDaily.take(2)
         )
         val sampleJson = RehabBridgeSerializer.toBridgeJson(samplePayload, prettyPrint = true)
 
@@ -80,7 +90,10 @@ object BridgePreviewBuilder {
             anomalies = anomalies,
             workoutItems = workoutItems,
             weightItems = weightItems,
-            sampleBridgeJson = sampleJson
+            sampleBridgeJson = sampleJson,
+            totalDailyActivity = sortedDaily.size,
+            dailyActivityDateRange = dailyRange,
+            dailyActivityItems = dailyItems
         )
     }
 
@@ -90,8 +103,10 @@ object BridgePreviewBuilder {
             put("sourceLabel", snapshot.sourceLabel)
             put("totalWeights", snapshot.totalWeights)
             put("totalWorkouts", snapshot.totalWorkouts)
+            put("totalDailyActivity", snapshot.totalDailyActivity)
             if (snapshot.weightDateRange != null) put("weightDateRange", snapshot.weightDateRange)
             if (snapshot.workoutDateRange != null) put("workoutDateRange", snapshot.workoutDateRange)
+            if (snapshot.dailyActivityDateRange != null) put("dailyActivityDateRange", snapshot.dailyActivityDateRange)
             put("sportTypeCounts", JSONObject().apply {
                 for ((k, v) in snapshot.sportTypeCounts) put(k, v)
             })
@@ -100,6 +115,7 @@ object BridgePreviewBuilder {
             })
             put("workoutItems", itemsToJsonArray(snapshot.workoutItems))
             put("weightItems", itemsToJsonArray(snapshot.weightItems))
+            put("dailyActivityItems", itemsToJsonArray(snapshot.dailyActivityItems))
             put("sampleBridgeJson", snapshot.sampleBridgeJson)
         }.toString()
     }
@@ -134,7 +150,10 @@ object BridgePreviewBuilder {
             anomalies = anomalies,
             workoutItems = jsonArrayToItems(obj.optJSONArray("workoutItems")),
             weightItems = jsonArrayToItems(obj.optJSONArray("weightItems")),
-            sampleBridgeJson = obj.optString("sampleBridgeJson", "{}")
+            sampleBridgeJson = obj.optString("sampleBridgeJson", "{}"),
+            totalDailyActivity = obj.optInt("totalDailyActivity", 0),
+            dailyActivityDateRange = obj.optString("dailyActivityDateRange", "").ifBlank { null },
+            dailyActivityItems = jsonArrayToItems(obj.optJSONArray("dailyActivityItems"))
         )
     }
 
@@ -148,6 +167,9 @@ object BridgePreviewBuilder {
             append("运动：").append(snapshot.totalWorkouts).append(" 条")
             snapshot.workoutDateRange?.let { append(" (").append(it).append(")") }
             append("\n")
+            append("每日活动：").append(snapshot.totalDailyActivity).append(" 天")
+            snapshot.dailyActivityDateRange?.let { append(" (").append(it).append(")") }
+            append("\n")
             if (snapshot.sportTypeCounts.isNotEmpty()) {
                 append("运动类型分布：")
                 append(snapshot.sportTypeCounts.entries.joinToString(" · ") { "${it.key}: ${it.value}" })
@@ -158,6 +180,15 @@ object BridgePreviewBuilder {
                 for (a in snapshot.anomalies) append("• ").append(a).append("\n")
             } else {
                 append("单位与字段检查：未发现异常\n")
+            }
+            if (snapshot.dailyActivityItems.isNotEmpty()) {
+                val slice = snapshot.dailyActivityItems.take(safeMax)
+                append("\n最近每日活动（展示 ${slice.size}/${snapshot.totalDailyActivity} 天）：\n")
+                for (item in slice) {
+                    append("- ").append(item.title).append(" [").append(item.badge).append("]\n")
+                    if (item.metricsLine.isNotBlank()) append("  ").append(item.metricsLine).append("\n")
+                    if (item.extraLine.isNotBlank()) append("  ").append(item.extraLine).append("\n")
+                }
             }
             if (snapshot.workoutItems.isNotEmpty()) {
                 val slice = snapshot.workoutItems.take(safeMax)
@@ -210,6 +241,31 @@ object BridgePreviewBuilder {
         }
         if (oddWeights > 0) list.add("有 $oddWeights 条体重数值超出 20~300 kg 常规范围")
         return list
+    }
+
+    private fun toDailyActivityItem(day: DailyActivityRecord): PreviewItem {
+        val metrics = ArrayList<String>()
+        day.steps?.let { metrics.add("步数 $it") }
+        day.walkingAvgHeartRate?.let { if (it > 0) metrics.add("步行心率 $it bpm") }
+        day.floors?.let { metrics.add("爬楼 $it 层") }
+
+        val extras = ArrayList<String>()
+        day.distanceMeters?.let { m ->
+            if (m >= 1000L) {
+                extras.add("步行距离 ${formatTwoDecimals(m / 1000.0)} km")
+            } else {
+                extras.add("步行距离 $m m")
+            }
+        }
+        day.exerciseMinutes?.let { extras.add("锻炼 ${formatOneDecimal(it)} 分钟") }
+        day.activeCaloriesKcal?.let { extras.add("活动消耗 ${formatOneDecimal(it)} kcal") }
+
+        return PreviewItem(
+            title = day.date,
+            badge = day.steps?.let { "$it 步" } ?: "每日活动",
+            metricsLine = metrics.joinToString(" · "),
+            extraLine = extras.joinToString(" · ")
+        )
     }
 
     private fun toWorkoutItem(wk: WorkoutRecord): PreviewItem {

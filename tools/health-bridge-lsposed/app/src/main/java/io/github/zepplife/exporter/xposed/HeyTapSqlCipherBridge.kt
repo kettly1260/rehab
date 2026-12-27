@@ -230,7 +230,12 @@ object HeyTapSqlCipherBridge {
                 else -> throw IllegalArgumentException("Unsupported command: $cmd")
             }
         }
-        val intent = requestDaemon(context, cmd, timeoutSec = 25L)
+        val timeoutSec = when (cmd) {
+            CMD_EXPORT_ALL_ZIP -> 120L
+            CMD_EXPORT_BRIDGE -> 45L
+            else -> 30L
+        }
+        val intent = requestDaemon(context, cmd, timeoutSec = timeoutSec)
         if (!intent.getBooleanExtra("ok", false)) {
             throw IllegalStateException(intent.getStringExtra("error") ?: "欢太健康数据服务未就绪，请先打开首页或运动页面后再试")
         }
@@ -280,7 +285,7 @@ object HeyTapSqlCipherBridge {
         if (HeyTapDataExporter.hasHealthTables(local)) {
             return AutoSyncManager.uploadNow(context, RehabBridgeSerializer.SOURCE_HEYTAP, autoSyncHooks).message
         }
-        val intent = requestDaemon(context, CMD_CLOUD_SYNC_NOW, timeoutSec = 25L)
+        val intent = requestDaemon(context, CMD_CLOUD_SYNC_NOW, timeoutSec = 45L)
         return intent.getStringExtra("text")
             ?: intent.getStringExtra("error")
             ?: "未收到数据服务响应"
@@ -367,12 +372,13 @@ object HeyTapSqlCipherBridge {
         val hasTarget = HeyTapDataExporter.hasHealthTables(databases)
         val parsedWeights = if (hasTarget) HeyTapDataExporter.collectUsersAndWeights(databases).second.size else 0
         val parsedWorkouts = if (hasTarget) HeyTapDataExporter.collectWorkouts(databases).size else 0
+        val parsedDaily = if (hasTarget) HeyTapDataExporter.collectDailyActivity(databases).size else 0
         return buildString {
             append("[").append(processLabel).append("]\n")
             append("已捕获加密库：").append(databases.size).append(" 个")
             append(if (hasTarget) " · 含体重/运动主表\n" else " · 无体重/运动主表\n")
             if (hasTarget) {
-                append("可解析：体重 ").append(parsedWeights).append(" 条 / 运动 ").append(parsedWorkouts).append(" 条\n")
+                append("可解析：体重 ").append(parsedWeights).append(" 条 / 运动 ").append(parsedWorkouts).append(" 条 / 每日活动 ").append(parsedDaily).append(" 天\n")
             }
             for (s in summaries) {
                 append("\n• ").append(s.fileName)

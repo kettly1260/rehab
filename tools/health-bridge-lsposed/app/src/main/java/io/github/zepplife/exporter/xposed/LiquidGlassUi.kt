@@ -466,7 +466,7 @@ object LiquidGlassUi {
             typeface = Typeface.DEFAULT_BOLD
         })
         titleCol.addView(TextView(activity).apply {
-            text = "体重 ${snapshot.totalWeights} 条 · 运动 ${snapshot.totalWorkouts} 条"
+            text = "体重 ${snapshot.totalWeights} · 运动 ${snapshot.totalWorkouts} · 活动 ${snapshot.totalDailyActivity} 天"
             setTextColor(textSecondary(isDark))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, dp(2f, density), 0, 0)
@@ -538,11 +538,12 @@ object LiquidGlassUi {
             setPadding(dp(4f, density), dp(4f, density), dp(4f, density), dp(4f, density))
         }
         val tabLabels = listOf(
-            "运动 (${snapshot.totalWorkouts})",
-            "体重 (${snapshot.totalWeights})",
-            "摘要 / JSON"
+            "运动(${snapshot.totalWorkouts})",
+            "活动(${snapshot.totalDailyActivity})",
+            "体重(${snapshot.totalWeights})",
+            "JSON"
         )
-        val tabViews = ArrayList<TextView>(3)
+        val tabViews = ArrayList<TextView>(4)
         val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false }
         val contentBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(contentBox)
@@ -710,6 +711,12 @@ object LiquidGlassUi {
                     "未解析到运动记录"
                 )
                 1 -> renderPreviewItems(
+                    snapshot.dailyActivityItems,
+                    snapshot.totalDailyActivity,
+                    snapshot.dailyActivityDateRange,
+                    "未解析到每日活动记录"
+                )
+                2 -> renderPreviewItems(
                     snapshot.weightItems,
                     snapshot.totalWeights,
                     snapshot.weightDateRange,
@@ -723,8 +730,8 @@ object LiquidGlassUi {
             val tv = TextView(activity).apply {
                 text = label
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setPadding(dp(6f, density), dp(8f, density), dp(6f, density), dp(8f, density))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(4f, density), dp(8f, density), dp(4f, density), dp(8f, density))
                 setOnClickListener { selectTab(i) }
             }
             tabViews.add(tv)
@@ -772,7 +779,13 @@ object LiquidGlassUi {
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10f, density) })
 
-        selectTab(if (snapshot.totalWorkouts > 0) 0 else 1)
+        selectTab(
+            when {
+                snapshot.totalWorkouts > 0 -> 0
+                snapshot.totalDailyActivity > 0 -> 1
+                else -> 2
+            }
+        )
 
         dialog.setContentView(root)
         dialog.window?.let { w ->

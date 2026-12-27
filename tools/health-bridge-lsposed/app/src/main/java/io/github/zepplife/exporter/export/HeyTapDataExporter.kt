@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.Cursor
 import org.json.JSONObject
 import java.io.BufferedOutputStream
+import java.io.BufferedWriter
 import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
@@ -22,7 +23,9 @@ object HeyTapDataExporter {
         "DBOneTimeSport",
         "DBOneTimeSportStat",
         "DBSportMetadata",
-        "DBStrengthTrainingAction"
+        "DBStrengthTrainingAction",
+        "DBSportDataStat",
+        "DBHeartRateDataStatTable"
     )
 
     private val WEIGHT_CSV_HEADER = listOf(
@@ -37,10 +40,14 @@ object HeyTapDataExporter {
     private val EXTRA_SUMMARY_TABLES = listOf(
         "track_metadata.csv" to "DBTrackMetadata",
         "sport_daily_stat.csv" to "DBSportDataStat",
+        "heart_rate_daily_stat.csv" to "DBHeartRateDataStatTable",
         "sleep_day_stat.csv" to "DBSleepDayStat",
-        "heart_rate.csv" to "DBHeartRate",
+        "sleep_index.csv" to "DBSleepIndex",
+        "spo2_daily_stat.csv" to "DBBloodOxygenSaturationDataStat",
+        "wrist_temp_stat.csv" to "DBWristTemperatureStat",
+        "physical_mental_stat.csv" to "DBPhysicalMentalStat",
         "strength_actions.csv" to "DBStrengthTrainingAction",
-        "stress.csv" to "DBStressTable",
+        "stress_daily_stat.csv" to "DBStressDataStatTable",
         "ecg.csv" to "DBECGRecord"
     )
 
@@ -125,6 +132,7 @@ object HeyTapDataExporter {
         var wMaxTs = 0L
         var eCount = 0L
         var eMaxTs = 0L
+        var dailyCount = 0L
         for (db in databases) {
             if (!isDatabaseOpen(db)) continue
             val tables = listTables(db)
@@ -170,8 +178,29 @@ object HeyTapDataExporter {
                 } catch (_: Throwable) {
                 }
             }
+            if ("DBSportDataStat" in tables) {
+                try {
+                    rawQuery(
+                        db,
+                        "SELECT COUNT(*) FROM DBSportDataStat WHERE sport_mode BETWEEN -3 AND -2"
+                    )?.use { c ->
+                        if (c.moveToFirst()) dailyCount += c.getLong(0)
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            if ("DBHeartRateDataStatTable" in tables) {
+                try {
+                    rawQuery(db, "SELECT COUNT(*) FROM DBHeartRateDataStatTable")?.use { c ->
+                        if (c.moveToFirst()) dailyCount += c.getLong(0)
+                    }
+                } catch (_: Throwable) {
+                }
+            }
         }
-        return "$wCount|$wMaxTs|$eCount|$eMaxTs"
+        val recent = collectDailyActivity(databases, recentLimitPerDb = 64)
+        val marker = DailyActivityParser.watermarkSignature(recent)
+        return "$wCount|$wMaxTs|$eCount|$eMaxTs|${if (recent.isEmpty()) 0L else dailyCount}|$marker"
     }
 
     fun inspectDatabases(databases: List<Any>): List<DbSummary> {
@@ -598,9 +627,90 @@ object HeyTapDataExporter {
         }
     }
 
+    fun collectDailyActivity(databases: List<Any>, recentLimitPerDb: Int? = null): List<DailyActivityRecord> {
+        val rows = ArrayList<DailyActivityRecord>()
+        val limitSql = recentLimitPerDb?.takeIf { it > 0 }?.let { " LIMIT $it" } ?: ""
+        for (db in databases) {
+            if (!isDatabaseOpen(db)) continue
+            val tables = listTables(db)
+            val hrBuckets = HashMap<Pair<String, Long>, MutableList<Int>>()
+            if ("DBHeartRateDataStatTable" in tables) {
+                try {
+                    val sql = "SELECT COALESCE(ssoid, ''), date, walk_avg_hr, metadata " +
+                        "FROM DBHeartRateDataStatTable ORDER BY date DESC$limitSql"
+                    rawQuery(db, sql)?.use { c ->
+                        while (c.moveToNext()) {
+                            val ssoid = c.getString(0) ?: ""
+                            val date = if (c.isNull(1)) continue else c.getLong(1)
+                            val colHr = if (c.isNull(2)) null else c.getInt(2)
+                            val meta = if (c.isNull(3)) null else c.getString(3)
+                            val parsedHr = DailyActivityParser.parseHeyTapWalkAvgHr(colHr, meta) ?: continue
+                            hrBuckets.getOrPut(ssoid to date) { ArrayList() }.add(parsedHr)
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            val hrMap = HashMap<Pair<String, Long>, Int>()
+            for ((key, values) in hrBuckets) {
+                values.distinct().singleOrNull()?.let { hrMap[key] = it }
+            }
+
+            val consumedKeys = HashSet<Pair<String, Long>>()
+            if ("DBSportDataStat" in tables) {
+                try {
+                    val sql = "SELECT COALESCE(ssoid, '') AS ssoid, date, " +
+                        "MAX(total_steps) AS total_steps, " +
+                        "MAX(total_distance) AS total_distance, " +
+                        "MAX(total_calories) AS total_calories, " +
+                        "MAX(total_altitude_offset) AS total_altitude_offset, " +
+                        "MAX(total_workout_minutes) AS total_workout_minutes " +
+                        "FROM DBSportDataStat " +
+                        "WHERE sport_mode BETWEEN -3 AND -2 " +
+                        "GROUP BY COALESCE(ssoid, ''), date " +
+                        "ORDER BY date DESC$limitSql"
+                    rawQuery(db, sql)?.use { c ->
+                        while (c.moveToNext()) {
+                            val ssoid = c.getString(0) ?: ""
+                            val date = if (c.isNull(1)) continue else c.getLong(1)
+                            val key = ssoid to date
+                            consumedKeys.add(key)
+                            val rec = DailyActivityParser.fromHeyTap(
+                                rawDate = date,
+                                totalSteps = if (c.isNull(2)) null else c.getLong(2),
+                                totalDistanceMeters = if (c.isNull(3)) null else c.getLong(3),
+                                totalCaloriesSmall = if (c.isNull(4)) null else c.getLong(4),
+                                totalAltitudeOffsetDm = if (c.isNull(5)) null else c.getLong(5),
+                                totalWorkoutMinutes = if (c.isNull(6)) null else c.getLong(6),
+                                walkingAvgHeartRate = hrMap[key]
+                            )
+                            if (rec != null) rows.add(rec)
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+
+            for ((key, hr) in hrMap) {
+                if (key in consumedKeys) continue
+                DailyActivityParser.fromHeyTap(
+                    rawDate = key.second,
+                    totalSteps = null,
+                    totalDistanceMeters = null,
+                    totalCaloriesSmall = null,
+                    totalAltitudeOffsetDm = null,
+                    totalWorkoutMinutes = null,
+                    walkingAvgHeartRate = hr
+                )?.let { rows.add(it) }
+            }
+        }
+        return DailyActivityParser.unambiguousDays(rows)
+    }
+
     fun buildBridgePayload(context: Context, databases: List<Any>, includeWorkouts: Boolean): BridgePayload {
         val (users, weights) = collectUsersAndWeights(databases)
         val workouts = if (includeWorkouts) collectWorkouts(databases) else emptyList()
+        val dailyActivity = if (includeWorkouts) collectDailyActivity(databases) else emptyList()
         return BridgePayload(
             sourceApp = RehabBridgeSerializer.SOURCE_HEYTAP,
             appPackage = context.packageName,
@@ -608,7 +718,8 @@ object HeyTapDataExporter {
             exportedAt = ExportFormatUtils.formatIsoNow(),
             users = users,
             weights = weights,
-            workouts = workouts
+            workouts = workouts,
+            dailyActivity = dailyActivity
         )
     }
 
@@ -625,9 +736,9 @@ object HeyTapDataExporter {
             uriString = saved.uriString,
             mimeType = "application/json",
             sizeBytes = saved.sizeBytes,
-            recordCount = payload.weights.size + payload.workouts.size,
+            recordCount = payload.weights.size + payload.workouts.size + payload.dailyActivity.size,
             dateRange = buildDateRange(payload.weights),
-            summary = "已生成欢太健康桥接包：${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动"
+            summary = "已生成欢太健康桥接包：${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动 / ${payload.dailyActivity.size} 天活动"
         )
     }
 
@@ -683,7 +794,7 @@ object HeyTapDataExporter {
                 zip.putNextEntry(ZipEntry("rehab_bridge.json"))
                 zip.write(RehabBridgeSerializer.toBridgeJson(payload, prettyPrint = true).toByteArray(StandardCharsets.UTF_8))
                 zip.closeEntry()
-                counts["rehab_bridge.json"] = payload.weights.size + payload.workouts.size
+                counts["rehab_bridge.json"] = payload.weights.size + payload.workouts.size + payload.dailyActivity.size
 
                 for ((entryName, tableName) in EXTRA_SUMMARY_TABLES) {
                     val rows = dumpTableCsvIfPresent(databases, tableName, zip, entryName)
@@ -709,7 +820,7 @@ object HeyTapDataExporter {
             uriString = saved.uriString,
             mimeType = "application/zip",
             sizeBytes = saved.sizeBytes,
-            recordCount = payload.weights.size + payload.workouts.size,
+            recordCount = payload.weights.size + payload.workouts.size + payload.dailyActivity.size,
             dateRange = buildDateRange(payload.weights),
             summary = "已打包 ${counts.size} 个数据文件\n" + counts.entries.joinToString("，") { "${it.key}: ${it.value}" }
         )
@@ -724,7 +835,7 @@ object HeyTapDataExporter {
         var started = false
         var rows = 0
         var columns: List<String> = emptyList()
-        var writer: OutputStreamWriter? = null
+        var writer: BufferedWriter? = null
         for (db in databases) {
             if (!isDatabaseOpen(db)) continue
             if (tableName !in listTables(db)) continue
@@ -733,7 +844,7 @@ object HeyTapDataExporter {
                     if (!started && c.columnCount > 0) {
                         columns = (0 until c.columnCount).map { c.getColumnName(it) }
                         zip.putNextEntry(ZipEntry(entryName))
-                        val w = OutputStreamWriter(zip, StandardCharsets.UTF_8)
+                        val w = BufferedWriter(OutputStreamWriter(zip, StandardCharsets.UTF_8), 16384)
                         w.write(ExportFormatUtils.UTF8_BOM)
                         w.write(ExportFormatUtils.toCsvRow(columns))
                         w.write("\n")

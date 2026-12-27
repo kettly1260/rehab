@@ -67,7 +67,19 @@ class BridgePreviewBuilderTest {
             exportedAt = "2026-12-27T01:00:00Z",
             users = emptyList(),
             weights = weights,
-            workouts = workouts
+            workouts = workouts,
+            dailyActivity = listOf(
+                DailyActivityRecord(
+                    date = "2026-12-26",
+                    sourceId = "heytap:d:2026-12-26",
+                    steps = 7500L,
+                    walkingAvgHeartRate = 96,
+                    floors = 4L,
+                    distanceMeters = 5820L,
+                    exerciseMinutes = 35.0,
+                    activeCaloriesKcal = 240.5
+                )
+            )
         )
 
         val snapshot = BridgePreviewBuilder.fromPayload(payload, maxItems = 50)
@@ -76,6 +88,12 @@ class BridgePreviewBuilderTest {
         assertEquals(50, snapshot.workoutItems.size)
         assertEquals(1, snapshot.totalWeights)
         assertEquals(1, snapshot.weightItems.size)
+        assertEquals(1, snapshot.totalDailyActivity)
+        assertEquals("2026-12-26", snapshot.dailyActivityDateRange)
+        assertTrue(snapshot.dailyActivityItems.first().metricsLine.contains("步数 7500"))
+        assertTrue(snapshot.dailyActivityItems.first().metricsLine.contains("步行心率 96 bpm"))
+        assertTrue(snapshot.dailyActivityItems.first().metricsLine.contains("爬楼 4 层"))
+        assertTrue(snapshot.dailyActivityItems.first().extraLine.contains("5.82 km"))
         assertTrue(snapshot.workoutItems.first().title.contains("户外健走") || snapshot.workoutItems.first().title.contains("室内跑步"))
         assertTrue(snapshot.workoutItems.first().metricsLine.contains("5.10 km"))
         assertTrue(snapshot.workoutItems.first().extraLine.contains("心率 148 / 最高 169 bpm"))
@@ -88,6 +106,9 @@ class BridgePreviewBuilderTest {
         assertEquals(RehabBridgeSerializer.SCHEMA, sampleObj.getString("schema"))
         assertEquals(2, sampleObj.getJSONArray("workouts").length())
         assertEquals(1, sampleObj.getJSONArray("weights").length())
+        assertEquals(1, sampleObj.getJSONArray("dailyActivity").length())
+        assertEquals(snapshot, BridgePreviewBuilder.fromJson(BridgePreviewBuilder.toJson(snapshot)))
+        assertTrue(BridgePreviewBuilder.toCopyableText(snapshot).contains("每日活动：1 天"))
     }
 
     @Test
