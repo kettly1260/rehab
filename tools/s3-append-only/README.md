@@ -16,8 +16,10 @@ It now has a QA-only native dispatch under an in-memory opt-in flag; normal star
   no dependence on ETag or If-Match headers.
 - Strict bounded XML listing, URL encoding, complete parent graph and content
   verification. Missing prior-seen independent tips as well as missing DAG
-  parents are errors. 512-commit, 16 MiB per commit and 64 MiB total read bounds
+  parents are errors. 4,096-commit, 16 MiB per commit and 64 MiB total read bounds
   fail closed; these are experimental limits, not production retention policy.
+  Bounded bitset ancestry avoids recursive traversal; preflight rejects writes
+  beyond known capacity before publication, with a warning at 75%.
 - Clock-independent causal observed-delete protection: only explicit restore
   referencing all relevant observed tombstones permits a live descendant.
   Conflicts retain both immutable source commits; orchestrator refuses to
@@ -48,8 +50,9 @@ origins. It does not contact an actual S3 provider or use personal data.
    daily activity source fields, singleton health/AI records and the
    existing encrypted AI conflict resolution. The generic experimental
    deterministic display winner is not a substitute for those rules.
-   The UI must present competing versions from immutable source commits and
-   allow deliberate resolution with causal parents. Persist explicit
+   The QA UI presents competing versions from immutable source commits and
+   allows deliberate resolution with causal parents; production visual and
+   all-domain regression remain required. Persist explicit
    user undo/restore intent; ordinary edits and old backups are not restores.
 3. Existing full snapshots carry non-entity settings: voice/rate/cardio,
    health goal/plan settings, weekly plans, preferences, AI templates,
@@ -78,3 +81,17 @@ origins. It does not contact an actual S3 provider or use personal data.
 
 This is not an equivalent replacement for Rehab's complete cloud sync and is
 not suitable for enabling on a production bucket before those gates pass.
+
+### Retention / cutover still required
+
+Full LIST is mandatory even on cached runs; cache bytes are SHA-verified and
+prior observed object omission remains an error. The limit is finite: at one
+commit every eight seconds 4,096 commits is only 9.1 hours of continuous writes.
+This implementation never silently prunes originals. Before production, add an
+explicit checkpoint/epoch transition: close or update all writers, validate
+all listed commits and the old native receipt, create an immutable checkpoint
+carrying live records, causal tombstone frontier and covered commit IDs, and
+migrate to a distinct epoch prefix. Keep the old epoch read-only until each
+writer acknowledges the cutover; do not accept late old-epoch edits as new
+causal descendants. This is a proposed boundary, **not implemented**. A user
+must not enter this candidate mode outside isolated QA.

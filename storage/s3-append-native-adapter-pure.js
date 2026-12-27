@@ -54,14 +54,14 @@ export async function verifyLegacyMigration(transport,{legacyScope,legacyApplied
 // Caller must enter scoped target guard through an explicitly approved S3
 // mode; this module never mutates cfg itself or releases old protocol guards.
 /** @param {any} options */
-export async function executeNativeAppend({sync,data,transport,mode,scope,legacyScope,seedApproved=false,explicitRestores=[],verifiedCache,cryptoApi=globalThis.crypto}){
+export async function executeNativeAppend({sync,data,transport,mode,scope,legacyScope,seedApproved=false,explicitRestores=[],verifiedCache,review,cryptoApi=globalThis.crypto}){
     if(data.cfg?.mode!=='s3'||data.cfg?.solSyncSpace!=='append-only-v3'||sync._scope!==scope||!scope)
         fail('需先明确进入无条件写 S3 同步空间');
     let native, projection;
     const assertCurrent=()=>sync.assertCaptureCurrent(native);
     const guardedTransport={listPage:(token)=>transport.listPage(token),get:(key)=>transport.get(key),
         put:async(commit)=>{await sync.assertCaptureTrusted(native);assertCurrent();return transport.put(commit);}};
-    return executeAppendSync({mode,scope,seedApproved,cryptoApi,transport:guardedTransport,verifiedCache,
+    return executeAppendSync({mode,scope,seedApproved,cryptoApi,transport:guardedTransport,verifiedCache,review,
         capture:async()=>{
             native=await sync.captureLocal();
             const ready=native.snapshot;

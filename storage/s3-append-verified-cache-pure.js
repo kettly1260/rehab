@@ -1,7 +1,7 @@
 // Local cache is an optimization, never cloud authority. Scope is a digest
 // supplied by the native adapter, not a URL or credential. Every byte read
 // must still pass content-address verification and LIST presence checks.
-export function createAppendVerifiedCache(scope,{idb=globalThis.indexedDB,maxBytes=64*1024*1024,maxEntries=512}={}){
+export function createAppendVerifiedCache(scope,{idb=globalThis.indexedDB,maxBytes=64*1024*1024,maxEntries=4096}={}){
     if(!scope||typeof scope!=='string'||scope.length>128)throw Error('追加缓存范围无效');
     let connection;
     function db(){

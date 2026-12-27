@@ -176,3 +176,51 @@ test('byte-equivalent logical edits coalesce without erasing genuinely different
     const merged=await replay([one,two,different]);assert.equal(merged.conflicts.length,1);
     assert.equal(merged.commits.length,3);
 });
+
+test('causal conflict review requires exact uploaded batch, fresh cloud token and explicit delete restore consent',async()=>{
+    const {transport}=fakeS3(), scope='review';
+    const {executeAppendSync}=await import('../storage/s3-append-protocol-pure.js');
+    let local=/** @type {any} */({entities:{weights:[{id:'x',value:1}]},receipt:null});
+    const run=(mode,opts={})=>executeAppendSync({mode,scope,cryptoApi,transport,assertCurrent:()=>{},
+        capture:async()=>({complete:true,...structuredClone(local)}),commitLocal:async(_,next)=>{local=next;return true;},...opts});
+    await run('push',{seedApproved:true});
+    const base=local.receipt.tips[0];
+    local.entities.weights[0].value=2;
+    const del=await build([base],[op('weights','x',1,{deleted:true},'delete')]);await transport.put(del);
+    await assert.rejects(run('push'),/并发/);
+    const review=await run('inspect');assert.equal(review.unsent,false);assert.equal(review.conflicts.length,1);
+    const edit=review.conflicts[0].versions.find(v=>!v.record.deleted);
+    const selection={token:review.token,choices:[{entity:'weights',recordId:'x',commitId:edit.id}]};
+    await assert.rejects(run('resolve',{review:selection}),/恢复/);
+    local.entities.weights[0].value=1; // old exact value is not uploaded intent if local baseline recognizes unchanged
+    local.entities.weights.push({id:'unsent',value:3});
+    await assert.rejects(run('resolve',{review:{...selection,choices:[{...selection.choices[0],confirmRestore:true}]}}),/未上传/);
+    local.entities.weights=[{id:'x',value:2}];
+    const other=await build([base],[op('history','other',1)]);await transport.put(other);
+    await assert.rejects(run('resolve',{review:{...selection,choices:[{...selection.choices[0],confirmRestore:true}]}}),/过期/);
+    const updated=await run('inspect');
+    await run('resolve',{review:{token:updated.token,choices:[{...selection.choices[0],confirmRestore:true}]}});
+    assert.equal(local.entities.weights[0].value,2);assert.equal(local.entities.weights[0].deleted,false);
+    assert.equal(local.entities.history.length,1);
+    assert.equal((await run('inspect')).conflicts.length,0);
+});
+
+test('long incremental chain (>512) replays deterministically using bounded ancestry bitsets, no recursive stack',async()=>{
+    const commits=[];let tip=[];
+    for(let i=0;i<1024;i++){
+        const next=await build(tip,[op('weights','same',i),op('history','row-'+i,i)]);
+        commits.push(next);tip=[next.id];
+    }
+    const state=await replay(commits.reverse());
+    assert.equal(state.entities.weights[0].value,1023);
+    assert.equal(state.entities.history.length,1024);
+    assert.equal(state.commits.length,1024);
+    assert.equal(state.conflicts.length,0);
+});
+
+test('list access denied and incomplete continuation cannot be interpreted as empty remote space',async()=>{
+    const {cfg}=fakeS3();
+    const deny=createAppendOnlyTransport(cfg,{cryptoApi,fetchImpl:async()=>new Response('<Error><Code>AccessDenied</Code></Error>',{status:403})});
+    await assert.rejects(readAppendHistory(deny,cryptoApi),/403|列表/);
+    await assert.rejects(readAppendHistory({listPage:async token=>{if(token)throw Error('HTTP 503');return {keys:[],nextToken:'not-empty'};}},cryptoApi),/503/);
+});

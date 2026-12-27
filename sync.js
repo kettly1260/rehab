@@ -950,13 +950,9 @@ const sync = {
     },
 
     async syncReq(method, remotePath, body = null, extraHeaders = {}, options = {}) {
-        if (this.isAppendSpace() && method === 'GET' && /^inbox\/(zepp-life|heytap-health)\.json$/.test(remotePath)) {
-            const target=this.targetIdentity();
-            const {createAppendOnlyTransport}=await import('./storage/s3-append-protocol-pure.js');
-            const transport=createAppendOnlyTransport({...data.cfg.s3,mode:'s3',solSyncSpace:'append-only-v3'},
-                {assertCurrent:()=>this.assertTarget(target)});
-            const content=await transport.legacyRead(remotePath,true);
-            return new Response(content,{status:content===null?404:200});
+        if(this.isAppendSpace()){
+            const {requestAppendInbox}=await import('./storage/s3-append-dispatch-pure.js');
+            return requestAppendInbox(this,data,method,remotePath);
         }
         this.guardRequest(method, remotePath, options);
         if (data.cfg.mode === 's3') return this.s3Req(method, remotePath, body, extraHeaders, options);
@@ -1166,39 +1162,24 @@ const sync = {
         window.dataSyncDebt?.cover(data, captured.debt);
     },
 
-    async appendOperation(mode, options = {}) {
-        if (!this.isAppendSpace()) throw new Error('追加模式尚未启用');
-        try {
-            if (mode === 'pull' && window.workout?.isPlaying && !options.forceDuringActiveWorkout) {
-                this._pendingRemotePull = true;
-                return { deferred: true };
+    markAppendRestore(owner,list,record) {
+            if(window.rehabAppendOnlyEnabled===true&&this.isAppendSpace()){
+                const receipt=owner.db?.syncMeta?.appendReceipt;
+                if(receipt){
+                    const entry=Object.entries(this.remoteEntityMapFromDb(owner.db)).find(([,rows])=>rows===list);
+                    const key=entry?JSON.stringify([entry[0],record.id]):'';
+                    const tombstones=receipt.tombstones?.[key];
+                    if(tombstones?.length){
+                        owner.db.syncMeta.appendRestoreIntents ||= {};
+                        owner.db.syncMeta.appendRestoreIntents[key]={scope:receipt.scope,tombstones:[...tombstones]};
+                    }
+                }
             }
-            const result=await this.runScoped(async () => {
-                const {createAppendOnlyTransport}=await import('./storage/s3-append-protocol-pure.js');
-                const {executeNativeAppend}=await import('./storage/s3-append-native-adapter-pure.js');
-                const {createAppendVerifiedCache}=await import('./storage/s3-append-verified-cache-pure.js');
-                const target=this._activeTarget;
-                const transport=createAppendOnlyTransport({...data.cfg.s3,mode:'s3',solSyncSpace:'append-only-v3'},
-                    {assertCurrent:()=>this.assertTarget(target)});
-                const legacyScope=await this.sha256(this.targetIdentity({...data.cfg,solSyncSpace:'isolated-v2'}));
-                const cache=createAppendVerifiedCache(this._scope);
-                try {
-                    this.setStatus('syncing', mode==='push'?'追加上传中':'追加下载中');
-                    const outcome=await executeNativeAppend({sync:this,data,mode,scope:this._scope,legacyScope,transport,
-                        seedApproved:options.seedApproved===true,verifiedCache:cache});
-                    this.setStatus('cloud','追加同步完成');
-                    data.render?.();
-                    return outcome;
-                } finally {await cache.close();}
-            },true);
-            if(result?.ok)this.triggerHealthBridgeCheck();
-            return result;
-        } catch(error) {
-            this.setStatus('error', (mode==='push'?'追加上传失败: ':'追加下载失败: ')+error.message);
-            if(!options.quiet)alert(error.message);
-            if(options.rethrow)throw error;
-            return {ok:false,reason:error.message};
-        }
+    },
+
+    async appendOperation(mode, options = {}) {
+        const {dispatchAppendOperation}=await import('./storage/s3-append-dispatch-pure.js');
+        return dispatchAppendOperation(this,data,mode,options);
     },
 
     async fullBackup() {
@@ -1469,11 +1450,8 @@ const sync = {
             if (previous !== this.targetIdentity(nextCfg)) {
                 const meta = this.getSyncMeta(next);
                 const heldQueue = [...(Array.isArray(meta.heldQueue) ? meta.heldQueue : []), ...meta.pendingQueue];
-                const sameOldTarget=this.isAppendSpace(nextCfg) && this.isIsolatedSpace() &&
-                    previous===this.targetIdentity({...nextCfg,solSyncSpace:'isolated-v2'});
-                const hash=sameOldTarget?await this.sha256(previous):'';
-                const legacyAppliedManifest=sameOldTarget&&meta.solScope===hash&&meta.appliedManifest
-                    ? {scope:hash,hash:meta.appliedManifest}:undefined;
+                const legacyAppliedManifest=this.isAppendSpace(nextCfg)
+                    ? await (await import('./storage/s3-append-dispatch-pure.js')).legacyMigrationReceipt(this,previous,nextCfg,meta):null;
                 next.syncMeta = { heldQueue, conflictLog: meta.conflictLog, pendingQueue: [], ...(legacyAppliedManifest?{legacyAppliedManifest}:{}) };
             }
             // Same native transaction commits settings + scoped queue metadata.

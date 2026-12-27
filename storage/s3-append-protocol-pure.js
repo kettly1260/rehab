@@ -6,7 +6,8 @@ const DIGEST = /^[a-f0-9]{64}$/;
 const RANDOM = /^[a-f0-9]{32}$/;
 const ENTITY = new Set(['actions','routines','history','dailyPlans','workoutDrafts','progressionChains','prescriptionActions','weights','foodLogs','exerciseLogs','dailyActivity','reports','rehabWeekly','bodyGoalDrafts','healthProfile','aiAdviceChat','aiInsightCache','aiCipher','planAdjustments','foodAliasGroups','settings']);
 const MAX_COMMIT_BYTES = 16 * 1024 * 1024;
-const MAX_COMMITS = 512;
+const MAX_COMMITS = 4096;
+const MAX_HISTORY_BYTES=64*1024*1024;
 const MAX_RECORDS = 40000;
 const str = new TextEncoder();
 const hex = buffer => Array.from(new Uint8Array(buffer), v => v.toString(16).padStart(2,'0')).join('');
@@ -63,24 +64,43 @@ export async function verifyAppendCommit(key, text, cryptoApi = globalThis.crypt
 // informed explicit restore names that delete. Ordinary edits never resurrect.
 export function replayAppendCommits(commits) {
     if (!Array.isArray(commits) || commits.length > MAX_COMMITS) fail('追加历史超出安全上限');
-    const graph = new Map(), visiting = new Set(), ancestors = new Map(), ordered=[];
-    for (const entry of commits) {
-        if (!DIGEST.test(entry.id) || graph.has(entry.id)) fail('提交标识重复或无效');
+    const graph=new Map(),ancestry=new Map(),ordered=[],children=new Map(),remaining=new Map();
+    for(const entry of commits){
+        if(!DIGEST.test(entry.id)||graph.has(entry.id))fail('提交标识重复或无效');
         graph.set(entry.id,validateTx(entry.tx));
     }
-    function visit(id) {
-        if (ancestors.has(id)) return ancestors.get(id);
-        if (visiting.has(id) || !graph.has(id)) fail('追加历史缺少父提交或包含循环');
-        visiting.add(id);
-        const prior=new Set();
-        for (const p of graph.get(id).parents) {
-            prior.add(p);
-            for (const a of visit(p)) prior.add(a);
+    const ids=[...graph.keys()].sort(),positions=new Map(ids.map((id,i)=>[id,i])),width=Math.ceil(ids.length/32);
+    for(const id of ids){
+        const parents=graph.get(id).parents;
+        remaining.set(id,parents.length);
+        for(const p of parents){
+            if(!graph.has(p))fail('追加历史缺少父提交或包含循环');
+            if(!children.has(p))children.set(p,[]);
+            children.get(p).push(id);
         }
-        visiting.delete(id); ancestors.set(id,prior); ordered.push(id);
-        return prior;
     }
-    for (const id of [...graph.keys()].sort()) visit(id);
+    // Bounded bitsets replace the quadratic JS Set of strings per node and
+    // recursive traversal (long chains cannot exceed the JS call stack).
+    const queue=ids.filter(id=>!remaining.get(id));
+    for(let cursor=0;cursor<queue.length;cursor++){
+        const id=queue[cursor],bits=new Uint32Array(width);
+        for(const p of graph.get(id).parents){
+            const index=positions.get(p),prior=ancestry.get(p);
+            if(index===undefined||!prior)throw Error('追加父提交状态无效');
+            bits[index>>>5]|=1<<(index&31);
+            for(let i=0;i<width;i++)bits[i]|=prior[i];
+        }
+        ancestry.set(id,bits);ordered.push(id);
+        for(const child of children.get(id)||[]){
+            remaining.set(child,remaining.get(child)-1);
+            if(!remaining.get(child))queue.push(child);
+        }
+    }
+    if(ordered.length!==ids.length)fail('追加历史缺少父提交或包含循环');
+    const hasAncestor=(id,ancestor)=>{
+        const index=positions.get(ancestor);
+        return index!==undefined&&Boolean(ancestry.get(id)[index>>>5]&(1<<(index&31)));
+    };
     const records=new Map(), parentIds=new Set();
     for (const id of ordered) {
         const tx=graph.get(id);
@@ -90,13 +110,13 @@ export function replayAppendCommits(commits) {
             const history=records.get(key)||[];
             if (op.intent==='restore') {
                 for (const restored of op.restores) {
-                    if (!ancestors.get(id).has(restored) || !history.some(h=>h.id===restored && h.op.intent==='delete')) fail('恢复未引用已观察到的墓碑');
+                    if (!hasAncestor(id,restored) || !history.some(h=>h.id===restored && h.op.intent==='delete')) fail('恢复未引用已观察到的墓碑');
                 }
             }
             history.push({id,op}); records.set(key,history);
         }
     }
-    const entities=Object.create(null), conflicts=[], tombstones=Object.create(null);
+    const entities=Object.create(null), conflicts=[], tombstones=Object.create(null), conflictVariants=[];
     for (const [key,history] of records) {
         const [entity,recordId]=JSON.parse(key);
         const restores=history.filter(h=>h.op.intent==='restore');
@@ -105,21 +125,37 @@ export function replayAppendCommits(commits) {
         // for every known delete; a concurrent edit cannot win merely because
         // someone elsewhere restored a different causal branch.
         const permitted=history.filter(h=>h.op.intent!=='delete' && allDeletes.every(d=>
-            restores.some(r=>r.op.restores.includes(d.id) && (h.id===r.id || ancestors.get(h.id).has(r.id)))));
+            restores.some(r=>r.op.restores.includes(d.id) && (h.id===r.id || hasAncestor(h.id,r.id)))));
         const pool=permitted.length ? permitted : allDeletes;
-        const candidates=pool.filter(h=>!pool.some(other=>ancestors.get(other.id).has(h.id)));
+        const dominated=new Uint32Array(width),candidates=[];
+        // pool retains topological order. Visiting maximal nodes backwards
+        // is sufficient: their ancestor union subsumes all dominated nodes.
+        for(let index=pool.length-1;index>=0;index--){
+            const h=pool[index],position=positions.get(h.id);
+            if(position===undefined)throw Error('追加记录位置无效');
+            if(dominated[position>>>5]&(1<<(position&31)))continue;
+            candidates.push(h);
+            const bits=ancestry.get(h.id);
+            for(let i=0;i<width;i++)dominated[i]|=bits[i];
+        }
         if (!candidates.length) fail('追加历史无有效记录版本');
         // Deterministic display winner; immutable conflicting alternatives retained.
         const winner=[...candidates].sort((a,b)=>a.id.localeCompare(b.id)).at(-1);
         (entities[entity] ||= []).push(structuredClone(winner.op.record));
         if (winner.op.intent==='delete') tombstones[key]=allDeletes.map(h=>h.id).sort();
-        const unresolved=history.filter(h=>h.op.intent!=='delete' && !permitted.includes(h) && allDeletes.some(d=>!ancestors.get(d.id).has(h.id)));
+        const unresolved=history.filter(h=>h.op.intent!=='delete' && !permitted.includes(h) &&
+            !restores.some(r=>permitted.includes(r)&&hasAncestor(r.id,h.id)) &&
+            allDeletes.some(d=>!hasAncestor(d.id,h.id)));
         const sameEdit=h=>h.op.intent==='edit'&&winner.op.intent==='edit'&&canonicalRecord(h.op.record)===canonicalRecord(winner.op.record);
         const alternativeIds=[...new Set([...candidates.filter(h=>!sameEdit(h)),...unresolved].filter(h=>h.id!==winner.id).map(h=>h.id))].sort();
-        if (alternativeIds.length) conflicts.push({entity,recordId,winner:winner.id,alternatives:alternativeIds});
+        if (alternativeIds.length) {
+            conflicts.push({entity,recordId,winner:winner.id,alternatives:alternativeIds});
+            conflictVariants.push({entity,recordId,versions:history.filter(h=>h.id===winner.id||alternativeIds.includes(h.id))
+                .map(h=>({id:h.id,intent:h.op.intent,record:structuredClone(h.op.record)})),deletes:allDeletes.map(h=>h.id).sort()});
+        }
     }
     for (const rows of Object.values(entities)) rows.sort((a,b)=>a.id.localeCompare(b.id));
-    return {entities,tips:[...graph.keys()].filter(id=>!parentIds.has(id)).sort(),conflicts,tombstones,commits:[...graph.keys()].sort()};
+    return {entities,tips:[...graph.keys()].filter(id=>!parentIds.has(id)).sort(),conflicts,tombstones,conflictVariants,commits:[...graph.keys()].sort()};
 }
 
 const awsEncode=value=>encodeURIComponent(value).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
@@ -288,10 +324,10 @@ export async function readAppendHistory(transport,cryptoApi=globalThis.crypto,ve
             try{await verifiedCache?.put(key,text);}catch{}
         }
         totalBytes+=str.encode(text).length;
-        if (totalBytes>64*1024*1024) fail('追加历史超过读取资源上限');
+        if (totalBytes>MAX_HISTORY_BYTES) fail('追加历史超过读取资源上限');
         commits.push(entry);
     }
-    return replayAppendCommits(commits);
+    return {...replayAppendCommits(commits),totalBytes};
 }
 
 // Pure adapter contract for a later production integration. The caller must
@@ -326,6 +362,11 @@ function validateReceipt(receipt,scope) {
         ||receipt.tips.some(id=>!receipt.commits.includes(id))||receipt.commits.some(id=>!DIGEST.test(id))
         ||!isObject(receipt.revisions)||!isObject(receipt.tombstones)) fail('本机追加同步回执无效或目标已改变');
 }
+function assertAppendCapacity(before,commit){
+    if(before.commits.includes(commit.id))return;
+    if(before.commits.length>=MAX_COMMITS||before.totalBytes+str.encode(commit.text).length>MAX_HISTORY_BYTES)
+        fail('追加历史已达到安全容量上限；保留所有原始记录，请先备份并审阅迁移到新空间');
+}
 async function captureOperations(captured,scope,cryptoApi) {
     const {receipt,entities,explicitRestores=[]}=captured;
     validateReceipt(receipt,scope);
@@ -351,8 +392,8 @@ function ensureNoRemoteRegression(receipt,remote) {
     if(receipt?.commits.some(id=>!remote.commits.includes(id))) fail('云端历史缺少已确认提交，暂不应用同步结果');
 }
 /** @param {any} options */
-export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,transport,scope,seedApproved=false,cryptoApi=globalThis.crypto,verifiedCache=undefined}) {
-    if(!['pull','push'].includes(mode)||!scope||typeof assertCurrent!=='function') fail('追加同步操作无效');
+export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,transport,scope,seedApproved=false,cryptoApi=globalThis.crypto,verifiedCache=undefined,review=undefined}) {
+    if(!['pull','push','inspect','resolve'].includes(mode)||!scope||typeof assertCurrent!=='function') fail('追加同步操作无效');
     const captured=await capture();
     if(!captured?.complete) fail('本机完整数据库未就绪');
     validateReceipt(captured.receipt,scope);
@@ -360,13 +401,40 @@ export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,
     const before=await readAppendHistory(transport,cryptoApi,verifiedCache);
     ensureNoRemoteRegression(captured.receipt,before);
     assertCurrent(captured);
+    if(mode==='inspect'||mode==='resolve') {
+        const token=await digest(JSON.stringify([scope,before.commits]),cryptoApi);
+        const pending=changes.length ? await buildAppendCommit(captured.receipt?.tips||[],changes,cryptoApi,scope):null;
+        // A matching historical value is not proof of upload (a user may have
+        // explicitly reverted to it). Verify exact immutable local batch ID.
+        const unsent=Boolean(pending&&!before.commits.includes(pending.id));
+        if(mode==='inspect')return {ok:true,token,conflicts:before.conflictVariants,unsent};
+        if(!captured.receipt||!review||review.token!==token||unsent)fail('审阅已过期或本机存在未上传修改，请先重新上传和审阅');
+        if(!before.conflicts.length||!Array.isArray(review.choices)||review.choices.length!==before.conflicts.length)fail('必须逐项选择当前冲突版本');
+        const operations=before.conflictVariants.map(conflict=>{
+            const choices=review.choices.filter(c=>c.entity===conflict.entity&&c.recordId===conflict.recordId);
+            const selected=choices.length===1&&conflict.versions.find(v=>v.id===choices[0].commitId);
+            if(!selected)fail('冲突选择不完整或版本无效');
+            if(selected.record.deleted)return {entity:conflict.entity,intent:'delete',record:selected.record};
+            if(conflict.deletes.length){
+                if(choices[0].confirmRestore!==true)fail('恢复已删除记录需要再次确认');
+                return {entity:conflict.entity,intent:'restore',record:{...selected.record,deleted:false},restores:conflict.deletes};
+            }
+            return {entity:conflict.entity,intent:'edit',record:selected.record};
+        });
+        const resolution=await buildAppendCommit(before.tips,operations,cryptoApi,scope);
+        assertAppendCapacity(before,resolution);assertCurrent(captured);await transport.put(resolution);assertCurrent(captured);
+        const after=await readAppendHistory(transport,cryptoApi,verifiedCache);
+        ensureNoRemoteRegression({commits:[...before.commits,resolution.id]},after);
+        if(after.conflicts.length)fail('其他设备新增冲突；本次独立审阅提交已保留，请重新检查');
+        return apply(after);
+    }
     if(mode==='pull'&&changes.length) fail('本机存在待上传修改，请先上传再下载，避免覆盖');
     if(mode==='push'&&changes.length) {
         if(!captured.receipt&&!seedApproved) fail('首次追加同步需要明确确认迁移');
         // Use only previously applied parents. Newly found remote commits are
         // not causal ancestors of offline changes which did not observe them.
         const pending=await buildAppendCommit(captured.receipt?.tips||[],changes,cryptoApi,scope);
-        assertCurrent(captured);
+        assertAppendCapacity(before,pending);assertCurrent(captured);
         await transport.put(pending);
         assertCurrent(captured);
         const after=await readAppendHistory(transport,cryptoApi,verifiedCache);
@@ -378,7 +446,7 @@ export async function executeAppendSync({mode,capture,commitLocal,assertCurrent,
     return apply(before);
     async function apply(remote) {
         const receipt={schema:APPEND_SCHEMA,scope,tips:remote.tips,commits:remote.commits,tombstones:remote.tombstones,
-            revisions:await revisionMap(remote.entities,cryptoApi)};
+            revisions:await revisionMap(remote.entities,cryptoApi),usage:{commits:remote.commits.length,bytes:remote.totalBytes,maxCommits:MAX_COMMITS,maxBytes:MAX_HISTORY_BYTES}};
         assertCurrent(captured);
         // Atomic CAS takes BOTH payload and frontier; no split success.
         const applied=await commitLocal(captured,{entities:remote.entities,receipt});

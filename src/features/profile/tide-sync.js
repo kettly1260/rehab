@@ -146,7 +146,15 @@ export function mountSync({ host, content, jump, retainedForm }) {
     const pull = act('pfSyncDownloadBtn', '从云端下载（云端 → 本地）', () => { if (!dirty) sync?.pull?.(); }, 'accent');
     const rebuild = act('', '重建独立快照', () => { if (!dirty) host.syncUi?.rebuildIsolated?.(); });
     const inspect = act('', '检查旧同步空间', () => { if (!dirty) host.syncUi?.inspectLegacy?.(); });
-    const isolated = actions(push, pull, retry, rebuild);
+    const reviewPanel=box('tideForm');
+    reviewPanel.hidden=true;
+    const review=act('pfAppendConflictReview','审阅同步冲突',async()=>{
+        if(dirty||!sync?.isAppendSpace?.())return;
+        const m=await import('./tide-append-conflict-review-pure.js');
+        await m.openAppendConflictReview({host,sync,container:reviewPanel});
+    });
+    review.hidden=true;
+    const isolated = actions(push,pull,retry,rebuild,review);
     isolated.id = 'syncIsolatedActions';
     const legacy = actions(inspect);
     legacy.id = 'syncLegacyActions';
@@ -155,7 +163,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
     const health = state('syncPwaHealth');
     const queue = state('pfSyncQueueStatus');
     const page = box('pfSectionGroup', overview, bridgeCard, cfg,
-        card('同步操作', '旧空间仍只读；已保存目标才可执行相应操作。', isolated, legacy, operation),
+        card('同步操作', '旧空间仍只读；已保存目标才可执行相应操作。', isolated, legacy, operation, reviewPanel),
         card('同步诊断与恢复路径', '技术详情按需展开，不含凭据、服务器地址、文件名或健康正文。', queue,
             fold('展开脱敏技术诊断详情', diagnostic),
             actions(act('', '读取本机运行状态', () => status?.renderHealth?.()), act('', '备份与导出', () => jump('backup'))), health));
@@ -200,7 +208,7 @@ export function mountSync({ host, content, jump, retainedForm }) {
             : '当前没有待重试或冲突记录。';
         dirtyStatus.textContent = saving ? '正在保存本机设置…' : dirty ? '设置尚未保存；保存之前不能执行云端操作。' : '';
         for (const n of [push, pull, rebuild, inspect]) n.disabled = saving || dirty || offline;
-        rebuild.hidden=append;
+        rebuild.hidden=append;review.hidden=!append;review.disabled=saving||dirty||offline;if(!append)reviewPanel.hidden=true;
         retry.disabled = saving || dirty || offline || (!pending&&!append);
         retry.setAttribute('aria-disabled', String(retry.disabled));
         diagnostic.textContent = JSON.stringify({ mode, status: stateValue, isIsolated, offline, pending, held, conflicts,
