@@ -149,13 +149,14 @@
 
         saveSettings(options = {}) {
             const voice = this.ensureVoiceDb();
+            const before=JSON.stringify(voice);
             const priorityEl = document.querySelector('input[name="voicePriority"]:checked');
             const cacheEl = document.getElementById('voiceCacheEnabled');
             const timeoutEl = document.getElementById('voiceTimeoutMs');
             voice.priority = priorityEl?.value || voice.priority;
             voice.cache = cacheEl ? !!cacheEl.checked : voice.cache;
             voice.timeoutMs = Math.max(1000, parseInt(timeoutEl?.value, 10) || 4000);
-            data.save({ render: false, sync: false });
+            data.save({ render: false, sync: options.sync!==false&&before!==JSON.stringify(voice) });
             this.init();
             if (options.render !== false) this.renderSettingsUI();
         },
@@ -294,7 +295,7 @@
             if (!result) return;
             const voice = this.ensureVoiceDb();
             voice.engines = voice.engines.concat(result.engines);
-            data.save({ render: false, sync: false });
+            data.save({ render: false, sync: true });
             this.init();
             this.renderSettingsUI();
             this.closeImportDialog();
@@ -319,15 +320,16 @@
             const next = index + delta;
             if (next < 0 || next >= voice.engines.length) return;
             [voice.engines[index], voice.engines[next]] = [voice.engines[next], voice.engines[index]];
-            data.save({ render: false, sync: false });
+            data.save({ render: false, sync: true });
             this.init();
             this.renderSettingsUI();
         },
 
         deleteEngine(index) {
             const voice = this.ensureVoiceDb();
+            if(index<0||index>=voice.engines.length)return;
             voice.engines.splice(index, 1);
-            data.save({ render: false, sync: false });
+            data.save({ render: false, sync: true });
             this.init();
             this.renderSettingsUI();
         },
@@ -448,8 +450,9 @@
                     return;
                 }
             }
-            voice.engines[index] = { ...engine, name: name || `Legado ${index + 1}`, url, contentType, header };
-            data.save({ render: false, sync: false });
+            const nextEngine={ ...engine, name: name || `Legado ${index + 1}`, url, contentType, header };
+            voice.engines[index] = nextEngine;
+            data.save({ render: false, sync: JSON.stringify(engine)!==JSON.stringify(nextEngine) });
             this.init();
             this.cancelEngineEdit();
             this.renderSettingsUI();
@@ -465,7 +468,7 @@
 
         async testCurrent() {
             const text = document.getElementById('voiceTestText')?.value || '测试，一二三';
-            this.saveSettings({ render: false });
+            this.saveSettings({ render: false, sync: false });
             this.setTestResult('测试中...', '');
             const result = await this.speak(text, { rate: data?.db?.rate || 1.1 });
             this.setTestResult(`${result.engineId || '-'} / ${result.elapsedMs || 0}ms / ${result.status}`, result.status === 'ok' ? 'ok' : 'error');

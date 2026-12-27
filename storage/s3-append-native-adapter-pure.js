@@ -1,6 +1,7 @@
 // Native CAS/migration adapters for experimental append-only protocol.
 // No default app registration: production dispatch/settings and conflict
 // review must opt into this module only after complete acceptance.
+import { validateExcludedSettings } from './sync-field-policy-pure.js';
 import { APPEND_SCHEMA } from './s3-append-protocol-pure.js';
 import { executeAppendEpoch } from './s3-append-epoch-pure.js';
 import { projectBusinessSnapshot, applyBusinessProjection } from './s3-append-business-projection-pure.js';
@@ -59,6 +60,7 @@ export async function executeNativeAppend({sync,data,transport,mode,scope,legacy
     if(data.cfg?.mode!=='s3'||data.cfg?.solSyncSpace!=='append-only-v3'||sync._scope!==scope||!scope)
         fail('需先明确进入无条件写 S3 同步空间');
     let native, projection;
+    /** @type {string[]} */ let outcomeExcluded=[];
     const assertCurrent=()=>sync.assertCaptureCurrent(native);
     const guardedTransport={
         listCheckpoints:token=>transport.listCheckpoints(token),getCheckpoint:id=>transport.getCheckpoint(id),
@@ -69,7 +71,7 @@ export async function executeNativeAppend({sync,data,transport,mode,scope,legacy
                 put:async commit=>{await sync.assertCaptureTrusted(native);assertCurrent();return plane.put(commit);}};
         }
     };
-    return executeAppendEpoch({mode,scope,seedApproved,cryptoApi,transport:guardedTransport,cacheFor:()=>verifiedCache,review,
+    const outcome=await executeAppendEpoch({mode,scope,seedApproved,cryptoApi,transport:guardedTransport,cacheFor:()=>verifiedCache,review,
         capture:async()=>{
             native=await sync.captureLocal();
             const ready=native.snapshot;
@@ -82,16 +84,17 @@ export async function executeNativeAppend({sync,data,transport,mode,scope,legacy
                 await sync.assertCaptureTrusted(native);
             }
             projection=projectBusinessSnapshot(ready,{seed:!receipt&&mode==='push',joinClean:!receipt&&['pull','checkpoint-inspect','checkpoint-join'].includes(mode),
-                localDefaults:receipt?.localDefaults||{},priorRevisions:receipt?.revisions||{}});
+                localDefaults:receipt?.localDefaults||{},priorRevisions:receipt?.revisions||{},excludedSettings:[...validateExcludedSettings(ready.syncMeta?.appendCredentialQuarantine),...validateExcludedSettings(receipt?.excludedSettings)]});
+            outcomeExcluded=projection.excludedSettings;
             const marks=ready.syncMeta?.appendRestoreIntents||{};
             const marked=Object.entries(marks).filter(([key,mark])=>mark?.scope===scope&&
                 JSON.stringify(mark.tombstones)===JSON.stringify(receipt?.tombstones?.[key]||[])&&mark.tombstones?.length).map(([key])=>key);
-            return {complete:true,entities:projection.entities,receipt,explicitRestores:[...explicitRestores,...marked]};
+            return {complete:true,entities:projection.entities,receipt,excludedSettings:projection.excludedSettings,explicitRestores:[...explicitRestores,...marked]};
         },
         assertCurrent,
         commitLocal:async(_,result)=>{
             await sync.assertCaptureTrusted(native);
-            const next=applyBusinessProjection(native.snapshot,result.entities,result.receipt,{localDefaults:projection.localDefaults});
+            const next=applyBusinessProjection(native.snapshot,result.entities,result.receipt,{localDefaults:projection.localDefaults,excludedSettings:projection.excludedSettings});
             // Native normalizeStage preserves schema invariants without swapping live db.
             sync.normalizeStage(next);
             if(next.syncMeta.appendReceipt.scope!==scope||next.syncMeta.appendReceipt.schema!==APPEND_SCHEMA)
@@ -105,4 +108,5 @@ export async function executeNativeAppend({sync,data,transport,mode,scope,legacy
             return committed?.reconciled===true;
         }
     });
+    return {...outcome,excludedSettings:outcomeExcluded};
 }

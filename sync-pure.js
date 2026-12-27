@@ -1,4 +1,4 @@
-import { portableSettingsProjection, applyPortableSettingsProjection, isPortableSettingDefault, stableFieldValue, auditPreferenceFields, auditSyncRootFields, preserveLocalSyncPreferences, omitPortableSettingProjection, strictPortableProjection, applyStrictPortableProjection, omitStrictPortableProjection, isStrictPortableDefault } from './storage/sync-field-policy-pure.js';
+import { portableSettingsProjection, applyPortableSettingsProjection, isPortableSettingDefault, stableFieldValue, auditPreferenceFields, auditSyncRootFields, preserveLocalSyncPreferences, omitPortableSettingProjection, strictPortableProjection, applyStrictPortableProjection, omitStrictPortableProjection, isStrictPortableDefault, classifySensitiveSettings, omitSensitiveSettings, safeSettingsView, preserveSensitiveSettingsOnPull, preserveExcludedRemoteSafeSettings, assertEncryptedSyncState } from './storage/sync-field-policy-pure.js';
 
 /**
  * @param {Array<{id?: string, updatedAt?: number, deletedAt?: number|null, deleted?: boolean, [key: string]: any}>} localList
@@ -212,10 +212,12 @@ function compareCounts(remoteCounts, localDb, dropRatio = 0.5) {
 }
 
 /** @param {any} dbObj */
-function prepareRemoteSnapshotDb(dbObj) {
+function prepareRemoteSnapshotDb(dbObj, excluded=dbObj?.syncMeta?.appendCredentialQuarantine||[]) {
     const snapshot = { ...dbObj };
     delete snapshot.syncMeta;
-    return JSON.parse(JSON.stringify(snapshot));
+    delete snapshot.cfg;
+    assertEncryptedSyncState(snapshot);
+    return omitSensitiveSettings(JSON.parse(JSON.stringify(snapshot)),classifySensitiveSettings(dbObj,excluded));
 }
 
 /** @param {any} dbObj */
@@ -324,7 +326,7 @@ export {
     compareSnapshotCountDrop,
     hasRemoteSourceData,
     shouldSkipRemoteReadSource,
-    portableSettingsProjection, applyPortableSettingsProjection, isPortableSettingDefault, stableFieldValue, auditPreferenceFields, auditSyncRootFields, preserveLocalSyncPreferences, omitPortableSettingProjection, strictPortableProjection, applyStrictPortableProjection, omitStrictPortableProjection, isStrictPortableDefault
+    portableSettingsProjection, applyPortableSettingsProjection, isPortableSettingDefault, stableFieldValue, auditPreferenceFields, auditSyncRootFields, preserveLocalSyncPreferences, omitPortableSettingProjection, strictPortableProjection, applyStrictPortableProjection, omitStrictPortableProjection, isStrictPortableDefault, classifySensitiveSettings, omitSensitiveSettings, safeSettingsView, preserveSensitiveSettingsOnPull, preserveExcludedRemoteSafeSettings, assertEncryptedSyncState
 };
 
 if (typeof window !== 'undefined') {
@@ -338,6 +340,6 @@ if (typeof window !== 'undefined') {
         validatePayload, compareCounts, prepareRemoteSnapshotDb, backupCounts,
         countSnapshotItems, compareSnapshotCountDrop,
         hasRemoteSourceData, shouldSkipRemoteReadSource,
-        portableSettingsProjection, applyPortableSettingsProjection, isPortableSettingDefault, stableFieldValue, auditPreferenceFields, auditSyncRootFields, preserveLocalSyncPreferences, omitPortableSettingProjection, strictPortableProjection, applyStrictPortableProjection, omitStrictPortableProjection, isStrictPortableDefault
+        portableSettingsProjection, applyPortableSettingsProjection, isPortableSettingDefault, stableFieldValue, auditPreferenceFields, auditSyncRootFields, preserveLocalSyncPreferences, omitPortableSettingProjection, strictPortableProjection, applyStrictPortableProjection, omitStrictPortableProjection, isStrictPortableDefault, classifySensitiveSettings, omitSensitiveSettings, safeSettingsView, preserveSensitiveSettingsOnPull, preserveExcludedRemoteSafeSettings, assertEncryptedSyncState
     });
 }

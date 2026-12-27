@@ -11,7 +11,7 @@ import { TOP_COLLECTIONS as topCollections, HEALTH_COLLECTIONS as healthCollecti
     PORTABLE_PREFS as prefSettings, PORTABLE_BRIDGE as bridgeSettings,
     LOCAL_ONLY_TOP as localOnlyTop, LOCAL_ONLY_HEALTH as localOnlyHealth,
     safeSyncValue as safeValue, stableFieldValue as stable, auditPreferenceFields, auditSyncRootFields,
-    isPortableSettingDefault } from './sync-field-policy-pure.js';
+    isPortableSettingDefault, SensitiveSettingError, validateExcludedSettings, validateAppendSettingRow, classifySensitiveSettings } from './sync-field-policy-pure.js';
 const isObj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const fail=message=>{throw new Error(message);};
 const APPEND_DEFAULTS={
@@ -36,14 +36,20 @@ function nativeRow(entity,row) {
     if(typeof value.id!=='string'||!value.id)fail('本机记录缺少稳定 ID: '+entity);
     return value;
 }
-function settingsRows(db) {
+function settingsRows(db,excluded) {
     const rows=[];
     for(const [prefix,owner,names] of [['top',db,topSettings],['health',db.health||{},healthSettings],
         ['pref',db.prefs||{},prefSettings],['bridge',db.prefs?.healthBridge||{},bridgeSettings]]) {
         for(const name of names) {
             const raw=Object.hasOwn(owner,name)?owner[name]:prefix==='pref'&&name==='plan'&&Object.hasOwn(owner,'rehab')?owner.rehab:undefined;
             if(raw===undefined)continue;
-            const value=safeValue(raw,prefix+':'+name,true);
+            const id=prefix+':'+name;
+            // Even a previously isolated setting is checked for noncredential
+            // schema violations; never turn structural errors into omissions.
+            let value;
+            try { value=safeValue(raw,id,true,true); }
+            catch(error){if(!(error instanceof SensitiveSettingError))throw error;excluded.add(id);continue;}
+            if(excluded.has(id))continue;
             if(prefix==='top'&&name==='aiSearchConfig'&&isObj(value))
                 value.networkDefaults={...value.networkDefaults,...normalizeNetworkDefaults(value.networkDefaults)};
             rows.push({id:prefix+':'+name,value});
@@ -57,7 +63,7 @@ function settingsRows(db) {
 export function auditBusinessSnapshot(db) {
     return {...auditSyncRootFields(db),localOnlyTop:localOnlyTop.filter(k=>Object.hasOwn(db,k)),...auditPreferenceFields(db)};
 }
-export function projectBusinessSnapshot(db,{seed=false,joinClean=false,localDefaults={},priorRevisions={}}={}) {
+export function projectBusinessSnapshot(db,{seed=false,joinClean=false,localDefaults={},priorRevisions={},excludedSettings=/** @type {string[]} */([])}={}) {
     if(!isObj(db)||!isObj(db.health))fail('完整业务数据库尚未就绪');
     const audit=auditBusinessSnapshot(db);
     if(audit.unknownTop.length||audit.unknownHealth.length||audit.unknownPrefs.length||audit.unknownBridge.length) {
@@ -86,7 +92,10 @@ export function projectBusinessSnapshot(db,{seed=false,joinClean=false,localDefa
     if(cipher.status==='invalid'||cipher.status==='conflict')fail('AI 加密配置须先修复或明确处理冲突');
     entities.aiCipher=cipher.status==='present'?[{id:'ai-cipher',payload:normalizeBackupAiCipher(cipher.cipher),updatedAt:db.aiCipher?.updatedAt||0,deleted:false}]
         :cipher.status==='deleted'?[{id:'ai-cipher',deleted:true,updatedAt:db.aiCipher?.updatedAt||0}]:[];
-    const settings=settingsRows(db), suppressed={...localDefaults};
+    const excluded=new Set(classifySensitiveSettings(db,excludedSettings));
+    const rows=settingsRows(db,excluded), suppressed={...localDefaults};
+    const settings=rows.filter(row=>!excluded.has(row.id));
+    for(const id of excluded)delete suppressed[id];
     entities.settings=settings.filter(row=>{
         const value=stable(row.value);
         if(joinClean&&defaultValue(row.id,row.value)){suppressed[row.id]=value;return false;}
@@ -100,7 +109,7 @@ export function projectBusinessSnapshot(db,{seed=false,joinClean=false,localDefa
         return true;
     });
     if(joinClean&&Object.values(entities).some(rows=>rows.length))fail('本机并非空白设备，请明确迁移已有业务记录');
-    return {entities,localDefaults:suppressed,audit};
+    return {entities,localDefaults:suppressed,excludedSettings:[...excluded].sort(),audit};
 }
 
 function byId(rows,id){return (rows||[]).find(row=>row.id===id);}
@@ -133,13 +142,16 @@ function nestedProjection(entity,old,row) {
     }
     return row;
 }
-function applySettings(next,rows,suppressed) {
+function applySettings(next,rows,suppressed,excluded) {
     for(const row of rows||[]) {
         const [prefix,name,...rest]=row.id.split(':');
         const names={top:topSettings,health:healthSettings,pref:prefSettings,bridge:bridgeSettings}[prefix];
         if(rest.length||!names?.includes(name))fail('云端配置字段未授权');
+        // Validate remote contents even when an isolated local value wins.
+        const value=validateAppendSettingRow(row);
+        if(excluded.has(row.id))continue;
         if(row.deleted)fail('配置删除需要明确重置值，不能应用无值墓碑');
-        const value=safeValue(row.value,row.id,true);
+
         const owner=prefix==='top'?next:prefix==='health'?next.health:prefix==='pref'?(next.prefs ||= {}):((next.prefs ||= {}).healthBridge ||= {});
         owner[name]=structuredClone(value);
         delete suppressed[row.id];
@@ -148,9 +160,10 @@ function applySettings(next,rows,suppressed) {
 // The caller passes only verified conflict-free causal projection. All entities
 // and scoped receipt commit together via native local CAS; local-only domains
 // never come from remote data.
-export function applyBusinessProjection(local,remote,receipt,{localDefaults={}}={}) {
+export function applyBusinessProjection(local,remote,receipt,{localDefaults={},excludedSettings=/** @type {string[]} */([])}={}) {
     if(!isObj(local)||!isObj(local.health)||!isObj(remote)||!isObj(receipt))fail('业务投影参数无效');
-    const next=structuredClone(local), suppressed={...localDefaults};
+    const next=structuredClone(local), suppressed={...localDefaults}, excluded=new Set(validateExcludedSettings(excludedSettings));
+    for(const id of excluded)delete suppressed[id];
     const supported=new Set([...topCollections,...healthCollections,'healthProfile','aiInsightCache','aiCipher','settings']);
     for(const [entity,rows] of Object.entries(remote)){
         if(!supported.has(entity)||!Array.isArray(rows))fail('未知云端业务集合');
@@ -186,7 +199,7 @@ export function applyBusinessProjection(local,remote,receipt,{localDefaults={}}=
         if(topCollections.includes(entity))next[entity]=result;
         else next.health[entity]=result;
     }
-    applySettings(next,remote.settings,suppressed);
-    next.syncMeta={...(local.syncMeta||{}),appendReceipt:{...receipt,localDefaults:suppressed}};
+    applySettings(next,remote.settings,suppressed,excluded);
+    next.syncMeta={...(local.syncMeta||{}),appendCredentialQuarantine:[...excluded].sort(),appendReceipt:{...receipt,localDefaults:suppressed,excludedSettings:[...excluded].sort()}};
     return next;
 }

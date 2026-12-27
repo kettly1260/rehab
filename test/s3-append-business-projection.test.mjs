@@ -43,13 +43,13 @@ test('settings, health fields, plan adjustments, aliases and AI nonsecret config
     assert.ok(result.entities.settings.some(row=>row.id==='top:rate'&&row.value===1.2));
     assert.doesNotMatch(JSON.stringify(result.entities),/NEVER_SYNC|local-device|pendingQueue|inboxCursors/);
     db.aiProfiles[0].apiKey='secret';
-    assert.throws(()=>projectBusinessSnapshot(db,{seed:true}),/凭据字段/);
+    assert.ok(projectBusinessSnapshot(db,{seed:true}).excludedSettings.includes('top:aiProfiles'));
     delete db.aiProfiles[0].apiKey;
     db.voice.engines=[{id:'voice',url:'https://fixture.invalid/say?api_key=secret'}];
-    assert.throws(()=>projectBusinessSnapshot(db,{seed:true}),/认证地址/);
+    assert.deepEqual(projectBusinessSnapshot(db,{seed:true}).entities.settings.find(r=>r.id==='top:voice')?.value,db.voice);
     db.voice.engines=[];
     db.voice.engines=[{id:'voice',url:'https://fixture.invalid/say',header:{'X-Special':'secret'}}];
-    assert.throws(()=>projectBusinessSnapshot(db,{seed:true}),/认证请求头/);
+    assert.ok(projectBusinessSnapshot(db,{seed:true}).excludedSettings.includes('top:voice'));
 });
 test('unknown fields stop migration; unapproved configuration cannot be applied',()=>{
     const local=blank();
@@ -255,4 +255,146 @@ test('future preference additions need intentional classification rather than si
         assert.doesNotMatch(JSON.stringify(typed.schemaAudit),/future-value/);
         return true;
     });
+});
+
+test('scoped URL allowance, all credential settings quarantine, structural errors remain fatal',()=>{
+    const db=blank();
+    const allowed='https://fixture.invalid/say?api_key=VOICE_AUTHORIZED&text={{speakText}}&rate={{speakSpeed/10}}';
+    db.voice.engines=[{id:'v',url:allowed,header:{Accept:'audio/mp3'}}];
+    db.aiProfiles=[{id:'a',apiKey:'PRIVATE_PROFILE'}]; db.aiActiveId='a'; db.aiTaskRoutes={test:'a'};
+    const result=projectBusinessSnapshot(db,{seed:true});
+    assert.equal(result.entities.settings.find(x=>x.id==='top:voice')?.value.engines[0].url,allowed);
+    assert.deepEqual(result.excludedSettings,['top:aiActiveId','top:aiProfiles','top:aiTaskRoutes']);
+    assert.doesNotMatch(JSON.stringify(result),/PRIVATE_PROFILE/);
+    for(const url of ['https://user:pass@fixture.invalid/say','javascript:alert(1)','https://{{speakText}}.fixture.invalid/say','https://fixture.invalid\\@else.invalid/say']){
+        db.voice.engines=[{id:'v',url}];
+        assert.ok(projectBusinessSnapshot(db,{seed:true}).excludedSettings.includes('top:voice'));
+    }
+    db.voice.engines=[{id:'v',url:allowed,header:{Authorization:'Bearer PRIVATE_HEADER'}}];
+    assert.ok(projectBusinessSnapshot(db,{seed:true}).excludedSettings.includes('top:voice'));
+    db.voice.engines=[{id:'v',url:allowed,header:{Authorization:'Bearer PRIVATE_HEADER'},cfg:{bad:true}}];
+    assert.throws(()=>projectBusinessSnapshot(db,{seed:true}),/凭据字段/);
+    db.voice.engines=[{id:'v',url:allowed,other:'https://fixture.invalid/say?token=PRIVATE_OTHER'}];
+    assert.ok(projectBusinessSnapshot(db,{seed:true}).excludedSettings.includes('top:voice'));
+    db.voice.engines=[{id:'v',url:allowed,header:[['Authorization','PRIVATE_NESTED']]}];
+    assert.ok(projectBusinessSnapshot(db,{seed:true}).excludedSettings.includes('top:voice'));
+    db.voice.engines=[];db.aiSearchConfig={searchProviders:[{baseUrl:'https://fixture.invalid/search?%6bey=PRIVATE_ENCODED'}]};
+    assert.ok(projectBusinessSnapshot(db,{seed:true}).excludedSettings.includes('top:aiSearchConfig'));
+});
+
+test('native prior revision quarantine preserves remote setting, local value, full receipt and no tombstone; remote URL works across devices',async()=>{
+    const {executeNativeAppend}=await import('../storage/s3-append-native-adapter-pure.js');
+    const {readAppendHistory}=await import('../storage/s3-append-protocol-pure.js');
+    const {webcrypto}=await import('node:crypto');
+    const cryptoApi=/** @type {Crypto} */(/** @type {unknown} */(webcrypto));
+    const objects=new Map(),plane={listPage:async()=>({keys:[...objects.keys()].sort(),nextToken:''}),
+        get:async key=>objects.get(key),put:async commit=>{objects.set(commit.key,commit.text);}};
+    const transport={legacyRead:async()=>null,listCheckpoints:async()=>({keys:[],nextToken:''}),forEpoch:()=>plane};
+    const scope='quarantine-fixture';
+    function client(db){
+        const data={cfg:{mode:'s3',solSyncSpace:'append-only-v3'},db};
+        const sync={_scope:scope,captureLocal:async()=>({snapshot:structuredClone(data.db),adapter:{snapshotCas:true}}),
+            assertCaptureCurrent(){},async assertCaptureTrusted(){},normalizeStage(){},
+            async commitLocal(_,next){data.db=structuredClone(next);return {reconciled:true};}};
+        return {data,run:(mode,seedApproved=false)=>executeNativeAppend({sync,data,transport,mode,scope,seedApproved,cryptoApi})};
+    }
+    const initial=blank();
+    initial.voice.engines=[{id:'v',url:'https://fixture.invalid/say?api_key=AUTHORIZED_URL&text={{speakText}}'}];
+    const a=client(initial), b=client(blank());
+    await a.run('push',true);await b.run('pull');
+    assert.deepEqual(b.data.db.voice,initial.voice);
+    const privateVoice=structuredClone(a.data.db.voice);
+    privateVoice.engines[0].header={Authorization:'Bearer PRIVATE_HEADER'};
+    a.data.db.voice=privateVoice;a.data.db.health.weights=[{id:'w',weight:70}];
+    const response=await a.run('push');
+    const key=JSON.stringify(['settings','top:voice']);
+    assert.deepEqual(response.excludedSettings,['top:voice']);
+    assert.ok(a.data.db.syncMeta.appendReceipt.revisions[key]);
+    assert.equal(a.data.db.syncMeta.appendReceipt.tombstones[key],undefined);
+    assert.deepEqual(a.data.db.voice,privateVoice);
+    assert.ok(!JSON.stringify([...objects.values()]).includes('PRIVATE_HEADER'));
+    await b.run('pull');assert.equal(b.data.db.health.weights[0].weight,70);
+    b.data.db.voice.engines[0].url='https://fixture.invalid/say?token=NEW_AUTHORIZED';
+    await b.run('push');await a.run('pull');
+    assert.deepEqual(a.data.db.voice,privateVoice);
+    const cloud=await readAppendHistory(plane,cryptoApi);
+    assert.match(cloud.entities.settings.find(r=>r.id==='top:voice')?.value.engines[0].url,/NEW_AUTHORIZED/);
+    const count=objects.size;
+    delete a.data.db.voice.engines[0].header;
+    await a.run('push');assert.equal(objects.size,count);
+    assert.ok(a.data.db.syncMeta.appendCredentialQuarantine.includes('top:voice'));
+    assert.match(a.data.db.voice.engines[0].url,/AUTHORIZED_URL/);
+    const cdb=blank();cdb.voice.engines=[{id:'private',url:'https://fixture.invalid/say',header:{Cookie:'PRIVATE_COOKIE'}}];
+    const c=client(cdb);await c.run('pull');assert.deepEqual(c.data.db.voice,cdb.voice);
+    a.data.db.health.weights=[];await a.run('push');
+    assert.ok((await readAppendHistory(plane,cryptoApi)).entities.weights[0].deleted);
+    assert.doesNotMatch(JSON.stringify([...objects.values()]),/PRIVATE_HEADER|PRIVATE_COOKIE/);
+});
+
+test('invalid historical credential operation is rejected before caching or replay; local credential not sent during settings resolution',async()=>{
+    const {readAppendHistory,APPEND_PREFIX,buildAppendCommit}=await import('../storage/s3-append-protocol-pure.js');
+    const {createHash,webcrypto}=await import('node:crypto');
+    const cryptoApi=/** @type {Crypto} */(/** @type {unknown} */(webcrypto));
+    const text=JSON.stringify({schema:'rehab-append-v1',nonce:'0'.repeat(32),parents:[],operations:[{entity:'settings',intent:'edit',record:{id:'top:voice',value:{engines:[{id:'v',url:'https://fixture.invalid',header:{Authorization:'PRIVATE_HEADER'}}]}}}]});
+    const key=APPEND_PREFIX+createHash('sha256').update(text).digest('hex')+'.json';
+    let admitted=0;
+    const plane={listPage:async()=>({keys:[key],nextToken:''}),get:async()=>text};
+    await assert.rejects(readAppendHistory(plane,cryptoApi,{get:async()=>null,put:async()=>{admitted++;}}),/不安全配置/);
+    assert.equal(admitted,0);
+    await assert.rejects(buildAppendCommit([],JSON.parse(text).operations,cryptoApi),/不安全配置/);
+});
+
+test('native conflict review and checkpoint do not discard quarantined local config or cloud revisions',async()=>{
+    const {executeNativeAppend}=await import('../storage/s3-append-native-adapter-pure.js');
+    const {buildAppendCommit,readAppendHistory,CHECKPOINT_PREFIX}=await import('../storage/s3-append-protocol-pure.js');
+    const {webcrypto}=await import('node:crypto');
+    const cryptoApi=/** @type {Crypto} */(/** @type {unknown} */(webcrypto));
+    const spaces=new Map(),markers=new Map();
+    const transport={
+        legacyRead:async()=>null,listCheckpoints:async()=>({keys:[...markers.keys()].map(id=>CHECKPOINT_PREFIX+id+'.json'),nextToken:''}),
+        getCheckpoint:async id=>markers.get(id),putCheckpoint:async(id,body)=>{markers.set(id,body);},
+        forEpoch(epoch){
+            if(!spaces.has(epoch))spaces.set(epoch,new Map());
+            const objects=spaces.get(epoch);
+            return {listPage:async()=>({keys:[...objects.keys()].sort(),nextToken:''}),get:async key=>objects.get(key),
+                put:async commit=>{objects.set(commit.key,commit.text);}};
+        }
+    };
+    const scope='checkpoint-quarantine';
+    function client(db){
+        const data={cfg:{mode:'s3',solSyncSpace:'append-only-v3'},db};
+        const sync={_scope:scope,captureLocal:async()=>({snapshot:structuredClone(data.db),adapter:{snapshotCas:true}}),
+            assertCaptureCurrent(){},async assertCaptureTrusted(){},normalizeStage(){},
+            async commitLocal(_,next){data.db=structuredClone(next);return {reconciled:true};}};
+        return {data,run:(mode,review,seedApproved=false)=>executeNativeAppend({sync,data,transport,mode,scope,seedApproved,review,cryptoApi})};
+    }
+    const db=blank();db.voice.engines=[{id:'v',url:'https://fixture.invalid/say?token=AUTHORIZED_URL'}];
+    db.health.weights=[{id:'w',weight:70}];
+    const a=client(db);await a.run('push',undefined,true);
+    const parents=a.data.db.syncMeta.appendReceipt.tips;
+    const plane=transport.forEpoch('root');
+    for(const weight of [71,72])await plane.put(await buildAppendCommit(parents,[{entity:'weights',intent:'edit',record:{id:'w',weight}}],cryptoApi));
+    a.data.db.voice.engines[0].header={Authorization:'Bearer PRIVATE_HEADER'};
+    const privateVoice=structuredClone(a.data.db.voice);
+    const inspection=await a.run('inspect');
+    assert.ok('unsent' in inspection);
+    assert.equal(inspection.unsent,false);assert.equal(inspection.conflicts.length,1);
+    const conflict=inspection.conflicts[0];
+    const resolution=await a.run('resolve',{token:inspection.token,choices:[{entity:conflict.entity,recordId:conflict.recordId,commitId:conflict.versions[0].id}]});
+    assert.ok(resolution.ok);assert.deepEqual(a.data.db.voice,privateVoice);
+    const checkpoint=await a.run('checkpoint-inspect');
+    assert.ok('token' in checkpoint);
+    await a.run('checkpoint-create',{token:checkpoint.token,approved:true});
+    assert.deepEqual(a.data.db.voice,privateVoice);
+    const active=a.data.db.syncMeta.appendReceipt.epoch;
+    assert.ok(active!=='root');
+    assert.ok(a.data.db.syncMeta.appendReceipt.revisions[JSON.stringify(['settings','top:voice'])]);
+    const remote=await readAppendHistory(transport.forEpoch(active),cryptoApi);
+    assert.match(remote.entities.settings.find(r=>r.id==='top:voice')?.value.engines[0].url,/AUTHORIZED_URL/);
+    const bdb=blank();bdb.voice.engines=[{id:'local',url:'https://fixture.invalid',header:{Cookie:'PRIVATE_COOKIE'}}];
+    const b=client(bdb),join=await b.run('checkpoint-inspect');
+    assert.ok('token' in join);
+    await b.run('checkpoint-join',{token:join.token,approved:true});assert.deepEqual(b.data.db.voice,bdb.voice);
+    assert.ok(b.data.db.syncMeta.appendReceipt.revisions[JSON.stringify(['settings','top:voice'])]);
+    assert.doesNotMatch(JSON.stringify([...spaces.values()].flatMap(m=>[...m.values()])),/PRIVATE_HEADER|PRIVATE_COOKIE/);
 });

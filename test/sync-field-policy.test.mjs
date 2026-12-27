@@ -72,3 +72,12 @@ test('fresh materialized built-in templates count as defaults only for exact bui
         assert.equal(isPortableSettingDefault('top:aiTemplateActiveId','tpl-fixture'),true);
     } finally { /** @type {any} */(globalThis).window=previous; }
 });
+
+test('safe voice is strict full-only setting, never generic file restore setting',()=>{
+    const voice={engines:[{id:'v',url:'https://fixture.invalid/speak?token=AUTHORIZED'}]};
+    assert.deepEqual(portableSettingsProjection({voice}),{});
+    const rows=strictPortableProjection({voice});
+    assert.deepEqual(rows,{'top:voice':voice});
+    assert.deepEqual(applyStrictPortableProjection({},rows),{voice});
+    assert.throws(()=>applyStrictPortableProjection({}, {'top:voice':{...voice,engines:[{...voice.engines[0],header:{Cookie:'PRIVATE'}}]}}),/凭据字段|认证请求头/);
+});

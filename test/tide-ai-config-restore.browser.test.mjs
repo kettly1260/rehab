@@ -54,7 +54,7 @@ test('encrypted AI restore: secure phone and tablet results, local credential re
                 assert.equal(await page.evaluate(() => isSecureContext && Boolean(crypto.subtle)), true);
                 if (width === 390) {
                     const noCipher = await backup();
-                    await noCipher.getByText(/本机没有 AI 加密包/).waitFor();
+                    await noCipher.getByText(/本机没有敏感配置加密包/).waitFor();
                     assert.equal(await noCipher.locator('#pfEncAiDecryptBtn').isDisabled(), true);
                     await page.goto('http://localhost:48629/#/profile');
                     await page.reload();
@@ -74,9 +74,12 @@ test('encrypted AI restore: secure phone and tablet results, local credential re
                         activeProfileId: 'restored',
                         profiles: [{ id: 'restored', name: '恢复的供应商', provider: 'openai', baseUrl: 'https://never-called.invalid', model: 'restored-model', apiKey: key }],
                         models: [{ id: 'restored-model', profileId: 'restored', displayName: '恢复的离线模型' }],
-                        search: { config: { searchProviders: [], networkDefaults: {} }, keyMap: {} }
+                        search: { config: { searchProviders: [], networkDefaults: {} }, keyMap: {} },
+                        voice: {priority:'online-first',cache:true,timeoutMs:4000,engines:[{
+                            id:'restored-voice',name:'恢复音源',url:'https://never-called.invalid/tts',header:{Authorization:'synthetic-voice-header'}
+                        }]}
                     }), pass);
-                    window.data.db.aiCipher = { payload: window.__qaBadCipher };
+                    window.data.db.aiCipher = { payload: window.__qaValidCipher };
                     window.__qaScheduled = [];
                     if (window.sync) window.sync.scheduleAutoPush = () => window.__qaScheduled.push(new Error().stack);
                     window.__qaImportCalls = 0;
@@ -100,12 +103,11 @@ test('encrypted AI restore: secure phone and tablet results, local credential re
                 assert.deepEqual(await before(), { ids: ['before'], preserved: true });
                 await input.fill('wrong-test-password');
                 await button.tap();
-                await confirm.tap();
                 await result.getByText(/解密失败/).waitFor();
                 assert.deepEqual(await before(), { ids: ['before'], preserved: true });
+                await page.evaluate(()=>window.data.db.aiCipher.payload=window.__qaBadCipher);
                 await input.fill(pass);
                 await button.tap();
-                await confirm.tap();
                 await result.getByText(/加密包无效/).waitFor();
                 assert.deepEqual(await before(), { ids: ['before'], preserved: true });
                 await page.evaluate(() => {
@@ -114,7 +116,6 @@ test('encrypted AI restore: secure phone and tablet results, local credential re
                 });
                 await input.fill(pass);
                 await button.tap();
-                await confirm.tap();
                 await result.getByText(/关闭其他标签页/).waitFor();
                 assert.deepEqual(await before(), { ids: ['before'], preserved: true });
                 await page.evaluate(() => {
@@ -128,15 +129,18 @@ test('encrypted AI restore: secure phone and tablet results, local credential re
                 const scheduledBeforeSuccess = await page.evaluate(() => window.__qaScheduled);
                 await input.fill(pass);
                 await button.tap();
-                await confirm.tap();
                 await page.waitForFunction(() => typeof window.__qaReleaseDecrypt === 'function');
                 assert.equal(await button.isDisabled(), true);
                 await button.dispatchEvent('click');
                 await page.evaluate(() => window.__qaReleaseDecrypt());
-                await result.getByText(/AI 配置已恢复到本机：1 个供应商/).waitFor();
+                await room.getByText(/合并 1 个音源/).waitFor();
+                await confirm.tap();
+                await result.getByText(/敏感配置已恢复到本机：1 个供应商/).waitFor();
+                assert.equal(await page.evaluate(()=>window.data.db.voice.engines.some(e=>e.id==='restored-voice'&&e.header.Authorization==='synthetic-voice-header')),true);
+                assert.equal(await page.evaluate(()=>document.body.innerText.includes('synthetic-voice-header')),false);
                 assert.equal(await input.inputValue(), '');
                 assert.deepEqual(await page.evaluate(() => window.__qaScheduled), scheduledBeforeSuccess, 'restoring locally must not queue a remote push');
-                assert.equal(await page.evaluate(() => window.__qaImportCalls), 4, 'no second import on a repeated click');
+                assert.equal(await page.evaluate(() => window.__qaImportCalls), 1, 'no second import on a repeated click');
                 const checkRooms = async () => {
                     await page.locator('#pfProvRow_restored').getByText('恢复的供应商').waitFor();
                     assert.equal(await page.locator('#pfProvRow_before').count(), 0);

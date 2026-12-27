@@ -1,5 +1,14 @@
-// Loaded only by explicitly selected S3 compatibility operations; strict v2 and startup
-// do not fetch the new protocol, projection, cache or review modules.
+// Status labels are pure; protocol, projection and cache remain lazy-loaded
+// only by explicitly selected S3 compatibility operations.
+// User-facing labels only; technical IDs never appear in routine status.
+export function appendQuarantineNotice(ids=[]){
+    if(!ids.length)return '';
+    const labels=[];
+    if(ids.includes('top:voice'))labels.push('训练语音');
+    if(ids.some(id=>['top:aiProfiles','top:aiActiveId','top:aiTaskRoutes','top:aiSearchConfig','top:aiTrash'].includes(id)))labels.push('AI 配置');
+    if(ids.some(id=>!['top:voice','top:aiProfiles','top:aiActiveId','top:aiTaskRoutes','top:aiSearchConfig','top:aiTrash'].includes(id)))labels.push('其他配置');
+    return '含认证信息或不安全地址的'+labels.join('、')+'仅保留在本机，可通过敏感配置加密备份迁移。';
+}
 /** @param {any} owner @param {any} data @param {string} mode @param {any} options */
 export async function dispatchAppendOperation(owner,data,mode,options={}) {
     if (!owner.isAppendSpace()) throw new Error('追加模式尚未启用');
@@ -29,8 +38,13 @@ export async function dispatchAppendOperation(owner,data,mode,options={}) {
                 owner.setStatus('syncing', mode==='push'?'追加上传中':'追加下载中');
                 const outcome=await executeNativeAppend({sync:owner,data,mode,scope:owner._scope,legacyScope,transport,
                     seedApproved:options.seedApproved===true,verifiedCache:cache,review:options.review});
-                if(!['inspect','checkpoint-inspect'].includes(mode)){const usage=outcome.receipt?.usage;owner.setStatus('cloud',usage&&(usage.commits>=usage.maxCommits*.75||usage.bytes>=usage.maxBytes*.75)?'追加同步完成；历史容量接近上限，需要备份迁移':'追加同步完成');data.render?.();}
-                else owner.setStatus(outcome.conflicts?.length?'error':'isolated',outcome.conflicts?.length?'存在需审阅的同步记录':'审阅已完成，未写入云端');
+                if(!['inspect','checkpoint-inspect'].includes(mode)){
+                    const usage='receipt' in outcome?outcome.receipt?.usage:null,notice=appendQuarantineNotice(outcome.excludedSettings);
+                    owner.setStatus('cloud',(notice?'记录已同步；'+notice:'追加同步完成')+
+                        (usage&&(usage.commits>=usage.maxCommits*.75||usage.bytes>=usage.maxBytes*.75)?'；历史容量接近上限，需要备份迁移':''));
+                    data.render?.();
+                }
+                else {const hasConflict='conflicts' in outcome&&outcome.conflicts?.length;owner.setStatus(hasConflict?'error':'isolated',hasConflict?'存在需审阅的同步记录':'审阅已完成，未写入云端。'+appendQuarantineNotice(outcome.excludedSettings));}
                 return outcome;
             } finally {await cache.close();}
         },true);

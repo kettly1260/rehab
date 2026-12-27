@@ -74,8 +74,8 @@ module.exports = [
     limit: '5.1 KB'
   },
   { name: 'local-backup-restore', path: ['storage/local-backup-restore.js', 'storage/local-restore-merge.js'], limit: '8 KB' },
-  { name: 'ai-encrypted-restore', path: 'storage/local-ai-config-restore.js', limit: '2 KB' },
-  { name: 'ai-encrypted-export', path: 'storage/local-ai-config-export.js', limit: '0.8 KB' },
+  { name: 'ai-encrypted-restore', path: 'storage/local-ai-config-restore.js', limit: '2.5 KB' },
+  { name: 'ai-encrypted-export', path: 'storage/local-ai-config-export.js', limit: '2.7 KB' },
   { name: 'coach-turn-persistence', path: 'src/features/coach/turn-persistence.js', limit: '1.8 KB' },
   { name: 'ready-waiter', path: 'storage/ready-waiter.js', limit: '0.8 KB' },
   { name: 'boot-main-mirror', path: 'storage/boot-main-mirror.js', limit: '0.65 KB' },
@@ -114,8 +114,8 @@ module.exports = [
   { name: 'tide-provider-capability-editor', path: 'src/features/profile/provider-capability-editor.js', limit: '4.9 KB' },
   { name: 'tide-prompt-editor', path: 'src/features/profile/tide-prompt-editor.js', limit: '4.7 KB' },
   { name: 'tide-records-weight', path: 'src/features/records/tide-weight.js', limit: '6.2 KB' },
-  { name: 'tide-records-weight-range', path: 'src/features/records/tide-weight-range.js', limit: '2.8 KB' },
-  { name: 'tide-records-weight-range-css', path: 'css-src/66-tide-weight-range.css', limit: '0.8 KB' },
+  { name: 'tide-records-weight-range', path: 'src/features/records/tide-weight-range.js', limit: '4.4 KB' },
+  { name: 'tide-records-weight-range-css', path: 'css-src/66-tide-weight-range.css', limit: '1.2 KB' },
   { name: 'tide-workout-launch', path: 'src/features/workout/tide-launch.js', limit: '1.1 KB' },
   { name: 'tide-workout-library-sheet', path: 'src/features/workout/tide-library-sheet.js', limit: '1.2 KB' },
   { name: 'food-evidence-runtime', path: ['food-evidence-pure.mjs', 'food-evidence.js'], limit: '3.6 KB' },
@@ -194,7 +194,7 @@ module.exports = [
   { name: 'tide-services-css', path: 'css-src/68-tide-services.css', limit: '2.5 KB' },
   { name: 'tide-services-kit', path: 'src/features/profile/tide-services.js', limit: '2.5 KB' },
   { name: 'tide-sync-settings', path: 'src/features/profile/tide-sync.js', limit: '5.5 KB' },
-  { name: 'tide-backup-settings', path: 'src/features/profile/tide-backup.js', limit: '6.3 KB' },
+  { name: 'tide-backup-settings', path: 'src/features/profile/tide-backup.js', limit: '7 KB' },
   { name: 'tide-system-settings', path: 'src/features/profile/tide-system.js', limit: '3.2 KB' },
   { name: 'tide-profile-library', path: 'src/features/profile/tide-library.js', limit: '5.6 KB' },
   { name: 'tide-profile-library-css', path: 'css-src/68-tide-library.css', limit: '1 KB' },
@@ -215,12 +215,12 @@ module.exports = [
   // Q1b: measured 11,070 B (+56 B) for bounded date validation; critical/aggregate caps unchanged.
   // +68 measured bytes for correct first-click collapse in the lazy Records view.
   // +64 B for lazy dynamic import trigger to the Liquid Glass health import sheet.
-  { name: 'tide-records-view', path: ['src/features/records/tide-view.js', 'src/features/records/snapshot.js'], limit: '11.3 KB' },
+  { name: 'tide-records-view', path: ['src/features/records/tide-view.js', 'src/features/records/snapshot.js'], limit: '11.8 KB' },
   { name: 'tide-records-journal', path: 'src/features/records/tide-journal.js', limit: '3.6 KB' },
   { name: 'tide-records-ledger', path: 'src/features/records/tide-ledger.js', limit: '3.2 KB' },
   { name: 'tide-records-report', path: 'src/features/records/tide-report.js', limit: '4.4 KB' },
   { name: 'tide-records-report-css', path: 'css-src/66-tide-report.css', limit: '2 KB' },
-  { name: 'tide-records-training-lenses', path: 'src/features/records/tide-training-lenses.js', limit: '2.4 KB' },
+  { name: 'tide-records-training-lenses', path: 'src/features/records/tide-training-lenses.js', limit: '2.5 KB' },
   { name: 'tide-records-weight-sheet', path: 'src/features/records/tide-weight-sheet.js', limit: '1.6 KB' },
   { name: 'food-alias-dedupe', path: 'src/features/records/food-alias-dedupe.js', limit: '1.5 KB' },
   { name: 'tide-records-diet-form', path: 'src/features/records/tide-diet-form.js', limit: '2.8 KB' },
@@ -232,7 +232,7 @@ module.exports = [
   { name: 'tide-records-subviews', path: 'src/features/records/subviews.js', limit: '6.3 KB' },
   // Deferred settlement transaction proof, loaded only when a stopped run is saved/retried.
   { name: 'workout-settlement-commit', path: 'src/features/workout/settlement-commit.js', limit: '3.1 KB' },
-  { name: 'workout-bundle', path: ['workout-*.js', 'strength-form.js', 'swipe-actions.js', 'weekly-plan.js'], limit: '50 KB' },
+  { name: 'workout-bundle', path: ['workout-*.js', 'strength-form.js', 'swipe-actions.js', 'weekly-plan.js'], limit: '50.1 KB' },
   // AI bundle: includes coach-context, advice-*, AI modules.
   // Growth from baseline 145KB to 152KB (actual 150.35KB brotlied) accommodates:
   // 1) B1-B6 context boundary query engine, robust cross-realm date parsing, and contextEvidence persistence/UI;
@@ -245,7 +245,7 @@ module.exports = [
   // P1b: session/IME/ACK safety and bounded Unicode-aware live reveal: 194,786 B; reviewed 194.8 KB cap (first paint unchanged).
   // Boot-only foreign workout mirror: measured 194,881 B; actual lock probe is a separate lazy 623 B module.
   // Explicit local HEIF metadata bounds, single-flight retryable decoder, JPEG output; lazy AI only.
-  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '197.0 KB' }, // +0.4 KB: scoped daily device details; no first-paint load
+  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '197.2 KB' }, // +0.4 KB: scoped daily device details; no first-paint load
   // Rehab policy: parsePrescriptionDose partial-dose & rest-clause parsing, conditional precaution distinction, fromAiPayload confirmation guard, and mustKeep/routine uncapped retention.
   // Sol: the checkpoint already measured ~14.0 KB; version-bound dose and undo checks keep it below 14.7 KB.
   { name: 'rehab-policy', path: 'rehab-policy.js', limit: '14.7 KB' },
@@ -300,7 +300,7 @@ module.exports = [
   { name: 'routine-bundle', path: 'routine-*.js', limit: '25 KB' },
   { name: 'training-bundle', path: 'training-*.js', limit: '48.5 KB' },
   // QA-only compatibility runtime; native strict sync and first paint don't load it.
-  { name: 'sync-field-policy', path: 'storage/sync-field-policy-pure.js', limit: '4 KB' },
+  { name: 'sync-field-policy', path: 'storage/sync-field-policy-pure.js', limit: '5.4 KB' },
   { name: 'sync-conflict-review', path: 'storage/sync-conflict-review.mjs', limit: '1.3 KB' },
   { name: 's3-append-scope', path: 'storage/s3-append-scope-pure.js', limit: '1.5 KB' },
   { name: 's3-append-epoch', path: 'storage/s3-append-epoch-pure.js', limit: '4.5 KB' },
@@ -312,7 +312,7 @@ module.exports = [
   { name: 's3-append-dispatch', path: 'storage/s3-append-dispatch-pure.js', limit: '2 KB' },
   { name: 's3-append-review', path: 'src/features/profile/tide-append-conflict-review-pure.js', limit: '1.7 KB' },
   // Strict legacy settings reconciliation adds ~3.4 KB compressed to the sync-only runtime; preserve a tight budget.
-  { name: 'sync-bundle', path: ['backup.js', 'backup-import-pure.js', 'backup-ring-pure.js', 'sync.js', 'sync-pure.js', 'sync-ui.js', 'sync-adapters.js'], limit: '34 KB' },
+  { name: 'sync-bundle', path: ['backup.js', 'backup-import-pure.js', 'backup-ring-pure.js', 'sync.js', 'sync-pure.js', 'sync-ui.js', 'sync-adapters.js'], limit: '34.6 KB' },
   { name: 'voice-bundle', path: 'voice-*.js', limit: '12 KB' },
   { name: 'device-bundle', path: 'mi-scale-*.js', limit: '8 KB' },
   // ACP bundle: lazy remote ACP protocol/client runtime, including native thought_level discovery, catalog persistence, and custom level switching.

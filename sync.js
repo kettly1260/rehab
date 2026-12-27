@@ -316,7 +316,8 @@ const sync = {
                 heldQueue: [...(Array.isArray(current.heldQueue) ? current.heldQueue : []),
                     ...(Array.isArray(current.pendingQueue) ? current.pendingQueue : [])],
                 conflictLog: current.conflictLog,
-                ...(current.appendScopeArchive?{appendScopeArchive:current.appendScopeArchive}:{})
+                ...(current.appendScopeArchive?{appendScopeArchive:current.appendScopeArchive}:{}),
+                ...(current.appendCredentialQuarantine?{appendCredentialQuarantine:current.appendCredentialQuarantine}:{})
             };
         }
         db.syncMeta.lastSyncAt = Number(db.syncMeta.lastSyncAt || 0);
@@ -387,13 +388,14 @@ const sync = {
         };
     },
 
-    remoteSnapshotDb(dbObj = data.db) {
+    remoteSnapshotDb(dbObj = data.db, excluded=[]) {
         const pure = window.syncPure || {};
         const snapshot = pure.prepareRemoteSnapshotDb
-            ? pure.prepareRemoteSnapshotDb(dbObj)
+            ? pure.prepareRemoteSnapshotDb(dbObj, excluded)
             : JSON.parse(JSON.stringify(dbObj || {}));
         delete snapshot.syncMeta;
-        return snapshot;
+        delete snapshot.cfg;
+        return this.fieldSettingsPolicy().omitSensitiveSettings(snapshot, this.fieldSettingsPolicy().classifySensitiveSettings(dbObj, excluded));
     },
 
     remoteEntityMap() {
@@ -847,7 +849,9 @@ const sync = {
         }
 
         if (this._activeTarget) this.assertTarget();
+        const excluded=this.strictQuarantine(localBefore,remoteDb).ids;
         const next = { ...(remoteDb || {}), syncMeta: localBefore.syncMeta || {} };
+        this.fieldSettingsPolicy().preserveSensitiveSettingsOnPull(localBefore,next,excluded);
         const remoteHealth = next.health && typeof next.health === 'object' && !Array.isArray(next.health) ? next.health : {};
         const localHealth = localBefore.health || {};
         // A snapshot from an older writer may omit goal settings entirely. An
@@ -1086,10 +1090,32 @@ const sync = {
     fieldSettingsPolicy() {
         const policy = window.syncPure;
         if (!policy?.strictPortableProjection || !policy.applyStrictPortableProjection || !policy.stableFieldValue ||
-            !policy.isStrictPortableDefault || !policy.auditPreferenceFields || !policy.auditSyncRootFields || !policy.preserveLocalSyncPreferences) {
+            !policy.isStrictPortableDefault || !policy.auditPreferenceFields || !policy.auditSyncRootFields || !policy.preserveLocalSyncPreferences ||
+            !policy.classifySensitiveSettings || !policy.omitSensitiveSettings || !policy.safeSettingsView || !policy.preserveSensitiveSettingsOnPull || !policy.preserveExcludedRemoteSafeSettings || !policy.assertEncryptedSyncState) {
             throw new Error('同步字段策略尚未加载，请刷新后重新同步');
         }
         return policy;
+    },
+
+    strictQuarantine(db, remote = null) {
+        const policy=this.fieldSettingsPolicy(), meta=this.getSyncMeta(db);
+        const previous=meta.appendCredentialQuarantine || [];
+        let ids=policy.classifySensitiveSettings(db,previous);
+        if(remote)ids=policy.classifySensitiveSettings(remote,ids);
+        if(ids.length)meta.appendCredentialQuarantine=ids;
+        return {ids,changed:policy.stableFieldValue(previous)!==policy.stableFieldValue(ids)};
+    },
+
+    strictProjected(db, excluded = db?.syncMeta?.appendCredentialQuarantine||[]) {
+        const policy=this.fieldSettingsPolicy();
+        const view=policy.safeSettingsView(db,excluded).view;
+        return policy.strictPortableProjection(view);
+    },
+
+    strictReceiptWithoutQuarantine(receipt,ids=[]) {
+        if(!receipt)return null;
+        const without=map=>Object.fromEntries(Object.entries(map).filter(([id])=>!ids.includes(id)));
+        return {...receipt,local:without(receipt.local),remote:without(receipt.remote)};
     },
 
     portableSnapshotDb(snapshot) {
@@ -1108,13 +1134,13 @@ const sync = {
         const hashMap = value => value && typeof value === 'object' && !Array.isArray(value)
             && Object.values(value).every(hash => /^[0-9a-f]{64}$/.test(hash));
         return receipt?.version === 1 && receipt.scope === this._scope && meta.solScope === this._scope
-            && hashMap(receipt.local) && hashMap(receipt.remote) ? receipt : null;
+            && hashMap(receipt.local) && hashMap(receipt.remote) ? this.strictReceiptWithoutQuarantine(receipt,meta.appendCredentialQuarantine||[]) : null;
     },
 
     portableSettingsNeedReview(db, receipt) {
         if (!receipt) return true;
         const policy = this.fieldSettingsPolicy();
-        const projected = policy.strictPortableProjection(db);
+        const projected = this.strictProjected(db);
         return Object.entries(projected).some(([id, value]) => !Object.hasOwn(receipt.local, id) && !policy.isStrictPortableDefault(id, value))
             || Object.keys(receipt.local).some(id => !Object.hasOwn(projected, id));
     },
@@ -1125,11 +1151,13 @@ const sync = {
 
     async strictSettingsPushPlan(meta, base, manifest, captured) {
         const policy = this.fieldSettingsPolicy();
-        const localValues = policy.strictPortableProjection(captured.snapshot);
-        const localHashes = await this.portableSettingsHashes(localValues);
+        const quarantine=this.strictQuarantine(captured.snapshot);
+        let localValues = this.strictProjected(captured.snapshot);
+        let localHashes = await this.portableSettingsHashes(localValues);
         const latest = meta.appliedManifest === await this.sha256(JSON.stringify(base.data));
         let receipt = this.portableSettingsReceipt(meta);
-        let receiptChanged = false;
+        let receiptChanged = quarantine.changed;
+        if(receiptChanged&&receipt)meta.portableSettingsReceipt=receipt;
         if (!receipt) {
             // First upgraded run: establish a baseline only from the previous
             // exact, verified cloud receipt and its actual snapshot. Don't
@@ -1137,7 +1165,11 @@ const sync = {
             if (!latest) return { needsReview: true, dirty: [] };
             const remote = this.portableSnapshotDb(await this.readSnapshot(manifest));
             if (!remote) return { needsReview: true, dirty: [] };
-            const remoteHashes = await this.portableSettingsHashes(policy.strictPortableProjection(remote));
+            const reviewed=this.strictQuarantine(captured.snapshot,remote);
+            receiptChanged ||= reviewed.changed;
+            localValues=this.strictProjected(captured.snapshot,reviewed.ids);
+            localHashes=await this.portableSettingsHashes(localValues);
+            const remoteHashes = await this.portableSettingsHashes(this.strictProjected(remote,reviewed.ids));
             const mismatch = Object.keys(remoteHashes).some(id => localHashes[id] !== remoteHashes[id])
                 || Object.keys(localValues).some(id => !Object.hasOwn(remoteHashes, id) && !policy.isStrictPortableDefault(id, localValues[id]));
             if (mismatch) return { needsReview: true, dirty: [] };
@@ -1175,8 +1207,9 @@ const sync = {
 
     async strictSettingsPullPlan(local, snapshot, next, options = {}) {
         const policy = this.fieldSettingsPolicy();
-        const localValues = policy.strictPortableProjection(local);
-        const remoteValues = policy.strictPortableProjection(this.portableSnapshotDb(snapshot) || {});
+        const excluded=local.syncMeta?.appendCredentialQuarantine||[];
+        const localValues = this.strictProjected(local,excluded);
+        const remoteValues = this.strictProjected(this.portableSnapshotDb(snapshot) || {},excluded);
         const localHashes = await this.portableSettingsHashes(localValues);
         const remoteHashes = await this.portableSettingsHashes(remoteValues);
         const receipt = this.portableSettingsReceipt(local.syncMeta);
@@ -1241,7 +1274,7 @@ const sync = {
     },
 
     async finishStrictSettingsPull(next, plan) {
-        const localHashes = await this.portableSettingsHashes(this.fieldSettingsPolicy().strictPortableProjection(next));
+        const localHashes = await this.portableSettingsHashes(this.strictProjected(next));
         for (const id of plan.pendingLocal) {
             // Explicitly keep the old baseline to retain a pending local edit,
             // except a true conflict choice where the user has now reviewed
@@ -1256,22 +1289,23 @@ const sync = {
         return this.newPortableReceipt(localHashes, plan.remoteHashes);
     },
 
-    portableSettingsPolicyInput(snapshot) {
+    portableSettingsPolicyInput(snapshot, excluded=[]) {
         const policy = this.fieldSettingsPolicy(), db = this.portableSnapshotDb(snapshot);
         const result = {};
-        policy.applyStrictPortableProjection(result, policy.strictPortableProjection(db || {}));
-        if (db?.syncMeta) result.syncMeta = { solScope: db.syncMeta.solScope, portableSettingsReceipt: db.syncMeta.portableSettingsReceipt };
+        policy.applyStrictPortableProjection(result, this.strictProjected(db || {},excluded));
+        if (db?.syncMeta) result.syncMeta = { solScope: db.syncMeta.solScope, portableSettingsReceipt: db.syncMeta.portableSettingsReceipt, appendCredentialQuarantine: db.syncMeta.appendCredentialQuarantine };
         return result;
     },
 
     strictProtectedKeys() {
-        return ['voice','aiProfiles','aiActiveId','aiRequestTimeoutMs','aiTaskRoutes','aiSearchConfig','aiTrash'];
+        return ['aiProfiles','aiActiveId','aiRequestTimeoutMs','aiTaskRoutes','aiSearchConfig','aiTrash'];
     },
 
     strictNonportablePending(local, snapshot) {
         const stable = this.fieldSettingsPolicy().stableFieldValue;
         // Separately managed integration config must not be falsely acknowledged.
-        return this.strictProtectedKeys().some(k => stable(local[k]) !== stable(snapshot[k]));
+        const excluded=local?.syncMeta?.appendCredentialQuarantine||[];
+        return this.strictProtectedKeys().some(k => !excluded.includes('top:'+k)&&stable(local[k]) !== stable(snapshot[k]));
     },
 
     preserveStrictPendingConfig(local, next) {
@@ -1281,7 +1315,7 @@ const sync = {
         }
     },
 
-    async strictSettingsSnapshot(captured, remote, plan) {
+    async strictSettingsSnapshot(captured, remote, plan, excluded=[]) {
         const policy = this.fieldSettingsPolicy();
         const old = this.portableSnapshotDb(remote);
         if (!old || typeof old !== 'object' || Array.isArray(old)) throw Error('设置同步需要完整云端快照，请先拉取');
@@ -1294,8 +1328,8 @@ const sync = {
                     + '，健康桥 ' + audit.unknownBridge.length + '），已暂停自动重建。请保留本机备份并审阅兼容字段');
             }
         }
-        const remoteHashes = await this.portableSettingsHashes(policy.strictPortableProjection(old));
-        if (policy.stableFieldValue(remoteHashes) !== policy.stableFieldValue(plan.receipt.remote)) {
+        const remoteHashes = await this.portableSettingsHashes(this.strictProjected(old,excluded));
+        if (policy.stableFieldValue(remoteHashes) !== policy.stableFieldValue(this.strictReceiptWithoutQuarantine(plan.receipt,excluded).remote)) {
             throw new Error('云端设置快照已改变，请先完整拉取并审阅设置；本机修改仍保留');
         }
         const snapshotDb = this.remoteSnapshotDb(old);
@@ -1309,7 +1343,7 @@ const sync = {
         if (captured.snapshot.aiCipher) {
             snapshotDb.encryptedAi = captured.snapshot.aiCipher.deleted || captured.snapshot.aiCipher.deletedAt ? null : captured.snapshot.aiCipher.payload || null;
         }
-        policy.applyStrictPortableProjection(snapshotDb, Object.fromEntries(plan.dirty.map(id => [id, plan.localValues[id]])));
+        policy.applyStrictPortableProjection(snapshotDb, Object.fromEntries(plan.dirty.filter(id=>!excluded.includes(id)).map(id => [id, plan.localValues[id]])));
         snapshotDb.schemaVersion = Math.max(Number(snapshotDb.schemaVersion || 0), Number(captured.snapshot.schemaVersion || data.SCHEMA_VERSION || 2));
         return snapshotDb;
     },
@@ -1320,13 +1354,16 @@ const sync = {
         if ((remote && !base.data) || base.data && meta.appliedManifest !== await this.sha256(JSON.stringify(base.data))) {
             throw new Error('当前设备尚未完整拉取最新清单，已阻止自动全量覆盖');
         }
-        const snapshotDb = settingsPlan ? await this.strictSettingsSnapshot(captured, remote, settingsPlan) : this.remoteSnapshotDb(captured.snapshot);
+        const excluded=this.strictQuarantine(captured.snapshot,this.portableSnapshotDb(remote)).ids;
+        const snapshotDb = settingsPlan ? await this.strictSettingsSnapshot(captured, remote, settingsPlan, excluded) : this.remoteSnapshotDb(captured.snapshot,excluded);
+        this.fieldSettingsPolicy().preserveExcludedRemoteSafeSettings(this.portableSnapshotDb(remote),snapshotDb,excluded);
         if (remote) {
             const warns = this.compareSnapshotCountDrop(this.snapshotItemCounts(snapshotDb), this.snapshotItemCounts(remote));
             if (warns.length) throw new Error(`已阻止自动全量覆盖：${this.formatSnapshotDropWarning(warns)}`);
         }
         const snapshotTs = this.incrementalWindowTs(manifest.lastIncrementalTs);
         const snapshotPath = `snapshot-${this.randomId()}.json`;
+        this.fieldSettingsPolicy().assertEncryptedSyncState(snapshotDb);
         const snapshotHash = await this.sha256(JSON.stringify(snapshotDb));
         const { versions } = await this.collectChanges({}, snapshotDb);
         const next = {
@@ -1335,8 +1372,8 @@ const sync = {
         };
         const policy = this.fieldSettingsPolicy();
         const settingsReceipt = this.newPortableReceipt(
-            await this.portableSettingsHashes(policy.strictPortableProjection(captured.snapshot)),
-            await this.portableSettingsHashes(policy.strictPortableProjection(snapshotDb)));
+            await this.portableSettingsHashes(this.strictProjected(captured.snapshot,excluded)),
+            await this.portableSettingsHashes(this.strictProjected(snapshotDb,excluded)));
         // Local-only/credential-oriented config did not participate in a
         // settings-triggered rebuild. Preserve any outstanding unsent work.
         const deferred = settingsPlan && this.strictNonportablePending(captured.snapshot, snapshotDb);
@@ -1422,6 +1459,7 @@ const sync = {
                 const meta = this.getSyncMeta(captured.snapshot);
                 const { changes, versions } = await this.collectChanges(meta.uploadedVersions, captured.snapshot);
                 const entities = Object.keys(changes).filter(entity => changes[entity].length > 0);
+                if(changes.aiCipher?.length)this.fieldSettingsPolicy().assertEncryptedSyncState(captured.snapshot);
                 const settingsPlan = await this.strictSettingsPushPlan(meta, base, manifest, captured);
                 if (settingsPlan.dirty.length) {
                     if (!settingsPlan.latest || settingsPlan.needsReview) throw new Error('设置存在未同步修改，已保留本机。请先完整拉取并审阅云端设置');
@@ -1523,13 +1561,15 @@ const sync = {
                 const manifest = this.ensureManifestShape(base.data);
                 const hash = await this.sha256(JSON.stringify(base.data));
                 const local = captured.snapshot.syncMeta;
-                if (manifest.snapshotPath && local?.solScope === this._scope && local?.appliedManifest === hash && !local.portableSettingsNonportablePending && !this.portableSettingsNeedReview(captured.snapshot, this.portableSettingsReceipt(local))) {
+                const quarantine=this.strictQuarantine(captured.snapshot);
+                if (!quarantine.changed && manifest.snapshotPath && local?.solScope === this._scope && local?.appliedManifest === hash && !local.portableSettingsNonportablePending && !this.portableSettingsNeedReview(captured.snapshot, this.portableSettingsReceipt(local))) {
                     await this.assertCaptureTrusted(captured);
                     this.setStatus('cloud', '清单未变化，无需重复拉取');
                     this.triggerHealthBridgeCheck?.();
                     return { ok: true, unchanged: true };
                 }
                 const snapshot = await this.readSnapshot(manifest);
+                if(snapshot)this.fieldSettingsPolicy().assertEncryptedSyncState(this.portableSnapshotDb(snapshot));
                 const staged = [];
                 for (const { entity, ts } of this.replayKeys(manifest)) {
                     const path = `${this.REMOTE_INCREMENTAL_DIR}/${entity}/${ts}.json`;
@@ -1538,6 +1578,7 @@ const sync = {
                         || inc.records.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
                         throw new Error('清单引用的增量缺失或内容不一致');
                     }
+                    if(entity==='aiCipher')for(const item of inc.records)this.fieldSettingsPolicy().assertEncryptedSyncState({aiCipher:item});
                     staged.push(inc);
                 }
                 if (!snapshot && !staged.length) throw new Error('清单没有可用快照或增量');
@@ -1550,8 +1591,9 @@ const sync = {
                 // complete business rows AND cursor in one native transaction.
                 // Take settings evidence from the raw, hash-verified snapshot
                 // before applySnapshot can materialize defaults or merge aliases.
-                const rawSettings = snapshot ? this.portableSettingsPolicyInput(snapshot) : null;
-                const beforeSettings = this.portableSettingsPolicyInput(captured.snapshot);
+                const excluded=this.strictQuarantine(captured.snapshot,this.portableSnapshotDb(snapshot)).ids;
+                const rawSettings = snapshot ? this.portableSettingsPolicyInput(snapshot,excluded) : null;
+                const beforeSettings = this.portableSettingsPolicyInput(captured.snapshot,excluded);
                 const preservePendingConfig = local?.solScope === this._scope && local.portableSettingsNonportablePending;
                 const pendingConfig = preservePendingConfig && (!snapshot || this.strictNonportablePending(captured.snapshot, this.portableSnapshotDb(snapshot)));
                 const next = snapshot ? await this.applySnapshot(snapshot, captured.snapshot) : captured.snapshot;
@@ -1687,7 +1729,8 @@ const sync = {
                 const heldQueue = [...(Array.isArray(meta.heldQueue) ? meta.heldQueue : []), ...meta.pendingQueue];
                 const appendMeta=this.isAppendSpace()||this.isAppendSpace(nextCfg)||meta.appendScopeArchive
                     ? await (await import('./storage/s3-append-scope-pure.js')).transitionAppendScope(this,previous,nextCfg,meta):{};
-                next.syncMeta = { heldQueue, conflictLog: meta.conflictLog, pendingQueue: [], ...appendMeta };
+                next.syncMeta = { heldQueue, conflictLog: meta.conflictLog, pendingQueue: [], ...appendMeta,
+                    ...(meta.appendCredentialQuarantine?{appendCredentialQuarantine:meta.appendCredentialQuarantine}:{}) };
             }
             // Same native transaction commits settings + scoped queue metadata.
             // No live target change, cloud PUT or success until durable ACK.

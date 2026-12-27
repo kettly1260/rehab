@@ -23,8 +23,8 @@ const paths = {
 const heroIcon = name => paths[name] ? '<svg viewBox="0 0 24 24" aria-hidden="true" class="tr-glyph"><path d="' +
     paths[name] + '"/></svg>' : icon(name);
 
-function quick(action, label, symbol, primary = false) {
-    return '<button type="button" class="tr-quick' + (primary ? ' tr-primary' : '') + '" data-rc-action="' + action + '">' + heroIcon(symbol) + '<span>' + label + '</span></button>';
+function quick(action, label, symbol, primary = false, accessibleLabel = '') {
+    return '<button type="button" class="tr-quick' + (primary ? ' tr-primary' : '') + '" data-rc-action="' + action + '"' + (accessibleLabel ? ' aria-label="' + escape(accessibleLabel) + '"' : '') + '>' + heroIcon(symbol) + '<span>' + label + '</span></button>';
 }
 
 function shell() {
@@ -142,7 +142,27 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             'rcWeightRecordRange', 'rcWeightShift', 'rcWeightFold', 'rcWeightChart', 'rcWeightPoint', 'rcWeightCustom', 'rcWeightDate', 'rcActivitySource', 'rcActivityFold']
             .find(key => active.dataset?.[key]);
         const value = key && active.dataset[key];
+        // A week selection replaces the section. Preserve the horizontal
+        // position only for the same rehab list, not when changing the date.
+        const isRehab = name === 'main' && state.view === 'training' && state.trainingLens === 'rehab';
+        const previousWeeks = isRehab ? node.querySelector('.tr-rx-weeks') : null;
+        const rehabScroll = previousWeeks?.scrollLeft || 0;
+        const firstWeek = previousWeeks?.querySelector('button')?.dataset.rcRehabWeek;
         node.innerHTML = markup;
+        const nextWeeks = isRehab ? node.querySelector('.tr-rx-weeks') : null;
+        if (nextWeeks) {
+            if (firstWeek && nextWeeks.querySelector('button')?.dataset.rcRehabWeek === firstWeek)
+                nextWeeks.scrollLeft = rehabScroll;
+            // Returning to the rehab lens may restore a far-off historical
+            // selection with no prior scroll container. Reveal it inline
+            // without moving the Records page's vertical scroll position.
+            const selected = nextWeeks.querySelector('[aria-pressed="true"]');
+            if (selected && nextWeeks.clientWidth) {
+                const group = nextWeeks.getBoundingClientRect(), item = selected.getBoundingClientRect();
+                if (item.left < group.left + 3) nextWeeks.scrollLeft += item.left - group.left - 3;
+                else if (item.right > group.right - 3) nextWeeks.scrollLeft += item.right - group.right + 3;
+            }
+        }
         htmlCache.set(node, markup);
         if (value) Array.from(node.querySelectorAll('button,[data-rc-weight-point],[data-rc-weight-date]')).find(button => button.dataset[key] === value)?.focus({ preventScroll: true });
         return true;

@@ -17,9 +17,11 @@ export function mountVoice({ host, data, content }) {
     const commit = (patch, rate = currentRate()) => {
         const api = data();
         if (!api?.db) return;
-        api.db.voice = engine.normalizeVoiceConfig({ ...current(), ...patch });
+        const before=current(), previousRate=currentRate();
+        api.db.voice = engine.normalizeVoiceConfig({ ...before, ...patch });
         api.db.rate = rate;
-        api.save?.({ render: false, sync: false });
+        const changed=JSON.stringify(before)!==JSON.stringify(api.db.voice)||previousRate!==rate;
+        api.save?.({ render: false, sync: changed });
         owner.init();
         paint();
     };

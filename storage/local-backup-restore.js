@@ -88,6 +88,7 @@ export async function applyLocalBackup(owner, file, mode, host = window) {
             ? (await import('./s3-append-scope-pure.js')).parkAppendScope(syncMeta):null;
         snapshot.syncMeta = {
             ...(appendArchive?{appendScopeArchive:appendArchive}:{}),
+            ...(syncMeta.appendCredentialQuarantine?{appendCredentialQuarantine:syncMeta.appendCredentialQuarantine}:{}),
             heldQueue: [...(syncMeta.heldQueue || []), ...(syncMeta.pendingQueue || [])],
             pendingQueue: [],
             ...(syncMeta.conflictLog ? { conflictLog: syncMeta.conflictLog } : {})

@@ -176,6 +176,127 @@ test('Tide nutrition ledger stays styled and usable at 280px and in dark mode', 
     } finally { await browser.close(); }
 });
 
+test('Tide weight actions stay in one usable row and trend ranges remain reachable', { timeout: 180000 }, async () => {
+    await mkdir(evidence, { recursive: true });
+    const { browser } = await launchAuditBrowser(require('playwright').chromium);
+    try {
+        for (const width of [280, 320, 360, 390, 412, 820, 1180]) {
+            for (const mode of ['light', 'dark']) {
+                const { context, page, errors } = await sandbox(browser, width, 844);
+                try {
+                    await ready(page, '/records/weight');
+                    await seed(page);
+                    await page.evaluate(mode => {
+                        document.documentElement.dataset.themeMode = mode;
+                        const data = window.data;
+                        data.db.prefs.experiments = { ...data.db.prefs.experiments, miScaleBle: true };
+                        data.renderRecordsPage();
+                    }, mode);
+                    const actions = page.locator('.tr-weight-actions');
+                    const buttons = actions.locator('button');
+                    await buttons.nth(4).waitFor();
+                    assert.deepEqual(await buttons.evaluateAll(nodes => nodes.map(x => x.getAttribute('aria-label'))),
+                        ['记录体重', '导入 / 同步', '蓝牙秤读取', '体重周期报告', '问 AI 体重趋势']);
+                    const metrics = await actions.evaluate(el => ({
+                        overflow: el.scrollWidth - el.clientWidth,
+                        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                        bounds: [...el.querySelectorAll('button')].map(b => ({
+                            top: b.offsetTop, width: b.offsetWidth, height: b.offsetHeight,
+                            labelOverflow: b.lastElementChild.scrollWidth - b.lastElementChild.clientWidth,
+                            labelFits: b.lastElementChild.getBoundingClientRect().width <= b.clientWidth
+                        }))
+                    }));
+                    assert.equal(new Set(metrics.bounds.map(x => x.top)).size, 1, JSON.stringify(metrics));
+                    assert.ok(metrics.bounds.every(x => x.width >= 44 && x.height >= 44 && x.labelFits && x.labelOverflow <= 1), JSON.stringify(metrics));
+                    assert.ok(metrics.pageOverflow <= 1, JSON.stringify(metrics));
+                    if (width >= 320) assert.ok(metrics.overflow <= 1, JSON.stringify(metrics));
+                    if (width >= 320) await assertSeparateActions(actions, 5);
+                    const range = page.locator('.tr-weight-range-row');
+                    await range.waitFor();
+                    assert.deepEqual(await range.locator('button').evaluateAll(nodes => nodes.map(x => x.textContent.trim()).slice(0,5)),
+                        ['7天','30天','90天','1年','全部']);
+                    const rangeMetrics = await range.evaluate(el => ({
+                        overflow: el.scrollWidth - el.clientWidth,
+                        nestedOverflow: el.querySelector('.tr-choices').scrollWidth - el.querySelector('.tr-choices').clientWidth,
+                        targets: [...el.querySelectorAll('button')].map(x => [x.offsetWidth, x.offsetHeight])
+                    }));
+                    assert.ok(rangeMetrics.nestedOverflow <= 1 && rangeMetrics.targets.every(([w,h]) => w >= 44 && h >= 44), JSON.stringify(rangeMetrics));
+                    if (width >= 360) assert.ok(rangeMetrics.overflow <= 1, JSON.stringify(rangeMetrics));
+                    await page.screenshot({path:path.join(evidence,'weight-row-'+width+'-'+mode+'.png')});
+                    for (const value of ['week','month','quarter','year','all']) {
+                        const choice = range.locator('[data-rc-weight-range="'+value+'"]');
+                        await choice.tap();
+                        await page.waitForFunction(value => document.querySelector('[data-rc-weight-range="'+value+'"]')?.getAttribute('aria-pressed') === 'true', value);
+                        assert.equal(await choice.getAttribute('aria-pressed'), 'true');
+                        const pressedStyle = await choice.evaluate(node => {
+                            const css = getComputedStyle(node);
+                            return { clip: css.backgroundClip, shadow: css.boxShadow, outline: css.outlineStyle, focus: node.matches(':focus-visible'), outlineWidth: css.outlineWidth };
+                        });
+                        assert.equal(pressedStyle.clip, 'padding-box');
+                        assert.match(pressedStyle.shadow, /0px 0px 0px 1px.*inset|inset.*0px 0px 0px 1px/);
+                        assert.equal(pressedStyle.outline, pressedStyle.focus ? 'solid' : 'none', 'only keyboard focus may draw an outline');
+                        if (pressedStyle.focus) assert.equal(pressedStyle.outlineWidth, '2px');
+                        if (value === 'week' && width === 390) {
+                            await page.screenshot({path:path.join(evidence,'weight-pill-'+width+'-'+mode+'.png')});
+                            const ledger = page.locator('[data-rc-weight-record-range][aria-pressed="true"]');
+                            assert.match(await ledger.evaluate(node => getComputedStyle(node).boxShadow), /inset/);
+                            assert.equal(await ledger.evaluate(node => getComputedStyle(node).outlineStyle), 'none');
+                            await choice.focus();
+                            await page.keyboard.press('Tab');
+                            const next = range.locator('[data-rc-weight-range="month"]');
+                            assert.deepEqual(await next.evaluate(node => {
+                                const css = getComputedStyle(node);
+                                return [document.activeElement === node, node.matches(':focus-visible'), css.outlineStyle, css.outlineWidth];
+                            }), [true,true,'solid','2px']);
+                            await page.emulateMedia({ forcedColors: 'active' });
+                            const highContrast = await range.locator('[data-rc-weight-range="week"], [data-rc-weight-range="month"]').evaluateAll(nodes => nodes.map(node => {
+                                const css = getComputedStyle(node);
+                                return [css.backgroundColor, css.color];
+                            }));
+                            assert.notEqual(highContrast[0][0],highContrast[1][0]);
+                            assert.notEqual(highContrast[0][0],highContrast[0][1]);
+                            await page.emulateMedia({ forcedColors: 'none' });
+                        }
+                    }
+                    const custom = range.locator('[data-rc-weight-custom]');
+                    await custom.tap();
+                    await page.locator('[data-rc-weight-interval]').waitFor({state:'visible'});
+                    assert.equal(await custom.getAttribute('aria-expanded'), 'true');
+                    await custom.tap();
+                    await page.locator('[data-rc-weight-interval]').waitFor({state:'hidden'});
+                    if (width === 390) {
+                        await actions.getByRole('button', {name:'记录体重',exact:true}).tap();
+                        const entry = page.locator('#weightModal');
+                        await entry.waitFor({state:'visible'});
+                        await page.goBack();
+                        await entry.waitFor({state:'hidden'});
+                        await actions.getByRole('button', {name:'导入 / 同步',exact:true}).tap();
+                        const sheet = page.getByRole('dialog',{name:'健康数据导入与同步',exact:true});
+                        await sheet.waitFor({state:'visible'});
+                        await sheet.getByRole('button',{name:'关闭',exact:true}).tap();
+                        await sheet.waitFor({state:'hidden'});
+                        // Exercise the real routing without requesting physical Bluetooth hardware.
+                        await page.evaluate(() => { window.data.scanMiScale = async () => { window.__qaScans = (window.__qaScans || 0) + 1; }; });
+                        await actions.getByRole('button',{name:'蓝牙秤读取',exact:true}).tap();
+                        await entry.waitFor({state:'visible'});
+                        await page.waitForFunction(() => window.__qaScans === 1);
+                        await page.goBack(); await entry.waitFor({state:'hidden'});
+                        await actions.getByRole('button',{name:'体重周期报告',exact:true}).tap();
+                        const report = page.getByRole('region',{name:'阶段报告'});
+                        await report.waitFor({state:'visible'});
+                        await report.getByRole('button',{name:'返回记录'}).tap();
+                        await report.waitFor({state:'hidden'});
+                        await actions.getByRole('button',{name:'问 AI 体重趋势',exact:true}).tap();
+                        await page.waitForFunction(() => document.getElementById('advicePrompt')?.value.includes('体重变化趋势'));
+                    }
+                    assert.deepEqual(errors, []);
+                    console.log('weight-layout', width, mode, JSON.stringify({metrics,rangeMetrics}));
+                } finally { await context.close(); }
+            }
+        }
+    } finally { await browser.close(); }
+});
+
 const viewports = [[390, 844], [531, 1213], [820, 1180], [1180, 820]];
 for (const [width, height] of viewports) {
     test('Tide Records touch ' + width + '×' + height + ', one current view and real data', { timeout: 60000 }, async () => {

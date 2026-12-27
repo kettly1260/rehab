@@ -209,7 +209,7 @@
     font-style: normal;
     font-weight: 400;
     font-display: block;
-    src: url("../assets/material-symbols-rounded.woff2?v=557") format("woff2");
+    src: url("../assets/material-symbols-rounded.woff2?v=558") format("woff2");
 }
 
 .material-symbols-rounded {
@@ -17240,23 +17240,24 @@ body.is-training:has(#workout.active.tide-workout) #quickRecordFab { display: no
     background: var(--tide-inlay) padding-box;
 }
 .tr-choices button[aria-pressed=true] { background-color: var(--tide-nav-active); color: var(--tide-accent); }
-.tr-section > .tr-choices:first-of-type button[aria-pressed=true]:not([data-rc-metric]),
-.tr-card-head + .tr-choices button[aria-pressed=true]:not([data-rc-metric]) {
-    outline: 1px solid var(--tide-accent);
-    outline-offset: -5px;
-}
 .tr-choices button:focus-visible { outline-offset: -3px; }
+.tr-section > .tr-choices:first-of-type button[aria-pressed=true],
+.tr-card-head + .tr-choices button[aria-pressed=true],
+.tr-weight-range-row .tr-choices button[aria-pressed=true],
 .tr-choices button[data-rc-metric][aria-pressed=true] {
     box-shadow: inset 0 0 0 1px var(--tide-accent);
 }
 @media (forced-colors: active) {
+    .tr-section > .tr-choices:first-of-type button[aria-pressed=true],
+    .tr-card-head + .tr-choices button[aria-pressed=true],
+    .tr-weight-range-row .tr-choices button[aria-pressed=true],
     .tr-choices button[data-rc-metric][aria-pressed=true] {
         forced-color-adjust: none;
         background-color: Highlight;
         color: HighlightText;
         box-shadow: none;
     }
-    .tr-choices button[data-rc-metric][aria-pressed=true]:focus-visible { outline-color: ButtonText; }
+    .tr-choices button[aria-pressed=true]:focus-visible { outline-color: ButtonText; }
 }
 .tr-hero-head .tr-choices, .tr-chart + .tr-choices {
     flex: 0 0 auto;
@@ -17629,7 +17630,30 @@ button.tr-row { width: 100%; }
 
 /* Tide weight: chart-first workspace, independent measurement ledger. */
 .tide-records .tr-date[hidden] { display: none; }
-.tr-weight-actions .tr-quick { text-align: center; }
+.tr-quick-row.tr-weight-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    padding-block: 2px;
+}
+.tr-quick-row.tr-weight-actions .tr-quick {
+    flex: 1 0 52px;
+    min-width: 52px;
+    min-height: 44px;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 2px;
+    border-radius: 14px;
+    font-size: .75rem;
+    line-height: 1.25;
+    white-space: nowrap;
+    text-align: center;
+}
+.tr-weight-actions .tr-quick:focus-visible { outline-offset: -2px; }
 .tr-weight-figure {
     display: grid;
     gap: 10px;
@@ -17740,15 +17764,25 @@ button.tr-row { width: 100%; }
 }
 .tr-weight-month small { margin-inline-start: auto; font-weight: 500; }
 @media (max-width: 640px) {
-    .tr-weight-actions { gap: 6px 8px; }
-    .tr-weight-actions .tr-quick { padding: 0 11px; font-size: .75rem; line-height: 1.25; }
     .tr-weight-figure { padding: 10px; }
     .tr-weight-toolbar { margin-inline: -15px; padding-inline: 1px; }
 }
-@media (max-width: 430px) {
-    .tr-weight-actions { display: grid; grid-template-columns: max-content max-content; justify-items: start; }
-}
 .tr-rx-status { color: var(--tide-dim); }
+/* Prescription weeks reuse the Tide choice pills; keep the date visible even
+   when a custom version label is long, and keep keyboard focus inside the row. */
+.tr-choices.tr-rx-weeks { min-width: 0; max-width: 100%; padding: 3px; box-sizing: border-box; }
+.tr-choices.tr-rx-weeks button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding-inline: 10px;
+    scroll-margin-inline: 3px;
+}
+.tr-rx-week-date { flex: none; font-variant-numeric: tabular-nums; }
+.tr-rx-week-version { min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 12rem; }
+.tr-choices.tr-rx-weeks button:focus-visible { outline-offset: 1px; }
+
 .tr-pr-row { padding: 6px 0; border-block-end: 1px solid var(--tide-line); }
 .tr-pr-row summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
 .tr-pr-row summary > span { color: var(--tide-dim); }

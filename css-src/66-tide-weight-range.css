@@ -1,12 +1,11 @@
 /* --- Tide Records Weight Range --- */
 @layer v7 {
-.tr-weight-range-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.tr-weight-range-row .tr-choices { flex: 1; min-width: 0; gap: 4px; }
-.tr-weight-range-row .tr-choices button { padding-inline: 8px; }
-.tr-weight-range-row .tr-choices button[aria-pressed="true"] { outline: 1px solid var(--tide-accent); outline-offset: -5px; }
+.tr-weight-range-row { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+.tr-weight-range-row .tr-choices { flex: 1 0 auto; min-width: 232px; gap: 3px; overflow: visible; }
+.tr-weight-range-row .tr-choices button { flex: 1 0 44px; padding-inline: 4px; }
 .tr-weight-range-row .tr-weight-custom, .tr-weight-interval-form .tr-weight-interval-apply {
     flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-    padding-inline: 10px; font-size: .8125rem; font-weight: 620; white-space: nowrap;
+    padding-inline: 6px; font-size: .8125rem; font-weight: 620; white-space: nowrap;
 }
 .tr-weight-custom .material-symbols-rounded { font-size: 18px; }
 .tr-weight-range-row .tr-weight-custom[aria-pressed="true"],
@@ -26,5 +25,28 @@
 .tr-weight-interval-form .tr-weight-interval-apply { background: var(--tide-nav-active); color: var(--tide-accent); border-color: var(--tide-accent); }
 .tr-weight-interval-form small { color: var(--tide-dim); font-size: .75rem; }
 .tr-weight-interval-error { margin: 0; color: var(--tide-error); font-size: .8rem; }
+@media (max-width: 380px) { .tr-weight-range-row .tr-weight-custom .material-symbols-rounded { display: none; } }
 @media (max-width: 340px) { .tr-weight-interval-form .tr-weight-interval-dates { grid-template-columns: 1fr; } }
+}
+
+/* Inline calendar for exact ranges; keep full four-digit year and date readable. */
+@layer v7 {
+.tr-weight-date-cell { display: grid; min-width: 0; gap: 4px; }
+.tr-weight-date-field { display: flex; align-items: center; min-width: 0; height: 44px; border: 1px solid var(--tide-line); border-radius: 12px; background: var(--tide-surface); }
+.tr-weight-interval-form .tr-weight-date-field input { flex: 1 1 0; border: 0; border-radius: 12px; height: 42px; min-width: 0; background: transparent; padding: 4px; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.tr-weight-date-field button, .tr-weight-calendar button { box-sizing: border-box; border: 0; background: transparent; color: var(--tide-ink); border-radius: 8px; font: inherit; cursor: pointer; }
+.tr-weight-date-field button { flex: 0 0 30px; display: grid; place-items: center; height: 42px; padding: 0; }
+.tr-weight-date-field button .material-symbols-rounded { font-size: 18px; }
+.tr-weight-calendar { display: grid; gap: 5px; padding: 6px; width: min(100%, 280px); box-sizing: border-box; justify-self: center; background: var(--tide-surface); border: 1px solid var(--tide-line); border-radius: 12px; }
+.tr-weight-calendar[hidden] { display: none; }
+.tr-weight-calendar-head { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 28px; align-items: center; gap: 3px; }
+.tr-weight-interval-form .tr-weight-calendar-head :is(input, select) { box-sizing: border-box; color: var(--tide-ink); background: var(--tide-inlay); border: 1px solid var(--tide-line); border-radius: 8px; width: 100%; min-width: 0; height: 36px; padding: 2px 4px; font: inherit; font-size: .85rem; }
+.tr-weight-calendar-head button { height: 36px; padding: 0; }
+.tr-weight-calendar-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; text-align: center; font-size: .8rem; }
+.tr-weight-calendar-grid span { color: var(--tide-dim); }
+.tr-weight-calendar-grid button { height: 34px; min-width: 0; padding: 0; }
+.tr-weight-calendar button[aria-pressed="true"] { background: var(--tide-nav-active); color: var(--tide-accent); font-weight: 700; }
+.tr-weight-calendar button:disabled { opacity: .36; cursor: default; }
+.tr-weight-calendar :focus-visible, .tr-weight-date-field :focus-visible { outline: 2px solid var(--tide-accent); outline-offset: -2px; }
+.tr-weight-calendar .tr-weight-calendar-cancel { justify-self: end; min-height: 36px; padding-inline: 8px; color: var(--tide-accent); }
 }

@@ -130,7 +130,7 @@ test('health profile merge uses LWW when both profiles have content', () => {
     assert.equal(mergeHealthProfileRecord(oldProfile, newProfile), newProfile);
 });
 
-test('prepareRemoteSnapshotDb preserves voice engine configuration', () => {
+test('prepareRemoteSnapshotDb omits auth headers but preserves ordinary voice engine configuration', () => {
     const db = {
         voice: {
             priority: 'online-first',
@@ -145,10 +145,12 @@ test('prepareRemoteSnapshotDb preserves voice engine configuration', () => {
         }
     };
     const snapshot = prepareRemoteSnapshotDb(db);
-    assert.equal(snapshot.voice.engines.length, 1);
-    assert.equal(snapshot.voice.engines[0].header.Authorization, 'Bearer token');
-    snapshot.voice.engines[0].header.Authorization = 'changed';
+    assert.equal(snapshot.voice,undefined);
     assert.equal(db.voice.engines[0].header.Authorization, 'Bearer token');
+    const {header,...safeEngine}=structuredClone(db.voice.engines[0]);
+    const safe={...db,voice:{...db.voice,engines:[safeEngine]}};
+    safe.voice.engines[0].url+='&token=AUTHORIZED_URL';
+    assert.deepEqual(prepareRemoteSnapshotDb(safe).voice,safe.voice);
 });
 
 test('publishing a snapshot never copies a device’s sync queue and cursors', () => {

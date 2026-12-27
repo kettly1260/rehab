@@ -1,5 +1,6 @@
 // Opt-in protocol core for S3 servers without conditional writes. Not wired to
 // legacy Sol-v2 routes: no shared manifest, no delete/overwrite/compact API.
+import {safeSyncValue,isAppendSettingId,validateExcludedSettings,validateAppendSettingRow,assertEncryptedSyncState} from './sync-field-policy-pure.js';
 export const APPEND_PREFIX = 'rehab/sync-v3/commits/';
 export const CHECKPOINT_PREFIX='rehab/sync-v3/checkpoints/';
 const epochPrefix=epoch=>epoch==='root'?APPEND_PREFIX:'rehab/sync-v3/epochs/'+epoch+'/commits/';
@@ -41,6 +42,20 @@ function validateTx(tx) {
             || (op.intent === 'restore' && (op.record.deleted !== false || !Array.isArray(op.restores)
                 || !op.restores.length || op.restores.some(id => !DIGEST.test(id))))
             || (op.intent !== 'restore' && op.restores !== undefined)) fail('追加记录操作格式无效');
+        // Validate every historical operation before any cache admission,
+        // replay, immutable write, resolution or checkpoint compaction.
+        if(op.entity==='settings'){
+            if(!isAppendSettingId(op.record.id))fail('云端配置字段未授权');
+            if(!op.record.deleted&&!Object.hasOwn(op.record,'value'))fail('云端配置内容缺失');
+            try{validateAppendSettingRow(op.record);}
+            catch{fail('同步历史包含不安全配置，请保留原始记录并单独检查');}
+        }else{
+            try{
+                safeSyncValue(op.record,op.entity);
+                if(op.entity==='aiCipher')assertEncryptedSyncState({aiCipher:op.record});
+            }
+            catch{fail('同步历史包含不安全记录，请保留原始记录并单独检查');}
+        }
         const key = JSON.stringify([op.entity,op.record.id]);
         if (seen.has(key)) fail('同一提交内记录重复');
         seen.add(key);
@@ -391,10 +406,12 @@ function assertAppendCapacity(before,commit){
 }
 export async function captureOperations(captured,scope,cryptoApi) {
     const {receipt,entities,explicitRestores=[]}=captured;
+    const excluded=new Set(validateExcludedSettings(captured.excludedSettings));
     validateReceipt(receipt,scope);
     const local=identifyRecords(entities), versions=await revisionMap(entities,cryptoApi);
     const changes=[];
     for(const [key,current] of local) {
+        if(current.entity==='settings'&&excluded.has(current.record.id)) fail('隔离配置不应出现在同步投影');
         if(versions[key]===receipt?.revisions[key]) continue;
         const tombstones=receipt?.tombstones[key]||[];
         if(tombstones.length && current.record.deleted!==true && !explicitRestores.includes(key)) fail('本机存在未明确确认的已删除记录恢复');
@@ -406,6 +423,7 @@ export async function captureOperations(captured,scope,cryptoApi) {
     for(const key of Object.keys(receipt?.revisions||{})) {
         if(local.has(key)||receipt.tombstones[key]?.length) continue;
         const [entity,id]=JSON.parse(key);
+        if(entity==='settings'&&excluded.has(id))continue;
         changes.push({entity,intent:'delete',record:{id,deleted:true}});
     }
     return changes;

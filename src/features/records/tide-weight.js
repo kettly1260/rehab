@@ -85,10 +85,10 @@ export function tideWeightHero(model, quick, scaleEnabled) {
         (height ? '身高 ' + pretty(height) + ' cm' : '未设身高') + '</span><div class="tr-metric"><strong>' +
         (last ? pretty(last.weight, 2) : '未记录') + '</strong><span>' + (last ? 'kg' : '') +
         '</span></div><p>' + escape(detail) + '</p></div></div><div class="tr-quick-row tr-weight-actions">' +
-        quick('add-weight', '记录体重', 'monitor_weight', true) +
-        quick('import-health', '导入 / 同步', 'sync') +
-        (scaleEnabled ? quick('scan-weight', '蓝牙秤读取', 'bluetooth') : '') +
-        quick('report', '体重周期报告', 'assignment') + quick('weight-ai', '问 AI 体重趋势', 'auto_awesome') + '</div>' +
+        quick('add-weight', '记体重', 'monitor_weight', true, '记录体重') +
+        quick('import-health', '导入同步', 'sync', false, '导入 / 同步') +
+        (scaleEnabled ? quick('scan-weight', '蓝牙秤', 'bluetooth', false, '蓝牙秤读取') : '') +
+        quick('report', '周期报告', 'assignment', false, '体重周期报告') + quick('weight-ai', 'AI 趋势', 'auto_awesome', false, '问 AI 体重趋势') + '</div>' +
         (model.bridgeSummary ? '<button type="button" class="tr-text tr-rx-status tr-weight-bridge-status" data-rc-action="import-health">' + escape(model.bridgeSummary) + ' ›</button>' : '');
 }
 

@@ -1,4 +1,5 @@
 import { serviceKit } from './tide-services.js';
+import { appendQuarantineNotice } from '../../../storage/s3-append-dispatch-pure.js';
 
 const MODES = [['none', '仅本地'], ['s3', 'S3 对象存储'], ['webdav', 'WebDAV']];
 const STATES = {
@@ -89,9 +90,11 @@ export function mountSync({ host, content, jump, retainedForm }) {
         const compatibility=spaceField.querySelector('option[value="append-only-v3"]');
         if(compatibility){compatibility.hidden=compatibility.disabled=choice.value!=='s3';}
         if(choice.value!=='s3'&&spaceField.value==='append-only-v3')spaceField.value='legacy-readonly';
-        spaceNote.textContent=choice.value==='s3'&&spaceField.value==='append-only-v3'
-            ? '兼容同步预览：需要 HTTPS、CORS 允许 GET / PUT / ListObjectsV2 及签名请求头，并具备列举、读取、写入权限。不依赖条件写或 ETag；请先备份并停止其他旧版设备写入。保存配置仅在本机生效，不上传文件。'
-            : '旧空间只检查，不写入或自动恢复。独立同步需要服务端拒绝冲突写入。';
+        const isCompat=choice.value==='s3'&&spaceField.value==='append-only-v3';
+        spaceDetails.hidden=!isCompat;
+        spaceNote.textContent=isCompat
+            ? '适用于不支持高级同步的 S3 服务；请先备份，所有设备升级后再启用，旧版设备必须停止写入。保存配置仅在本机生效，不会上传文件。'
+            : '旧空间只检查，不写入。独立同步需要服务端拒绝冲突写入；请先升级所有设备，避免旧版覆盖或明文保存认证配置。';
     }
     for (const [value, label] of MODES) {
         const n = act('pfSyncMode_' + value, label, () => {
@@ -118,7 +121,9 @@ export function mountSync({ host, content, jump, retainedForm }) {
     spaceField.setAttribute('aria-describedby', 'syncSpaceNote');
     const spaceNote = note('旧空间只检查，不写入或自动恢复。独立空间使用专用目录，服务端必须拒绝冲突写入。');
     spaceNote.id = 'syncSpaceNote';
-    const space = box('tideForm hidden', field('同步空间', spaceField), spaceNote);
+    const spaceDetails=el('details','',el('summary','','技术诊断详情'),note('需要 HTTPS、CORS 允许 GET / PUT / ListObjectsV2 及签名请求头，并具备列举、读取、写入权限。不依赖条件写或 ETag。'));
+    spaceDetails.hidden=true;
+    const space = box('tideForm hidden', field('同步空间', spaceField), spaceNote,spaceDetails);
     space.id = 'syncSpaceFields';
     let dirty = false;
     let editRevision = 0;
@@ -212,9 +217,12 @@ export function mountSync({ host, content, jump, retainedForm }) {
         if (statusBadge.textContent !== label) statusBadge.textContent = label;
         connectionState.textContent = offline ? '离线' : '未检测到离线';
         connectionState.className = 'pfTagBadge ' + (offline ? 'warn' : '');
+        const quarantine=isIsolated?appendQuarantineNotice(store.appendCredentialQuarantine||[]):'';
         statusLine.textContent = configured ? (append?(store.appendNeedsReview?'已返回旧同步目标：请手动确认上传或先下载核对':'S3 兼容追加空间（预览）'):isIsolated ? '独立同步空间' : '旧空间仅供检查，不会自动上传。') :
             '本机可在不配置云端账号的情况下正常记录。';
-        operation.textContent = configured ? label : '当前为仅本地模式。';
+        if(isIsolated&&stateValue==='cloud'&&quarantine)statusLine.textContent='记录已同步；'+quarantine;
+        else if(isIsolated&&quarantine)statusLine.textContent+='。'+quarantine;
+        operation.textContent = configured ? (append&&stateValue==='error'&&meta.detail?meta.detail:label) : '当前为仅本地模式。';
         queue.textContent = pending || held || conflicts
             ? '待重试 ' + pending + ' 项 · 隔离保留 ' + held + ' 项 · 冲突 ' + conflicts + ' 项'
             : '当前没有待重试或冲突记录。';

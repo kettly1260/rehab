@@ -59,13 +59,13 @@ export function mountBackup({ host, content, jump }) {
         } finally { load.disabled = false; }
     });
     const backupAiNotice = (status, applied = false) => ({
-        restored: applied ? 'AI 加密包已保存到本机。重新加载后可用原密码解密，未自动解密或同步。'
-            : '备份内含 AI 加密包，将随备份保存在本机，之后可用原密码解密。',
-        'already-local': '这份 AI 加密包已在本机，无需重复导入。',
-        'kept-local': '本机已有不同的 AI 加密包、同步删除记录或异常数据。保留本机状态，不导入备份中的包。',
-        deleted: '备份中的 AI 加密包已标记删除，不会恢复。',
-        invalid: '备份中的 AI 加密包格式无效，将跳过加密包。',
-        conflict: '备份内两份 AI 加密包不一致，将跳过加密包。'
+        restored: applied ? '敏感配置加密包已保存到本机。重新加载后可用原密码解密，未自动解密或同步。'
+            : '备份内含敏感配置加密包，将随备份保存在本机，之后可用原密码解密。',
+        'already-local': '这份敏感配置加密包已在本机，无需重复导入。',
+        'kept-local': '本机已有不同的敏感配置加密包、同步删除记录或异常数据。保留本机状态，不导入备份中的包。',
+        deleted: '备份中的敏感配置加密包已标记删除，不会恢复。',
+        invalid: '备份中的敏感配置加密包格式无效，将跳过加密包。',
+        conflict: '备份内两份敏感配置加密包不一致，将跳过加密包。'
     })[status] || '';
     function output(plan, canRestore) {
         const pairs = [['训练记录', 'history'], ['每日计划', 'dailyPlans'], ['训练草稿', 'workoutDrafts'],
@@ -217,6 +217,7 @@ export function mountBackup({ host, content, jump }) {
     const secure = Boolean(host.crypto?.subtle);
     let selectedCipher = null;
     let confirmedCipher = null;
+    let confirmedPreview = null;
     let cipherPoll = 0;
     let cipherLookupFailed = false;
     async function refreshCipher() {
@@ -249,10 +250,10 @@ export function mountBackup({ host, content, jump }) {
         const hasCipher = Boolean(selectedCipher);
         const status = !secure ? '当前地址不支持安全解密或加密。请使用可信 HTTPS 地址。'
             : hasCipher ? (selectedCipher.source === 'backup'
-                ? '本机有随备份恢复的 AI 加密包，确认后用原密码解密。'
-                : '本机有 AI 加密包，确认解密后才会应用。')
-                : cipherLookupFailed ? '暂时无法检查本机 AI 加密包。请重新打开此页。'
-                : '本机没有 AI 加密包，暂不能解密。可导入含加密包的备份，或同步已有加密包。';
+                ? '本机有随备份恢复的敏感配置加密包，确认后用原密码解密。'
+                : '本机有敏感配置加密包，确认解密后才会应用。')
+                : cipherLookupFailed ? '暂时无法检查本机敏感配置加密包。请重新打开此页。'
+                : '本机没有敏感配置加密包，暂不能解密。可导入含加密包的备份，或同步已有加密包。';
         if (encryptedStatus.textContent !== status) encryptedStatus.textContent = status;
         dec.disabled = !secure || !hasCipher || cipherBusy || !!pendingCipherAction;
         enc.disabled = !secure || cipherBusy || !!pendingCipherAction;
@@ -274,25 +275,65 @@ export function mountBackup({ host, content, jump }) {
         return true;
     }
 
-    function askCipher(kind) {
+    function showCipherFailure(reason) {
+        const reasons = {
+            'cipher-changed': '本机敏感配置加密包已变化。当前配置未改动，请重新确认。',
+            'bad-cipher': '解密失败：密码不匹配或加密包无效。当前配置未改动。',
+            'missing-cipher': '未找到本机敏感配置加密包。当前配置未改动。',
+            'missing-password': '请检查密码后重试。',
+            'voice-conflict': '加密包与本机存在同 ID 但内容不同的音源。已保留本机配置，请先手动核对音源再恢复。',
+            'voice-invalid': '含无效或不支持的音源格式，请先核对音源配置；当前配置未改动。',
+            'partial-storage': '部分配置可能已保存，但无法确认全部完成。请刷新核对供应商、搜索和音源，勿直接重复恢复。',
+            insecure: '当前地址不支持安全加密或解密。',
+            stale: '请关闭其他标签页并重新加载后再试。当前配置未改动。',
+            busy: '另一次敏感配置操作正在进行，请稍后重试。'
+        };
+        cipherResult.textContent = reasons[reason] || '未能确认配置已完整保存。请先查看当前配置，再决定是否重试。';
+    }
+    async function askCipher(kind) {
         if (!secure || !mounted || cipherBusy || pendingCipherAction || (kind === 'decrypt' && !selectedCipher) || !checkPassword(kind)) return;
-        pendingCipherAction = kind;
-        // A synchronous cloud change may not have dispatched a focus/update event yet.
+        // Read and validate the authenticated payload before asking for the
+        // existing single apply confirmation. Only counts reach the preview.
         const synced = kind === 'decrypt' && currentSyncAiCipher(host.data.db);
         if (synced) selectedCipher = { source: 'sync', cipher: synced };
         confirmedCipher = kind === 'decrypt' ? selectedCipher : null;
+        confirmedPreview = null;
         cipherResult.textContent = '';
-        confirmText.textContent = kind === 'encrypt'
-            ? 'AI 加密包可包含供应商、API 凭据和模型路由。确认后使用现有加密和同步设置。'
-            : '解密后将替换本机供应商、模型路由及包内检索配置。';
-        confirmApply.textContent = kind === 'encrypt' ? '确认加密' : '确认解密并恢复';
-        confirmCipher.hidden = false;
+        if (kind === 'decrypt') {
+            cipherBusy = true;
+            cipherResult.textContent = '正在本机解密并核对配置…';
+            updateCipherNote();
+            const password = decryptInput.value;
+            decryptInput.value = '';
+            decryptInput.type = 'password';
+            decryptInput.nextElementSibling.setAttribute('aria-pressed','false');
+            try {
+                const ai = host.data._aiRuntimeReady ? host.ai : await host.data.ensureAiRuntime();
+                if (!mounted) return;
+                const preview = await ai.previewFromSync(password,confirmedCipher);
+                if (!mounted) return;
+                if (!preview.ok) {
+                    confirmedCipher=null;
+                    showCipherFailure(preview.reason);
+                    return;
+                }
+                confirmedPreview=preview.token;
+                confirmText.textContent = '即将恢复 ' + preview.profiles + ' 个供应商；'
+                    + (preview.searchProviders===null?'保留本机联网搜索配置；':'联网搜索 ' + preview.searchProviders + ' 项；')
+                    + (preview.voiceEngines===null?'旧加密包不包含音源，保留本机音源。':'合并 ' + preview.voiceEngines + ' 个音源，保留本机其他音源；同 ID 冲突不覆盖。');
+                cipherResult.textContent='';
+            } catch { if(mounted)showCipherFailure('storage');return; }
+            finally {cipherBusy=false;updateCipherNote();}
+        } else confirmText.textContent = '加密包包含供应商及 API 凭据、模型路由、联网搜索配置和音源（含认证 Header/Cookie）。其他业务数据和同步连接凭据不在此加密入口内。确认后使用现有加密和同步设置。';
+        pendingCipherAction=kind;
+        confirmApply.textContent=kind==='encrypt'?'确认加密':'确认恢复';
+        confirmCipher.hidden=false;
         updateCipherNote();
         confirmCancel.focus();
     }
 
     const enc = button('pfEncAiUploadBtn', '加密并存入同步数据');
-    const dec = button('pfEncAiDecryptBtn', '解密并恢复 AI 配置', 'solid');
+    const dec = button('pfEncAiDecryptBtn', '解密预览并恢复敏感配置', 'solid');
     function closeCipherConfirmation() {
         const kind = pendingCipherAction;
         pendingCipherAction = '';
@@ -303,6 +344,7 @@ export function mountBackup({ host, content, jump }) {
     const confirmCancel = act('pfEncAiCancelBtn', '取消', () => {
         const kind = closeCipherConfirmation();
         confirmedCipher = null;
+        confirmedPreview = null;
         if (!kind) return;
         const input = cipherInput(kind);
         input.value = '';
@@ -315,8 +357,10 @@ export function mountBackup({ host, content, jump }) {
     const confirmApply = act('pfEncAiConfirmBtn', '确认', async () => {
         const kind = closeCipherConfirmation();
         const expected = confirmedCipher;
+        const preview = confirmedPreview;
         confirmedCipher = null;
-        if (!kind || !secure || !mounted || cipherBusy || !checkPassword(kind)) {
+        confirmedPreview = null;
+        if (!kind || !secure || !mounted || cipherBusy || (kind==='encrypt'?!checkPassword(kind):!preview)) {
             updateCipherNote();
             return;
         }
@@ -326,7 +370,7 @@ export function mountBackup({ host, content, jump }) {
         input.type = 'password';
         input.nextElementSibling.setAttribute('aria-pressed', 'false');
         if (kind === 'decrypt' && !sameRestoreAiCipher(expected, selectedCipher)) {
-            cipherResult.textContent = '本机 AI 加密包已变化。请重新输入密码并确认。';
+            cipherResult.textContent = '本机敏感配置加密包已变化。请重新输入密码并确认。';
             updateCipherNote();
             return;
         }
@@ -336,24 +380,16 @@ export function mountBackup({ host, content, jump }) {
         try {
             const ai = host.data._aiRuntimeReady ? host.ai : await host.data.ensureAiRuntime();
             if (!mounted) return;
-            const result = await (kind === 'encrypt' ? ai.exportToSync(password) : ai.importFromSync(password, expected));
+            const result = await (kind === 'encrypt' ? ai.exportToSync(password) : ai.importFromSync(password, expected, preview));
             if (!mounted) return;
             if (result.ok) {
+                const details = result.profiles + ' 个供应商'
+                    + (result.searchProviders===null?'':'、' + Number(result.searchProviders || 0) + ' 个搜索服务')
+                    + (result.voiceEngines===null?'':'、' + Number(result.voiceEngines || 0) + ' 个音源');
                 cipherResult.textContent = kind === 'encrypt'
-                    ? 'AI 配置已加密并保存到本机：' + result.profiles + ' 个供应商。此提示不代表已上传。'
-                    : 'AI 配置已恢复到本机：' + result.profiles + ' 个供应商。未自动测试连接。';
-            } else {
-                const reasons = {
-                    'cipher-changed': '本机 AI 加密包已变化。当前配置未改动，请重新确认。',
-                    'bad-cipher': '解密失败：密码不匹配或加密包无效。当前配置未改动。',
-                    'missing-cipher': '未找到本机 AI 加密包。当前配置未改动。',
-                    'missing-password': '请检查密码后重试。',
-                    insecure: '当前地址不支持安全加密或解密。',
-                    stale: '请关闭其他标签页并重新加载后再试。当前配置未改动。',
-                    busy: '另一次 AI 配置操作正在进行，请稍后重试。'
-                };
-                cipherResult.textContent = reasons[result.reason] || '未能确认配置已完整保存。请先查看当前配置，再决定是否重试。';
-            }
+                    ? '敏感配置已加密并保存到本机：' + details + '。此提示不代表已上传。'
+                    : '敏感配置已恢复到本机：' + details + '。未自动测试连接。';
+            } else showCipherFailure(result.reason);
         } catch {
             if (mounted) cipherResult.textContent = '未能读取 AI 配置模块，请重新加载后重试。';
         } finally {
@@ -384,13 +420,13 @@ export function mountBackup({ host, content, jump }) {
     listen(host, 'pageshow', refreshCipher);
     listen(host, 'profile:updated', refreshCipher);
     const page = box('pfSectionGroup',
-        card('本地数据摘要与安全导出', '健康数据备份不包含 API 密钥明文、语音缓存或临时附件。', summary,
+        card('本地数据摘要与安全导出', '普通备份不含 API 密钥或认证音源明文。含凭据配置仅保留本机，请先重新生成敏感配置加密包，才能迁移其中支持的最新配置。', summary,
             actions(act('pfExportFullBtn', '导出完整备份 (.json / .json.gz)', () => owner.exportData(), 'solid'),
                 act('pfExportDietCsvBtn', '导出饮食 CSV', () => owner.exportCSV('food')),
                 act('pfExportTrainingCsvBtn', '导出运动 CSV', () => owner.exportCSV('exercise')))),
         card('分步导入校验流程', '选择文件 → 校验并核对差异 → 选择恢复方式 → 确认写入。', controls, reader, outcome),
         card('本地循环备份快照', '打开快照先核对范围和影响，确认前不会改动现有记录。', actions(load), ringState, snapshots),
-        card('加密同步 AI 配置', '独立于健康数据；传输使用现有同步设置。',
+        card('敏感配置加密备份', '涵盖 AI 供应商、联网搜索与音源；使用同一密码、现有加密和同步方式。设备同步凭据不在内。',
             encryptedStatus, cipherForm(encryptInput, encryptField, enc, 'encrypt'),
             cipherForm(decryptInput, decryptField, dec, 'decrypt'), confirmCipher, cipherResult, actions(viewAi)),
         actions(act('', '返回数据同步设置', () => jump('sync'))));

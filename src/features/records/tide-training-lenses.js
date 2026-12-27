@@ -23,8 +23,20 @@ export function rehabSection(data, snapshot, selected) {
         .sort((a, b) => String(b.weekStart || b.date).localeCompare(String(a.weekStart || a.date)));
     const label = week => week.rxVersion || week.prescriptionVersion || week.weekStart || week.date;
     const wk = weeks.find(row => (row.id || row.weekStart || row.date) === selected) || weeks[0];
-    const tabs = weeks.slice(0, 12).map(row => '<button type="button" data-rc-rehab-week="' + escape(row.id || row.weekStart || row.date) +
-        '" aria-pressed="' + (wk === row) + '">' + escape(label(row)) + ' · ' + shortRecordsDate(row.weekStart || row.date) + '</button>').join('');
+    const visibleWeeks = weeks.slice(0, 12);
+    if (wk && !visibleWeeks.includes(wk)) visibleWeeks.splice(-1, 1, wk);
+    const tabs = visibleWeeks.map(row => {
+        const date = String(row.weekStart || row.date);
+        const short = shortRecordsDate(date);
+        const display = date.slice(0, 4) === snapshot.date.slice(0, 4) ? short : date.slice(0, 4) + '/' + short;
+        const version = String(label(row)).trim();
+        const distinct = version !== date && version !== short && version !== display;
+        const accessible = date + (distinct ? ' · ' + version : '');
+        return '<button type="button" data-rc-rehab-week="' + escape(row.id || date) +
+            '" aria-pressed="' + (wk === row) + '" aria-label="' + escape(accessible) + '" title="' + escape(accessible) +
+            '"><span class="tr-rx-week-date">' + escape(display) + '</span>' +
+            (distinct ? '<span class="tr-rx-week-version">' + escape(version) + '</span>' : '') + '</button>';
+    }).join('');
     const actions = wk ? activeRecordRows(data, wk.actions || wk.items) : [];
     const rows = actions.map(item => '<div class="tr-row"><span><strong>' + escape(item.name || item.actionName || '未命名动作') +
         '</strong><small>' + escape(doseLabel(data, item)) + '</small></span><small class="tr-rx-status">' +
@@ -39,7 +51,7 @@ export function rehabSection(data, snapshot, selected) {
     const controls = '<div class="tr-actions">' + importButton + follow('rx-profile', '管理处方') + follow('health-profile', '健康档案') + '</div>';
     const info = wk ? '<div class="tr-review"><strong>' + (wk === weeks[0] ? '所选日期最新处方 ' : '历史处方 ') +
         escape(label(wk)) + '</strong><p>此处只读；请在「我的」核对或修改处方。</p></div>' : empty('所选日期尚无处方记录。');
-    return section('康复周记录与处方', (tabs ? '<div class="tr-weight-ranges" aria-label="处方周次">' + tabs + '</div>' : '') + info + rows + controls);
+    return section('康复周记录与处方', (tabs ? '<div class="tr-choices tr-rx-weeks" role="group" aria-label="处方周次">' + tabs + '</div>' : '') + info + rows + controls);
 }
 
 export function insightsSection(host, data) {

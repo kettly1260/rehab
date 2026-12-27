@@ -1,6 +1,7 @@
 // Canonical schema for portable business settings and explicit device-local
 // preferences. Keep legacy snapshot shape compatible: this is not a new
 // WebDAV/S3 v2 wire entity. Keys outside the registry must be reviewed.
+import { normalizeBackupAiCipher } from './local-backup-ai.js';
 import { PLAN_PREF_DEFAULTS } from '../plan-store-pure.js';
 
 export const TOP_COLLECTIONS=Object.freeze(['actions','routines','history','dailyPlans','workoutDrafts','progressionChains','planAdjustments']);
@@ -17,30 +18,89 @@ export const LOCAL_ONLY_HEALTH=Object.freeze(['profile','aiInsightCache','_rehab
 export const LOCAL_ONLY_PREFS=Object.freeze(['experiments','rehab']); // rehab is a normalized legacy plan alias
 export const LOCAL_ONLY_BRIDGE=Object.freeze(['inboxCursors','directMergeFromHash']); // local import cursors/consent
 const portable={top:PORTABLE_TOP,health:PORTABLE_HEALTH,pref:PORTABLE_PREFS,bridge:PORTABLE_BRIDGE};
+const knownSettings={...portable,top:APPEND_TOP_SETTINGS};
 const unsafeKey=/^(?:proto|constructor|prototype|authorization|cookie|setcookie|apikeys?|passwords?|passphrases?|secrets?|secretkey|tokens?|apitoken|accesstoken|refreshtoken|accesskeyid|accesskey|secretaccesskey|privatekey|clientsecret|credentials?|bearertoken|syncmeta|syncconfig|pendingqueue|deviceid|cfg|keymap)$/i;
+// Typed quarantine is limited to credentials in known settings; structural
+// forbidden keys and records retain the original fail-closed behavior.
+const credentialKey=/^(?:authorization|cookie|setcookie|apikeys?|passwords?|passphrases?|secrets?|secretkey|tokens?|apitoken|accesstoken|refreshtoken|accesskeyid|accesskey|secretaccesskey|privatekey|clientsecret|credentials?|bearertoken)$/i;
+export class SensitiveSettingError extends Error {}
+export function isAppendSettingId(id){
+    if(typeof id!=='string')return false;
+    const [prefix,name,...rest]=id.split(':');
+    return !rest.length&&Object.hasOwn(knownSettings,prefix)&&knownSettings[prefix].includes(name);
+}
+export function validateExcludedSettings(value=[]){
+    if(!Array.isArray(value)||value.some(id=>!isAppendSettingId(id)))throw Error('本机配置隔离状态无效');
+    return [...new Set(value)].sort();
+}
 const isObj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const keyName=k=>k.toLowerCase().replace(/[^a-z0-9]/g,'');
 function secretString(s) {
-    return /^https?:\/\/[^/\s]*@/i.test(s)||/[?&](?:api[_-]?key|token|access[_-]?token|secret|password|signature|x-amz-signature)=/i.test(s);
+    if(/^https?:\/\/[^/\s]*@/i.test(s)||/[?&](?:api[_-]?key|key|auth(?:orization)?|token|access[_-]?token|secret|password|signature|x-amz-signature)=/i.test(s))return true;
+    if(!/^https?:\/\//i.test(s))return false;
+    try{return new URL(s).username!==''||[...new URL(s).searchParams.keys()].some(k=>credentialKey.test(keyName(k))||/^(?:key|auth|signature|sig|xamzsignature|xgoogsignature)$/.test(keyName(k)));}
+    catch{return false;}
 }
-export function safeSyncValue(value,path,settings=false) {
-    if(Array.isArray(value))return value.map(child=>safeSyncValue(child,path,settings));
-    if(isObj(value)) {
-        const result={};
-        for(const [key,child] of Object.entries(value)) {
-            if(unsafeKey.test(keyName(key))) {
-                if(child!==undefined&&child!==null&&child!=='') throw Error('不允许同步含凭据字段的配置或记录: '+path);
-                continue;
-            }
-            if(settings&&/^headers?$/i.test(key)&&isObj(child)&&Object.keys(child).some(h=>!['accept','content-type'].includes(h.toLowerCase())))
-                throw Error('含自定义认证请求头的配置需单独加密迁移: '+path);
-            if(settings&&/^headers?$/i.test(key)&&typeof child==='string'&&child.trim()) throw Error('含未解析请求头的设置需单独加密迁移: '+path);
-            result[key]=safeSyncValue(child,path,settings);
+function validVoiceUrl(input){
+    if(typeof input!=='string'||!/^https?:\/\//i.test(input)||input.includes('\\')||[...input].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127))return false;
+    // No dynamic authority, credentials in authority, or scheme rewriting.
+    const authority=input.match(/^https?:\/\/([^/?#]+)/i)?.[1]||'';
+    if(!authority||/[@{}\s]/.test(authority))return false;
+    try{const url=new URL(input);return ['https:','http:'].includes(url.protocol)&&!!url.hostname&&!url.username&&!url.password;}
+    catch{return false;}
+}
+export function safeSyncValue(value,path,settings=false,allowAppendVoiceUrl=false) {
+    let sensitive;
+    const mark=message=>{sensitive ||= new SensitiveSettingError(message+': '+path);};
+    function visit(item,segments=[]){
+        // Narrow wire-compatible exception for the explicitly approved
+        // voice-engine URL only. All other fields retain ordinary checks.
+        if(allowAppendVoiceUrl&&path==='top:voice'&&segments.length===3&&segments[0]==='engines'&&typeof segments[1]==='number'&&segments[2]==='url'){
+            if(validVoiceUrl(item))return item;
+            mark('音源地址需保留本机');
         }
-        return result;
+        if(Array.isArray(item))return item.map((child,index)=>visit(child,[...segments,index]));
+        if(isObj(item)) {
+            const result={};
+            for(const [key,child] of Object.entries(item)) {
+                if(unsafeKey.test(keyName(key))) {
+                    if(child!==undefined&&child!==null&&child!==''){
+                        if(settings&&credentialKey.test(keyName(key)))mark('不允许同步含凭据字段的配置或记录');
+                        else throw Error('不允许同步含凭据字段的配置或记录: '+path);
+                    }
+                    continue;
+                }
+                if(settings&&/^headers?$/i.test(key)&&isObj(child)&&Object.keys(child).some(h=>!['accept','content-type'].includes(h.toLowerCase())))
+                    mark('含自定义认证请求头的配置需单独加密迁移');
+                if(settings&&/^headers?$/i.test(key)&&child!=null&&child!==''&&!isObj(child))mark('含未解析请求头的设置需单独加密迁移');
+                result[key]=visit(child,[...segments,key]);
+            }
+            return result;
+        }
+        if(settings&&typeof item==='string'&&secretString(item))mark('含认证地址的配置需单独加密迁移');
+        return item;
     }
-    if(settings&&typeof value==='string'&&secretString(value))throw Error('含认证地址的配置需单独加密迁移: '+path);
-    return value;
+    const result=visit(value);
+    if(sensitive)throw sensitive;
+    return result;
+}
+// A transport settings row has only known metadata and a value. Do not allow
+// arbitrary fields to bypass credential checks through the URL exception.
+export function validateAppendSettingRow(row){
+    if(!isObj(row)||!isAppendSettingId(row.id))throw Error('云端配置字段未授权');
+    const {value,...metadata}=row;
+    safeSyncValue(metadata,row.id,true);
+    if(!row.deleted&&!Object.hasOwn(row,'value'))throw Error('云端配置内容缺失');
+    if(Object.hasOwn(row,'value'))return safeSyncValue(value,row.id,true,true);
+}
+// The legacy encrypted entity and its mirrored payload retain the existing
+// AES envelope. Reject plaintext or an invalid envelope before any sync PUT.
+export function assertEncryptedSyncState(db){
+    const row=db?.aiCipher,legacy=db?.encryptedAi;
+    const valid=payload=>!!normalizeBackupAiCipher(payload)&&Object.keys(payload).every(k=>['s','i','d'].includes(k));
+    if(row!=null&&(!isObj(row)||row.id!=='ai-cipher'||Object.keys(row).some(k=>!['id','payload','updatedAt','deleted','deletedAt'].includes(k))||
+        (row.deleted||row.deletedAt?Object.hasOwn(row,'payload')&&row.payload!=null:!valid(row.payload))))throw Error('AI 加密配置格式无效，已停止上传，请先核对加密备份');
+    if(legacy!=null&&!valid(legacy))throw Error('AI 加密配置格式无效，已停止上传，请先核对加密备份');
 }
 export function stableFieldValue(value) {
     if(Array.isArray(value))return '['+value.map(stableFieldValue).join(',')+']';
@@ -52,6 +112,66 @@ function owner(db,prefix,create=false){
     if(prefix==='health')return create?(db.health ||= {}):db.health||{};
     if(prefix==='pref')return create?(db.prefs ||= {}):db.prefs||{};
     return create?((db.prefs ||= {}).healthBridge ||= {}):db.prefs?.healthBridge||{};
+}
+// The same credential classification is shared by all sync modes and file
+// exports. Only known settings are eligible for quarantine; records/unknown
+// fields never become a new silently omitted business domain.
+export function classifySensitiveSettings(db,prior=[]){
+    const excluded=new Set(validateExcludedSettings(prior));
+    for(const [prefix,names] of Object.entries(knownSettings))for(const name of names){
+        const source=owner(db||{},prefix),id=prefix+':'+name;
+        const value=Object.hasOwn(source,name)?source[name]:prefix==='pref'&&name==='plan'?source.rehab:undefined;
+        if(value===undefined)continue;
+        try{safeSyncValue(value,id,true,true);}
+        catch(error){if(!(error instanceof SensitiveSettingError))throw error;excluded.add(id);}
+    }
+    if(excluded.has('top:aiProfiles'))for(const id of ['top:aiActiveId','top:aiTaskRoutes'])excluded.add(id);
+    if(excluded.has('top:aiTemplates'))excluded.add('top:aiTemplateActiveId');
+    return [...excluded].sort();
+}
+export function omitSensitiveSettings(db,ids){
+    for(const id of validateExcludedSettings(ids)){
+        const [prefix,name]=id.split(':'),source=owner(db,prefix);
+        delete source[name];
+        if(id==='pref:plan')delete source.rehab;
+    }
+    return db;
+}
+export function safeSettingsView(db,prior=[]){
+    const ids=classifySensitiveSettings(db,prior),source=db||{};
+    // Copy only containers that will be modified. Do not duplicate thousands
+    // of records when calculating a settings receipt.
+    const view={...source,health:{...source.health},prefs:{...source.prefs,healthBridge:{...source.prefs?.healthBridge}}};
+    return {view:omitSensitiveSettings(view,ids),excludedSettings:ids};
+}
+// A local-only integration setting is not a remote deletion. A legacy
+// full snapshot can carry the verified old safe value unchanged; old remote
+// credentials must never be copied into a new file.
+export function preserveExcludedRemoteSafeSettings(remote,next,ids){
+    if(!remote)return next;
+    const unsafe=new Set(classifySensitiveSettings(remote));
+    for(const id of validateExcludedSettings(ids)){
+        if(unsafe.has(id))continue;
+        const [prefix,name]=id.split(':'),source=owner(remote,prefix);
+        if(Object.hasOwn(source,name))owner(next,prefix,true)[name]=structuredClone(source[name]);
+        else if(id==='pref:plan'&&Object.hasOwn(source,'rehab'))owner(next,prefix,true).rehab=structuredClone(source.rehab);
+    }
+    return next;
+}
+export function preserveSensitiveSettingsOnPull(local,next,ids){
+    const excluded=new Set(validateExcludedSettings(ids));
+    for(const [prefix,names] of Object.entries(knownSettings))for(const name of names){
+        const source=owner(local,prefix),dest=owner(next,prefix),id=prefix+':'+name;
+        const alias=id==='pref:plan';
+        if(!excluded.has(id)&&(Object.hasOwn(dest,name)||alias&&Object.hasOwn(dest,'rehab')))continue;
+        if(Object.hasOwn(source,name))owner(next,prefix,true)[name]=structuredClone(source[name]);
+        else delete dest[name];
+        if(alias){
+            if(Object.hasOwn(source,'rehab'))owner(next,prefix,true).rehab=structuredClone(source.rehab);
+            else delete dest.rehab;
+        }
+    }
+    return next;
 }
 export function portableSettingsProjection(db) {
     const result={};
@@ -138,17 +258,24 @@ export function preserveLocalSyncPreferences(local,next){
     return next;
 }
 
-// Older strict readers do not understand new incremental entities. These two
-// collections keep their original full DB paths and causal review as whole
-// values instead of inventing new manifest entity names.
-const strictFullOnly=Object.freeze({'top:planAdjustments':['top','planAdjustments'],'health:foodAliasGroups':['health','foodAliasGroups']});
+// Full-snapshot-only lanes retain the legacy paths, not new wire entities.
+// Voice participates in causal review after credential quarantine, but not
+// generic portable file restore (which uses PORTABLE_TOP).
+const strictFullOnly=Object.freeze({'top:planAdjustments':['top','planAdjustments'],'health:foodAliasGroups':['health','foodAliasGroups'],'top:voice':['top','voice']});
+function strictFullValue(id,value){
+    if(id==='top:voice'){
+        if(!isObj(value))throw Error('语音配置格式无效');
+        return safeSyncValue(value,id,true,true);
+    }
+    if(!Array.isArray(value))throw Error('同步业务集合无效: '+id);
+    return safeSyncValue(value,id);
+}
 export function strictPortableProjection(db){
     const rows=portableSettingsProjection(db);
     for(const [id,[prefix,name]] of Object.entries(strictFullOnly)){
         const source=owner(db,prefix);
         if(!Object.hasOwn(source,name))continue;
-        if(!Array.isArray(source[name]))throw Error('本机业务集合无效: '+id);
-        rows[id]=safeSyncValue(source[name],id);
+        rows[id]=strictFullValue(id,source[name]);
     }
     return rows;
 }
@@ -157,8 +284,7 @@ export function applyStrictPortableProjection(db,rows){
     const settings=Object.create(null),collections=Object.create(null);
     for(const [id,value] of Object.entries(rows)){
         if(Object.hasOwn(strictFullOnly,id)){
-            if(!Array.isArray(value))throw Error('同步业务集合无效: '+id);
-            collections[id]=safeSyncValue(value,id);
+            collections[id]=strictFullValue(id,value);
         }else settings[id]=value;
     }
     applyPortableSettingsProjection(db,settings);
@@ -178,5 +304,6 @@ export function omitStrictPortableProjection(db,ids){
     return db;
 }
 export function isStrictPortableDefault(id,value){
+    if(id==='top:voice')return stableFieldValue(value)===stableFieldValue({priority:'online-first',engines:[],cache:true,timeoutMs:4000});
     return Object.hasOwn(strictFullOnly,id)?Array.isArray(value)&&value.length===0:isPortableSettingDefault(id,value);
 }

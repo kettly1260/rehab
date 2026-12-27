@@ -193,6 +193,9 @@ const backup = {
             dbToExport = { ...dbToExport };
             delete dbToExport.syncMeta;
         }
+        const { archivePublicIntegrationConfig } = await import('./storage/local-ai-config-export.js');
+        const prepared = archivePublicIntegrationConfig(dbToExport);
+        dbToExport = prepared.snapshot;
         const dbStr = JSON.stringify(dbToExport);
         const sizeMB = dbStr.length / (1024 * 1024);
         if (sizeMB > 8) console.warn('[backup] db over 8MB, consider purge');
@@ -200,6 +203,7 @@ const backup = {
             app: '训练助手',
             exportedAt: new Date().toISOString(),
             schemaVersion: dbToExport.schemaVersion || data.SCHEMA_VERSION || 1,
+            ...(prepared.omitted.length ? { sensitiveConfigOmitted: prepared.omitted } : {}),
             itemCounts: {
                 actions: dbToExport.actions?.length || 0,
                 routines: dbToExport.routines?.length || 0,
@@ -227,7 +231,7 @@ const backup = {
             checksumPrefix: checksum.slice(0, 8),
             itemCounts: header.itemCounts
         });
-        return { blob, filename, checksum };
+        return { blob, filename, checksum, sensitiveConfigOmitted: prepared.omitted };
     },
 
     async snapshotToRing(blob, filename, source) {
@@ -408,7 +412,7 @@ const backup = {
         const started = Date.now();
         window.errorBus?.event?.('backup', 'export:start');
         try {
-            const { blob, filename } = await this.buildArchive({ includeLocalBackupAi: true });
+            const { blob, filename, sensitiveConfigOmitted } = await this.buildArchive({ includeLocalBackupAi: true });
             await this.snapshotToRing(blob, filename, 'manual');
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -419,6 +423,10 @@ const backup = {
             a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
             window.errorBus?.event?.('backup', 'export:success', { elapsedMs: Date.now() - started, blobBytes: blob.size || 0 });
+            if (sensitiveConfigOmitted.length) {
+                const warning = '已导出普通数据。部分敏感配置仅保留在本机，明文备份不会携带；请使用「敏感配置加密备份」重新加密后再导出，才能迁移该入口支持的最新配置。';
+                if (window.toast?.show) window.toast.show(warning, 'warn'); else alert(warning);
+            }
         } catch (e) {
             window.errorBus?.event?.('backup', 'export:failed', { elapsedMs: Date.now() - started, error: e });
             alert('导出备份失败: ' + e.message);

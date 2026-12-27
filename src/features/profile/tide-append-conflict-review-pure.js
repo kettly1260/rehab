@@ -1,3 +1,4 @@
+import { appendQuarantineNotice } from '../../../storage/s3-append-dispatch-pure.js';
 // QA-only conflict review. Render immutable version data via textContent;
 // no network calls until the user explicitly selects every conflicting record.
 export async function openAppendConflictReview({host,sync,container}){
@@ -14,10 +15,12 @@ export async function openAppendConflictReview({host,sync,container}){
         }else container.replaceChildren(reason);
         return;
     }
-    if(!review.conflicts.length){container.replaceChildren(el('p','当前没有待审阅冲突'));return;}
+    const notice=appendQuarantineNotice(review.excludedSettings);
+    if(!review.conflicts.length){container.replaceChildren(el('p','当前没有待审阅冲突'),...(notice?[el('p',notice)]:[]));return;}
     const form=el('form'),choices=new Map();
     form.className='tideForm';
     form.append(el('p','不同设备对同一记录做了不同修改。请选择要保留的版本；原始提交永久保留。'));
+    if(notice)form.append(el('p',notice));
     if(review.unsent)form.append(el('p','本机仍有未上传的编辑。请先上传然后重新审阅。'));
     const submit=el('button','确认全部选择并合并');submit.type='submit';submit.disabled=true;submit.className='pfSolid';
     for(const [index,conflict] of review.conflicts.entries()){

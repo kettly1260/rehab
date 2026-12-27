@@ -248,6 +248,9 @@ Object.assign(ai, {
             const db = data.db;
             const profiles = this.cfg.profiles.map(p => ({ ...p, apiKey: this.apiKeyFor(p.id) }));
             await window.searchStore?.init?.();
+            const { commitEncryptedAiExport, encryptedVoiceSnapshot } = await import('./storage/local-ai-config-export.js');
+            const voice = encryptedVoiceSnapshot(db.voice);
+            const voiceProof = JSON.stringify(db.voice);
             const payload = JSON.stringify({
                 activeProfileId: this.cfg.activeProfileId,
                 profiles,
@@ -258,19 +261,27 @@ Object.assign(ai, {
                 search: window.searchStore?.exportEncryptedPayload?.() || {
                     config: { searchSchemaVersion: 1, searchProviders: this.cfg.searchProviders || [], networkDefaults: this.cfg.networkDefaults || {} }, keyMap: {}
                 },
+                ...(voice === undefined ? {} : { voice }),
                 supplierSchemaVersion: 2
             });
-            const { commitEncryptedAiExport } = await import('./storage/local-ai-config-export.js');
-            return await commitEncryptedAiExport(this, password, payload, data, db, profiles.length, window);
-        } catch {
-            return { ok: false, reason: 'storage' };
+            return await commitEncryptedAiExport(this, password, payload, data, db, profiles.length, window, {
+                voiceProof, voiceEngines: voice?.engines.length || 0,
+                searchProviders: (window.searchStore?.getConfiguredProviders?.() || this.cfg.searchProviders || []).length
+            });
+        } catch(error) {
+            return { ok: false, reason: error?.message === 'voice-invalid' ? 'voice-invalid' : 'storage' };
         } finally {
             this._encryptedExportBusy = false;
         }
     },
 
-    async importFromSync(password, expected = null) {
+    async previewFromSync(password, expected = null) {
+        const { previewEncryptedAi } = await import('./storage/local-ai-config-restore.js');
+        return previewEncryptedAi(this, password, window, expected);
+    },
+
+    async importFromSync(password, expected = null, previewToken = null) {
         const { restoreEncryptedAi } = await import('./storage/local-ai-config-restore.js');
-        return restoreEncryptedAi(this, password, window, expected);
+        return restoreEncryptedAi(this, password, window, expected, previewToken);
     }
 });

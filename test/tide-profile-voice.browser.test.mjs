@@ -47,6 +47,12 @@ test('Profile voice shows native frozen Tide panels, real preferences and explic
                 await page.evaluate(() => {
                     const host = /** @type {any} */ (window);
                     host.__calls = 0;
+                    host.__voiceSyncIntents=0;
+                    const original=host.data.save;
+                    host.data.save=function(opts){
+                        if(opts?.render===false&&opts?.sync===true)host.__voiceSyncIntents++;
+                        return original.call(this,opts);
+                    };
                     host.workoutVoice.speak = async () => { host.__calls++; return { engineId: 'fixture', elapsedMs: 8, status: 'ok' }; };
                 });
                 await trigger.tap();
@@ -68,7 +74,11 @@ test('Profile voice shows native frozen Tide panels, real preferences and explic
                 await page.screenshot({ path: path.join(dirs, 'app-' + width + '.png') });
 
                 const choice = pane.locator('#pfVoicePrio_local-only');
+                const beforeEdit=await page.evaluate(()=>window['__voiceSyncIntents']);
                 await choice.tap();
+                assert.equal(await page.evaluate(()=>window['__voiceSyncIntents']),beforeEdit+1);
+                await choice.tap();
+                assert.equal(await page.evaluate(()=>window['__voiceSyncIntents']),beforeEdit+1,'no-op should not create sync debt');
                 assert.equal(await choice.getAttribute('aria-pressed'), 'true');
                 const pref = await page.evaluate(() => window['data'].db.voice.priority);
                 assert.equal(pref, 'local-only');
@@ -80,6 +90,7 @@ test('Profile voice shows native frozen Tide panels, real preferences and explic
                 await sheet.getByRole('button', { name: '预览解析结果' }).tap();
                 assert.match(await sheet.getByRole('status').innerText(), /校验通过/);
                 assert.equal(await page.evaluate(() => window['data'].db.voice.engines.length), 0);
+                assert.equal(await page.evaluate(()=>window['__voiceSyncIntents']),beforeEdit+1,'preview does not schedule sync');
                 await page.evaluate(() => history.back());
                 await sheet.waitFor({ state: 'detached' });
                 await page.waitForFunction(() => !window['navStack']._suppress);
@@ -92,6 +103,12 @@ test('Profile voice shows native frozen Tide panels, real preferences and explic
                 await sheet.waitFor({ state: 'detached' });
                 await pane.getByText('合成音源', { exact: true }).waitFor();
                 assert.equal(await page.evaluate(() => window['data'].db.voice.engines[0].name), '合成音源');
+                assert.equal(await page.evaluate(()=>window['__voiceSyncIntents']),beforeEdit+2,'confirmed import schedules sync');
+                await pane.locator('#pfLegadoRow_0').tap();
+                await sheet.getByLabel('音源 URL').fill('https://voice-fixture.invalid/tts?token=AUTHORIZED');
+                await sheet.getByRole('button',{name:'保存音源'}).tap();
+                await sheet.waitFor({state:'detached'});
+                assert.equal(await page.evaluate(()=>window['__voiceSyncIntents']),beforeEdit+3,'confirmed edit schedules sync');
                 const sourceIcon = pane.locator('#pfLegadoRow_0 .pfRowIcon');
                 assert.equal(await sourceIcon.textContent(), '', 'the glyph cannot leak a ligature name');
                 assert.equal(await sourceIcon.locator('svg[aria-hidden="true"] path').isVisible(), true);
@@ -100,6 +117,7 @@ test('Profile voice shows native frozen Tide panels, real preferences and explic
                 await pane.locator('#pfVoiceTestBtn').tap();
                 assert.match(await pane.locator('#pfVoiceTestStatus').innerText(), /fixture/);
                 assert.equal(await page.evaluate(() => window['__calls']), 1);
+                assert.equal(await page.evaluate(()=>window['__voiceSyncIntents']),beforeEdit+3,'audition does not schedule sync');
                 await page.evaluate(() => {
                     const host = /** @type {any} */ (window);
                     host.__savedCardio = host.cardio;
@@ -119,6 +137,18 @@ test('Profile voice shows native frozen Tide panels, real preferences and explic
                 await trigger.tap();
                 await pane.getByText('合成音源', { exact: true }).waitFor();
                 assert.equal(await pane.locator('#pfVoicePrio_local-only').getAttribute('aria-pressed'), 'true');
+                await page.evaluate(()=>{
+                    const host=/** @type {any} */(window),original=host.data.save;
+                    host.__voiceSyncIntents=0;
+                    host.data.save=function(opts){
+                        if(opts?.render===false&&opts?.sync===true)host.__voiceSyncIntents++;
+                        return original.call(this,opts);
+                    };
+                });
+                page.once('dialog',dialog=>dialog.accept());
+                await pane.getByRole('button',{name:'删除'}).tap();
+                assert.equal(await page.evaluate(()=>window['data'].db.voice.engines.length),0);
+                assert.equal(await page.evaluate(()=>window['__voiceSyncIntents']),1,'confirmed delete uses existing sync queue');
                 assert.deepEqual(errors, []);
                 assert.deepEqual(outside, []);
             } finally { await context.close(); }
