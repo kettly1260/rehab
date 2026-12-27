@@ -93,4 +93,34 @@ class AutoSyncPolicyTest {
         val parsed = BridgeConfig.fromJson(cfg.toJson())
         assertEquals(SyncFrequency.TWICE_DAILY, parsed.syncFrequency)
     }
+
+    @Test
+    fun `bridge config defaults cloudNotify true and round trips json and pairing`() {
+        assertTrue(BridgeConfig().cloudNotify)
+        val disabled = BridgeConfig(cloudNotify = false)
+        assertFalse(BridgeConfig.fromJson(disabled.toJson()).cloudNotify)
+        assertTrue(BridgeConfig.fromJson("{}").cloudNotify)
+
+        val pairingOff = BridgeConfig.fromRehabClipboardJson("""{"schema":"rehab-health-bridge-pairing-v1","cloudNotify":false}""", BridgeConfig(cloudNotify = true))
+        assertNotNull(pairingOff)
+        assertFalse(pairingOff!!.cloudNotify)
+
+        val pairingInherit = BridgeConfig.fromRehabClipboardJson("""{"schema":"rehab-health-bridge-pairing-v1"}""", BridgeConfig(cloudNotify = false))
+        assertNotNull(pairingInherit)
+        assertFalse(pairingInherit!!.cloudNotify)
+    }
+
+    @Test
+    fun `failed cloud upload retries automatically after backoff when watermark is preserved`() {
+        val min = 60_000L
+        val attemptAt = 100 * min
+        assertEquals(
+            SyncDecision.SKIP_FAILURE_BACKOFF,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ONCE_DAILY, true, attemptAt + 10 * min, 0L, attemptAt, "1|10|2|20", "1|10|3|30")
+        )
+        assertEquals(
+            SyncDecision.RUN_DELTA_SYNC,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ONCE_DAILY, true, attemptAt + 31 * min, 0L, attemptAt, "1|10|2|20", "1|10|3|30")
+        )
+    }
 }

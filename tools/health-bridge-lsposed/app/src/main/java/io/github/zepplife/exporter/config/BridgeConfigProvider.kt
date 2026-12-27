@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
+import io.github.zepplife.exporter.sync.SyncNotifier
 
 class BridgeConfigProvider : ContentProvider() {
 
@@ -51,7 +52,37 @@ class BridgeConfigProvider : ContentProvider() {
                         detail = detail
                     )
                 )
-                Bundle().apply { putBoolean("saved", true) }
+                val notifyTitle = extras.getString(BridgeConfigStore.EXTRA_NOTIFY_TITLE)
+                val notified = if (!notifyTitle.isNullOrBlank()) {
+                    SyncNotifier.postCloudSyncNotification(
+                        context = ctx,
+                        sourceApp = sourceApp,
+                        ok = ok,
+                        title = notifyTitle,
+                        detail = detail,
+                        targetUrl = extras.getString(BridgeConfigStore.EXTRA_TARGET_URL),
+                        fallbackDeepUri = extras.getString(BridgeConfigStore.EXTRA_FALLBACK_URI)
+                    )
+                } else {
+                    false
+                }
+                Bundle().apply {
+                    putBoolean("saved", true)
+                    putBoolean(BridgeConfigStore.EXTRA_NOTIFIED, notified)
+                }
+            }
+
+            BridgeConfigStore.METHOD_GET_STATUS -> {
+                val rec = BridgeConfigStore.loadStatus(ctx, arg ?: "")
+                Bundle().apply {
+                    putBoolean(BridgeConfigStore.EXTRA_STATUS_FOUND, rec != null)
+                    if (rec != null) {
+                        putLong(BridgeConfigStore.EXTRA_TIMESTAMP_MS, rec.timestampMs)
+                        putString(BridgeConfigStore.EXTRA_MODE, rec.mode)
+                        putBoolean(BridgeConfigStore.EXTRA_OK, rec.ok)
+                        putString(BridgeConfigStore.EXTRA_DETAIL, rec.detail)
+                    }
+                }
             }
 
             else -> null

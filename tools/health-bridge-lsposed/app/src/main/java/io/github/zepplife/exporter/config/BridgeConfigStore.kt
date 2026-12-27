@@ -17,6 +17,7 @@ object BridgeConfigStore {
 
     const val METHOD_GET_CONFIG = "get_config"
     const val METHOD_REPORT_STATUS = "report_status"
+    const val METHOD_GET_STATUS = "get_status"
 
     const val EXTRA_CONFIG_JSON = "config_json"
     const val EXTRA_SOURCE_APP = "source_app"
@@ -24,6 +25,11 @@ object BridgeConfigStore {
     const val EXTRA_OK = "ok"
     const val EXTRA_DETAIL = "detail"
     const val EXTRA_TIMESTAMP_MS = "timestamp_ms"
+    const val EXTRA_NOTIFY_TITLE = "notify_title"
+    const val EXTRA_TARGET_URL = "target_url"
+    const val EXTRA_FALLBACK_URI = "fallback_uri"
+    const val EXTRA_NOTIFIED = "notified"
+    const val EXTRA_STATUS_FOUND = "status_found"
 
     @SuppressLint("WorldReadableFiles")
     @Suppress("DEPRECATION")
@@ -94,18 +100,58 @@ object BridgeConfigStore {
         sourceApp: String,
         mode: String,
         ok: Boolean,
-        detail: String
-    ) {
-        try {
+        detail: String,
+        notifyTitle: String? = null,
+        targetUrl: String? = null,
+        fallbackDeepUri: String? = null
+    ): Boolean {
+        return try {
             val extras = Bundle().apply {
                 putString(EXTRA_SOURCE_APP, sourceApp)
                 putString(EXTRA_MODE, mode)
                 putBoolean(EXTRA_OK, ok)
                 putString(EXTRA_DETAIL, detail.take(240))
                 putLong(EXTRA_TIMESTAMP_MS, System.currentTimeMillis())
+                if (!notifyTitle.isNullOrBlank()) putString(EXTRA_NOTIFY_TITLE, notifyTitle.take(100))
+                if (!targetUrl.isNullOrBlank()) putString(EXTRA_TARGET_URL, targetUrl)
+                if (!fallbackDeepUri.isNullOrBlank()) putString(EXTRA_FALLBACK_URI, fallbackDeepUri)
             }
-            context.contentResolver.call(CONTENT_URI, METHOD_REPORT_STATUS, null, extras)
+            val res = context.contentResolver.call(CONTENT_URI, METHOD_REPORT_STATUS, null, extras)
+            res?.getBoolean(EXTRA_NOTIFIED, false) == true
         } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun loadStatusFromHookedApp(context: Context, sourceApp: String): SyncStatusRecord? {
+        try {
+            val res = context.contentResolver.call(CONTENT_URI, METHOD_GET_STATUS, sourceApp, null)
+            if (res != null && res.getBoolean(EXTRA_STATUS_FOUND, false)) {
+                return SyncStatusRecord(
+                    sourceApp = sourceApp,
+                    timestampMs = res.getLong(EXTRA_TIMESTAMP_MS, 0L),
+                    mode = res.getString(EXTRA_MODE) ?: "",
+                    ok = res.getBoolean(EXTRA_OK, false),
+                    detail = res.getString(EXTRA_DETAIL) ?: ""
+                )
+            }
+        } catch (_: Throwable) {
+        }
+        return try {
+            val xprefs = XSharedPreferences(SELF_PACKAGE, PREFS_NAME)
+            xprefs.reload()
+            val raw = xprefs.getString(KEY_STATUS_PREFIX + sourceApp, null) ?: return null
+            val parts = raw.split("|", limit = 4)
+            if (parts.size < 4) return null
+            SyncStatusRecord(
+                sourceApp = sourceApp,
+                timestampMs = parts[0].toLongOrNull() ?: 0L,
+                ok = parts[1] == "1",
+                mode = parts[2],
+                detail = parts[3]
+            )
+        } catch (_: Throwable) {
+            null
         }
     }
 }

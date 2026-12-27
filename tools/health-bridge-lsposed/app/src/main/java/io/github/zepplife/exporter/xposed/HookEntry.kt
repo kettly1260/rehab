@@ -80,7 +80,8 @@ class HookEntry : IXposedHookLoadPackage {
                 val table = param.args.firstOrNull() as? String
                 if (table != null &&
                     !table.equals("WEIGHT_INFOS", ignoreCase = true) &&
-                    !table.equals("TRACKRECORD", ignoreCase = true)
+                    !table.equals("TRACKRECORD", ignoreCase = true) &&
+                    !table.equals("DATE_DATA", ignoreCase = true)
                 ) {
                     return
                 }
@@ -140,6 +141,7 @@ class HookEntry : IXposedHookLoadPackage {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     try {
                         val activity = param.thisObject as? Activity ?: return
+                        ExportOverlayController.onActivityResumed(activity)
                         onContextReady(activity.applicationContext ?: activity)
                         if (activity.javaClass.name in targetNames ||
                             (sourceApp == RehabBridgeSerializer.SOURCE_HEYTAP &&
@@ -149,6 +151,21 @@ class HookEntry : IXposedHookLoadPackage {
                         }
                     } catch (t: Throwable) {
                         XposedBridge.log("[$TAG] onPostResume error: $t")
+                    }
+                }
+            }
+        )
+
+        XposedHelpers.findAndHookMethod(
+            Activity::class.java,
+            "onPause",
+            object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    try {
+                        val activity = param.thisObject as? Activity ?: return
+                        ExportOverlayController.onActivityPaused(activity)
+                    } catch (t: Throwable) {
+                        XposedBridge.log("[$TAG] onPause error: $t")
                     }
                 }
             }

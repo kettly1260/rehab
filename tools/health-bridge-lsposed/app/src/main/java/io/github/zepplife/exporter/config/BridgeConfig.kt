@@ -46,6 +46,7 @@ data class BridgeConfig(
     val syncFrequency: SyncFrequency = SyncFrequency.ON_CHANGE,
     val rehabUrl: String = DEFAULT_REHAB_URL,
     val includeWorkouts: Boolean = true,
+    val cloudNotify: Boolean = true,
     val fallbackNotify: Boolean = true,
     val cloudMode: CloudMode = CloudMode.NONE,
     val davUrl: String = "",
@@ -76,6 +77,7 @@ data class BridgeConfig(
             put("syncFrequency", syncFrequency.wireValue)
             put("rehabUrl", rehabUrl.trim().trimEnd('/').ifBlank { DEFAULT_REHAB_URL })
             put("includeWorkouts", includeWorkouts)
+            put("cloudNotify", cloudNotify)
             put("fallbackNotify", fallbackNotify)
             put("cloudMode", cloudMode.wireValue)
             put("davUrl", davUrl.trim())
@@ -103,6 +105,7 @@ data class BridgeConfig(
                     syncFrequency = SyncFrequency.fromWire(o.optString("syncFrequency")),
                     rehabUrl = o.optString("rehabUrl").trim().trimEnd('/').ifBlank { DEFAULT_REHAB_URL },
                     includeWorkouts = o.optBoolean("includeWorkouts", true),
+                    cloudNotify = o.optBoolean("cloudNotify", true),
                     fallbackNotify = o.optBoolean("fallbackNotify", true),
                     cloudMode = CloudMode.fromWire(o.optString("cloudMode")),
                     davUrl = o.optString("davUrl"),
@@ -158,6 +161,7 @@ data class BridgeConfig(
                     syncFrequency = if (o.has("syncFrequency")) SyncFrequency.fromWire(o.optString("syncFrequency")) else current.syncFrequency,
                     rehabUrl = rehabUrl,
                     includeWorkouts = if (o.has("includeWorkouts")) o.optBoolean("includeWorkouts", true) else current.includeWorkouts,
+                    cloudNotify = if (o.has("cloudNotify")) o.optBoolean("cloudNotify", true) else current.cloudNotify,
                     fallbackNotify = if (o.has("fallbackNotify")) o.optBoolean("fallbackNotify", true) else current.fallbackNotify,
                     cloudMode = cloudMode,
                     davUrl = dav?.optString("url") ?: o.optString("davUrl").ifBlank { current.davUrl },

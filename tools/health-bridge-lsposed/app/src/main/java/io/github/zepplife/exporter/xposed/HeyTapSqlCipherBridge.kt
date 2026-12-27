@@ -39,6 +39,7 @@ object HeyTapSqlCipherBridge {
 
     const val ACTION_CMD = "io.github.zepplife.exporter.HEYTAP_CMD"
     const val ACTION_RES = "io.github.zepplife.exporter.HEYTAP_RES"
+    const val ACTION_SYNC_BANNER = "io.github.zepplife.exporter.HEYTAP_SYNC_BANNER"
 
     const val CMD_STATS = "stats"
     const val CMD_PREVIEW = "preview"
@@ -64,6 +65,9 @@ object HeyTapSqlCipherBridge {
     private var receiverRegistered = false
 
     @Volatile
+    private var mainBannerReceiverRegistered = false
+
+    @Volatile
     private var currentProcessLabel = "unknown"
 
     @Volatile
@@ -76,8 +80,26 @@ object HeyTapSqlCipherBridge {
         },
         exportBridgeFile = { ctx, includeWorkouts ->
             HeyTapDataExporter.exportForRehabJson(ctx, activeDatabases(), includeWorkouts)
-        }
+        },
+        onAutoSyncAlert = { ok, title, detail -> broadcastSyncBanner(ok, title, detail) }
     )
+
+    private fun broadcastSyncBanner(ok: Boolean, title: String, detail: String) {
+        if (currentProcessLabel == "main") {
+            ExportOverlayController.showSyncPopupBanner(ok, title, detail)
+            return
+        }
+        val ctx = appContextRef?.get() ?: return
+        try {
+            ctx.sendBroadcast(Intent(ACTION_SYNC_BANNER).apply {
+                setPackage(HEYTAP_PKG)
+                putExtra("ok", ok)
+                putExtra("title", title)
+                putExtra("detail", detail)
+            })
+        } catch (_: Throwable) {
+        }
+    }
 
     fun installHooks(classLoader: ClassLoader, isDaemonProcess: Boolean) {
         currentProcessLabel = if (isDaemonProcess) ":SportDaemonService" else "main"
@@ -130,7 +152,34 @@ object HeyTapSqlCipherBridge {
     fun ensureContextAndReceiver(context: Context, isDaemonProcess: Boolean) {
         val appCtx = context.applicationContext ?: context
         appContextRef = WeakReference(appCtx)
-        if (!isDaemonProcess || receiverRegistered) return
+        if (!isDaemonProcess) {
+            if (!mainBannerReceiverRegistered) {
+                mainBannerReceiverRegistered = true
+                val bannerReceiver = object : BroadcastReceiver() {
+                    override fun onReceive(ctx: Context, intent: Intent) {
+                        val ok = intent.getBooleanExtra("ok", false)
+                        val title = intent.getStringExtra("title") ?: ""
+                        val detail = intent.getStringExtra("detail") ?: ""
+                        if (title.isNotBlank()) {
+                            ExportOverlayController.showSyncPopupBanner(ok, title, detail)
+                        }
+                    }
+                }
+                val bannerFilter = IntentFilter(ACTION_SYNC_BANNER)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        appCtx.registerReceiver(bannerReceiver, bannerFilter, Context.RECEIVER_NOT_EXPORTED)
+                    } else {
+                        appCtx.registerReceiver(bannerReceiver, bannerFilter)
+                    }
+                } catch (t: Throwable) {
+                    mainBannerReceiverRegistered = false
+                    XposedBridge.log("[$TAG] registerBannerReceiver failed: $t")
+                }
+            }
+            return
+        }
+        if (receiverRegistered) return
         receiverRegistered = true
 
         val receiver = object : BroadcastReceiver() {

@@ -32,6 +32,7 @@ import io.github.zepplife.exporter.export.ExportFormatUtils
 import io.github.zepplife.exporter.export.RehabBridgeSerializer
 import io.github.zepplife.exporter.export.ZeppDataExporter
 import io.github.zepplife.exporter.sync.AutoSyncManager
+import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -45,11 +46,35 @@ object ExportOverlayController {
     @Volatile
     private var sessionHidden: Boolean = false
 
+    @Volatile
+    private var resumedActivityRef: WeakReference<Activity>? = null
+
     val zeppAutoSyncHooks = AutoSyncManager.SourceHooks(
         readWatermark = { ctx -> ZeppDataExporter.readWatermark(ctx) },
         buildPayload = { ctx, includeWorkouts -> ZeppDataExporter.buildBridgePayload(ctx, includeWorkouts) },
-        exportBridgeFile = { ctx, includeWorkouts -> ZeppDataExporter.exportForRehabJson(ctx, includeWorkouts) }
+        exportBridgeFile = { ctx, includeWorkouts -> ZeppDataExporter.exportForRehabJson(ctx, includeWorkouts) },
+        onAutoSyncAlert = { ok, title, detail -> showSyncPopupBanner(ok, title, detail) }
     )
+
+    fun onActivityResumed(activity: Activity) {
+        if (!activity.isFinishing && !activity.isDestroyed) {
+            resumedActivityRef = WeakReference(activity)
+        }
+    }
+
+    fun onActivityPaused(activity: Activity) {
+        if (resumedActivityRef?.get() === activity) {
+            resumedActivityRef = null
+        }
+    }
+
+    fun showSyncPopupBanner(ok: Boolean, title: String, detail: String) {
+        mainHandler.post {
+            val act = resumedActivityRef?.get() ?: return@post
+            if (act.isFinishing || act.isDestroyed) return@post
+            LiquidGlassUi.showTopGlassBanner(act, ok, title, detail)
+        }
+    }
 
     fun attachIfNeeded(activity: Activity, sourceApp: String) {
         if (sessionHidden || activity.isFinishing || activity.isDestroyed) return
@@ -75,6 +100,10 @@ object ExportOverlayController {
     }
 
     fun detach(activity: Activity) {
+        LiquidGlassUi.removeTopGlassBanner(activity)
+        if (resumedActivityRef?.get() === activity) {
+            resumedActivityRef = null
+        }
         val decor = activity.window?.decorView as? FrameLayout ?: return
         val existing = decor.findViewWithTag<View>(FAB_TAG) ?: return
         decor.removeView(existing)
@@ -290,10 +319,21 @@ object ExportOverlayController {
             }
         )
 
+        val lastStatus = BridgeConfigStore.loadStatusFromHookedApp(activity.applicationContext, sourceApp)
+        val subtitleText = if (lastStatus != null) {
+            val tsShort = ExportFormatUtils.formatDateTime(lastStatus.timestampMs).first.let {
+                if (it.length >= 16) it.substring(5, 16) else it
+            }
+            val flag = if (lastStatus.ok) "成功" else "失败"
+            "自动同步：${config.autoSyncMode.label}\n最近同步：[$flag] $tsShort · ${lastStatus.detail}"
+        } else {
+            "自动同步模式：${config.autoSyncMode.label} · 暂无自动同步记录"
+        }
+
         LiquidGlassUi.showGlassActionSheet(
             activity = activity,
             title = "$appName · 健康数据桥",
-            subtitle = "自动同步模式：${config.autoSyncMode.label}",
+            subtitle = subtitleText,
             badge = "v${BuildConfig.VERSION_NAME}",
             actions = actions,
             onHideSession = {

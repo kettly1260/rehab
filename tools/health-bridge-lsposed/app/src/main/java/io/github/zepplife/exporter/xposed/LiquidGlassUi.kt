@@ -17,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -794,5 +795,114 @@ object LiquidGlassUi {
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         dialog.show()
+    }
+
+    private const val TOP_BANNER_TAG = "rehab_health_bridge_top_banner"
+
+    fun removeTopGlassBanner(activity: Activity) {
+        val decor = activity.window?.decorView as? FrameLayout ?: return
+        decor.findViewWithTag<View>(TOP_BANNER_TAG)?.let { existing ->
+            existing.animate().cancel()
+            decor.removeView(existing)
+        }
+    }
+
+    fun showTopGlassBanner(activity: Activity, ok: Boolean, title: String, detail: String) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val decor = activity.window?.decorView as? FrameLayout ?: return
+        removeTopGlassBanner(activity)
+
+        val density = activity.resources.displayMetrics.density
+        val isDark = isDarkMode(activity)
+        val banner = LinearLayout(activity).apply {
+            tag = TOP_BANNER_TAG
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f, density), dp(12f, density), dp(16f, density), dp(12f, density))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                if (isDark) {
+                    intArrayOf(Color.parseColor("#EB152433"), Color.parseColor("#F00E1824"))
+                } else {
+                    intArrayOf(Color.parseColor("#F5FFFFFF"), Color.parseColor("#F0F1F7FC"))
+                }
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18f, density).toFloat()
+                setStroke(
+                    dp(1.2f, density),
+                    when {
+                        ok -> Color.parseColor("#6634D399")
+                        else -> Color.parseColor("#80F87171")
+                    }
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                elevation = dp(14f, density).toFloat()
+            }
+        }
+
+        banner.addView(TextView(activity).apply {
+            text = "${if (ok) "✓ " else "⚠ "}$title"
+            setTextColor(
+                when {
+                    ok && isDark -> Color.parseColor("#ECFDF5")
+                    ok -> Color.parseColor("#065F46")
+                    isDark -> Color.parseColor("#FEF2F2")
+                    else -> Color.parseColor("#991B1B")
+                }
+            )
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+        })
+
+        if (detail.isNotBlank()) {
+            banner.addView(TextView(activity).apply {
+                text = detail
+                setTextColor(textSecondary(isDark))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                maxLines = 3
+                setLineSpacing(dp(2f, density).toFloat(), 1f)
+                setPadding(0, dp(3f, density), 0, 0)
+            })
+        }
+
+        val dismissRunnable = Runnable {
+            if (banner.parent === decor) {
+                banner.animate()
+                    .translationY(-dp(36f, density).toFloat())
+                    .alpha(0f)
+                    .setDuration(180L)
+                    .withEndAction {
+                        if (banner.parent === decor) {
+                            decor.removeView(banner)
+                        }
+                    }
+                    .start()
+            }
+        }
+
+        banner.setOnClickListener {
+            banner.removeCallbacks(dismissRunnable)
+            dismissRunnable.run()
+        }
+
+        val params = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        ).apply {
+            setMargins(dp(16f, density), dp(48f, density), dp(16f, density), 0)
+        }
+        decor.addView(banner, params)
+        banner.bringToFront()
+        banner.translationY = -dp(36f, density).toFloat()
+        banner.alpha = 0f
+        banner.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(220L)
+            .start()
+        banner.postDelayed(dismissRunnable, if (ok) 4500L else 6500L)
     }
 }

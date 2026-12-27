@@ -41,7 +41,8 @@ object AutoSyncManager {
     data class SourceHooks(
         val readWatermark: (Context) -> String,
         val buildPayload: (Context, Boolean) -> BridgePayload,
-        val exportBridgeFile: (Context, Boolean) -> ExportFileResult
+        val exportBridgeFile: (Context, Boolean) -> ExportFileResult,
+        val onAutoSyncAlert: ((Boolean, String, String) -> Unit)? = null
     )
 
     /**
@@ -175,49 +176,157 @@ object AutoSyncManager {
             SyncDecision.RUN_DELTA_SYNC -> Unit
         }
 
-        if (config.autoSyncMode == AutoSyncMode.CLOUD_INBOX && !isNetworkLikelyOnline(context)) {
+        val appLabel = if (sourceApp == RehabBridgeSerializer.SOURCE_HEYTAP) "欢太健康" else "Zepp Life"
+        try {
+            val payload = hooks.buildPayload(context, config.includeWorkouts)
+            val isInitialCloud = decision == SyncDecision.RUN_INITIAL_CLOUD
+            val deltaWeights = payload.weights.filter { it.timestampMs > lastMaxWeightTs }
+            val deltaWorkouts = payload.workouts.filter { it.startTimeMs > lastMaxWorkoutTs }
+            val dailyChanged = payload.dailyActivity.isNotEmpty() && AutoSyncPolicy.hasDailyChange(lastWm, currentWm)
+            if (!isInitialCloud && !forceUpload && deltaWeights.isEmpty() && deltaWorkouts.isEmpty() && !dailyChanged) {
+                // Watermark changed due to deletion or metadata edit; update baseline without wasting bandwidth.
+                saveBaselineState(context, sourceApp, currentWm, payload)
+                return
+            }
+
+            if (config.autoSyncMode == AutoSyncMode.CLOUD_INBOX && !isNetworkLikelyOnline(context)) {
+                saveAttemptTime(context, sourceApp, now)
+                emitCloudAlert(
+                    context = context,
+                    config = config,
+                    sourceApp = sourceApp,
+                    ok = false,
+                    title = "云端自动同步失败 · $appLabel",
+                    detail = "当前无网络连接，恢复网络后将自动重试",
+                    fallbackDeepUri = null,
+                    hooks = hooks
+                )
+                return
+            }
+
             saveAttemptTime(context, sourceApp, now)
-            return
-        }
 
-        val payload = hooks.buildPayload(context, config.includeWorkouts)
-        val isInitialCloud = decision == SyncDecision.RUN_INITIAL_CLOUD
-        val deltaWeights = payload.weights.filter { it.timestampMs > lastMaxWeightTs }
-        val deltaWorkouts = payload.workouts.filter { it.startTimeMs > lastMaxWorkoutTs }
-        val dailyChanged = payload.dailyActivity.isNotEmpty() && AutoSyncPolicy.hasDailyChange(lastWm, currentWm)
-        if (!isInitialCloud && !forceUpload && deltaWeights.isEmpty() && deltaWorkouts.isEmpty() && !dailyChanged) {
-            // Watermark changed due to deletion or metadata edit; update baseline without wasting bandwidth.
-            saveBaselineState(context, sourceApp, currentWm, payload)
-            return
-        }
-
-        saveAttemptTime(context, sourceApp, now)
-
-        when (config.autoSyncMode) {
-            AutoSyncMode.CLOUD_INBOX -> {
-                val bytes = RehabBridgeSerializer.toBridgeJson(payload, prettyPrint = false).toByteArray(StandardCharsets.UTF_8)
-                val res = CloudInboxUploader.upload(config, sourceApp, bytes)
-                val detail = when {
-                    !res.ok -> res.message
-                    isInitialCloud -> "首次自动上传 ${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动 / ${payload.dailyActivity.size} 天活动"
-                    else -> "自动上传 ${deltaWeights.size} 条新体重 / ${deltaWorkouts.size} 条新运动" +
-                        if (dailyChanged) " / 活动数据已更新" else ""
+            when (config.autoSyncMode) {
+                AutoSyncMode.CLOUD_INBOX -> {
+                    val bytes = RehabBridgeSerializer.toBridgeJson(payload, prettyPrint = false).toByteArray(StandardCharsets.UTF_8)
+                    val res = CloudInboxUploader.upload(config, sourceApp, bytes)
+                    if (res.ok) {
+                        val detail = if (isInitialCloud) {
+                            "首次自动上传 ${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动 / ${payload.dailyActivity.size} 天活动"
+                        } else {
+                            buildString {
+                                append("已自动上传：")
+                                val parts = ArrayList<String>()
+                                if (deltaWeights.isNotEmpty()) parts.add("新体重 ${deltaWeights.size} 条")
+                                if (deltaWorkouts.isNotEmpty()) parts.add("新运动 ${deltaWorkouts.size} 条")
+                                if (dailyChanged) parts.add("每日活动已更新")
+                                if (parts.isEmpty()) {
+                                    parts.add("${payload.weights.size} 体重 / ${payload.workouts.size} 运动 / ${payload.dailyActivity.size} 天活动")
+                                }
+                                append(parts.joinToString(" · "))
+                            }
+                        }
+                        saveSuccessState(context, sourceApp, currentWm, payload, now)
+                        emitCloudAlert(
+                            context = context,
+                            config = config,
+                            sourceApp = sourceApp,
+                            ok = true,
+                            title = "云端自动同步成功 · $appLabel",
+                            detail = detail,
+                            fallbackDeepUri = null,
+                            hooks = hooks
+                        )
+                    } else {
+                        val fallbackDeepUri = if (config.fallbackNotify) {
+                            val notifyWeights = if (deltaWeights.isNotEmpty()) deltaWeights else payload.weights.takeLast(3)
+                            val notifyDaily = payload.dailyActivity.sortedByDescending { it.date }.take(7)
+                            RehabBridgeSerializer.buildCompactHashPayload(
+                                sourceApp = sourceApp,
+                                weights = notifyWeights,
+                                workouts = deltaWorkouts,
+                                dailyActivity = notifyDaily
+                            )?.let { RehabBridgeSerializer.buildRehabHashUri(config.rehabUrl, it) }
+                        } else {
+                            null
+                        }
+                        val detail = if (fallbackDeepUri != null) {
+                            "${res.message}（点通知可本地直达 Rehab 导入）"
+                        } else {
+                            res.message
+                        }
+                        // Preserve last watermark so AutoSyncPolicy retries after FAILURE_BACKOFF_MS.
+                        emitCloudAlert(
+                            context = context,
+                            config = config,
+                            sourceApp = sourceApp,
+                            ok = false,
+                            title = "云端自动同步失败 · $appLabel",
+                            detail = detail,
+                            fallbackDeepUri = fallbackDeepUri,
+                            hooks = hooks
+                        )
+                    }
                 }
-                BridgeConfigStore.reportStatusFromHookedApp(context, sourceApp, "cloud-inbox", res.ok, detail)
-                if (res.ok) {
+
+                AutoSyncMode.LOCAL_NOTIFY -> {
+                    postLocalNotification(context, config, sourceApp, deltaWeights, deltaWorkouts, payload, hooks, fallbackReason = null)
                     saveSuccessState(context, sourceApp, currentWm, payload, now)
-                } else if (config.fallbackNotify) {
-                    postLocalNotification(context, config, sourceApp, deltaWeights, deltaWorkouts, payload, hooks, fallbackReason = res.message)
-                    saveBaselineState(context, sourceApp, currentWm, payload)
                 }
-            }
 
-            AutoSyncMode.LOCAL_NOTIFY -> {
-                postLocalNotification(context, config, sourceApp, deltaWeights, deltaWorkouts, payload, hooks, fallbackReason = null)
-                saveSuccessState(context, sourceApp, currentWm, payload, now)
+                AutoSyncMode.OFF -> Unit
             }
+        } catch (t: Throwable) {
+            saveAttemptTime(context, sourceApp, now)
+            if (config.autoSyncMode == AutoSyncMode.CLOUD_INBOX) {
+                emitCloudAlert(
+                    context = context,
+                    config = config,
+                    sourceApp = sourceApp,
+                    ok = false,
+                    title = "云端自动同步失败 · $appLabel",
+                    detail = "同步异常：${t.message ?: t.javaClass.simpleName}",
+                    fallbackDeepUri = null,
+                    hooks = hooks
+                )
+            }
+        }
+    }
 
-            AutoSyncMode.OFF -> Unit
+    private fun emitCloudAlert(
+        context: Context,
+        config: BridgeConfig,
+        sourceApp: String,
+        ok: Boolean,
+        title: String,
+        detail: String,
+        fallbackDeepUri: String?,
+        hooks: SourceHooks
+    ) {
+        val shouldSystemNotify = config.cloudNotify || (!ok && config.fallbackNotify)
+        val providerNotified = BridgeConfigStore.reportStatusFromHookedApp(
+            context = context,
+            sourceApp = sourceApp,
+            mode = "cloud-inbox",
+            ok = ok,
+            detail = detail,
+            notifyTitle = if (shouldSystemNotify) title else null,
+            targetUrl = config.rehabUrl,
+            fallbackDeepUri = fallbackDeepUri
+        )
+        if (shouldSystemNotify && !providerNotified) {
+            SyncNotifier.postCloudSyncNotification(
+                context = context,
+                sourceApp = sourceApp,
+                ok = ok,
+                title = title,
+                detail = detail,
+                targetUrl = config.rehabUrl,
+                fallbackDeepUri = fallbackDeepUri
+            )
+        }
+        if (config.cloudNotify || !ok) {
+            hooks.onAutoSyncAlert?.invoke(ok, title, detail)
         }
     }
 

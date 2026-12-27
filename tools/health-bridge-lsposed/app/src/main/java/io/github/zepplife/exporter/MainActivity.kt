@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private var selectedCloudMode = CloudMode.WEBDAV
     private lateinit var rehabUrlInput: EditText
     private lateinit var includeWorkoutsSwitch: Switch
+    private lateinit var cloudNotifySwitch: Switch
     private lateinit var fallbackNotifySwitch: Switch
     private lateinit var davUrlInput: EditText
     private lateinit var davUserInput: EditText
@@ -174,7 +175,12 @@ class MainActivity : Activity() {
         freqSection.addView(freqRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(12f, d) })
+        ).apply { bottomMargin = dp(8f, d) })
+        freqSection.addView(actionButton("请求 / 检查通知权限（Android 13+）", d, isDark, primary = false) {
+            requestNotificationPermissionIfNeeded()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(10f, d)
+        })
         syncCard.addView(freqSection)
 
         // Local notify section
@@ -182,12 +188,6 @@ class MainActivity : Activity() {
         localSection.addView(sectionDesc("纯本地模式：新数据仅编码进浏览器 #bridge= 锚点（不会上传到服务器），点通知直达训练助手 PWA。", d, isDark))
         rehabUrlInput = glassInput("训练助手 PWA 地址", cfg.rehabUrl, d, isDark)
         localSection.addView(rehabUrlInput)
-        localSection.addView(actionButton("请求通知权限（Android 13+）", d, isDark, primary = false) {
-            requestNotificationPermissionIfNeeded()
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(8f, d)
-            bottomMargin = dp(6f, d)
-        })
         syncCard.addView(localSection)
 
         // Cloud inbox section
@@ -247,11 +247,19 @@ class MainActivity : Activity() {
         s3Section.addView(s3SecretInput)
         cloudSection.addView(s3Section)
 
+        cloudNotifySwitch = Switch(this).apply {
+            text = "云端自动上传结果弹窗通知（成功与失败均提醒）"
+            isChecked = cfg.cloudNotify
+            setTextColor(LiquidGlassUi.textPrimary(isDark))
+            setPadding(0, dp(8f, d), 0, dp(2f, d))
+        }
+        cloudSection.addView(cloudNotifySwitch)
+
         fallbackNotifySwitch = Switch(this).apply {
             text = "云端上传失败时降级发本地通知"
             isChecked = cfg.fallbackNotify
             setTextColor(LiquidGlassUi.textPrimary(isDark))
-            setPadding(0, dp(8f, d), 0, dp(4f, d))
+            setPadding(0, dp(4f, d), 0, dp(4f, d))
         }
         cloudSection.addView(fallbackNotifySwitch)
 
@@ -305,6 +313,11 @@ class MainActivity : Activity() {
 
         refreshModeVisibility(d, isDark)
         refreshStatusText()
+        if (cfg.autoSyncMode != AutoSyncMode.OFF && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+            }
+        }
     }
 
     override fun onResume() {
@@ -342,6 +355,7 @@ class MainActivity : Activity() {
             syncFrequency = selectedFrequency,
             rehabUrl = rehabUrlInput.text.toString().trim().ifBlank { BridgeConfig.DEFAULT_REHAB_URL },
             includeWorkouts = includeWorkoutsSwitch.isChecked,
+            cloudNotify = cloudNotifySwitch.isChecked,
             fallbackNotify = fallbackNotifySwitch.isChecked,
             cloudMode = cloudMode,
             davUrl = davUrlInput.text.toString().trim(),
@@ -369,6 +383,7 @@ class MainActivity : Activity() {
         if (parsed.cloudMode != CloudMode.NONE) selectedCloudMode = parsed.cloudMode
         rehabUrlInput.setText(parsed.rehabUrl)
         includeWorkoutsSwitch.isChecked = parsed.includeWorkouts
+        cloudNotifySwitch.isChecked = parsed.cloudNotify
         fallbackNotifySwitch.isChecked = parsed.fallbackNotify
         davUrlInput.setText(parsed.davUrl)
         davUserInput.setText(parsed.davUser)
