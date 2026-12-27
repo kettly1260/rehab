@@ -11,6 +11,7 @@ export function migrateLegacyState(db, fallbackTs = Date.now()) {
     next.health = next.health && typeof next.health === 'object' ? next.health : {};
     next.health.weights = Array.isArray(next.health.weights) ? next.health.weights : [];
     next.health.foodLogs = Array.isArray(next.health.foodLogs) ? next.health.foodLogs : [];
+    next.health.dailyActivity = Array.isArray(next.health.dailyActivity) ? next.health.dailyActivity : [];
     next.health.exerciseLogs = Array.isArray(next.health.exerciseLogs) ? next.health.exerciseLogs : [];
     next.health.reports = Array.isArray(next.health.reports) ? next.health.reports : [];
     next.health.aiAdviceChat = Array.isArray(next.health.aiAdviceChat) ? next.health.aiAdviceChat : [];

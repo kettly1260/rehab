@@ -193,6 +193,7 @@ function compareCounts(remoteCounts, localDb, dropRatio = 0.5) {
         progressionChains: () => localDb?.progressionChains?.length || 0,
         prescriptionActions: () => localDb?.health?.prescriptionActions?.length || 0,
         food:     () => localDb?.health?.foodLogs?.length || 0,
+        dailyActivity: () => localDb?.health?.dailyActivity?.length || 0,
         exercise: () => localDb?.health?.exerciseLogs?.length || 0,
         weight:   () => localDb?.health?.weights?.length || 0,
         rehabWeekly: () => localDb?.health?.rehabWeekly?.length || 0,
@@ -226,6 +227,7 @@ function backupCounts(dbObj = {}) {
         workoutDrafts: dbObj.workoutDrafts?.length || 0,
         prescriptionActions: health.prescriptionActions?.length || 0,
         food: health.foodLogs?.length || 0,
+        ...(Array.isArray(health.dailyActivity) ? { dailyActivity: health.dailyActivity.length } : {}),
         exercise: health.exerciseLogs?.length || 0,
         weight: health.weights?.length || 0,
         rehabWeekly: health.rehabWeekly?.length || 0,
@@ -273,12 +275,36 @@ function hasRemoteSourceData(snapshotData, manifest) {
     );
 }
 
+// Daily snapshots from the same source/day are never summed. Newer
+// observed values win; omitted fields retain known measurements.
+function mergeDailyActivityRecord(local, remote) {
+    if (!!local.deleted !== !!remote.deleted) return local.deleted ? local : remote;
+    const observed = row => Number.isFinite(row.observedAt) && row.observedAt > 0 ? row.observedAt : 0;
+    const a = observed(local);
+    const b = observed(remote);
+    const remoteWins = b > a || (b === a && (Number(remote.updatedAt || 0) > Number(local.updatedAt || 0)
+        || (remote.updatedAt === local.updatedAt && JSON.stringify(remote) > JSON.stringify(local))));
+    const newer = remoteWins ? remote : local;
+    const older = remoteWins ? local : remote;
+    if (newer.deleted) return newer;
+    return { ...older, ...newer, updatedAt: Math.max(Number(local.updatedAt || 0), Number(remote.updatedAt || 0)) };
+}
+
+function mergeDailyActivityLists(local, incoming) {
+    const map = new Map();
+    for (const row of [...local, ...incoming]) {
+        if (row?.id) map.set(row.id, map.has(row.id) ? mergeDailyActivityRecord(map.get(row.id), row) : row);
+    }
+    return [...map.values()];
+}
+
 function shouldSkipRemoteReadSource(mode, sourceKey, primaryHasData) {
     return mode === 's3' && sourceKey === 's3:root' && !!primaryHasData;
 }
 
 export {
     mergeIncremental,
+    mergeDailyActivityRecord, mergeDailyActivityLists,
     computeRetryDelay,
     isRetryableError,
     buildS3ObjectKey,
@@ -302,7 +328,7 @@ if (typeof window !== 'undefined') {
     const win = /** @type {any} */ (window);
     win.syncPure = win.syncPure || {};
     Object.assign(win.syncPure, {
-        mergeIncremental, computeRetryDelay, isRetryableError,
+        mergeDailyActivityRecord, mergeDailyActivityLists, mergeIncremental, computeRetryDelay, isRetryableError,
         buildS3ObjectKey, hasMeaningfulHealthProfile, mergeHealthProfileRecord,
         mergeRecordsFieldwise, takeQueueBatch,
         mergeAdviceVersions, mergeAdviceRecord,

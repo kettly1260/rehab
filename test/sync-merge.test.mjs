@@ -188,3 +188,36 @@ test('backupCounts summarizes core restore preview entities', () => {
     });
     assert.equal(backupCounts({ workoutDrafts: [{ id: 'draft-free' }] }).workoutDrafts, 1);
 });
+
+test('daily entity merges source-specific rows without adding totals, preserving missing fields from older observations', async () => {
+    const { mergeDailyActivityLists } = await import('../sync-pure.js');
+    const old = { id:'activity:heytap-health:2026-12-26:', steps: 100, floors: 0, updatedAt: 30, observedAt: 10 };
+    const newer = { id:old.id, steps: 20, updatedAt: 20, observedAt: 20 };
+    const other = { id:'activity:zepp-life:2026-12-26:', steps: 22, updatedAt: 15 };
+    const merged = mergeDailyActivityLists([old], [newer,other]);
+    assert.equal(merged.length,2);
+    assert.equal(merged[0].steps,20);
+    assert.equal(merged[0].floors,0);
+    assert.equal(mergeDailyActivityLists([newer],[old])[0].steps,20);
+});
+
+test('daily sync never uses ingestion time to let undated snapshot overwrite dated source totals', async () => {
+    const {mergeDailyActivityLists}=await import('../sync-pure.js');
+    const dated={id:'heytap',steps:100,observedAt:20,updatedAt:30};
+    const undated={id:'heytap',steps:10,floors:0,observedAt:0,updatedAt:100};
+    for (const [a,b] of [[dated,undated],[undated,dated]]) {
+        const merged = mergeDailyActivityLists([a],[b])[0];
+        assert.equal(merged.steps,100);
+        assert.equal(merged.floors,0);
+    }
+});
+
+test('daily sync never resurrects a tombstone, and selects between tombstones deterministically', async () => {
+    const {mergeDailyActivityLists}=await import('../sync-pure.js');
+    const t1={id:'same',deleted:true,updatedAt:1}, t2={id:'same',deleted:true,updatedAt:2};
+    const live={id:'same',steps:40,observedAt:2000,updatedAt:3000};
+    assert.deepEqual(mergeDailyActivityLists([live],[t1]),[t1]);
+    assert.deepEqual(mergeDailyActivityLists([t1],[live]),[t1]);
+    assert.deepEqual(mergeDailyActivityLists([t1],[t2]),[t2]);
+    assert.deepEqual(mergeDailyActivityLists([t2],[t1]),[t2]);
+});

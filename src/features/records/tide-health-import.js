@@ -68,11 +68,12 @@ function fmtShortTime(ts) {
 
 function formatInboxRowMeta(src, data) {
     const local = countLocalRecordsBySource(data?.db, src.key);
-    const localText = `本机：${local.weights} 体重 / ${local.workouts} 运动`;
+    const activities = (data?.db?.health?.dailyActivity || []).filter(row => !row.deleted && row.source === src.key).length;
+    const localText = `本机：${local.weights} 体重 / ${local.workouts} 运动 / ${activities} 日活动`;
     if (src.status === 'error') return `${fmtShortTime(src.checkedAt)} · ${src.lastError || '失败'} · ${localText}`;
     if (src.status === 'empty') return `${fmtShortTime(src.checkedAt)} · 暂无文件 · ${localText}`;
     if (!src.checkedAt) return `${src.path} · ${localText}`;
-    return `${fmtShortTime(src.checkedAt)} · 云端 ${src.remoteWeights}/${src.remoteWorkouts} · ${localText}`;
+    return `${fmtShortTime(src.checkedAt)} · 云端 ${src.remoteWeights}/${src.remoteWorkouts}/${src.remoteDailyActivity} · ${localText}`;
 }
 
 function emitBridgeUpdated(host, detail = {}) {
@@ -91,7 +92,7 @@ function savePrefs(host, data, next) {
 
 function commitAndNotify(host, data, summary, sourceLabel) {
     const updatedEx = summary.updatedWorkouts || 0;
-    const total = summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts + updatedEx;
+    const total = summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts + updatedEx + (summary.changedDailyActivity || 0);
     if (total > 0) {
         data.saveAndBackup?.();
         data.renderHistory?.();
@@ -102,6 +103,7 @@ function commitAndNotify(host, data, summary, sourceLabel) {
     if (summary.enrichedWeights > 0) parts.push(`补全 ${summary.enrichedWeights} 条体成分`);
     if (summary.addedWorkouts > 0) parts.push(`新增 ${summary.addedWorkouts} 条运动`);
     if (updatedEx > 0) parts.push(`修复/更新 ${updatedEx} 条运动`);
+    if (summary.changedDailyActivity > 0) parts.push(`每日活动 ${summary.changedDailyActivity} 条`);
     const msg = parts.length
         ? `已同步（${sourceLabel}）：${parts.join('、')}`
         : `${sourceLabel}：没有需要新增的记录（已跳过重复）`;
@@ -185,6 +187,7 @@ export async function checkHealthBridgeInbox({ host = globalThis, data = host.da
                     status: 'synced',
                     remoteWeights: parsed.weights?.length || 0,
                     remoteWorkouts: parsed.workouts?.length || 0,
+                    remoteDailyActivity: parsed.dailyActivity?.length || 0,
                     lastAddedWeights: summary.addedWeights,
                     lastEnrichedWeights: summary.enrichedWeights,
                     lastAddedWorkouts: summary.addedWorkouts,
@@ -192,9 +195,9 @@ export async function checkHealthBridgeInbox({ host = globalThis, data = host.da
                     latestWeightKg: Number(latest?.weight || 0),
                     lastError: ''
                 };
-                if (summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts + (summary.updatedWorkouts || 0) > 0) {
+                if (summary.addedWeights + summary.enrichedWeights + summary.addedWorkouts + (summary.updatedWorkouts || 0) + (summary.changedDailyActivity || 0) > 0) {
                     anyMerged = true;
-                    totalAdded += summary.addedWeights + summary.addedWorkouts + (summary.updatedWorkouts || 0);
+                    totalAdded += summary.addedWeights + summary.addedWorkouts + (summary.updatedWorkouts || 0) + (summary.changedDailyActivity || 0);
                     commitAndNotify(host, data, summary, parsed.sourceLabel || formatSourceLabel(sourceApp));
                 }
             } catch (err) {
@@ -331,7 +334,7 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
         const badgeRow = el(doc, 'div', 'th-badge-row');
         badgeRow.append(
             el(doc, 'span', 'th-badge', plan.sourceLabel),
-            el(doc, 'span', 'th-meta', `${parsed.weights.length} 条体重 · ${parsed.workouts.length} 条运动`)
+            el(doc, 'span', 'th-meta', `${parsed.weights.length} 条体重 · ${parsed.workouts.length} 条运动 · ${parsed.dailyActivity?.length || 0} 日活动`)
         );
         card.append(badgeRow);
 
@@ -362,11 +365,13 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
             stat(plan.skippedWeights, '跳过重复'),
             stat(plan.newWorkouts.length + updatedExCount, updatedExCount > 0 ? '新增/修复' : '新增运动', plan.newWorkouts.length + updatedExCount > 0)
         );
+        const dailyChanges = plan.dailyActivityChanges?.length || 0;
+        if (dailyChanges) stats.append(stat(dailyChanges, '新增/更新每日活动', true));
         card.append(stats);
 
         card.append(
             mkToggle('跨源智能去重并补全体成分（≤2分钟且≤0.05kg）', crossSourceDedup, v => { crossSourceDedup = v; renderPreview(); }),
-            mkToggle('同时导入运动记录（写入运动日志）', includeWorkouts, v => { includeWorkouts = v; renderPreview(); })
+            mkToggle('同时导入运动与每日活动', includeWorkouts, v => { includeWorkouts = v; renderPreview(); })
         );
 
         const actions = el(doc, 'div', 'th-actions');
@@ -375,7 +380,7 @@ export function openHealthImportSheet({ host = globalThis, data = host.data, tri
         resetBtn.addEventListener('click', () => { parsed = null; renderPreview(); });
         const confirmBtn = el(doc, 'button', 'th-btn th-btn-primary', '确认合并入库');
         confirmBtn.type = 'button';
-        const totalChanges = plan.newWeights.length + plan.enrichedWeights.length + plan.newWorkouts.length + updatedExCount;
+        const totalChanges = plan.newWeights.length + plan.enrichedWeights.length + plan.newWorkouts.length + updatedExCount + dailyChanges;
         confirmBtn.disabled = totalChanges === 0;
         confirmBtn.addEventListener('click', () => {
             const summary = applyExternalHealthMerge(data.db, plan);

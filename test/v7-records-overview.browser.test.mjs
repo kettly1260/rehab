@@ -393,3 +393,54 @@ test('Daily activity card separates source and missing values, retains detail af
         await new Promise(resolve => http.server.close(resolve));
     }
 });
+
+test('Imported daily-only bridge snapshot persists across native reload without duplicating workouts or calories', async () => {
+    const http = await startServer();
+    const { browser } = await launchAuditBrowser(loadPlaywright().chromium);
+    try {
+        const { context, page, errors } = await openRecords(browser, http.base, { width: 390, height: 844 }, '/records/weight');
+        try {
+            await page.waitForFunction(() => window.data?._readyState === 'ready' && window.data._storageMode === 'idb' && !window.data._storageMigrationPromise, null, { timeout: 20000 });
+            const day = await page.evaluate(() => data.logicalDateKey());
+            async function upload(steps, exportedAt, distanceMeters) {
+                await page.locator('#records [data-rc-action="import-health"]').first().click();
+                const file = page.locator('#thHealthFileInput');
+                await file.waitFor({state: 'attached'});
+                const row = { date: day, sourceId: 'zepp:d:' + day, steps, ...(distanceMeters === undefined ? {} : { distanceMeters }) };
+                await file.setInputFiles({name: 'zepp-device-fixture.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+                    schema: 'rehab-health-bridge-v1', sourceApp: 'zepp-life', exportedAt, users: [], weights: [], workouts: [], dailyActivity: [row]
+                }))});
+                const confirm = page.getByRole('button', {name:'确认合并入库', exact:true});
+                await confirm.waitFor();
+                await confirm.click();
+                await page.locator('#tideHealthImportDialog').waitFor({state:'hidden'});
+                await page.evaluate(async () => { await data.flush({sync:false}); });
+            }
+            const before = await page.evaluate(() => ({ exercises: data.db.health.exerciseLogs.length, weights: data.db.health.weights.length }));
+            await upload(1234, day + 'T08:00:00Z', 876);
+            await upload(2345, day + 'T09:00:00Z', undefined);
+            await page.reload({ waitUntil:'domcontentloaded' });
+            await page.waitForFunction(() => window.data?._readyState === 'ready' && window.data._storageMode === 'idb' && !window.data._storageMigrationPromise);
+            await page.locator('#tr-tab-training').click();
+            const card = page.locator('.tr-section').filter({has: page.getByRole('heading', {name:'每日活动', exact:true})});
+            await card.getByText('2345',{exact:true}).waitFor();
+            await card.getByRole('button',{name:'更多数据'}).click();
+            await card.getByText('0.88',{exact:true}).waitFor();
+            assert.deepEqual(await card.locator('dd').allTextContents(), ['2345','—','—','0.88']);
+            const after = await page.evaluate(() => {
+                const health = /** @type {any} */ (data.db.health);
+                return { exercises: health.exerciseLogs.length, weights: health.weights.length, rows: health.dailyActivity };
+            });
+            assert.equal(after.exercises, before.exercises);
+            assert.equal(after.weights, before.weights);
+            assert.equal(after.rows.length, 1);
+            assert.equal(after.rows[0].steps, 2345);
+            assert.equal(after.rows[0].distanceMeters, 876);
+            assert.equal(after.rows[0].walkingAvgHeartRate, undefined);
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+    } finally {
+        await browser.close();
+        await new Promise(resolve => http.server.close(resolve));
+    }
+});

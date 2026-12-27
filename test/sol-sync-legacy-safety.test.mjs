@@ -43,7 +43,7 @@ function remote(behavior = 'strict') {
     return server;
 }
 
-function client(server, { mode = 's3', legacy = false, now = 900010, secure = true } = {}) {
+function client(server, { mode = 's3', legacy = false, now = 900010, secure = true, runtimeCode = code } = {}) {
     const cfg = {
         mode, s3: { endpoint: 'http://localhost', bucket: 'fixture', region: 'mock', key: 'fake', secret: 'fake' },
         dav: { url: 'http://localhost', path: 'fixture' }
@@ -79,7 +79,7 @@ function client(server, { mode = 's3', legacy = false, now = 900010, secure = tr
         alert() {}, confirm: () => true, clearTimeout() {}, setTimeout() { schedules++; },
         localStorage: { getItem: () => 'legacy-copy', removeItem() { throw new Error('must not delete'); } }
     };
-    vm.runInNewContext(code, context);
+    vm.runInNewContext(runtimeCode, context);
     window.sync.delay = async () => {};
     return {
         data, sync: window.sync, window,
@@ -352,4 +352,60 @@ test('a malicious snapshot reference or oversized index fails before any seconda
     await assert.rejects(c.sync.pullChanges({ quiet: true, rethrow: true }), /增量过多/);
     assert.equal(server.calls.length, 2);
     assert.equal(c.saves, 0);
+});
+
+test('daily activity independent entity survives old snapshots, offline changes and remote updates; unsupported client fails before publication', async () => {
+    const pure = await import('../sync-pure.js');
+    const server = remote();
+    const prefix='rehab/sol-v2/';
+    const a = client(server,{now:900010});
+    const b = client(server,{now:900020});
+    a.window.syncPure = pure; b.window.syncPure = pure;
+    await a.sync.pushChanges({rethrow:true});
+    const first = {id:'activity:heytap-health:2026-12-26:',date:'2026-12-26',source:'heytap-health',steps:20,updatedAt:900011,observedAt:900011};
+    a.data.db.health.dailyActivity=[first];
+    await a.sync.pushChanges({rethrow:true});
+    await b.sync.pullChanges({rethrow:true});
+    assert.equal(b.data.db.health.dailyActivity[0].steps,20);
+    // Independently record offline floors; newer step count must not erase floors.
+    b.data.db.health.dailyActivity[0] = {...first,floors:0,updatedAt:900021,observedAt:900015};
+    a.data.db.health.dailyActivity[0] = {...first,steps:30,updatedAt:900022,observedAt:900022};
+    await a.sync.pushChanges({rethrow:true});
+    await b.sync.pullChanges({rethrow:true});
+    assert.equal(b.data.db.health.dailyActivity[0].steps,30);
+    assert.equal(b.data.db.health.dailyActivity[0].floors,0);
+    await b.sync.pushChanges({rethrow:true});
+    await a.sync.pullChanges({rethrow:true});
+    assert.equal(a.data.db.health.dailyActivity[0].floors,0);
+    assert.equal(a.data.db.health.dailyActivity[0].steps,30);
+    const oldRuntime = process.env.REHAB_OLD_SYNC_FIXTURE;
+    const old = client(server,{now:900030, runtimeCode: oldRuntime ? readFileSync(oldRuntime,'utf8') : code});
+    const original = structuredClone(old.data.db);
+    const oldRef=old.sync.getEntityRef.bind(old.sync);
+    if (!oldRuntime) old.sync.getEntityRef=(db,entity)=>entity==='dailyActivity'?null:oldRef(db,entity);
+    const manifestBefore=server.get(prefix+'manifest.json');
+    const offset=server.calls.length;
+    await assert.rejects(old.sync.pullChanges({quiet:true,rethrow:true}),/未知实体/);
+    assert.deepEqual(old.data.db,original);
+    await assert.rejects(old.sync.pushChanges({quiet:true,rethrow:true}),/未知实体/);
+    assert.deepEqual(server.get(prefix+'manifest.json'),manifestBefore);
+    assert.ok(server.calls.slice(offset).filter(call=>call.method==='PUT').every(call=>call.path.includes('/sol-probe-')));
+});
+
+test('unused daily activity collection generates no unknown incremental entity for legacy clients', async () => {
+    const server=remote(), prefix='rehab/sol-v2/';
+    const a=client(server,{now:900010});
+    a.data.db.health.dailyActivity=[];
+    await a.sync.pushChanges({rethrow:true});
+    a.data.db.history.push({id:'workout',updatedAt:900011});
+    await a.sync.pushChanges({rethrow:true});
+    const manifest=server.get(prefix+'manifest.json');
+    assert.equal(manifest.entities.dailyActivity,undefined);
+    assert.equal(manifest.entities.history.windows.length,1);
+    const oldRuntime=process.env.REHAB_OLD_SYNC_FIXTURE;
+    const old=client(server,{now:900030,runtimeCode:oldRuntime?readFileSync(oldRuntime,'utf8'):code});
+    const oldRef=old.sync.getEntityRef.bind(old.sync);
+    if (!oldRuntime) old.sync.getEntityRef=(db,entity)=>entity==='dailyActivity'?null:oldRef(db,entity);
+    await old.sync.pullChanges({rethrow:true});
+    assert.equal(old.data.db.history[0].id,'workout');
 });

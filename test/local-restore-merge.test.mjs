@@ -167,3 +167,14 @@ test('restores a device workout with its separate user note and imported metrics
         assert.deepEqual(restored.health.exerciseLogs, [workout]);
     }
 });
+
+test('old archives omit daily summaries without erasing them; new archives can restore them', () => {
+    const row = { id: 'activity:heytap-health:2026-12-26:', date: '2026-12-26', source: 'heytap-health', steps: 0, updatedAt: 1 };
+    const local = { health: { dailyActivity: [row] } };
+    for (const mode of ['merge','replace']) {
+        assert.deepEqual(buildLocalRestoreSnapshot(local, {health: {}}, mode).health.dailyActivity, [row]);
+        assert.deepEqual(buildLocalRestoreSnapshot({health:{}}, local, mode).health.dailyActivity, [row]);
+    }
+    const newer = { ...row, updatedAt: 2, steps: 100 };
+    assert.deepEqual(buildLocalRestoreSnapshot(local, {health:{dailyActivity:[newer]}},'merge').health.dailyActivity, [newer]);
+});

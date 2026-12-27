@@ -226,10 +226,10 @@ module.exports = [
   { name: 'tide-records-diet-form', path: 'src/features/records/tide-diet-form.js', limit: '2.8 KB' },
   { name: 'tide-records-exercise-sheet', path: 'src/features/records/tide-exercise-sheet.js', limit: '0.9 KB' },
   { name: 'tide-records-exercise-css', path: 'css-src/66-tide-exercise.css', limit: '0.6 KB' },
-  { name: 'tide-records-health-import-pure', path: 'src/features/records/health-import-pure.js', limit: '7.2 KB' },
+  { name: 'tide-records-health-import-pure', path: 'src/features/records/health-import-pure.js', limit: '7.9 KB' },
   { name: 'tide-records-health-import', path: 'src/features/records/tide-health-import.js', limit: '8.5 KB' },
   { name: 'tide-records-health-import-css', path: 'css-src/66-tide-health-import.css', limit: '3.5 KB' },
-  { name: 'tide-records-subviews', path: 'src/features/records/subviews.js', limit: '5.3 KB' },
+  { name: 'tide-records-subviews', path: 'src/features/records/subviews.js', limit: '6.3 KB' },
   // Deferred settlement transaction proof, loaded only when a stopped run is saved/retried.
   { name: 'workout-settlement-commit', path: 'src/features/workout/settlement-commit.js', limit: '3.1 KB' },
   { name: 'workout-bundle', path: ['workout-*.js', 'strength-form.js', 'swipe-actions.js', 'weekly-plan.js'], limit: '50 KB' },
@@ -245,7 +245,7 @@ module.exports = [
   // P1b: session/IME/ACK safety and bounded Unicode-aware live reveal: 194,786 B; reviewed 194.8 KB cap (first paint unchanged).
   // Boot-only foreign workout mirror: measured 194,881 B; actual lock probe is a separate lazy 623 B module.
   // Explicit local HEIF metadata bounds, single-flight retryable decoder, JPEG output; lazy AI only.
-  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '196.6 KB' }, // +0.2 KB: preserve device metrics in existing scoped Coach exercise context
+  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '197.0 KB' }, // +0.4 KB: scoped daily device details; no first-paint load
   // Rehab policy: parsePrescriptionDose partial-dose & rest-clause parsing, conditional precaution distinction, fromAiPayload confirmation guard, and mustKeep/routine uncapped retention.
   // Sol: the checkpoint already measured ~14.0 KB; version-bound dose and undo checks keep it below 14.7 KB.
   { name: 'rehab-policy', path: 'rehab-policy.js', limit: '14.7 KB' },

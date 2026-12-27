@@ -391,6 +391,7 @@ const sync = {
             weights: health.weights || [],
             foodLogs: health.foodLogs || [],
             exerciseLogs: health.exerciseLogs || [],
+            dailyActivity: health.dailyActivity || [],
             reports: health.reports || [],
             rehabWeekly: health.rehabWeekly || [],
             bodyGoalDrafts: Array.isArray(health.bodyGoalDrafts) ? health.bodyGoalDrafts : [],
@@ -620,6 +621,11 @@ const sync = {
                         db.health.foodLogs = value;
                     }
                 };
+            case 'dailyActivity':
+                return {
+                    get: () => db.health?.dailyActivity || [],
+                    set: value => { db.health = db.health || {}; db.health.dailyActivity = value; }
+                };
             case 'exerciseLogs':
                 return {
                     get: () => (db.health || {}).exerciseLogs || [],
@@ -696,6 +702,10 @@ const sync = {
     async mergeEntityRecords(entity, remoteRecords, db) {
         const ref = this.getEntityRef(db, entity);
         if (!ref) return false;
+        if (entity === 'dailyActivity' && window.syncPure?.mergeDailyActivityLists) {
+            ref.set(window.syncPure.mergeDailyActivityLists(ref.get(), remoteRecords || []));
+            return true;
+        }
         if (entity === 'bodyGoalDrafts') {
             ref.set(this.mergeBodyGoalDraftLists(ref.get(), remoteRecords));
             return true;
@@ -874,7 +884,8 @@ const sync = {
             const remoteRef = this.getEntityRef(next, entity);
             if (!localRef || !remoteRef) continue;
             
-            if (entity === 'bodyGoalDrafts') remoteRef.set(this.mergeBodyGoalDraftLists(localRef.get(), remoteRef.get()));
+            if (entity === 'dailyActivity' && window.syncPure?.mergeDailyActivityLists) remoteRef.set(window.syncPure.mergeDailyActivityLists(localRef.get(), remoteRef.get()));
+            else if (entity === 'bodyGoalDrafts') remoteRef.set(this.mergeBodyGoalDraftLists(localRef.get(), remoteRef.get()));
             else if (entity === 'healthProfile') remoteRef.set(this.mergeHealthProfileLists(localRef.get(), remoteRef.get()));
             else remoteRef.set(this.mergeRecordLists(localRef.get(), remoteRef.get(), next));
         }
@@ -998,6 +1009,7 @@ const sync = {
 
     recordRevision(entity, item) {
         const ts = Number(item.updatedAt || 0);
+        if (entity === 'dailyActivity') return JSON.stringify([ts, !!item.deleted, item.observedAt, item.steps, item.walkingAvgHeartRate, item.floors, item.distanceMeters, item.exerciseMinutes, item.activeCaloriesKcal]);
         const statuses = entity === 'rehabWeekly' ? item.actions?.map(a => [a.prescriptionActionId, a.status]) : null;
         return item.deleted || item.status || statuses ? JSON.stringify([ts, !!item.deleted, item.status, statuses]) : ts;
     },
@@ -1036,6 +1048,7 @@ const sync = {
             workoutDrafts: dbObj?.workoutDrafts?.length || 0,
             prescriptionActions: health.prescriptionActions?.length || 0,
             food: health.foodLogs?.length || 0,
+            ...(Array.isArray(health.dailyActivity) ? { dailyActivity: health.dailyActivity.length } : {}),
             exercise: health.exerciseLogs?.length || 0,
             weight: health.weights?.length || 0,
             rehabWeekly: health.rehabWeekly?.length || 0,

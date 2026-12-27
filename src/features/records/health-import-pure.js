@@ -37,6 +37,7 @@ export function normalizeHealthBridgePrefs(raw) {
                 status: ['synced', 'up-to-date', 'empty', 'error'].includes(st) ? st : '',
                 remoteWeights: Number(v.remoteWeights || 0),
                 remoteWorkouts: Number(v.remoteWorkouts || 0),
+                remoteDailyActivity: Number(v.remoteDailyActivity || 0),
                 lastAddedWeights: Number(v.lastAddedWeights || 0),
                 lastEnrichedWeights: Number(v.lastEnrichedWeights || 0),
                 lastAddedWorkouts: Number(v.lastAddedWorkouts || 0),
@@ -91,6 +92,7 @@ export function summarizeHealthBridgeState(prefsRaw, cfg) {
             lastSyncedAt: Number(cur.lastSyncedAt || 0),
             remoteWeights: Number(cur.remoteWeights || 0),
             remoteWorkouts: Number(cur.remoteWorkouts || 0),
+            remoteDailyActivity: Number(cur.remoteDailyActivity || 0),
             latestWeightDate: cur.latestWeightDate || '',
             latestWeightKg: Number(cur.latestWeightKg || 0),
             lastAddedWeights: Number(cur.lastAddedWeights || 0),
@@ -262,6 +264,48 @@ function normalizeWorkoutItem(item, sourceApp, fallbackPrefix) {
     };
 }
 
+// Daily source snapshots use calendar dates, not workout sums. Preserve real zero.
+const DAILY_LIMITS = { steps: 200000, walkingAvgHeartRate: 250, floors: 2000, distanceMeters: 300000, exerciseMinutes: 1440, activeCaloriesKcal: 20000 };
+function normalizeDailyActivity(item, source, exportedAt) {
+    if (!item || typeof item !== 'object') return null;
+    const date = item.date;
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const day = Date.parse(date);
+    if (!Number.isFinite(day) || day < 0 || new Date(day).toISOString().slice(0, 10) !== date) return null;
+    const userId = String(item.userId ?? '');
+    if (userId.length > 256) return null;
+    const sourceId = String(item.sourceId || source + ':' + date + ':' + userId);
+    if (sourceId.length > 512) return null;
+    let memberKey;
+    try { memberKey = encodeURIComponent(userId); } catch { return null; }
+    const id = 'activity:' + source + ':' + date + ':' + memberKey;
+    const stamp = typeof exportedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(exportedAt) ? Date.parse(exportedAt) : 0;
+    const row = { id, source, sourceId, date, userId, observedAt: Math.max(0, stamp || 0) };
+    let found = false;
+    for (const [key, limit] of Object.entries(DAILY_LIMITS)) {
+        const value = item[key];
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > limit
+            || (key === 'walkingAvgHeartRate' && value === 0)) continue;
+        row[key] = value;
+        found = true;
+    }
+    return found ? row : null;
+}
+
+function activityPatch(existing, incoming) {
+    const patch = {};
+    const previous = Number.isFinite(existing.observedAt) && existing.observedAt > 0 ? existing.observedAt : 0;
+    const observed = Number.isFinite(incoming.observedAt) && incoming.observedAt > 0 ? incoming.observedAt : 0;
+    const ordered = observed > previous;
+    for (const key of Object.keys(DAILY_LIMITS)) {
+        if (typeof incoming[key] !== 'number' || (!ordered && typeof existing[key] === 'number')) continue;
+        if (existing[key] !== incoming[key]) patch[key] = incoming[key];
+    }
+    if (!Object.keys(patch).length) return null;
+    patch.observedAt = Math.max(previous, observed);
+    return patch;
+}
+
 function splitCsvLine(line) {
     const out = [];
     let cur = '';
@@ -346,7 +390,9 @@ export function parseExternalHealthText(text, fileName = '') {
             exportedAt: String(obj.exportedAt || obj.exported_at || ''),
             users,
             weights,
-            workouts
+            workouts,
+            dailyActivity: (Array.isArray(obj.dailyActivity) ? obj.dailyActivity : [])
+                .map(item => normalizeDailyActivity(item, sourceApp, obj.exportedAt || obj.exported_at)).filter(Boolean)
         };
     }
     const csv = parseCsvWeights(raw, fileName);
@@ -489,6 +535,17 @@ export function planExternalHealthMerge(db, parsed, options = {}) {
         }
     }
 
+    const activity = new Map();
+    for (const row of includeWorkouts ? parsed.dailyActivity || [] : []) {
+        if (selectedUserId && row.userId && row.userId !== selectedUserId) continue;
+        activity.set(row.id, { ...activity.get(row.id), ...row });
+    }
+    const existingActivity = new Map((db?.health?.dailyActivity || []).map(row => [row.id, row]));
+    const dailyActivityChanges = [...activity.values()].filter(row => {
+        const old = existingActivity.get(row.id);
+        return !old || (!old.deleted && activityPatch(old, row));
+    });
+
     const userHeight = selectedUserId
         ? parsed.users.find(u => u.userId === selectedUserId)?.heightCm
         : parsed.users.find(u => u.heightCm)?.heightCm;
@@ -506,6 +563,7 @@ export function planExternalHealthMerge(db, parsed, options = {}) {
         newWorkouts,
         updatedWorkouts,
         skippedWorkouts,
+        dailyActivityChanges,
         heightCm
     };
 }
@@ -697,6 +755,19 @@ export function applyExternalHealthMerge(db, plan, nowTs = Date.now()) {
         addedWorkouts += 1;
     }
 
+    let changedDailyActivity = 0;
+    if (plan.dailyActivityChanges?.length) {
+        const activity = new Map((db.health.dailyActivity || []).map(row => [row.id, row]));
+        for (const row of plan.dailyActivityChanges) {
+            const existing = activity.get(row.id);
+            if (existing?.deleted) continue;
+            const patch = existing ? activityPatch(existing, row) : row;
+            if (!patch) continue;
+            activity.set(row.id, { ...existing, ...patch, updatedAt: nowTs, deleted: false });
+            changedDailyActivity += 1;
+        }
+        db.health.dailyActivity = [...activity.values()];
+    }
     const healedCount = repairLegacyImportedExercises(db, nowTs);
 
     return {
@@ -704,6 +775,7 @@ export function applyExternalHealthMerge(db, plan, nowTs = Date.now()) {
         enrichedWeights: plan.enrichedWeights.length,
         addedWorkouts,
         updatedWorkouts: updatedWorkouts + healedCount,
+        changedDailyActivity,
         skippedWeights: plan.skippedWeights,
         tombstoneWeights: plan.tombstoneWeights
     };

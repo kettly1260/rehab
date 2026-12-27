@@ -1,4 +1,4 @@
-import { mergeAdviceRecord } from '../sync-pure.js';
+import { mergeAdviceRecord, mergeDailyActivityRecord } from '../sync-pure.js';
 
 // A local data restore does not change the device, cloud target, credentials,
 // provider configuration, active runtime session, or local sync cursors.
@@ -236,6 +236,7 @@ function chooseAdvice(local, incoming) {
 }
 
 const rules = {
+    dailyActivity: mergeDailyActivityRecord,
     dailyPlans: chooseWithItems('daily-task', 'id', chooseTask),
     workoutDrafts: chooseWithItems('draft-item', 'itemId'),
     rehabWeekly: chooseWeek,
@@ -262,6 +263,9 @@ export function buildLocalRestoreSnapshot(local, incoming, mode) {
     };
     reconcile(live, archive, topCollections);
     reconcile(liveHealth, archiveHealth, healthCollections);
+    if (Object.hasOwn(archiveHealth, 'dailyActivity')) {
+        reconcile(liveHealth, archiveHealth, ['dailyActivity']);
+    }
     // An old archive does not know goal drafts. An explicit archive array
     // can restore/merge each direction independently without losing the other.
     if (Object.hasOwn(archiveHealth, 'bodyGoalDrafts')) {

@@ -327,3 +327,90 @@ test('same-source workout refresh preserves user notes, repairs missing fields a
     assert.equal(row.importedMetrics.maxHeartRate, 120);
     assert.equal(db.health.exerciseLogs.length, 3);
 });
+
+test('optional daily totals keep missing separate from zero and update by source/day/member without touching workout/weight totals', () => {
+    const db = /** @type {any} */ ({ health: { weights: [], exerciseLogs: [] } });
+    function sync(source, time, dailyActivity) {
+        const parsed = parseExternalHealthText(JSON.stringify({ sourceApp: source, exportedAt: time, dailyActivity }));
+        return applyExternalHealthMerge(db, planExternalHealthMerge(db, parsed));
+    }
+    const day = '2026-12-26';
+    const initial = [{ date: day, sourceId: 'old', steps: 0, walkingAvgHeartRate: 105, floors: null, distanceMeters: 1500, sleep: 8 },
+        { date: '2026-02-30', steps: 10 }, { date: day, userId: 'x', steps: '23', floors: -2, exerciseMinutes: 9000 }];
+    assert.equal(sync('heytap-health', '2026-12-26T12:00:00Z', initial).changedDailyActivity, 1);
+    assert.equal(db.health.dailyActivity[0].steps, 0);
+    assert.equal(db.health.dailyActivity[0].floors, undefined);
+    assert.equal(db.health.dailyActivity[0].sleep, undefined);
+    assert.equal(sync('heytap-health', '2026-12-26T12:00:00Z', initial).changedDailyActivity, 0);
+    const next = [{ date: day, sourceId: 'new', steps: 20, floors: 0, activeCaloriesKcal: 30 }];
+    assert.equal(sync('heytap-health', '2026-12-26T13:00:00Z', next).changedDailyActivity, 1);
+    assert.equal(db.health.dailyActivity[0].steps, 20);
+    assert.equal(db.health.dailyActivity[0].walkingAvgHeartRate, 105);
+    assert.equal(db.health.dailyActivity[0].floors, 0);
+    assert.equal(db.health.dailyActivity[0].distanceMeters, 1500);
+    assert.equal(sync('heytap-health', '2026-12-26T12:00:00Z', initial).changedDailyActivity, 0);
+    sync('zepp-life', '2026-12-26T13:00:00Z', [{ date: day, steps: 99 }]);
+    sync('heytap-health', '2026-12-26T13:00:00Z', [{ date: day, userId: 'other', steps: 55 }]);
+    assert.equal(db.health.dailyActivity.length, 3);
+    assert.equal(db.health.exerciseLogs.length, 0);
+    assert.equal(db.health.weights.length, 0);
+});
+
+test('daily-only cloud inbox increments persist, dispatch refresh and skip identical snapshot', async () => {
+    const { checkHealthBridgeInbox } = await import('../src/features/records/tide-health-import.js');
+    let writes = 0, events = 0;
+    const data = /** @type {any} */ ({ db: { prefs: { healthBridge: { mode: 'auto', autoPullInbox: true } },
+        health: { weights: [], exerciseLogs: [] } }, cfg: { mode: 'webdav', solSyncSpace: 'isolated-v2' },
+        save: () => {}, saveAndBackup: () => { writes++; }, renderHistory: () => {} });
+    const payload = JSON.stringify({ sourceApp: 'heytap-health', dailyActivity: [{date:'2026-12-26',steps:10}] });
+    const host = /** @type {any} */ ({ data, navigator:{onLine:true}, CustomEvent,
+        sync:{ syncReq: async (_method, file) => file.includes('heytap') ? new Response(payload, {status:200}) : new Response(null,{status:404}) },
+        dispatchEvent: e => { if(e.type==='rehab:health-imported') events++; } });
+    const first = await checkHealthBridgeInbox({host,data,force:true});
+    const second = await checkHealthBridgeInbox({host,data,force:true});
+    assert.equal(first.totalAdded,1); assert.equal(second.totalAdded,0);
+    assert.equal(writes,1); assert.equal(events,1);
+    assert.equal(data.db.health.dailyActivity[0].steps,10);
+});
+
+test('disabling activity and workout import leaves weight import enabled; invalid daily IDs/dates and unknown timestamps cannot overwrite', () => {
+    const db = /** @type {any} */ ({ health: { weights: [], exerciseLogs: [] } });
+    const day = '2026-12-26';
+    const initial = parseExternalHealthText(JSON.stringify({sourceApp:'heytap-health',exportedAt:'2026-12-26T13:00:00Z',
+        weights:[{date:day,weightKg:70}], workouts:[{date:day,sourceId:'walk',durationMin:20}],
+        dailyActivity:[{date:day,steps:100},{date:'1969-12-31',steps:10},{date:day,userId:'long-id',sourceId:'x'.repeat(513),steps:20}]}));
+    assert.equal(initial.dailyActivity.length,1);
+    const plan = planExternalHealthMerge(db,initial,{includeWorkouts:false});
+    const summary=applyExternalHealthMerge(db,plan);
+    assert.equal(summary.addedWeights,1);
+    assert.equal(summary.changedDailyActivity,0);
+    assert.equal(summary.addedWorkouts,0);
+    assert.equal(db.health.dailyActivity,undefined);
+    applyExternalHealthMerge(db,planExternalHealthMerge(db,initial));
+    for (const stamp of [undefined,'invalid','2027','1969-01-01T00:00:00Z']) {
+        const unknown = parseExternalHealthText(JSON.stringify({sourceApp:'heytap-health',exportedAt:stamp,
+            dailyActivity:[{date:day,steps:10,floors:0}]}));
+        applyExternalHealthMerge(db,planExternalHealthMerge(db,unknown));
+        assert.equal(db.health.dailyActivity[0].steps,100);
+        assert.equal(db.health.dailyActivity[0].floors,0);
+    }
+    const newer = parseExternalHealthText(JSON.stringify({sourceApp:'heytap-health',exportedAt:'2026-12-26T14:00:00Z',
+        dailyActivity:[{date:day,steps:120}]}));
+    applyExternalHealthMerge(db,planExternalHealthMerge(db,newer));
+    assert.equal(db.health.dailyActivity[0].steps,120);
+});
+
+test('cloud pull with includeWorkouts disabled imports weights only', async () => {
+    const {checkHealthBridgeInbox}=await import('../src/features/records/tide-health-import.js');
+    const data = /** @type {any} */ ({db:{prefs:{healthBridge:{mode:'auto',autoPullInbox:true,includeWorkouts:false}},health:{weights:[],exerciseLogs:[]}},
+        cfg:{mode:'webdav',solSyncSpace:'isolated-v2'},save:()=>{},saveAndBackup:()=>{},renderHistory:()=>{}});
+    const day='2026-12-26';
+    const payload=JSON.stringify({sourceApp:'heytap-health',weights:[{date:day,weightKg:70}],workouts:[{date:day,durationMin:10}],dailyActivity:[{date:day,steps:200}]});
+    const host=/** @type {any} */ ({data,navigator:{onLine:true},CustomEvent,dispatchEvent:()=>{},sync:{syncReq: async (_method,file)=>file.includes('heytap') ?
+        new Response(payload,{status:200}):new Response(null,{status:404})}});
+    const result=await checkHealthBridgeInbox({host,data,force:true});
+    assert.equal(result.totalAdded,1);
+    assert.equal(data.db.health.weights.length,1);
+    assert.equal(data.db.health.exerciseLogs.length,0);
+    assert.equal(data.db.health.dailyActivity,undefined);
+});

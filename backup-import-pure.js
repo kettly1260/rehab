@@ -8,6 +8,7 @@ function backupCounts(dbObj = {}) {
         dailyPlans: dbObj.dailyPlans?.length || 0,
         workoutDrafts: dbObj.workoutDrafts?.length || 0,
         food: health.foodLogs?.length || 0,
+        ...(Array.isArray(health.dailyActivity) ? { dailyActivity: health.dailyActivity.length } : {}),
         exercise: health.exerciseLogs?.length || 0,
         weight: health.weights?.length || 0,
         rehabWeekly: health.rehabWeekly?.length || 0,
@@ -26,7 +27,7 @@ function readBackupEnvelope(payload) {
     const db = wrapped ? payload.db : payload;
     if (!backupObject(db)) throw new Error('备份数据库格式无效');
     const top = ['actions', 'routines', 'history', 'dailyPlans', 'workoutDrafts'];
-    const health = ['foodLogs', 'exerciseLogs', 'weights', 'rehabWeekly', 'prescriptionActions', 'aiAdviceChat'];
+    const health = ['foodLogs', 'exerciseLogs', 'dailyActivity', 'weights', 'rehabWeekly', 'prescriptionActions', 'aiAdviceChat'];
     if (![...top, 'health', 'schemaVersion'].some((key) => Object.hasOwn(db, key))) throw new Error('未识别到训练助手数据');
     if (Object.hasOwn(db, 'health') && !backupObject(db.health)) throw new Error('备份健康数据格式无效');
     for (const [parent, keys] of [[db, top], [db.health || {}, health]]) {
