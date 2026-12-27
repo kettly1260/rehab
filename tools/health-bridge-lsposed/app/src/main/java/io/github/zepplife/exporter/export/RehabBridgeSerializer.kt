@@ -49,6 +49,9 @@ object RehabBridgeSerializer {
                     put(weightToJson(payload.sourceApp, w))
                 }
             })
+            if (payload.dailyActivity.isNotEmpty()) put("dailyActivity", JSONArray().apply {
+                for (day in payload.dailyActivity) put(dailyActivityToJson(day))
+            })
             put("workouts", JSONArray().apply {
                 for (wk in payload.workouts) {
                     if (wk.date.isBlank()) continue
@@ -64,19 +67,22 @@ object RehabBridgeSerializer {
         weights: List<WeightRecord>,
         workouts: List<WorkoutRecord>,
         exportedAt: String = ExportFormatUtils.formatIsoNow(),
-        maxBytes: Int = DEFAULT_MAX_HASH_BYTES
+        maxBytes: Int = DEFAULT_MAX_HASH_BYTES,
+        dailyActivity: List<DailyActivityRecord> = emptyList()
     ): String? {
         val validWeights = weights.filter { it.weightKg != null && it.weightKg > 0 && it.date.isNotBlank() }
             .sortedByDescending { it.timestampMs }
         val validWorkouts = workouts.filter { it.date.isNotBlank() }
             .sortedByDescending { it.startTimeMs }
-        if (validWeights.isEmpty() && validWorkouts.isEmpty()) return null
+        val validDaily = dailyActivity.sortedByDescending { it.date }
+        if (validWeights.isEmpty() && validWorkouts.isEmpty() && validDaily.isEmpty()) return null
 
         val encoder = Base64.getUrlEncoder().withoutPadding()
         var wTake = validWeights.size.coerceAtMost(20)
         var eTake = validWorkouts.size.coerceAtMost(10)
 
-        while (wTake > 0 || eTake > 0) {
+        var dTake = validDaily.size.coerceAtMost(7)
+        while (wTake > 0 || eTake > 0 || dTake > 0) {
             val payload = BridgePayload(
                 sourceApp = sourceApp,
                 appPackage = if (sourceApp == SOURCE_HEYTAP) "com.heytap.health" else "com.xiaomi.hm.health",
@@ -84,12 +90,15 @@ object RehabBridgeSerializer {
                 exportedAt = exportedAt,
                 users = emptyList(),
                 weights = validWeights.take(wTake),
-                workouts = validWorkouts.take(eTake)
+                workouts = validWorkouts.take(eTake),
+                dailyActivity = validDaily.take(dTake)
             )
             val encoded = encoder.encodeToString(toBridgeJson(payload, prettyPrint = false).toByteArray(StandardCharsets.UTF_8))
             if (encoded.length <= maxBytes) return encoded
 
-            if (eTake > 0) {
+            if (dTake > 1) {
+                dTake = (dTake / 2).coerceAtLeast(1)
+            } else if (eTake > 0) {
                 eTake = if (eTake > 1) eTake / 2 else 0
             } else if (wTake > 1) {
                 wTake = (wTake / 2).coerceAtLeast(1)
@@ -132,6 +141,17 @@ object RehabBridgeSerializer {
             if (w.userName.isNotBlank()) put("userName", w.userName)
             if (bodyComp.length() > 0) put("bodyComposition", bodyComp)
         }
+    }
+
+    private fun dailyActivityToJson(day: DailyActivityRecord) = JSONObject().apply {
+        put("date", day.date)
+        put("sourceId", day.sourceId)
+        day.steps?.let { if (it >= 0) put("steps", it) }
+        day.walkingAvgHeartRate?.let { if (it > 0) put("walkingAvgHeartRate", it) }
+        day.floors?.let { if (it >= 0) put("floors", it) }
+        day.distanceMeters?.let { if (it >= 0) put("distanceMeters", it) }
+        day.exerciseMinutes?.let { if (it.isFinite() && it >= 0) put("exerciseMinutes", it) }
+        day.activeCaloriesKcal?.let { if (it.isFinite() && it >= 0) put("activeCaloriesKcal", it) }
     }
 
     private fun workoutToJson(wk: WorkoutRecord): JSONObject {

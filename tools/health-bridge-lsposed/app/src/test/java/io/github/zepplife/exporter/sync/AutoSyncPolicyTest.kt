@@ -4,7 +4,7 @@ import io.github.zepplife.exporter.config.AutoSyncMode
 import io.github.zepplife.exporter.config.BridgeConfig
 import io.github.zepplife.exporter.config.CloudMode
 import io.github.zepplife.exporter.config.SyncFrequency
-import org.junit.Assert.assertEquals
+import org.junit.Assert.*
 import org.junit.Test
 
 class AutoSyncPolicyTest {
@@ -68,6 +68,18 @@ class AutoSyncPolicyTest {
             SyncDecision.RUN_DELTA_SYNC,
             AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ON_CHANGE, true, 11 * hour, hour, 10 * hour, "2|100|5|200", "2|100|6|300")
         )
+    }
+
+    @Test
+    fun `daily only changes trigger sync without requiring a new workout`() {
+        val old = "0|0|0|0|1|old"
+        val new = "0|0|0|0|1|new"
+        assertTrue(AutoSyncPolicy.hasAnyData(new))
+        assertTrue(AutoSyncPolicy.hasDailyChange(old, new))
+        assertFalse(AutoSyncPolicy.hasDailyChange(new, new))
+        assertFalse(AutoSyncPolicy.hasDailyChange(old, "0|0|0|0|0|empty"))
+        assertEquals(SyncDecision.RUN_DELTA_SYNC,
+            AutoSyncPolicy.decide(AutoSyncMode.CLOUD_INBOX, SyncFrequency.ON_CHANGE, true, 1000L, 0L, 0L, old, new))
     }
 
     @Test

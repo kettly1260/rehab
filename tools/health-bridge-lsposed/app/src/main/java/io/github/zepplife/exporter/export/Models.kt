@@ -63,6 +63,18 @@ data class WorkoutRecord(
     val dbSource: String = ""
 )
 
+/** Calendar-day device totals, not derived from individual workouts. */
+data class DailyActivityRecord(
+    val date: String,
+    val sourceId: String,
+    val steps: Long? = null,
+    val walkingAvgHeartRate: Int? = null,
+    val floors: Long? = null,
+    val distanceMeters: Long? = null,
+    val exerciseMinutes: Double? = null,
+    val activeCaloriesKcal: Double? = null
+)
+
 data class BridgePayload(
     val sourceApp: String,
     val appPackage: String,
@@ -70,7 +82,8 @@ data class BridgePayload(
     val exportedAt: String,
     val users: List<UserProfile>,
     val weights: List<WeightRecord>,
-    val workouts: List<WorkoutRecord>
+    val workouts: List<WorkoutRecord>,
+    val dailyActivity: List<DailyActivityRecord> = emptyList()
 )
 
 data class DbSummary(

@@ -109,10 +109,23 @@ object ZeppDataExporter {
         var wMaxTs = 0L
         var eCount = 0L
         var eMaxTs = 0L
+        var dailyCount = 0L
+        val dailyRecent = ArrayList<DailyActivityRecord>()
         for (file in dbFiles) {
             try {
                 SqliteSnapshotHelper.withReadOnlySnapshot(context, file) { db ->
                     val tables = SqliteSnapshotHelper.listUserTables(db)
+                    val dailyTable = tables.firstOrNull { it.equals("DATE_DATA", ignoreCase = true) }
+                    if (dailyTable != null) {
+                        try {
+                            dailyCount += SqliteSnapshotHelper.countRows(db, dailyTable)
+                            db.rawQuery("SELECT DATE, SUMMARY FROM \"$dailyTable\" ORDER BY DATE DESC LIMIT 64", null).use { c ->
+                                while (c.moveToNext()) {
+                                    DailyActivityParser.fromZepp(c.getStringOrNull("DATE"), c.getStringOrNull("SUMMARY"))?.let { dailyRecent.add(it) }
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
                     val wTable = tables.firstOrNull { it.equals("WEIGHT_INFOS", ignoreCase = true) }
                     if (wTable != null) {
                         db.rawQuery(
@@ -141,7 +154,12 @@ object ZeppDataExporter {
             } catch (_: Exception) {
             }
         }
-        return "$wCount|$wMaxTs|$eCount|$eMaxTs"
+        val recent = DailyActivityParser.unambiguousDays(dailyRecent)
+        // Only parsed, eligible daily fields enter the watermark, not sleep or raw JSON.
+        val marker = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(recent.joinToString("\n").toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return "$wCount|$wMaxTs|$eCount|$eMaxTs|${if (recent.isEmpty()) 0L else dailyCount}|$marker"
     }
 
     fun collectWorkouts(context: Context): List<WorkoutRecord> {
@@ -251,6 +269,25 @@ object ZeppDataExporter {
         return result.sortedBy { it.startTimeMs }
     }
 
+    private fun collectDailyActivity(context: Context): List<DailyActivityRecord> {
+        val rows = ArrayList<DailyActivityRecord>()
+        for (file in SqliteSnapshotHelper.discoverSqliteDatabases(context)) {
+            try {
+                SqliteSnapshotHelper.withReadOnlySnapshot(context, file) { db ->
+                    val table = SqliteSnapshotHelper.listUserTables(db)
+                        .firstOrNull { it.equals("DATE_DATA", ignoreCase = true) } ?: return@withReadOnlySnapshot
+                    db.rawQuery("SELECT DATE, SUMMARY FROM \"$table\" ORDER BY DATE", null).use { c ->
+                        while (c.moveToNext()) {
+                            DailyActivityParser.fromZepp(c.getStringOrNull("DATE"), c.getStringOrNull("SUMMARY"))?.let { rows.add(it) }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return DailyActivityParser.unambiguousDays(rows)
+    }
+
     fun buildBridgePayload(context: Context, includeWorkouts: Boolean = true): BridgePayload {
         val (users, weights) = collectUsersAndWeights(context)
         val workouts = if (includeWorkouts) collectWorkouts(context) else emptyList()
@@ -261,7 +298,8 @@ object ZeppDataExporter {
             exportedAt = ExportFormatUtils.formatIsoNow(),
             users = users,
             weights = weights,
-            workouts = workouts
+            workouts = workouts,
+            dailyActivity = if (includeWorkouts) collectDailyActivity(context) else emptyList()
         )
     }
 
@@ -278,12 +316,12 @@ object ZeppDataExporter {
             uriString = saved.uriString,
             mimeType = "application/json",
             sizeBytes = saved.sizeBytes,
-            recordCount = payload.weights.size,
+            recordCount = payload.weights.size + payload.workouts.size + payload.dailyActivity.size,
             dateRange = buildDateRange(payload.weights),
-            summary = if (payload.weights.isEmpty() && payload.workouts.isEmpty()) {
+            summary = if (payload.weights.isEmpty() && payload.workouts.isEmpty() && payload.dailyActivity.isEmpty()) {
                 "未在本地数据库中找到体重或运动记录。请先在 Zepp Life 页面加载历史数据后重试。"
             } else {
-                "已生成 Zepp Life 桥接包：${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动"
+                "已生成 Zepp Life 桥接包：${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动 / ${payload.dailyActivity.size} 天活动"
             }
         )
     }

@@ -115,7 +115,7 @@ object AutoSyncManager {
             sourceApp,
             "manual-cloud",
             result.ok,
-            if (result.ok) "已同步 ${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动" else result.message
+            if (result.ok) "已同步 ${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动 / ${payload.dailyActivity.size} 天活动" else result.message
         )
         if (result.ok) {
             saveSuccessState(appCtx, sourceApp, hooks.readWatermark(appCtx), payload, now)
@@ -184,7 +184,8 @@ object AutoSyncManager {
         val isInitialCloud = decision == SyncDecision.RUN_INITIAL_CLOUD
         val deltaWeights = payload.weights.filter { it.timestampMs > lastMaxWeightTs }
         val deltaWorkouts = payload.workouts.filter { it.startTimeMs > lastMaxWorkoutTs }
-        if (!isInitialCloud && !forceUpload && deltaWeights.isEmpty() && deltaWorkouts.isEmpty()) {
+        val dailyChanged = payload.dailyActivity.isNotEmpty() && AutoSyncPolicy.hasDailyChange(lastWm, currentWm)
+        if (!isInitialCloud && !forceUpload && deltaWeights.isEmpty() && deltaWorkouts.isEmpty() && !dailyChanged) {
             // Watermark changed due to deletion or metadata edit; update baseline without wasting bandwidth.
             saveBaselineState(context, sourceApp, currentWm, payload)
             return
@@ -198,8 +199,9 @@ object AutoSyncManager {
                 val res = CloudInboxUploader.upload(config, sourceApp, bytes)
                 val detail = when {
                     !res.ok -> res.message
-                    isInitialCloud -> "首次自动上传 ${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动"
-                    else -> "自动上传 ${deltaWeights.size} 条新体重 / ${deltaWorkouts.size} 条新运动"
+                    isInitialCloud -> "首次自动上传 ${payload.weights.size} 条体重 / ${payload.workouts.size} 条运动 / ${payload.dailyActivity.size} 天活动"
+                    else -> "自动上传 ${deltaWeights.size} 条新体重 / ${deltaWorkouts.size} 条新运动" +
+                        if (dailyChanged) " / 活动数据已更新" else ""
                 }
                 BridgeConfigStore.reportStatusFromHookedApp(context, sourceApp, "cloud-inbox", res.ok, detail)
                 if (res.ok) {
@@ -278,13 +280,18 @@ object AutoSyncManager {
 
         val notifyWeights = if (deltaWeights.isNotEmpty()) deltaWeights else fullPayload.weights.takeLast(3)
         val notifyWorkouts = if (deltaWorkouts.isNotEmpty()) deltaWorkouts else emptyList()
+        val notifyDaily = fullPayload.dailyActivity.sortedByDescending { it.date }.take(7)
         val appLabel = if (sourceApp == RehabBridgeSerializer.SOURCE_HEYTAP) "欢太健康" else "Zepp Life"
 
-        val latestWeight = notifyWeights.maxByOrNull { it.timestampMs }
+        val latestWeight = deltaWeights.maxByOrNull { it.timestampMs }
         val title = if (latestWeight?.weightKg != null) {
             "检测到新体重 ${String.format(java.util.Locale.US, "%.2f", latestWeight.weightKg)} kg（$appLabel）"
-        } else {
+        } else if (notifyWorkouts.isNotEmpty()) {
             "检测到 ${notifyWorkouts.size} 条新运动（$appLabel）"
+        } else if (notifyDaily.isNotEmpty()) {
+            "每日活动数据已更新（$appLabel）"
+        } else {
+            "健康数据已更新（$appLabel）"
         }
         val content = if (fallbackReason != null) {
             "云端暂不可用（已降级），点此直达训练助手导入"
@@ -292,7 +299,7 @@ object AutoSyncManager {
             "点此一键同步至训练助手 (Rehab，纯本地不经过云端)"
         }
 
-        val compact = RehabBridgeSerializer.buildCompactHashPayload(sourceApp, notifyWeights, notifyWorkouts)
+        val compact = RehabBridgeSerializer.buildCompactHashPayload(sourceApp, notifyWeights, notifyWorkouts, dailyActivity = notifyDaily)
         val intent: Intent = if (compact != null) {
             val deepUri = Uri.parse(RehabBridgeSerializer.buildRehabHashUri(config.rehabUrl, compact))
             Intent(Intent.ACTION_VIEW, deepUri).apply {
@@ -333,7 +340,7 @@ object AutoSyncManager {
             sourceApp,
             if (fallbackReason != null) "fallback-notify" else "local-notify",
             true,
-            "已发出本地同步通知：${notifyWeights.size} 条体重 / ${notifyWorkouts.size} 条运动"
+            "已发出本地同步通知：${notifyWeights.size} 条体重 / ${notifyWorkouts.size} 条运动 / ${notifyDaily.size} 天活动"
         )
     }
 

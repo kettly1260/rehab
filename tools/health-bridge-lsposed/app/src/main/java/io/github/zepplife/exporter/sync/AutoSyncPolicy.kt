@@ -22,7 +22,14 @@ object AutoSyncPolicy {
         val parts = watermark.split("|")
         val wCount = parts.getOrNull(0)?.toLongOrNull() ?: 0L
         val eCount = parts.getOrNull(2)?.toLongOrNull() ?: 0L
-        return wCount > 0L || eCount > 0L
+        val dailyCount = parts.getOrNull(4)?.toLongOrNull() ?: 0L
+        return wCount > 0L || eCount > 0L || dailyCount > 0L
+    }
+
+    fun hasDailyChange(previous: String?, current: String): Boolean {
+        val parts = current.split("|")
+        if ((parts.getOrNull(4)?.toLongOrNull() ?: 0L) <= 0L) return false
+        return previous?.split("|")?.drop(4) != parts.drop(4)
     }
 
     fun decide(
