@@ -279,7 +279,8 @@ function normalizeDailyActivity(item, source, exportedAt) {
     let memberKey;
     try { memberKey = encodeURIComponent(userId); } catch { return null; }
     const id = 'activity:' + source + ':' + date + ':' + memberKey;
-    const stamp = typeof exportedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(exportedAt) ? Date.parse(exportedAt) : 0;
+    let stamp = typeof exportedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(exportedAt) ? Date.parse(exportedAt) : 0;
+    if (stamp > 0 && new Date(Date.parse(exportedAt.slice(0, 10))).toISOString().slice(0, 10) !== exportedAt.slice(0, 10)) stamp = 0;
     const row = { id, source, sourceId, date, userId, observedAt: Math.max(0, stamp || 0) };
     let found = false;
     for (const [key, limit] of Object.entries(DAILY_LIMITS)) {

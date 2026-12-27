@@ -387,7 +387,7 @@ test('disabling activity and workout import leaves weight import enabled; invali
     assert.equal(summary.addedWorkouts,0);
     assert.equal(db.health.dailyActivity,undefined);
     applyExternalHealthMerge(db,planExternalHealthMerge(db,initial));
-    for (const stamp of [undefined,'invalid','2027','1969-01-01T00:00:00Z']) {
+    for (const stamp of [undefined,'invalid','2027','2027-02-30T00:00:00Z','1969-01-01T00:00:00Z']) {
         const unknown = parseExternalHealthText(JSON.stringify({sourceApp:'heytap-health',exportedAt:stamp,
             dailyActivity:[{date:day,steps:10,floors:0}]}));
         applyExternalHealthMerge(db,planExternalHealthMerge(db,unknown));
