@@ -128,3 +128,21 @@ test('device workout metrics keep existing training context without leaking into
     assert.doesNotMatch(noContext, /SYNTHETIC_NOTE|SYNTHETIC_WATCH|均心率 103/);
     assert.equal(JSON.stringify(api.db), before);
 });
+
+test('daily activity is scoped to training context, date and independent source metrics', () => {
+    const api = host();
+    api.db.health.dailyActivity = [
+        {date:today, source:'zepp-life', steps:0, distanceMeters:1234},
+        {date:today, source:'heytap-health', steps:123, walkingAvgHeartRate:101, floors:4},
+        {date:'2026-12-25', source:'zepp-life', steps:77777},
+        {date:today, source:'deleted-device', steps:88888, deleted:true}
+    ];
+    const msg = payload(api.buildAdviceMessages('分析今天的训练与运动', 'gpt-4o', { contextMode:'auto' }));
+    assert.match(msg, /zepp-life · 步数 0 · 步行距离\(m\) 1234/);
+    assert.match(msg, /heytap-health · 步数 123 · 步行平均心率\(bpm\) 101 · 楼层 4/);
+    assert.doesNotMatch(msg, /77777|88888|deleted-device/);
+    assert.match(msg, /来源之间不叠加/);
+    assert.doesNotMatch(payload(api.buildAdviceMessages('分析今天的训练与运动','gpt-4o',{contextMode:'none'})), /每日活动|zepp-life|heytap-health/);
+    api.adviceContexts.training = false;
+    assert.doesNotMatch(payload(api.buildAdviceMessages('分析今天的训练与运动','gpt-4o',{contextMode:'auto'})), /每日活动|zepp-life|heytap-health/);
+});

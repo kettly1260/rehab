@@ -348,6 +348,7 @@ Object.assign(advicePanel, {
         const rangeHistory = contexts.training ? filterByRange(allHistory, h => this.parseHistoryDate?.(h.date) || h.date, h => h.dayKey || this.historyDayKey?.(h)) : [];
         const rangeFoods = contexts.diet ? filterByRange(allFoods, f => f.date) : [];
         const rangeExerciseLogs = contexts.training ? filterByRange(allExerciseLogs, e => e.date) : [];
+        const rangeDailyActivity = contexts.training ? filterByRange(filterActive(this.db?.health?.dailyActivity || []), row => row.date) : [];
         const rangeWeights = contexts.weight ? filterByRange(allWeights, w => w.date) : [];
 
         // Daily plans: past & today in rangeDailyPlans, future strictly in futureDailyPlans
@@ -422,6 +423,7 @@ Object.assign(advicePanel, {
             rangeHistory,
             rangeFoods,
             rangeExerciseLogs,
+            rangeDailyActivity,
             rangeWeights,
             rangeDailyPlans,
             futureDailyPlans,
@@ -543,7 +545,7 @@ Object.assign(advicePanel, {
             const dataSummary = this.queryContextData({ ...options, prompt, mode, contexts, coachHistory: true });
             const {
                 range, rangeLabel, coachScope, today, targetDate,
-                rangeHistory, rangeFoods, rangeExerciseLogs, rangeWeights,
+                rangeHistory, rangeFoods, rangeExerciseLogs, rangeDailyActivity, rangeWeights,
                 rangeDailyPlans, futureDailyPlans,
                 todayExerciseLogs, targetExerciseLogs,
                 rehabWeeks, allActions, allRoutines, allReports,
@@ -969,6 +971,15 @@ Object.assign(advicePanel, {
                 if (effectiveRxBlock) dataBlocks.push(effectiveRxBlock);
                 dataBlocks.push(`【${rangeLabel}训练记录】\n${formatAggregate(training, projection.trainingSummary, formatTraining, 'history')}`);
                 dataBlocks.push(`【${rangeLabel}手动运动】\n${rangeExerciseText}`);
+                const deviceFields = [['steps','步数'], ['walkingAvgHeartRate','步行平均心率(bpm)'], ['floors','楼层'],
+                    ['distanceMeters','步行距离(m)'], ['exerciseMinutes','锻炼时长(分钟)'], ['activeCaloriesKcal','活动消耗估算(kcal)']];
+                const deviceDays = [...new Set(rangeDailyActivity.map(row => row.date))].slice(0, mode === 'light' || pressure ? 7 : 14);
+                const activity = rangeDailyActivity.filter(row => deviceDays.includes(row.date)).slice(0, 42).map(row =>
+                    [row.date, row.source, ...deviceFields.filter(([key]) => typeof row[key] === 'number' && Number.isFinite(row[key]) && row[key] >= 0)
+                        .map(([key,label]) => label + ' ' + row[key])].join(' · '));
+                if (activity.length) dataBlocks.push('【每日活动（设备同步，独立参考）】\n' + activity.join('\n') + '\n来源之间不叠加，未提供数据不代表零；不要计入已有训练或饮食热量。');
+                if (rangeDailyActivity.length > activity.length) contextEvidence.truncations.push('每日设备活动：仅附范围内近期明细 ' + activity.length + '/' + rangeDailyActivity.length + ' 条。');
+
                 dataBlocks.push(`【${rangeLabel}训练计划】\n${formatAggregate(plans, projection.planSummary, formatDailyPlans, 'dailyPlans')}`);
                 if (futureDailyPlans.length) dataBlocks.push(`【未来训练安排】\n${formatDailyPlans(futureDailyPlans)}`);
                 if (coachScope.includeFuture) {

@@ -122,13 +122,50 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
         return section(isManual ? '当天手动运动' : '当天训练记录', rows || empty(isManual ? '当天没有补录运动。' : '当天没有训练记录。'), historyLink);
     }
 
+    let activitySource = '';
+    let activityExpanded = false;
+    const activityLabels = { 'zepp-life': 'Zepp Life', 'heytap-health': '欢太健康', 'mi-scale': '小米' };
+    const activityFields = [
+        ['steps', '步数', '步'], ['walkingAvgHeartRate', '步行平均心率', 'bpm'], ['floors', '爬楼', '层'],
+        ['distanceMeters', '步行距离', 'km'], ['exerciseMinutes', '锻炼时长', '分钟'], ['activeCaloriesKcal', '活动消耗（设备估算）', 'kcal']
+    ];
+    function dailyActivity(date) {
+        const history = activeRecordRows(data, data.db?.health?.dailyActivity);
+        if (!history.length && !activeRecordRows(data, data.db?.health?.exerciseLogs)
+            .some(row => row.source === 'zepp-life' || row.source === 'heytap-health')) return '';
+        const rows = history
+            .filter(row => row.date === date && activityFields.some(([key]) => typeof row[key] === 'number' && Number.isFinite(row[key]) && row[key] >= 0))
+            .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+        const keyFor = row => row.source + '|' + row.sourceId;
+        const choices = [...new Map(rows.map(row => [keyFor(row), row]).reverse()).values()]
+            .sort((a, b) => keyFor(a).localeCompare(keyFor(b)));
+        const row = choices.find(item => keyFor(item) === activitySource) || choices[0];
+        const sourceLabel = item => activityLabels[item.source] || item.source || '设备';
+        const field = ([key, label, unit]) => {
+            const value = row?.[key];
+            const known = typeof value === 'number' && Number.isFinite(value) && value >= 0;
+            return '<div><dt>' + label + '</dt><dd>' + (known ? escape(pretty(key === 'distanceMeters' ? value / 1000 : value, key === 'distanceMeters' ? 2 : 0)) : '—') + '</dd><small>' + (known ? unit : '未记录') + '</small></div>';
+        };
+        const select = choices.length > 1 ? '<div class="tr-choices" role="group" aria-label="活动数据来源">' +
+            choices.map((item, n) => '<button type="button" data-rc-activity-source="' + escape(keyFor(item)) + '" aria-pressed="' + (item === row) + '">' + escape(sourceLabel(item)) + (choices.filter(other => other.source === item.source).length > 1 ? ' · ' + (n + 1) : '') + '</button>').join('') + '</div>' : '';
+        const extra = activityFields.slice(3).filter(([key]) => typeof row?.[key] === 'number' && Number.isFinite(row[key]) && row[key] >= 0);
+        const toggle = extra.length ? '<button type="button" class="tr-text" data-rc-activity-fold="details" aria-expanded="' + activityExpanded + '">' + (activityExpanded ? '收起' : '更多数据') + '</button>' : '';
+        return section('每日活动', select + '<dl class="tr-ledger" aria-label="每日设备活动">' + activityFields.slice(0, 3).map(field).join('') + '</dl>' +
+            (activityExpanded && extra.length ? '<dl class="tr-ledger">' + extra.map(field).join('') + '</dl><small>设备估算不叠加到训练或饮食预算。</small>' : '') +
+            (row ? '<small>来源：' + escape(sourceLabel(row)) + '</small>' : '<small>当天暂无同步数据，不代表活动量为零。</small>'), toggle);
+    }
+    function activityControl(key) {
+        if (key.rcActivitySource) activitySource = key.rcActivitySource;
+        if (key.rcActivityFold) activityExpanded = !activityExpanded;
+    }
+
     const insights = createInsightsLoader(host, data, scope, onInsightsChange);
 
     function trainingParts(snapshot, lens, selectedWeek = '') {
         if (lens === 'insights') return insights.render();
         const body = lens === 'rehab' ? rehabSection(data, snapshot, selectedWeek) :
             trainingRecords(data, snapshot.current.training, 'history');
-        const extra = lens === 'history' ? trainingRecords(data, snapshot.current.exercises, 'exercise') :
+        const extra = lens === 'history' ? dailyActivity(snapshot.date) + trainingRecords(data, snapshot.current.exercises, 'exercise') :
             lens === 'rehab' ? feedbackLog(snapshot) : '';
         return { main: body, extra, loading: false };
     }
@@ -284,5 +321,5 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
             openDetail.dismiss(false);
         }
     });
-    return { calendarModel, calendarGrid, calendarArchive, dateInMonth, trainingParts, retryInsights: insights.retry, recordActions, showRecordDialog };
+    return { calendarModel, calendarGrid, calendarArchive, dateInMonth, trainingParts, activityControl, retryInsights: insights.retry, recordActions, showRecordDialog };
 }

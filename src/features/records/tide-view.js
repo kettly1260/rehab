@@ -139,7 +139,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         if (htmlCache.get(node) === markup) return false;
         const active = outlet.ownerDocument.activeElement;
         const key = node.contains(active) && ['rcPeriod', 'rcKind', 'rcFilter', 'rcRange', 'rcMetric', 'rcMonthShift', 'rcCalendarDay', 'rcTrainingLens', 'rcRehabWeek', 'rcAction', 'rcReport', 'rcWeightRange', 'rcWeightGranularity',
-            'rcWeightRecordRange', 'rcWeightShift', 'rcWeightFold', 'rcWeightChart', 'rcWeightPoint', 'rcWeightCustom', 'rcWeightDate']
+            'rcWeightRecordRange', 'rcWeightShift', 'rcWeightFold', 'rcWeightChart', 'rcWeightPoint', 'rcWeightCustom', 'rcWeightDate', 'rcActivitySource', 'rcActivityFold']
             .find(key => active.dataset?.[key]);
         const value = key && active.dataset[key];
         node.innerHTML = markup;
@@ -597,6 +597,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         else if (key.rcPeriod) { state.period = key.rcPeriod; schedule(); }
         else if (key.rcMetric) { state.picked = ''; state.metric = key.rcMetric; schedule(); }
         else if (key.rcRange) { state.chartDays = Number(key.rcRange); schedule(); }
+        else if (key.rcActivitySource || key.rcActivityFold) { subviews?.activityControl(key); schedule(); }
         else if (key.rcTrainingLens) { state.trainingLens = key.rcTrainingLens; schedule(); }
         else if (key.rcRehabWeek) { state.rehabWeek = key.rcRehabWeek; schedule(); }
         else if (key.rcKind) { state.kind = key.rcKind; schedule(); }

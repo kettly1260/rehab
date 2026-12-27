@@ -325,3 +325,71 @@ test('Device inbox refresh preserves an edited exercise note while displaying st
         await new Promise(resolve => http.server.close(resolve));
     }
 });
+
+test('Daily activity card separates source and missing values, retains detail after refresh', async () => {
+    const http = await startServer();
+    const { browser } = await launchAuditBrowser(loadPlaywright().chromium);
+    try {
+        for (const viewport of [{width: 390, height: 844}, {width: 820, height: 1180}]) {
+            const { context, page, errors } = await openRecords(browser, http.base, viewport, '/records/training');
+            try {
+                const card = page.locator('.tr-section').filter({has: page.getByRole('heading', {name:'每日活动', exact:true})});
+                await page.getByRole('heading', {name:'当天训练记录', exact:true}).waitFor();
+                assert.equal(await card.count(), 0, 'no wearable history: no empty card');
+                await page.evaluate(() => {
+                    const health = /** @type {any} */ (data.db.health);
+                    health.exerciseLogs = [{id:'watch-history',date:'2020-01-01',source:'zepp-life',type:'walk',minutes:15,deleted:true}];
+                    data.renderRecordsPage();
+                });
+                await page.waitForTimeout(100);
+                assert.equal(await card.count(), 0, 'deleted wearable record is not wearable history');
+                await page.evaluate(() => {
+                    (/** @type {any} */ (data.db.health)).exerciseLogs[0].deleted = false;
+                    data.renderRecordsPage();
+                });
+                await card.getByText('当天暂无同步数据，不代表活动量为零。').waitFor();
+                assert.deepEqual(await card.locator('dd').allTextContents(), ['—','—','—']);
+                await page.evaluate(() => {
+                    theme.setMode('light');
+                    const day = data.logicalDateKey();
+                    (/** @type {any} */ (data.db.health)).dailyActivity = [
+                        {id:'a', sourceId:'a', source:'zepp-life', date:day, steps:0, distanceMeters:1500, updatedAt:2},
+                        {id:'b', sourceId:'b', source:'heytap-health', date:day, steps:800, walkingAvgHeartRate:104, floors:2, activeCaloriesKcal:200, updatedAt:1}
+                    ];
+                    data.renderRecordsPage();
+                });
+                await card.getByRole('button',{name:'Zepp Life'}).waitFor();
+                assert.deepEqual(await card.locator('[data-rc-activity-source]').allTextContents(), ['欢太健康','Zepp Life']);
+                await card.getByRole('button',{name:'Zepp Life'}).click();
+                await card.getByText('0',{exact:true}).waitFor();
+                assert.deepEqual(await card.locator('dd').allTextContents(), ['0','—','—']);
+                await card.getByRole('button',{name:'更多数据'}).click();
+                await card.getByText('1.50',{exact:true}).waitFor();
+                assert.deepEqual(await card.locator('dd').allTextContents(), ['0','—','—','1.50']);
+                await card.getByRole('button',{name:'欢太健康'}).click();
+                await card.getByText('800',{exact:true}).waitFor();
+                assert.deepEqual(await card.locator('dd').allTextContents(), ['800','104','2','200']);
+                assert.match(await card.textContent(), /设备估算不叠加/);
+                await page.evaluate(() => {
+                    (/** @type {any} */ (data.db.health)).dailyActivity[1].steps = 900;
+                    (/** @type {any} */ (data.db.health)).dailyActivity[0].updatedAt = Date.now();
+                    window.dispatchEvent(new CustomEvent('rehab:health-imported'));
+                    theme.setMode('dark');
+                });
+                await card.getByText('900',{exact:true}).waitFor();
+                assert.equal(await card.getByRole('button',{name:'收起'}).getAttribute('aria-expanded'),'true');
+                assert.equal(await card.getByRole('button',{name:'欢太健康'}).getAttribute('aria-pressed'),'true');
+                assert.deepEqual(await card.locator('[data-rc-activity-source]').allTextContents(), ['欢太健康','Zepp Life']);
+                assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                await card.screenshot({path: '/tmp/rehab-daily-activity-' + viewport.width + '.png'});
+                await page.locator('[data-rc-shift="-1"]').click();
+                await card.getByText('当天暂无同步数据，不代表活动量为零。').waitFor();
+                assert.deepEqual(await card.locator('dd').allTextContents(), ['—','—','—']);
+                assert.deepEqual(errors, []);
+            } finally { await context.close(); }
+        }
+    } finally {
+        await browser.close();
+        await new Promise(resolve => http.server.close(resolve));
+    }
+});
