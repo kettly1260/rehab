@@ -251,10 +251,11 @@ export function mountSync({ host, content, jump, retainedForm }) {
             if (sub) {
                 const lw = (data.db?.health?.weights || []).filter(x => x && !x.deleted && x.source === key).length;
                 const le = (data.db?.health?.exerciseLogs || []).filter(x => x && !x.deleted && x.source === key).length;
-                const lt = `本机 ${lw} 体重 / ${le} 运动`;
+                const la = (data.db?.health?.dailyActivity || []).filter(x => x && !x.deleted && x.source === key).length;
+                const lt = `本机 ${lw} 体重 / ${le} 运动 / ${la} 日活动`;
                 sub.textContent = c.status === 'error' ? `${fmt(c.checkedAt)} · ${c.lastError || '失败'} · ${lt}`
                     : c.status === 'empty' ? `${fmt(c.checkedAt)} · 暂无文件 · ${lt}`
-                        : c.checkedAt ? `${fmt(c.checkedAt)} · 云端 ${c.remoteWeights || 0}/${c.remoteWorkouts || 0} · ${lt}`
+                        : c.checkedAt ? `${fmt(c.checkedAt)} · 云端 ${c.remoteWeights || 0}/${c.remoteWorkouts || 0}/${c.remoteDailyActivity || 0} · ${lt}`
                             : `inbox/${key}.json · ${lt}`;
             }
         }
