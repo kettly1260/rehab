@@ -19,6 +19,7 @@
     min-width: 0;
     max-width: none;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
 }
 
@@ -54,6 +55,7 @@
 
 #ai-coach[data-tide-coach="true"] .advice-bubble.user :is(.advice-bubble-author, .advice-bubble-dot) { display: none; }
 #ai-coach[data-tide-coach="true"] .advice-bubble-content {
+    min-width: 0;
     color: var(--tide-ink);
     font-size: .9375rem;
     line-height: 1.72;

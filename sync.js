@@ -493,20 +493,21 @@ const sync = {
                 merged.set(item.id, item);
                 return;
             }
+            const withTitle = body => pure.mergeCoachTitle?.(body, local, item) || body;
             const restrictive = this.restrictiveTie(local, item);
             if (restrictive) {
-                merged.set(item.id, restrictive);
+                merged.set(item.id, withTitle(restrictive));
                 return;
             }
             const localTs = Number(local.updatedAt || 0);
             const remoteTs = Number(item.updatedAt || 0);
             if (item.versions || local.versions) {
-                merged.set(item.id, mergeAdviceRecord(local, item));
+                merged.set(item.id, withTitle(mergeAdviceRecord(local, item)));
                 return;
             }
             if (fieldwiseMerge && Math.abs(remoteTs - localTs) < 60000 && (local.__fieldUpdatedAt || item.__fieldUpdatedAt)) {
                 const fieldMerged = fieldwiseMerge(local, item);
-                merged.set(item.id, fieldMerged);
+                merged.set(item.id, withTitle(fieldMerged));
                 try {
                     const meta = this.getSyncMeta(db);
                     meta.conflictLog = Array.isArray(meta.conflictLog) ? meta.conflictLog : [];
@@ -534,8 +535,8 @@ const sync = {
                     });
                     if (meta.conflictLog.length > 50) meta.conflictLog = meta.conflictLog.slice(-50);
                 } catch {}
-                merged.set(item.id, item);
-            }
+                merged.set(item.id, withTitle(item));
+            } else merged.set(item.id, withTitle(local));
         });
         return Array.from(merged.values());
     },
@@ -1008,6 +1009,8 @@ const sync = {
 
     recordRevision(entity, item) {
         const ts = Number(item.updatedAt || 0);
+        const title = entity === 'aiAdviceChat' && window.syncPure?.readCoachTitle?.(item);
+        if (title) return JSON.stringify([ts,title]);
         if (entity === 'dailyActivity') return JSON.stringify([ts, !!item.deleted, item.observedAt, item.steps, item.walkingAvgHeartRate, item.floors, item.distanceMeters, item.exerciseMinutes, item.activeCaloriesKcal]);
         const statuses = entity === 'rehabWeekly' ? item.actions?.map(a => [a.prescriptionActionId, a.status]) : null;
         return item.deleted || item.status || statuses ? JSON.stringify([ts, !!item.deleted, item.status, statuses]) : ts;

@@ -195,7 +195,7 @@ Object.assign(advicePanel, {
             const tds = row.map((cell, ci) => `<td${ci > 0 && /^[\d.]+%?$/.test(cell.trim()) ? ' class="num"' : ''}>${renderInline(cell)}</td>`).join('');
             return `<tr>${tds}</tr>`;
         }).join('');
-        return `<div class="ai-table-wrap"><table class="ai-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div><div class="ai-table-hint">← 左右滑动查看更多 →</div>`;
+        return `<div class="ai-table-wrap" role="region" aria-label="数据表格，可横向滑动" tabindex="0"><table class="ai-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div><div class="ai-table-hint">← 左右滑动查看更多 →</div>`;
     },
 
     renderAdviceMarkdown(text = '') {

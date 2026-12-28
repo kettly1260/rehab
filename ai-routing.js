@@ -4,6 +4,7 @@
     // task callers continue validating the response against their own schema.
     const TASK_DEFINITIONS = Object.freeze([
         { id: 'advice.chat', label: 'AI 日常建议', group: '建议', defaultReasoningDepth: 'auto', requiredCapabilities: ['text'], localPicker: true },
+        { id: 'advice.title', label: '会话自动命名', group: '建议', defaultReasoningDepth: 'low', requiredCapabilities: ['text'] },
         { id: 'advice.vision', label: 'AI 图片问答', group: '建议', defaultReasoningDepth: 'auto', requiredCapabilities: ['vision', 'text'], localPicker: true },
         { id: 'food.text', label: '文字食物解析', group: '饮食', defaultReasoningDepth: 'auto', requiredCapabilities: ['text'] },
         { id: 'food.vision', label: '食物照片识别', group: '饮食', defaultReasoningDepth: 'auto', requiredCapabilities: ['vision', 'text'], localPicker: true },

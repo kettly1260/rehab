@@ -741,6 +741,7 @@ html[data-v7-keyboard="visible"] #ai-coach[data-tide-coach="true"] .tc-composer-
 #ai-coach[data-tide-coach="true"] .tc-message-row { min-width: 0; }
 #ai-coach[data-tide-coach="true"] .tc-session-timeline [data-coach-paged-list] {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 18px;
 }
 #ai-coach[data-tide-coach="true"] [data-coach-paged-chunk] > .tc-message-row + .tc-message-row {

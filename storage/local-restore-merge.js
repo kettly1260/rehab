@@ -1,4 +1,4 @@
-import { mergeAdviceRecord, mergeDailyActivityRecord } from '../sync-pure.js';
+import { mergeAdviceRecord, mergeDailyActivityRecord, mergeCoachTitle } from '../sync-pure.js';
 import { portableSettingsProjection, applyPortableSettingsProjection, TOP_COLLECTIONS, HEALTH_COLLECTIONS } from './sync-field-policy-pure.js';
 
 // A local data restore does not change the device, cloud target, credentials,
@@ -226,7 +226,7 @@ function chooseCatalog(local, incoming) {
 
 function chooseAdvice(local, incoming) {
     const winner = chooseRecord(local, incoming);
-    if (deleted(local) || deleted(incoming) || (!Array.isArray(local.versions) && !Array.isArray(incoming.versions))) return winner;
+    if (deleted(local) || deleted(incoming) || (!Array.isArray(local.versions) && !Array.isArray(incoming.versions))) return mergeCoachTitle(winner,local,incoming);
     // The helper chooses its second argument on a clock tie. Put the local
     // record there so active/pinned choices and version ties stay local.
     const merged = mergeAdviceRecord(incoming, local);
@@ -235,7 +235,7 @@ function chooseAdvice(local, incoming) {
     for (const key of ['activeVersionId', 'pinnedVersionId']) {
         if (Object.hasOwn(winner, key)) merged[key] = winner[key];
     }
-    return merged;
+    return mergeCoachTitle(merged,local,incoming);
 }
 
 const rules = {

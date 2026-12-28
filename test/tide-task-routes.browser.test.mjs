@@ -109,9 +109,10 @@ test('Profile: frozen Tide task routes and nested sheets use the production rout
                 await global.waitFor();
                 await settled(page);
                 assert.match(page.url(), /#\/profile\/ai$/);
-                assert.equal(await area.locator('#pfTaskList > .pfListRow').count(), 15);
+                assert.equal(await area.locator('#pfTaskList > .pfListRow').count(), 16);
+                assert.match(await area.locator('[id="pfTaskRow_advice.title"]').innerText(), /会话自动命名/);
                 assert.equal(await area.locator('.ai-task-settings-row, .ai-settings-section, #aiTaskSettingsMatrix, .md-modal').count(), 0);
-                assert.match(await area.innerText(), /6 \/ 15/);
+                assert.match(await area.innerText(), /6 \/ 16/);
                 assert.equal(await area.locator('#aiRequestTimeoutSeconds').inputValue(), '300');
                 assert.equal(await area.locator('#aiRequestTimeoutSeconds').isVisible(), false);
                 const live = await metrics(page);
@@ -126,7 +127,7 @@ test('Profile: frozen Tide task routes and nested sheets use the production rout
                 assert.ok(live.overflow <= 1);
                 await area.getByRole('button', { name: '饮食', exact: true }).tap();
                 assert.equal(await area.locator('#pfTaskList .pfListRow').count(), 3);
-                await area.getByRole('button', { name: '全部 15 项' }).tap();
+                await area.getByRole('button', { name: '全部 16 项' }).tap();
                 const vision = area.locator('[id="pfTaskRow_advice.vision"]');
                 assert.match(await vision.innerText(), /模型不可用/);
                 await vision.tap();
@@ -184,3 +185,33 @@ test('Profile: frozen Tide task routes and nested sheets use the production rout
             }
         } finally { await browser.close(); }
     });
+
+test('Profile configures the Coach session title model independently', { timeout: 45000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    let context;
+    try {
+        const fixture = await isolate(browser, {width:390,height:844});
+        const {page,errors,outside} = fixture;
+        context=fixture.context;
+        await seed(page);
+        await selectProfileCategory(page, 'C');
+        await page.locator('[data-profile-entry="ai-tasks"]').tap();
+        const area=page.locator('[data-profile-task-routes]');
+        const row=area.locator('[id="pfTaskRow_advice.title"]');
+        await row.waitFor();await settled(page);
+        assert.match(await row.innerText(), /会话自动命名/);
+        await row.tap();
+        const detail=area.locator('#pfTaskDetail[open]');
+        await detail.locator('#pfTaskPickPrimaryBtn').tap();
+        const picker=area.locator('#pfTaskPicker[open]');
+        await picker.locator('.pfListRow').filter({hasText:'纯文字模型'}).tap();
+        await picker.waitFor({state:'hidden'});await settled(page);
+        const record=await page.evaluate(async()=>{
+            const ai=window['ai'], cfg=JSON.parse(await ai.idbGet(ai.KEY));
+            return {title:cfg.taskRoutes['advice.title'].primary, chat:ai.getTaskRoute('advice.chat').primary};
+        });
+        assert.deepEqual(record.title,{profileId:'two',modelId:'plain'});
+        assert.deepEqual(record.chat,{profileId:'one',modelId:'claude-3-7-sonnet'});
+        assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
+    } finally {await context?.close();await browser.close();}
+});

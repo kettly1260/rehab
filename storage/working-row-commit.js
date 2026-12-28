@@ -1,3 +1,4 @@
+import {mergeCoachTitle} from './coach-title-metadata.js';
 import { assertWorkingRevision, revisionKey, revisionState, staleWorkingSnapshot } from './working-revision.js';
 
 const stores = ['history', 'ai_messages'];
@@ -76,13 +77,13 @@ export function latestAdvice(saved, incoming) {
     const oldTime = Number(saved.updatedAt) || 0;
     const nextTime = Number(incoming.updatedAt) || 0;
     if (nextTime < oldTime || nextTime === oldTime && saved.deleted && !incoming.deleted) return null;
-    if (!Array.isArray(saved.versions)) return incoming;
+    if (!Array.isArray(saved.versions)) return mergeCoachTitle(incoming,saved);
     const merged = new Map(saved.versions.map(version => [version.id, version]));
     for (const version of incoming.versions || []) {
         const previous = merged.get(version.id);
         if (!previous || Number(version.createdAt || 0) >= Number(previous.createdAt || 0)) merged.set(version.id, version);
     }
-    return { ...incoming, versions: [...merged.values()] };
+    return mergeCoachTitle({ ...incoming, versions: [...merged.values()] },saved,incoming);
 }
 
 export async function commitAdapterRows(revisions, storage, key, collection, ids, prepare, reconcile, allowForeign = false) {

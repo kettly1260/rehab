@@ -310,7 +310,7 @@
 }
 .ai-sc-title { font-size: 12.5px; font-weight: 600; color: var(--md-sys-on-surface); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
 .ai-sc-badge { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, #1f6f43 15%, transparent); color: #1f6f43; font-weight: 600; }
-.ai-sc-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 6px; }
+.ai-sc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-bottom: 6px; }
 .ai-sc-m { text-align: center; background: var(--glass-bg-strong); border: 1px solid var(--glass-border); border-radius: 10px; padding: 4px 6px; }
 .ai-sc-m .ai-sc-ml { font-size: 9.5px; color: var(--md-sys-on-surface-variant); }
 .ai-sc-m .ai-sc-mv { font-size: 12px; font-weight: 600; color: var(--md-sys-on-surface); }
@@ -322,11 +322,11 @@
     border-radius: 12px; padding: 8px 10px;
 }
 .ai-cmp-header { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
-.ai-cmp-vs { font-size: 12px; font-weight: 600; color: var(--md-sys-on-surface); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ai-cmp-verdict { font-size: 9.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px; flex-shrink: 0; }
+.ai-cmp-vs { font-size: 12px; font-weight: 600; color: var(--md-sys-on-surface); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ai-cmp-verdict { font-size: 9.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px; max-width: 50%; overflow-wrap: anywhere; }
 .ai-cmp-verdict.win { background: color-mix(in srgb, #1f6f43 15%, transparent); color: #1f6f43; }
 .ai-cmp-verdict.lose { background: color-mix(in srgb, var(--md-sys-error) 12%, transparent); color: var(--md-sys-error); }
-.ai-cmp-body { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 8px; }
+.ai-cmp-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 8px; }
 .ai-cc { padding: 2px 0; }
 .ai-cc .ai-cl { font-size: 9.5px; color: var(--md-sys-on-surface-variant); }
 .ai-cc .ai-cv { font-size: 11px; font-weight: 500; color: var(--md-sys-on-surface); }
@@ -381,14 +381,15 @@
     border-radius: 0;
     border-top: 1px solid var(--md-sys-outline-variant);
     white-space: pre;
+    overflow-x: auto;
 }
 
-.ai-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 8px 0; border-radius: 10px; border: 1px solid var(--md-sys-outline-variant); }
-.ai-table { width: 100%; border-collapse: collapse; font-size: 11px; }
-.ai-table th { background: var(--md-sys-surface-container); color: var(--md-sys-on-surface-variant); font-weight: 600; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--md-sys-outline-variant); white-space: nowrap; }
-.ai-table td { padding: 5px 8px; border-bottom: 1px solid color-mix(in srgb, var(--md-sys-outline-variant) 50%, transparent); color: var(--md-sys-on-surface); vertical-align: top; }
+.ai-table-wrap { max-width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; margin: 8px 0; border-radius: 10px; border: 1px solid var(--md-sys-outline-variant); }
+.ai-table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 13px; }
+.ai-table th { background: var(--md-sys-surface-container); color: var(--md-sys-on-surface-variant); font-weight: 600; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--md-sys-outline-variant); max-width: 16rem; }
+.ai-table td { max-width: 16rem; overflow-wrap: anywhere; padding: 5px 8px; border-bottom: 1px solid color-mix(in srgb, var(--md-sys-outline-variant) 50%, transparent); color: var(--md-sys-on-surface); vertical-align: top; }
 .ai-table tr:last-child td { border-bottom: none; }
-.ai-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.ai-table td.num { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .ai-table-hint { font-size: 10px; color: var(--md-sys-on-surface-variant); text-align: center; padding: 3px 0; }
 
 /* ── Empty / fallback variant of LLM block ── */

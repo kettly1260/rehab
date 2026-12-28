@@ -16,8 +16,9 @@ export function createTideConversations(root, data, host) {
     const reads = new AbortController();
     const repo = createCoachSessionRepository({ getStore: () => data.advice?.store || host.dataStore?.advice?.store, getWorkingSet: working,
         getStorage: store => store === host.adviceCollections ? host.storageIdb : null, key: data.DB_KEY });
-    let active = LEGACY_COACH_SESSION_ID;
-    try { active = host.sessionStorage.getItem(SESSION_KEY) || active; } catch {}
+    let active, initial;
+    try { active = host.sessionStorage.getItem(SESSION_KEY); } catch {}
+    if (!active) { active = LEGACY_COACH_SESSION_ID; initial = true; }
     let list, scroller, observer, top, back, more, timeline, renderer, currentEmpty;
     let refreshSerial = 0;
     let lastPage, mounted = new Map(), seq = 0, disposed = false, paging = false, userScroll = false, historySelection = false;
@@ -327,11 +328,17 @@ export function createTideConversations(root, data, host) {
             const next = await repo.listSessions({signal: reads.signal});
             if (!valid(epoch)) return;
             sessions = (Array.isArray(next) ? next : []).map(s => ({ ...s, id: s.id || s.sessionId, title: (s.id || s.sessionId) === LEGACY_COACH_SESSION_ID ? '旧聊天历史' : s.title }));
+            if (initial) {
+                initial = false;
+                if (!sessions.some(s => s.id === active) && !hasLive() && !doc.getElementById('advicePrompt')?.value && !data._adviceAttachments?.length)
+                    return void switchTo(sessions[0]?.id || newCoachSessionId());
+            }
             notify();
         } catch { /* The current chat remains usable from its working set. */ }
     }
     async function switchTo(id, messageId = '') {
         if (!id || disposed || (id !== active && !allowSwitch())) return false;
+        initial = false;
         if (id !== active) {
             data.captureAdviceDraft?.();
             active = id;

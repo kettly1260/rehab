@@ -1,4 +1,5 @@
 import { createCoachIndexReader, waitForCoachRead } from '../../../storage/coach-index-read.js';
+import {coachPromptProof, readCoachTitle, mergeCoachTitle} from '../../../storage/coach-title-metadata.js';
 // A local, derived view over the existing aiAdviceChat entity. No row migration.
 /**
  * @typedef {string|number} CoachId
@@ -57,7 +58,13 @@ function winner(stored, local) {
     if (!local) return stored;
     // Do not resurrect a deleted message from a stale in-memory working set.
     if (!!stored.deleted !== !!local.deleted) return stored.deleted ? stored : local;
-    return modified(local) >= modified(stored) ? local : stored;
+    const body = modified(local) >= modified(stored) ? local : stored;
+    if (typeof stored.content !== 'string' && stored.titleSnippet !== undefined) {
+        const title = stored.coachTitleProjection;
+        return body === local && title?.coachSessionTitleSource === coachPromptProof(local)
+            ? mergeCoachTitle(local,{...local,...title}) : body;
+    }
+    return mergeCoachTitle(body, stored, local);
 }
 
 function replyReference(row) {
@@ -125,7 +132,7 @@ function makeIndex(stored, working) {
         });
         const firstPrompt = rows.find(row => row.role === 'user' && shortTitle(row));
         descriptors.push({
-            id: sessionId, sessionId, title: firstPrompt ? shortTitle(firstPrompt) : '',
+            id: sessionId, sessionId, title: firstPrompt ? (readCoachTitle(firstPrompt) || (typeof firstPrompt.content !== 'string' && firstPrompt.coachTitleProjection))?.coachSessionTitle || shortTitle(firstPrompt) : '',
             messageCount: rows.length, lastRecordId: rows.at(-1).id,
             updatedAt: rows.reduce((max,row) => Math.max(max,modified(row)),0)
         });

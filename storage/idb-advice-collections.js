@@ -70,6 +70,7 @@
                 return {
                     id: row.id, role: row.role, coachSessionId: row.coachSessionId,
                     replyToId: row.replyToId, deleted: row.deleted, versionActive: row.versionActive,
+                    coachTitleProjection: window.coachTitleMetadata?.readCoachTitle(row) || null,
                     versionIdx: row.versionIdx, versionPinned: row.versionPinned,
                     createdAt: row.createdAt, updatedAt: row.updatedAt, at: row.at, date: row.date,
                     titleSnippet: visibleCoachRow(row) && row.role === 'user' && typeof row.content === 'string'

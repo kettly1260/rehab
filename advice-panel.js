@@ -2973,6 +2973,10 @@ const advicePanel = {
             this.updateAdviceSendState?.();
             void this._coachSessions?.refresh();
             void this._coachSessions?.updateSessions();
+            if (acknowledged() && !this._adviceUnsavedReplies?.has(pendingId)) {
+                void import('./src/features/coach/session-title.js').then(module =>
+                    module.nameCoachSession(this, window, coachSessionId, effective)).catch(() => {});
+            }
         }
         return acknowledged();
     },
@@ -3097,6 +3101,7 @@ const advicePanel = {
         const rowProof = [userBefore, ...JSON.parse(JSON.stringify(group))];
         const applyBefore = () => {
             user.content = nextPrompt; user.editedAt = now; user.updatedAt = now;
+            delete user.coachSessionTitle; delete user.coachSessionTitleSource; delete user.coachSessionTitleAt;
             group.forEach(item => { item.versionActive = false; item.updatedAt = now; });
         };
         const sent = await this.sendAiAdvice(nextPrompt, {

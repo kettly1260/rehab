@@ -1,5 +1,6 @@
 // Opt-in protocol core for S3 servers without conditional writes. Not wired to
 // legacy Sol-v2 routes: no shared manifest, no delete/overwrite/compact API.
+import {readCoachTitle, withoutCoachTitle, mergeCoachTitle} from './coach-title-metadata.js';
 import {safeSyncValue,isAppendSettingId,validateExcludedSettings,validateAppendSettingRow,assertEncryptedSyncState} from './sync-field-policy-pure.js';
 export const APPEND_PREFIX = 'rehab/sync-v3/commits/';
 export const CHECKPOINT_PREFIX='rehab/sync-v3/checkpoints/';
@@ -136,13 +137,36 @@ export function replayAppendCommits(commits) {
     const entities=Object.create(null), conflicts=[], tombstones=Object.create(null), conflictVariants=[];
     for (const [key,history] of records) {
         const [entity,recordId]=JSON.parse(key);
-        const restores=history.filter(h=>h.op.intent==='restore');
-        const allDeletes=history.filter(h=>h.op.intent==='delete');
+        // A title-only edit is proven against every maximal causal body
+        // predecessor, not inferred from equal wall clocks. It cannot alter
+        // body candidacy, tombstone dominance or unresolved edit alternatives.
+        const bodyRecord = row => canonicalRecord(entity==='aiAdviceChat' ? withoutCoachTitle(row) : row);
+        const bodyHistory=[];
+        for(const h of history){
+            let onlyTitle=false;
+            if(entity==='aiAdviceChat'&&h.op.intent==='edit'&&readCoachTitle(h.op.record)){
+                const covered=new Uint32Array(width);
+                const expected=bodyRecord(h.op.record);
+                for(let i=bodyHistory.length-1;i>=0;i--){
+                    const prior=bodyHistory[i],position=positions.get(prior.id);
+                    if(position===undefined)throw Error('追加记录位置无效');
+                    if(!hasAncestor(h.id,prior.id)||covered[position>>>5]&(1<<(position&31)))continue;
+                    if(prior.op.intent==='delete'||bodyRecord(prior.op.record)!==expected){onlyTitle=false;break;}
+                    onlyTitle=true;
+                    const bits=ancestry.get(prior.id);
+                    for(let j=0;j<width;j++)covered[j]|=bits[j];
+                }
+            }
+            if(!onlyTitle)bodyHistory.push(h);
+        }
+        const restores=bodyHistory.filter(h=>h.op.intent==='restore');
+        const allDeletes=bodyHistory.filter(h=>h.op.intent==='delete');
         // A live version is eligible only after an explicit, observed restore
         // for every known delete; a concurrent edit cannot win merely because
         // someone elsewhere restored a different causal branch.
-        const permitted=history.filter(h=>h.op.intent!=='delete' && allDeletes.every(d=>
-            restores.some(r=>r.op.restores.includes(d.id) && (h.id===r.id || hasAncestor(h.id,r.id)))));
+        const eligible=h=>h.op.intent!=='delete' && allDeletes.every(d=>
+            restores.some(r=>r.op.restores.includes(d.id) && (h.id===r.id || hasAncestor(h.id,r.id))));
+        const permitted=bodyHistory.filter(eligible);
         const pool=permitted.length ? permitted : allDeletes;
         const dominated=new Uint32Array(width),candidates=[];
         // pool retains topological order. Visiting maximal nodes backwards
@@ -158,12 +182,14 @@ export function replayAppendCommits(commits) {
         if (!candidates.length) fail('追加历史无有效记录版本');
         // Deterministic display winner; immutable conflicting alternatives retained.
         const winner=[...candidates].sort((a,b)=>a.id.localeCompare(b.id)).at(-1);
-        (entities[entity] ||= []).push(structuredClone(winner.op.record));
+        let record=winner.op.record;
+        if(entity==='aiAdviceChat')record=mergeCoachTitle(record,...history.filter(eligible).map(h=>h.op.record));
+        (entities[entity] ||= []).push(structuredClone(record));
         if (winner.op.intent==='delete') tombstones[key]=allDeletes.map(h=>h.id).sort();
-        const unresolved=history.filter(h=>h.op.intent!=='delete' && !permitted.includes(h) &&
+        const unresolved=bodyHistory.filter(h=>h.op.intent!=='delete' && !permitted.includes(h) &&
             !restores.some(r=>permitted.includes(r)&&hasAncestor(r.id,h.id)) &&
             allDeletes.some(d=>!hasAncestor(d.id,h.id)));
-        const sameEdit=h=>h.op.intent==='edit'&&winner.op.intent==='edit'&&canonicalRecord(h.op.record)===canonicalRecord(winner.op.record);
+        const sameEdit=h=>h.op.intent==='edit'&&winner.op.intent==='edit'&&bodyRecord(h.op.record)===bodyRecord(winner.op.record);
         const alternativeIds=[...new Set([...candidates.filter(h=>!sameEdit(h)),...unresolved].filter(h=>h.id!==winner.id).map(h=>h.id))].sort();
         if (alternativeIds.length) {
             conflicts.push({entity,recordId,winner:winner.id,alternatives:alternativeIds});

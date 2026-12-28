@@ -1,3 +1,4 @@
+import {mergeCoachTitle, readCoachTitle} from './storage/coach-title-metadata.js';
 import { portableSettingsProjection, applyPortableSettingsProjection, isPortableSettingDefault, stableFieldValue, auditPreferenceFields, auditSyncRootFields, preserveLocalSyncPreferences, omitPortableSettingProjection, strictPortableProjection, applyStrictPortableProjection, omitStrictPortableProjection, isStrictPortableDefault, classifySensitiveSettings, omitSensitiveSettings, safeSettingsView, preserveSensitiveSettingsOnPull, preserveExcludedRemoteSafeSettings, assertEncryptedSyncState } from './storage/sync-field-policy-pure.js';
 
 /**
@@ -317,7 +318,7 @@ export {
     mergeRecordsFieldwise,
     takeQueueBatch,
     mergeAdviceVersions,
-    mergeAdviceRecord,
+    mergeAdviceRecord, mergeCoachTitle, readCoachTitle,
     validatePayload,
     compareCounts,
     prepareRemoteSnapshotDb,
@@ -336,7 +337,7 @@ if (typeof window !== 'undefined') {
         mergeDailyActivityRecord, mergeDailyActivityLists, mergeIncremental, computeRetryDelay, isRetryableError,
         buildS3ObjectKey, hasMeaningfulHealthProfile, mergeHealthProfileRecord,
         mergeRecordsFieldwise, takeQueueBatch,
-        mergeAdviceVersions, mergeAdviceRecord,
+        mergeAdviceVersions, mergeAdviceRecord, mergeCoachTitle, readCoachTitle,
         validatePayload, compareCounts, prepareRemoteSnapshotDb, backupCounts,
         countSnapshotItems, compareSnapshotCountDrop,
         hasRemoteSourceData, shouldSkipRemoteReadSource,

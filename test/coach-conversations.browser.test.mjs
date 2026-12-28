@@ -140,6 +140,15 @@ for (const width of [390, 1100]) {
                 window.ai.models = [{id:'gemma-fixture',profileId,provider,capabilities:{text:true}}];
                 window.ai.cfg.taskRoutes = {'advice.chat':{primary:{profileId,modelId:'gemma-fixture'},fallbackMode:'manual'}};
                 window.testCalls = [];
+                window.titleCalls = [];
+                const originalRun=window.ai.run.bind(window.ai), originalPrepare=window.ai._prepareReasoningRequestOptions.bind(window.ai);
+                window.ai._prepareReasoningRequestOptions = (eff,...args) => eff.taskId === 'advice.title'
+                    ? Promise.resolve({effectiveDepth:eff.reasoningDepth}) : originalPrepare(eff,...args);
+                window.ai.run = opts => {
+                    if (opts.taskId !== 'advice.title') return originalRun(opts);
+                    window.titleCalls.push(opts);
+                    return Promise.resolve(opts.messages.at(-1).content === 'second session question' ? '第二会话标题' : '首个会话标题');
+                };
                 window.ai.runStream = async (_task, messages, _max, onToken, options = {}) => {
                     window.testCalls.push(messages.map(m => [m.role, m.content]));
                     const latest = String(messages.at(-1)?.content || '');
@@ -162,6 +171,15 @@ for (const width of [390, 1100]) {
             await page.getByRole('button', { name: '发送问题', exact: true }).click();
             await list.getByText('isolated test answer', { exact: true }).waitFor();
             await page.waitForFunction(() => !window.data._adviceSending);
+            await page.waitForFunction(() => window.data.db.health.aiAdviceChat.some(row=>row.coachSessionTitle === '首个会话标题'));
+            const titleProof=await page.evaluate(async()=>({
+                request:window.titleCalls[0], stored:(await window.adviceCollections.getByIds(
+                    [window.data.db.health.aiAdviceChat.find(row=>row.coachSessionTitle==='首个会话标题').id]))[0].coachSessionTitle
+            }));
+            assert.equal(titleProof.stored,'首个会话标题');
+            assert.equal(titleProof.request.routeOverride.reasoningDepth,'low');
+            assert.equal(titleProof.request.disableNetworkSearch,true);
+            assert.deepEqual(titleProof.request.messages[1],{role:'user',content:'fresh session question'});
             const audit = await page.evaluate(() => ({
                 calls: window.testCalls,
                 rows: window.data.db.health.aiAdviceChat.filter(row => ['fresh session question','isolated test answer'].includes(row.content))
@@ -185,6 +203,19 @@ for (const width of [390, 1100]) {
             await page.waitForFunction(() => !window.data._adviceSending);
             const exceptional = await page.evaluate(() => window.data.db.health.aiAdviceChat.filter(r => r.stopped || (r.error && r.retryPrompt === 'failure fixture')).map(r => r.coachSessionId));
             assert.deepEqual(exceptional, [newSession,newSession]);
+            await open();
+            await sidebar.getByRole('button',{name:'首个会话标题',exact:true}).waitFor();
+            await sidebar.getByRole('button',{name:'＋ 新建对话'}).click();
+            await list.getByText('Rehab 个人健康教练').waitFor();
+            await page.waitForFunction(()=>!document.querySelector('#tc-conversations-drawer[open]'));
+            await prompt.fill('second session question');
+            await page.getByRole('button',{name:'发送问题',exact:true}).click();
+            await page.waitForFunction(()=>window.data.db.health.aiAdviceChat.some(row=>row.coachSessionTitle==='第二会话标题'));
+            await open();
+            await sidebar.getByRole('button',{name:'首个会话标题',exact:true}).waitFor();
+            await sidebar.getByRole('button',{name:'第二会话标题',exact:true}).waitFor();
+            await sidebar.getByRole('button',{name:'旧聊天历史',exact:true}).click();
+            assert.equal(await page.evaluate(()=>window.titleCalls.length),2);
             const searchTrigger = page.getByRole('button', { name: '搜历史', exact:true });
             await searchTrigger.click();
             const searchDialog = page.getByRole('dialog', { name: '搜索聊天记录' });

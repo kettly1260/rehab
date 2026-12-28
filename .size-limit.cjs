@@ -109,10 +109,12 @@ module.exports = [
   { name: 'coach-paged-list', path: 'src/features/coach/coach-paged-list.js', limit: '2.6 KB' },
   { name: 'coach-index-read', path: 'storage/coach-index-read.js', limit: '2 KB' },
   // One bounded page retry on a post-body revision change: measured 4561 B.
-  { name: 'coach-session-data', path: 'src/features/coach/session-data.js', limit: '4.57 KB' },
+  { name: 'coach-title-metadata', path: 'storage/coach-title-metadata.js', limit: '2 KB' },
+  { name: 'coach-session-title', path: 'src/features/coach/session-title.js', limit: '2.3 KB' },
+  { name: 'coach-session-data', path: 'src/features/coach/session-data.js', limit: '4.75 KB' },
   // Manual scrolling, paragraph anchor on finalization, per-session replay and exact top jump: measured 5,417 B.
   // View-local cancellation and verified reader wiring add 49 B; no new initial script.
-  { name: 'tide-coach-conversations', path: 'src/features/coach/tide-conversations.js', limit: '5.56 KB' },
+  { name: 'tide-coach-conversations', path: 'src/features/coach/tide-conversations.js', limit: '5.66 KB' },
   { name: 'tide-provider-capability-editor', path: 'src/features/profile/provider-capability-editor.js', limit: '4.9 KB' },
   { name: 'tide-prompt-editor', path: 'src/features/profile/tide-prompt-editor.js', limit: '4.7 KB' },
   { name: 'tide-records-weight', path: 'src/features/records/tide-weight.js', limit: '6.2 KB' },
@@ -252,7 +254,7 @@ module.exports = [
   // P1b: session/IME/ACK safety and bounded Unicode-aware live reveal: 194,786 B; reviewed 194.8 KB cap (first paint unchanged).
   // Boot-only foreign workout mirror: measured 194,881 B; actual lock probe is a separate lazy 623 B module.
   // Explicit local HEIF metadata bounds, single-flight retryable decoder, JPEG output; lazy AI only.
-  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '197.4 KB' }, // Lazy Coach presenter + explicit diet vision supplement; first-paint unchanged
+  { name: 'ai-bundle', path: ['ai-*.js', 'ai-*.mjs', 'advice-*.js', 'coach-context.js', 'lib/virtual-core.umd.js', 'lib/flexsearch.light.js'], limit: '197.55 KB' }, // Lazy Coach presenter + explicit diet vision supplement; first-paint unchanged
   // Rehab policy: parsePrescriptionDose partial-dose & rest-clause parsing, conditional precaution distinction, fromAiPayload confirmation guard, and mustKeep/routine uncapped retention.
   // Sol: the checkpoint already measured ~14.0 KB; version-bound dose and undo checks keep it below 14.7 KB.
   { name: 'rehab-policy', path: 'rehab-policy.js', limit: '14.7 KB' },
@@ -314,7 +316,7 @@ module.exports = [
   { name: 's3-append-scope', path: 'storage/s3-append-scope-pure.js', limit: '1.5 KB' },
   { name: 's3-append-epoch', path: 'storage/s3-append-epoch-pure.js', limit: '4.5 KB' },
   { name: 's3-append-epoch-review', path: 'src/features/profile/tide-append-epoch-review-pure.js', limit: '1.5 KB' },
-  { name: 's3-append-protocol', path: 'storage/s3-append-protocol-pure.js', limit: '9.5 KB' },
+  { name: 's3-append-protocol', path: 'storage/s3-append-protocol-pure.js', limit: '9.56 KB' },
   { name: 's3-append-business', path: 'storage/s3-append-business-projection-pure.js', limit: '5 KB' },
   { name: 's3-append-native', path: 'storage/s3-append-native-adapter-pure.js', limit: '2.8 KB' },
   { name: 's3-append-cache', path: 'storage/s3-append-verified-cache-pure.js', limit: '1.3 KB' },
