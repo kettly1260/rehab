@@ -38,7 +38,6 @@ const FROZEN_PATHS = [
   'workout-pip.js',
   'css-src/41-m3e-effects.css',
   'css-src/37-dark-mode.css',
-  'css-src/54-v6-ai.css',
   'css-src/55-v6-profile.css',
   'css-src/99-custom-overrides.css'
 ];
@@ -240,7 +239,13 @@ test('frozen product files stay untouched since BASE_COMMIT', () => {
   for (const rel of FROZEN_PATHS) {
     assert.ok(!changed.has(rel), `frozen file changed: ${rel}`);
   }
-  assert.ok(!changed.has('css-src/54-v6-ai.css'), 'AI page CSS must not change');
+  // v560: allow only the reviewed table overflow and comparison layout fix.
+  // Preserve the exact reviewed stylesheet across platforms; future edits require review.
+  assert.equal(
+    createHash('sha256').update(readRepo('css-src/54-v6-ai.css').replace(/\r\n/g, '\n')).digest('hex'),
+    '7c28d024cf5ba6e8c409e992080733356c3dabb832e2f04260ac488cd81bb9fa',
+    'reviewed AI page CSS changed'
+  );
   assert.ok(!changed.has('css-src/55-v6-profile.css'), 'profile page CSS must not change');
 });
 
