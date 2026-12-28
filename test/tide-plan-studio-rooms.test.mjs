@@ -71,3 +71,13 @@ test('Plan Studio shows independently saved personal target without changing app
     assert.equal(health.dietGoal.dailyCal, 1800);
     assert.equal(health.dietGoal.targetWeight, 66);
 });
+
+test('custom scope validates exact civil days, leap and new-year boundaries and excludes past or oversized dates', async () => {
+    const { studioGenerationDates } = await import('../src/features/plan-studio/model.js');
+    assert.deepEqual(studioGenerationDates('2026-12-30', '2027-01-02', '2026-12-27'),
+        ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
+    assert.deepEqual(studioGenerationDates('2028-02-28', '2028-03-01', '2028-02-27'), ['2028-02-28', '2028-02-29', '2028-03-01']);
+    assert.deepEqual(studioGenerationDates('2027-03-10', '2027-03-10', '2027-03-01'), ['2027-03-10']);
+    for (const pair of [['2027-02-29','2027-03-01'],['2027-02-28','2027-02-27'],['2027-02-28','2027-03-07'],['2027-02-27','2027-02-28'],['0000-00-01','2027-02-28']])
+        assert.deepEqual(studioGenerationDates(...pair, '2027-02-28'), []);
+});

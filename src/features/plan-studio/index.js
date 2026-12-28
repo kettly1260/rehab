@@ -1,11 +1,11 @@
-import { PLAN_PHASES, planToday, plannedDuration, readPlanStudioWeek, shiftPlanDate, validDateKey } from './model.js';
+import { PLAN_PHASES, planToday, plannedDuration, readPlanStudioWeek, shiftPlanDate, studioGenerationDates, validDateKey } from './model.js';
 import { focusStudioBatch, readStudioHistory, renderStudioHeader, renderStudioRail, renderStudioRoom } from './rooms.js';
 import { renderStudioWeek } from './week.js';
 export { createPlanStudioRoomActions } from './rooms.js';
 
 const PREFIX = 'v7-plan-studio';
 const BASIC = ['week', 'day'];
-const ROOM_ACTIONS = ['generateToday', 'generateWeek', 'editBodyGoal', 'adjustToday', 'undoBatch'];
+const ROOM_ACTIONS = ['generateToday', 'generateWeek', 'generateCustom', 'editBodyGoal', 'adjustToday', 'undoBatch'];
 const LABELS = { week: '周计划', day: '单日', brief: '简报', goals: '目标', review: '审阅' };
 let nextId = 0;
 
@@ -21,7 +21,7 @@ let nextId = 0;
  */
 export function mountPlanStudio(host, options) {
     const doc = host.ownerDocument;
-    const actions = options.roomActions || {};
+    const actions = /** @type {Partial<ReturnType<typeof import('./rooms.js').createPlanStudioRoomActions>>} */ (options.roomActions || {});
     const full = options.roomActions != null;
     const views = full ? [...BASIC, 'brief', 'goals', 'review'] : BASIC;
     /** @template {keyof HTMLElementTagNameMap} T @param {T} name */
@@ -245,11 +245,15 @@ export function mountPlanStudio(host, options) {
         if (full && ROOM_ACTIONS.includes(kind)) {
             const handle = actions[kind];
             if (typeof handle !== 'function' || (kind === 'undoBatch' && (!pendingUndo || request.batchId !== pendingUndo))) return;
+            const start = /** @type {HTMLInputElement|null} */ (surface.querySelector('[data-studio-period="start"]'));
+            const end = /** @type {HTMLInputElement|null} */ (surface.querySelector('[data-studio-period="end"]'));
+            const dates = kind === 'generateCustom' ? studioGenerationDates(start?.value, end?.value, planToday(options.data)) : [];
+            if (kind === 'generateCustom' && (!dates.length || node.disabled)) return;
             busy = true;
             failure = '';
             node.setAttribute('aria-busy', 'true');
             try {
-                const result = await handle(request.batchId);
+                const result = kind === 'generateCustom' ? await actions.generateCustom?.(dates) : await handle(request.batchId);
                 if (result === false) failure = kind === 'undoBatch' ? '无法撤销这批调整，现有计划和训练进度已保留。' : '暂时无法打开此操作，请重试。';
             } catch { failure = '暂时无法完成此操作，请重试。'; }
             finally {

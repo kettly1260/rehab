@@ -210,6 +210,7 @@
             if (chips) chips.outerHTML = html || '<div id="adviceAttachmentChips" class="advice-attachment-chips hidden"></div>';
             else document.querySelector('.advice-composer-stack')?.insertAdjacentHTML('afterbegin', html);
             this.updateAdviceSendState?.();
+            this.refreshAdviceModelChip?.();
         },
 
         async handleAdviceSelectedFiles(fileList, pickerKind = 'file') {

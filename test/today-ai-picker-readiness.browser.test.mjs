@@ -301,6 +301,9 @@ async function pageNavSnapshot(page) {
     }));
 }
 
+async function attachDietPhotoForPicker(page) {
+    await page.locator('#dietPhotoInput').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT1sAAAAASUVORK5CYII=','base64')});
+}
 async function waitForPickerButton(page, taskId, timeout = 20000) {
     await page.waitForFunction((id) => {
         const host = document.querySelector(`[data-ai-task-picker="${id}"]`)
@@ -392,6 +395,7 @@ test('T2 diet vision picker cold Today without Profile', async () => {
                 }
             });
             await page.waitForSelector('#dietModal:not(.hidden)', { timeout: 15000 });
+            await attachDietPhotoForPicker(page);
             await waitForPickerButton(page, 'food.vision');
 
             await page.locator('[data-ai-task-picker="food.vision"] button.ai-compact-model').first().click();
@@ -527,7 +531,7 @@ test('T5 single-flight concurrent diet open loads ai-task-settings once', async 
             assert.equal(evidence.taskSettingsHits, 1);
             // ensureAiRuntime may be called once for shared promise; allow vision pass but not unbounded
             assert.ok(evidence.ensureAiRuntimeCalls >= 1 && evidence.ensureAiRuntimeCalls <= 3);
-            assert.ok(evidence.compactButtons >= 2);
+            assert.equal(evidence.compactButtons, 1);
             await context.close();
         });
     } finally {
@@ -572,8 +576,11 @@ test('T6 failure shows Chinese error and retry remounts pickers', async () => {
             // Network recovered after fail-once; retry must succeed.
             await page.locator('.diet-ai-picker-retry').first().click({ timeout: 10000 });
             await waitForPickerButton(page, 'food.text');
+            const textReady = await page.locator('[data-ai-task-picker="food.text"] button.ai-compact-model').count();
+            await attachDietPhotoForPicker(page);
+            await waitForPickerButton(page, 'food.vision');
             const recovered = {
-                foodTextButton: await page.locator('[data-ai-task-picker="food.text"] button.ai-compact-model').count(),
+                foodTextButton: textReady,
                 foodVisionButton: await page.locator('[data-ai-task-picker="food.vision"] button.ai-compact-model').count()
             };
             await writeFile(path.join(evidenceRoot, 't6-retry.json'), JSON.stringify(recovered, null, 2));
@@ -608,11 +615,13 @@ test('T7 early ai:ready does not block explicit mount after DOM create', async (
             });
             await page.waitForSelector('#dietModal:not(.hidden)', { timeout: 15000 });
             await waitForPickerButton(page, 'food.text');
+            const textReady = await page.locator('[data-ai-task-picker="food.text"] button.ai-compact-model').count();
+            await attachDietPhotoForPicker(page);
             await waitForPickerButton(page, 'food.vision');
 
             const evidence = {
                 ...await pageNavSnapshot(page),
-                foodTextButton: await page.locator('[data-ai-task-picker="food.text"] button.ai-compact-model').count(),
+                foodTextButton: textReady,
                 foodVisionButton: await page.locator('[data-ai-task-picker="food.vision"] button.ai-compact-model').count()
             };
             await writeFile(path.join(evidenceRoot, 't7-early-ready.json'), JSON.stringify(evidence, null, 2));
@@ -643,19 +652,21 @@ test('T8 reopen remounts diet and plan pickers', async () => {
             });
             await waitForPickerButton(page, 'food.text');
             await page.evaluate(() => {
-                window.data.closeDietModalInternal?.() || window.data.closeDietModal?.();
+                window.data.closeDietModal();
             });
-            await page.waitForSelector('#dietModal.hidden, #dietModal[aria-hidden="true"]', { timeout: 10000 }).catch(() => {});
+            await page.locator('#dietModal').waitFor({ state:'hidden', timeout:10000 });
             await page.evaluate(async () => {
                 await window.data.openDietModal();
             });
             await waitForPickerButton(page, 'food.text');
+            const reopenedText = await page.locator('[data-ai-task-picker="food.text"] button.ai-compact-model').count();
+            await attachDietPhotoForPicker(page);
             await waitForPickerButton(page, 'food.vision');
+            const reopenedVision = await page.locator('[data-ai-task-picker="food.vision"] button.ai-compact-model').count();
 
-            await page.evaluate(async () => {
-                window.data.closeDietModalInternal?.();
-                await window.data.openPlanAiSheet('week', ['rehab']);
-            });
+            await page.evaluate(()=>window.data.closeDietModal());
+            await page.locator('#dietModal').waitFor({ state:'hidden', timeout:10000 });
+            await page.evaluate(()=>window.data.openPlanAiSheet('week', ['rehab']));
             await page.waitForSelector('#planAiSheet:not(.hidden)', { timeout: 15000 });
             await waitForPickerButton(page, 'plan.week');
             await page.evaluate(() => {
@@ -668,13 +679,17 @@ test('T8 reopen remounts diet and plan pickers', async () => {
 
             const evidence = {
                 ...await pageNavSnapshot(page),
-                foodTextButton: await page.locator('[data-ai-task-picker="food.text"] button.ai-compact-model').count(),
+                foodTextButton: reopenedText,
+                foodVisionButton: reopenedVision,
+                draftCleared: await page.evaluate(()=>window.data._dietPhotoDraft===null),
                 planButton: await page.locator('#planAiTaskPicker button.ai-compact-model').count(),
                 planTask: await page.evaluate(() => document.getElementById('planAiTaskPicker')?.dataset?.aiTaskPicker || null)
             };
             await writeFile(path.join(evidenceRoot, 't8-reopen.json'), JSON.stringify(evidence, null, 2));
             assertStayedOnToday(evidence);
             assert.equal(evidence.foodTextButton, 1);
+            assert.equal(evidence.foodVisionButton, 1);
+            assert.equal(evidence.draftCleared, true);
             assert.equal(evidence.planButton, 1);
             assert.equal(evidence.planTask, 'plan.week');
             await context.close();

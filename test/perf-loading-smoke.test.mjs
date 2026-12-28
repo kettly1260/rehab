@@ -33,7 +33,12 @@ test('food AI recognition lazily loads the AI runtime before touching window.ai'
     assert.match(data, /ensureAiRuntime/);
     assert.match(data, /ensureAiPickerRuntime/);
     assert.match(foodLog, /ensureAiRuntime/);
-    assert.match(healthDiet, /ensureAiRuntime\(\{ vision: true \}\)/);
+    const pickPhoto = healthDiet.match(/triggerDietPhoto\(\) \{([\s\S]*?)\n {8}\},/)?.[1] || '';
+    const explicitPhoto = healthDiet.match(/async handleDietPhoto\(file, options = \{\}\) \{([\s\S]*?)\n {8}\},/)?.[1] || '';
+    assert.match(pickPhoto, /input\.click/);
+    assert.doesNotMatch(pickPhoto, /ensureAiRuntime|handleDietPhoto|parseFoodFromImage/);
+    assert.match(explicitPhoto, /ensureAiRuntime\?\.\(\{ vision: true \}\)/);
+    assert.match(explicitPhoto, /ensureAiRuntime[\s\S]*parseFoodFromImage/);
     assert.match(healthDiet, /mountDietAiPickers|ensureAiPickerRuntime/);
     assert.doesNotMatch(foodLog, /\bai\.cfg|\bai\.parseFood/);
 });

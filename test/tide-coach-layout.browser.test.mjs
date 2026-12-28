@@ -88,6 +88,15 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                 const layout = await geometry(page);
                 const label = `${width}×${height} ${JSON.stringify(layout)}`;
                 assert.equal(layout.oldTitle, 0, label);
+                assert.equal(await page.locator('#aiCoachContent > .coCenter[data-coach-native]').count(), 1, 'Tide mounts its own scaffold');
+                assert.equal(await page.locator('#aiCoachContent .advice-v6-page, #aiCoachContent .advice-v6-filter-bar').count(), 0, 'normal route never mounts legacy view');
+                assert.equal(await page.locator('.coComposer > .coInputRow > #advicePrompt').count(), 1);
+                assert.equal(await page.locator('.coComposer > .coComposerMeta > .advice-attach-actions > #adviceAttachButton').count(), 1);
+                assert.equal(await page.locator('.coComposerMeta .v7-coach-model-entry, .coComposerMeta .v7-coach-reasoning-entry').count(), 2);
+                assert.equal(await page.locator('.coTimeline > .coMessages').count(), 1);
+                const modelBox = await page.locator('.v7-coach-model-entry').boundingBox();
+                const toolBox = await page.locator('.coComposerMeta').boundingBox();
+                assert.ok(modelBox.width > toolBox.width / 2, 'model pill fills main row like design');
                 assert.equal(layout.composers, 1, label);
                 assert.equal(layout.titleIds, 1, label);
                 assert.ok(layout.app.w >= width - 2 && layout.overflow <= 1, label);
@@ -199,6 +208,11 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                 await page.locator('#adviceSendBtn').tap();
                 await page.getByText(head, { exact: true }).waitFor();
                 await page.locator('#adviceSendBtn[aria-label="停止生成"]').waitFor();
+                // The real stream owns the same native content node throughout the turn.
+                assert.equal(await page.locator('article.coAiPaper > .coProse.advice-bubble-content').count(), 1);
+                assert.equal(await page.evaluate(() => window.data._adviceSending), true);
+                await page.locator('#appToast.show').waitFor({ state:'hidden' });
+                await page.screenshot({path:path.join(output,`native-stream-${width}x${height}.png`),animations:'disabled'});
                 await page.evaluate(() => window.__tideCoach.finish());
                 await page.getByText(done, { exact: true }).waitFor();
                 await page.waitForFunction(() => !window.data._adviceSending);
@@ -223,7 +237,17 @@ test('Tide Coach replicates the frozen responsive hierarchy and saves one stream
                 assert.ok(paper.user.left > paper.assistant.left && Math.abs(paper.user.right - paper.assistant.right) <= 3,
                     `${label} ${JSON.stringify(paper)}`);
                 assert.equal(paper.blur, 'none', label);
-                await page.screenshot({ path: path.join(output, `chat-${width}x${height}.png`) });
+                // Real Tide article order (not a rearranged legacy message header).
+                assert.equal(await page.locator('article.coUserBubble > .coUserFoot > .advice-bubble-actions').count(), 1);
+                assert.equal(await page.locator('article.coUserBubble > .advice-bubble-head').count(), 0);
+                assert.equal(await page.locator('article.coAiPaper > .coAiHead > .coAiAuthor').count(), 1);
+                assert.equal(await page.locator('article.coAiPaper > .coProse.advice-bubble-content').count(), 1);
+                assert.equal(await page.locator('article.coAiPaper > .coAiFoot > .advice-bubble-actions').count(), 1);
+                const nativeOrder = await page.locator('article.coUserBubble').evaluate(node => [...node.children].map(n => n.className));
+                assert.ok(nativeOrder[0].includes('advice-message-attachments') && nativeOrder[1].includes('coUserText') && nativeOrder.at(-1).includes('coUserFoot'));
+                assert.equal(await page.locator('link[data-app-css="67-tide-coach-messages"][data-loaded="true"]').count(),1);
+                await page.locator('#appToast.show').waitFor({ state: 'hidden' });
+                await page.screenshot({ path: path.join(output, `chat-${width}x${height}.png`), animations: 'disabled' });
                 await page.evaluate(() => window.data.scrollAdviceToLatest(true, 'auto'));
                 await page.waitForFunction(() => {
                     const content = document.querySelector('#ai-coach .advice-bubble.assistant');
@@ -303,7 +327,17 @@ test('Tide Coach jumps stay above the composer and operate on real saved turns',
                 // Legacy bubbles can already exist while Tide is still mounting.
                 // Target the actual visible transcript after its layout has settled;
                 // physically wheel towards the middle from its actual starting edge.
-                await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+                // A large stored transcript may still be settling content-visibility's
+                // intrinsic height. Require a hit on the live timeline, not a fixed
+                // number of animation frames (the wheel still acts on the actual DOM).
+                await page.waitForFunction(() => {
+                    const root=window.data._adviceScrollContainer(), timeline=root.querySelector('.tc-session-timeline');
+                    const r=timeline.getBoundingClientRect(),v=root.getBoundingClientRect();
+                    const top=Math.max(r.top,v.top,root.querySelector('.tc-bar').getBoundingClientRect().bottom+12);
+                    const bottom=Math.min(r.bottom,v.bottom,root.querySelector('.advice-composer-stack').getBoundingClientRect().top-12);
+                    const x=(Math.max(r.left,v.left)+Math.min(r.right,v.right))/2,y=(top+bottom)/2;
+                    return bottom>top && timeline.contains(document.elementFromPoint(x,y));
+                });
                 const point = await page.evaluate(() => {
                     const root=window.data._adviceScrollContainer(), timeline=root.querySelector('.tc-session-timeline');
                     const r=timeline.getBoundingClientRect(),v=root.getBoundingClientRect();
@@ -369,5 +403,99 @@ test('whole Tide bootstrap failure retains the existing legacy Coach read', { ti
         await page.getByText('独立合成旧界面验证',{exact:true}).waitFor();
         assert.equal(await page.locator('#ai-coach .tc-bar').count(),0,'not a second canonical tree');
         assert.equal(await page.locator('#advicePrompt').count(),1);assert.deepEqual(errors,[]);await context.close();
+    } finally { await browser.close(); }
+});
+
+// The original coModelPill flexes across the remaining toolbar area. Verify both
+// source and production at narrow and wide sizes, including long names/aria labels.
+test('Tide native composer matches the frozen model row contract with short and long names', { timeout: 45000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    const output = path.join(root, '.tmp', 'tide-coach');
+    await mkdir(output, { recursive: true });
+    try {
+        for (const [width,height,mode] of [[320,700,'light'],[390,844,'dark'],[1180,820,'light']]) {
+            const context = await browser.newContext({ viewport:{width,height}, hasTouch:true, isMobile:true, serviceWorkers:'block', colorScheme:mode });
+            const requests=[], errors=[];
+            try {
+                await serve(context,requests);
+                await context.addInitScript(()=>localStorage.setItem('storageVersion','4'));
+                const reference=await context.newPage();
+                await reference.goto(origin+'/docs/rehab-today-tide/coach.html');
+                await reference.locator('#coModelBtn').waitFor();
+                const original=await reference.locator('.coComposerMeta').evaluate(row=>{
+                    const model=row.querySelector('#coModelBtn'),r=row.getBoundingClientRect(),m=model.getBoundingClientRect();
+                    return {ratio:m.width/r.width,modelFlex:getComputedStyle(model).flexGrow,font:getComputedStyle(model).fontSize};
+                });
+                assert.equal(original.modelFlex,'1'); assert.ok(original.ratio>0.5);
+                await reference.screenshot({path:path.join(output,`composer-original-${width}-${mode}.png`), animations:'disabled'});
+                const page=await context.newPage();
+                page.on('pageerror',e=>errors.push(e.message));
+                await page.goto(origin+'/index.html#/ai-coach');
+                await page.locator('.coComposerMeta .v7-coach-model-entry').waitFor();
+                await page.waitForFunction(()=>window.ai?.resolveTaskConfig && window.data?._coachSessions);
+                for (const label of ['合成模型','这是用于检验模型名称不遮挡附件和推理设置的合成超长名称']) {
+                    await page.evaluate(name=>{
+                        const peer='tidelayout-fixture', model='tidelayout-fixture-model';
+                        window.ai.resolveTaskConfig=()=>({profileId:peer,provider:'openai',model,enabled:true});
+                        window.ai.models=[{profileId:peer,id:model,displayName:name}];
+                        window.ai.listSelectableModels=()=>[{profileId:peer,modelId:model,displayName:name,provider:'openai'}];
+                        window.dispatchEvent(new Event('ai:catalog-changed'));
+                    },label);
+                    await page.waitForFunction(name=>document.querySelector('.coComposerMeta .v7-coach-model-entry')?.getAttribute('aria-label')?.includes(name),label);
+                    const now=await page.locator('.coComposerMeta').evaluate(row=>{
+                        const rr=row.getBoundingClientRect(), buttons=['#adviceAttachButton','.v7-coach-model-entry','.v7-coach-reasoning-entry'].map(sel=>{
+                            const b=row.querySelector(sel),r=b.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,w:r.width,h:r.height,font:parseFloat(getComputedStyle(b).fontSize)};
+                        });
+                        const name=row.querySelector('.v7-coach-model-name'),model=row.querySelector('.v7-coach-model-entry');
+                        return {buttons,rr:rr.toJSON(),ratio:buttons[1].w/rr.width,labelWidth:name.getBoundingClientRect().width,modelWidth:model.getBoundingClientRect().width,overflow:document.documentElement.scrollWidth-innerWidth};
+                    });
+                    assert.ok(now.ratio>0.5 && Math.abs(now.ratio-original.ratio)<=0.12,JSON.stringify({width,mode,original,now}));
+                    assert.ok(now.buttons.every(b=>b.w>=44 && b.h>=44 && b.font<=15 && b.left>=now.rr.left-1 && b.right<=now.rr.right+1),JSON.stringify(now));
+                    assert.ok(now.buttons[0].right<=now.buttons[1].left && now.buttons[1].right<=now.buttons[2].left && now.labelWidth>0 && now.labelWidth<now.modelWidth && now.overflow<=1,JSON.stringify(now));
+                    await page.locator('#appToast.show').waitFor({state:'hidden'});
+                    await page.screenshot({path:path.join(output,`composer-native-${width}-${mode}-${label.length>8?'long':'short'}.png`),animations:'disabled'});
+                    console.log('model-layout',width,mode, label.length,JSON.stringify({original:original.ratio,native:now.ratio,widths:now.buttons.map(b=>b.w)}));
+                }
+                assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
+            } finally {await context.close();}
+        }
+    } finally {await browser.close();}
+});
+
+// Route-specific message CSS can fail without removing the restored local transcript;
+// a subsequent mount retries the exact versioned asset and swaps to one native owner.
+test('Coach message stylesheet is route-only and failure keeps readable local history', { timeout: 30000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const context = await browser.newContext({viewport:{width:390,height:844}, hasTouch:true, isMobile:true, serviceWorkers:'block'});
+        const requests=[], errors=[];
+        await serve(context,requests);
+        let fail=true, cssRequests=0;
+        await context.route('**/css-src/67-tide-coach-messages.css*', route=>{cssRequests++;return fail?route.abort():route.fallback();});
+        await context.addInitScript(()=>{
+            localStorage.setItem('storageVersion','4');
+            const now=Date.now();
+            localStorage.setItem('rehab_pro_universal_db',JSON.stringify({schemaVersion:1,actions:[],history:[],dailyPlans:[],routines:[],health:{aiAdviceChat:[{id:'tide-style-reader',role:'user',content:'本地旧记录仅用于离线样式测试',createdAt:now,updatedAt:now,at:new Date(now).toISOString()}]}}));
+        });
+        const page = await context.newPage(); page.on('pageerror',e=>errors.push(e.message));
+        await page.goto(origin+'/index.html');
+        await page.waitForFunction(()=>window.rehabV7?.lifecycle.activeId==='today');
+        assert.equal(cssRequests,0);
+        await page.locator('.nav-item[data-v7-page="ai-coach"]').tap();
+        await page.locator('.coCenter[data-coach-native]').waitFor();
+        await page.getByText('本地旧记录仅用于离线样式测试',{exact:true}).waitFor();
+        assert.equal(await page.locator('#advicePrompt').count(),1);
+        assert.equal(await page.locator('article.coUserBubble').count(),0);
+        assert.equal(cssRequests,1);
+        await page.locator('.nav-item[data-v7-page="today"]').tap();
+        await page.waitForFunction(()=>window.rehabV7?.lifecycle.activeId==='today'&&!window.data?._tideRenderMessage);
+        fail=false;
+        await page.locator('.nav-item[data-v7-page="ai-coach"]').tap();
+        await page.locator('article.coUserBubble').waitFor();
+        await page.getByText('本地旧记录仅用于离线样式测试',{exact:true}).waitFor();
+        assert.equal(await page.locator('article.coUserBubble').count(),1);
+        assert.equal(await page.locator('#advicePrompt').count(),1);
+        assert.equal(cssRequests,2); assert.deepEqual(errors,[]); assert.deepEqual(requests,[]);
+        await context.close();
     } finally { await browser.close(); }
 });

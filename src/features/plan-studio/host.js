@@ -351,6 +351,10 @@ async function raise(host, data, options, route, trigger) {
             roomActions: {
                 generateToday: forward(delegates.generateToday),
                 generateWeek: forward(delegates.generateWeek),
+                generateCustom: typeof delegates.generateCustom === 'function' && !data._dbWriteBlocked
+                    ? (dates) => safeHandoff(record,
+                        () => !data._dbWriteBlocked && !liveTraining(host) && dates[0] >= planToday(data),
+                        () => delegates.generateCustom?.(dates)) : undefined,
                 editBodyGoal: forward(delegates.editBodyGoal),
                 adjustToday: forward(delegates.adjustToday),
                 // Review is read-only here; the existing undo can restore other dates.

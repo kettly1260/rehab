@@ -15,31 +15,6 @@
     max-width: 100%;
 }
 
-.plan-ai-status {
-    min-height: 34px;
-    display: flex;
-    align-items: center;
-    padding: 8px 10px;
-    border: 1px solid color-mix(in srgb, var(--md-sys-outline-variant) 72%, transparent);
-    border-radius: var(--md-sys-shape-md);
-    background: var(--md-sys-surface-container-low);
-    color: var(--md-sys-on-surface-variant);
-    font-size: 12px;
-    line-height: 1.35;
-}
-
-.plan-ai-status.is-busy {
-    border-color: color-mix(in srgb, var(--md-sys-primary) 36%, transparent);
-    background: color-mix(in srgb, var(--md-sys-primary-container) 52%, var(--md-sys-surface-container-low));
-    color: var(--md-sys-on-primary-container);
-}
-
-.plan-ai-status.is-error {
-    border-color: color-mix(in srgb, var(--md-sys-error) 48%, transparent);
-    background: color-mix(in srgb, var(--md-sys-error-container) 54%, var(--md-sys-surface-container-low));
-    color: var(--md-sys-on-error-container);
-}
-
 .plan-feedback-grid {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -348,9 +323,9 @@
     align-items: flex-start;
     gap: 10px;
     padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--md-sys-primary) 34%, var(--md-sys-outline-variant));
+    border: 1px solid color-mix(in srgb, var(--md-sys-primary) 25%, var(--md-sys-outline-variant));
     border-radius: var(--md-sys-shape-lg);
-    background: color-mix(in srgb, var(--md-sys-primary-container) 54%, var(--md-sys-surface-container-low));
+    background: color-mix(in srgb, var(--md-sys-primary-container) 20%, var(--md-sys-surface-container-low));
     color: var(--md-sys-on-primary-container);
 }
 
@@ -381,12 +356,12 @@
 }
 
 .plan-ai-preview-plan-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px;
+    display: flex;
     gap: 8px;
     align-items: center;
     min-width: 0;
 }
+.plan-ai-preview-plan-head > .md-field { flex: 1; min-width: 0; }
 
 .plan-ai-preview-item {
     display: grid;
@@ -571,7 +546,7 @@
 
 .plan-ai-preview-item > .md-icon-btn {
     grid-column: 2 / 3;
-    grid-row: 1 / span 3;
+    grid-row: 1;
 }
 
 .plan-save-routine-sheet {

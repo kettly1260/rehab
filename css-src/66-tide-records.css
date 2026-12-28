@@ -231,18 +231,13 @@
 .tr-row + .tr-row { border-top: 1px solid var(--tide-line); }
 button.tr-row { width: 100%; }
 .tr-row > span:not(.material-symbols-rounded) { flex: 1; min-width: 0; }
-.tr-row > span.material-symbols-rounded, .tr-event time { flex: 0 0 auto; color: var(--tide-accent); }
+.tr-row > span.material-symbols-rounded { flex: 0 0 auto; color: var(--tide-accent); }
 .tr-row strong, .tr-row small { display: block; }
 .tr-row strong { font-size: .9375rem; }
 .tr-row small, .tide-records-empty { color: var(--tide-dim); font-size: .8125rem; }
 .tr-text, .tr-item-btn { min-height: 44px; min-width: 44px; }
 .tr-portion-actions { display: inline-flex; gap: 8px; margin-inline-start: 8px; vertical-align: middle; }
 .tr-text { color: var(--tide-companion); white-space: nowrap; font-size: .8125rem; padding-inline: 3px; }
-.tr-event time { width: 44px; font-size: .75rem; }
-.tr-event time + span { border-inline-start: 2px solid var(--tide-nav-active); padding-left: 12px; }
-.tr-rhythm { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.tr-rhythm button { min-height: 44px; border-radius: 12px; padding: 4px 0; color: var(--tide-accent); background: var(--tide-inlay); }
-.tr-rhythm button:disabled { color: var(--tide-mute); background: var(--tide-hover); cursor: default; }
 .tr-chart, .tr-review {
     background: var(--tide-inlay);
     margin: 0;

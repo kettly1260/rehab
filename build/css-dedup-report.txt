@@ -22,9 +22,6 @@
 .advice-bubble.assistant
   36-responsive.css, 46-advice-ai.css
 
-.advice-context-hint
-  46-advice-ai.css, 67-tide-coach.css
-
 .advice-date-group
   46-advice-ai.css, 67-v7-coach.css
 
@@ -39,9 +36,6 @@
 
 .advice-month-content
   46-advice-ai.css, 67-v7-coach.css
-
-.advice-source-trail
-  46-advice-ai.css, 67-tide-coach.css
 
 .ai-hero
   50-v6-ui.css, 41-m3e-effects.css
@@ -427,12 +421,6 @@
 from
   06-layout-page.css, 38-record-page.css, 43-identity-card.css, 46-advice-ai.css, 47-view-transitions.css, 50-v6-ui.css, 57-weight-report.css, 41-m3e-effects.css
 
-h3
-  67-tide-coach.css, 69-tide-plan-studio.css
-
-h4)
-  67-tide-coach.css, 69-tide-plan-studio.css
-
 input
   02-base.css, 67-tide-coach.css
 
@@ -492,6 +480,9 @@ select)
 
 small
   18-health-diet.css, 69-tide-plan-studio.css
+
+summary
+  67-tide-coach.css, 69-tide-plan-studio.css
 
 to
   06-layout-page.css, 18-health-diet.css, 38-record-page.css, 43-identity-card.css, 46-advice-ai.css, 47-view-transitions.css, 50-v6-ui.css, 54-v6-ai.css, 57-weight-report.css, 41-m3e-effects.css

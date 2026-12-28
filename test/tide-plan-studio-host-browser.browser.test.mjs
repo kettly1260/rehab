@@ -90,7 +90,9 @@ test('Plan Studio brief follows the frozen two-section layout without writing or
                 assert.match(await period.innerText(), /训练计划覆盖周期.*体型目标周期/);
                 assert.match(await card.innerText(), /AI 生成前计划简报.+当前处方/s);
                 assert.deepEqual(await card.locator('button').allTextContents(), ['生成今日计划', '从今天起生成 7 天']);
-                assert.equal(await dialog.locator('input, select, #psContinuePlanBtn, [data-plan-studio-action="undoBatch"]').count(), 0);
+                assert.equal(await dialog.locator('input[type="date"][data-studio-period]').count(), 2);
+                assert.equal(await dialog.locator('input:not([data-studio-period]), select, #psContinuePlanBtn, [data-plan-studio-action="undoBatch"]').count(), 0);
+                assert.equal(await period.getByRole('button', { name: '按所选日期生成 AI 草稿' }).isEnabled(), true);
                 assert.equal(await snapshot(), before);
                 const ref = await context.newPage();
                 await ref.goto(origin + '/docs/rehab-today-tide/plan-studio.html?view=brief', { waitUntil: 'domcontentloaded' });
@@ -607,4 +609,152 @@ test('Plan Studio current-day actions reach the real Workout runtime, never a st
     } finally {
         await browser.close();
     }
+});
+
+test('Studio custom date scope reaches provider and exact review without silent date shifts or incomplete writes', { timeout: 90000 }, async () => {
+    const { browser } = await launchAuditBrowser(playwright().chromium);
+    const evidence = path.join(root, '.tmp', 'tide-studio-custom-range');
+    await mkdir(evidence, { recursive: true });
+    try {
+        const { context, page, errors, outside } = await fixture(browser, 390, 844);
+        try {
+            const trigger = page.locator('#todayTideRoot .tide-today-training').getByRole('button', { name: '近期计划' });
+            const studio = page.locator('dialog#tidePlanStudioHost');
+            const dataState = () => page.evaluate(() => JSON.stringify([window.data.db.dailyPlans, window.data.db.planAdjustments]));
+            const dates = await page.evaluate(async () => {
+                const shiftPlanDate = (/** @type {string} */ date, /** @type {number} */ offset) => new Date(Date.parse(date + 'T00:00:00Z') + offset * 86400000).toISOString().slice(0, 10);
+                const today = window.data.logicalDateKey();
+                return [-1, 3, 4, 5, 10].map(i => shiftPlanDate(today, i));
+            });
+            const before = await dataState();
+            const open = async () => {
+                await trigger.click();
+                await studio.getByRole('tab', { name: '简报', exact: true }).click();
+            };
+            await open();
+            const start = studio.locator('[data-studio-period=start]');
+            const end = studio.locator('[data-studio-period=end]');
+            const create = studio.getByRole('button', { name: '按所选日期生成 AI 草稿' });
+            await start.fill(dates[0]);
+            assert.equal(await create.isDisabled(), true);
+            await start.fill(dates[1]);
+            await end.fill(dates[4]);
+            assert.equal(await create.isDisabled(), true);
+            await end.fill(dates[3]);
+            assert.equal(await create.isEnabled(), true);
+            assert.match(await studio.locator('#psPeriodConfigCard').innerText(), /共 3 天/);
+            await page.screenshot({ path: path.join(evidence, 'studio-range-390.png') });
+            await create.click();
+            const ai = page.locator('#planAiSheet:not(.hidden)');
+            await ai.waitFor();
+            await page.waitForFunction(() => window.data._aiPickerRuntimeGate?.state === 'ready' && typeof window.ai?.call === 'function');
+            assert.match(await ai.locator('#planAiRangeHint').textContent(), new RegExp(dates[1] + ' 至 ' + dates[3]));
+            assert.equal(await ai.locator('[data-plan-ai-mode]').count(), 0);
+            assert.equal(await ai.getByRole('button', { name: '切换创建方式' }).count(), 0);
+            await page.evaluate(() => { window.data.handlePlanAiQuickPrompt('+ 新建训练计划'); window.data.openPlanAiDirectPreview(); });
+            assert.equal(await page.locator('[data-plan-create-ai]').count(), 0);
+            assert.equal(await page.locator('[data-plan-ai-confirm-save]').count(), 0);
+            assert.equal(await ai.locator('#planAiDirectPreviewBtn').isHidden(), true);
+            await page.evaluate((keys) => {
+                (/** @type {any} */ (window)).__scopeProbe = { sent: [], valid: false };
+                window.ai.runStream = async (task, messages) => {
+                    const p = (/** @type {any} */ (window)).__scopeProbe;
+                    p.sent.push({ task, prompt: messages[1].content });
+                    const selected = p.valid ? keys : keys.slice(0, 1);
+                    return { text: JSON.stringify({ plans: selected.map(date => ({
+                        date, type: 'rehab', title: '合成范围训练', items: [{ name: '合成验证动作', category: 'main',
+                            spec: { mode: 'hold', sets: 1, reps: 1, work: 12, repRest: 0, actionRest: 0 } }]
+                    })) }), meta: { provider: 'openai', modelId: 'fixture', finishReason: 'stop' } };
+                };
+            }, dates.slice(1, 4));
+            await page.screenshot({ path: path.join(evidence, 'ai-range-390.png') });
+            await ai.locator('#planAiSubmitBtn').click();
+            await page.waitForFunction(() => (/** @type {any} */ (window)).__scopeProbe.sent.length === 2 && document.querySelector('#planAiStatus')?.getAttribute('data-state') === 'error');
+            assert.equal(await page.locator('[data-plan-ai-confirm-save]').count(), 0);
+            assert.equal(await dataState(), before);
+            assert.match(await ai.locator('#planAiStatusErrors').innerText(), new RegExp(dates[2]));
+            const sent = await page.evaluate(() => (/** @type {any} */ (window)).__scopeProbe.sent);
+            for (const req of sent) {
+                assert.equal(req.task, 'plan.week');
+                assert.ok(req.prompt.includes(JSON.stringify(dates.slice(1, 4))), 'exact selected dates included in prompt');
+            }
+            await page.evaluate(() => { (/** @type {any} */ (window)).__scopeProbe.valid = true; });
+            await ai.locator('#planAiSubmitBtn').click();
+            const preview = page.locator('.md-modal:has([data-plan-ai-confirm-save])');
+            await preview.waitFor();
+            assert.deepEqual(await preview.locator('[data-preview-date]').evaluateAll(nodes => nodes.map(n => n.value)), dates.slice(1, 4));
+            assert.equal(await preview.locator('[data-preview-date][readonly]').count(), 3);
+            assert.equal(await dataState(), before);
+            const confirmAll = preview.locator('[data-plan-ai-confirm-all]');
+            if (await confirmAll.count()) await confirmAll.check();
+            await preview.locator('[data-preview-date]').first().evaluate((n, value) => { n.value = value; }, dates[4]);
+            await preview.locator('[data-plan-ai-confirm-save]').click();
+            await preview.locator('[data-plan-ai-preview-error]').waitFor({ state: 'visible' });
+            assert.equal(await dataState(), before, 'tampered date cannot save outside frozen scope');
+            await preview.locator('[data-preview-date]').first().evaluate((n, value) => { n.value = value; }, dates[1]);
+            await preview.locator('[data-plan-ai-confirm-save]').click();
+            await preview.waitFor({ state: 'hidden' });
+            assert.deepEqual(await page.evaluate(keys => window.data.db.dailyPlans.filter(p => !p.deleted && keys.includes(p.date) && p.type === 'rehab').map(p => p.date).sort(), dates.slice(1, 4)), dates.slice(1, 4));
+            assert.equal(await page.evaluate(() => window.data.db.planAdjustments.filter(p => p.status === 'applied').length), 1);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(outside, []);
+        } finally { await context.close(); }
+    } finally { await browser.close(); }
+});
+
+test('custom single future date can cancel and ordinary today/7-day routes do not inherit its scope', { timeout: 50000 }, async () => {
+    const { browser } = await launchAuditBrowser(playwright().chromium);
+    try {
+        const { context, page, errors, outside } = await fixture(browser, 820, 1180);
+        try {
+            const trigger = page.locator('#todayTideRoot .tide-today-training').getByRole('button', { name: '近期计划' });
+            const studio = page.locator('dialog#tidePlanStudioHost');
+            const [today, later] = await page.evaluate(async () => {
+                const shiftPlanDate = (/** @type {string} */ date, /** @type {number} */ offset) => new Date(Date.parse(date + 'T00:00:00Z') + offset * 86400000).toISOString().slice(0, 10);
+                const today = window.data.logicalDateKey();
+                return [today, shiftPlanDate(today, 9)];
+            });
+            const before = await page.evaluate(() => JSON.stringify(window.data.db.dailyPlans));
+            await trigger.click();
+            await studio.getByRole('tab', { name: '简报', exact: true }).click();
+            await studio.locator('[data-studio-period=start]').fill(later);
+            await studio.locator('[data-studio-period=end]').fill(later);
+            await studio.getByRole('button', { name: '按所选日期生成 AI 草稿' }).click();
+            const ai = page.locator('#planAiSheet:not(.hidden)');
+            await ai.waitFor();
+            await page.waitForFunction(() => window.data._aiPickerRuntimeGate?.state === 'ready' && typeof window.ai?.call === 'function');
+            assert.match(await ai.locator('#planAiRangeHint').textContent(), new RegExp(later + '.*1 天'));
+            await page.evaluate(() => {
+                (/** @type {any} */ (window)).__cancelRangeProbe = {};
+                window.ai.runStream = (task, messages, max, chunk, { signal }) => new Promise(resolve => {
+                    Object.assign((/** @type {any} */ (window)).__cancelRangeProbe, { task, text: messages[1].content, signal, resolve });
+                });
+            });
+            await ai.locator('#planAiSubmitBtn').click();
+            await page.waitForFunction(() => !!(/** @type {any} */ (window)).__cancelRangeProbe.resolve);
+            assert.equal(await page.evaluate(() => (/** @type {any} */ (window)).__cancelRangeProbe.task), 'plan.today');
+            assert.ok((await page.evaluate(() => (/** @type {any} */ (window)).__cancelRangeProbe.text)).includes(JSON.stringify([later])));
+            await ai.getByRole('button', { name: '取消', exact: true }).click();
+            await ai.waitFor({ state: 'hidden' });
+            assert.equal(await page.evaluate(() => window.data._planAiCustomDates), null);
+            await page.evaluate(date => {
+                const p = (/** @type {any} */ (window)).__cancelRangeProbe;
+                if (!p.signal.aborted) throw Error('cancel did not abort generation');
+                p.resolve({ text: JSON.stringify({ plans: [{ date, type:'rehab', items:[] }] }), meta: { finishReason: 'stop' } });
+            }, later);
+            assert.equal(await page.locator('[data-plan-ai-confirm-save]').count(), 0);
+            assert.equal(await page.evaluate(() => JSON.stringify(window.data.db.dailyPlans)), before);
+            await trigger.click();
+            await studio.getByRole('tab', { name: '简报', exact: true }).click();
+            await studio.getByRole('button', { name: '生成今日计划', exact: true }).click();
+            await page.getByRole('button', { name: 'AI 今日', exact: true }).click();
+            await ai.waitFor();
+            assert.match(await ai.locator('#planAiRangeHint').textContent(), new RegExp(today + '.*1 天'));
+            await ai.locator('[data-plan-ai-mode="week"]').click();
+            assert.match(await ai.locator('#planAiRangeHint').textContent(), new RegExp(today + '.*7 天'));
+            assert.equal(await page.evaluate(() => window.data._planAiCustomDates), null);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(outside, []);
+        } finally { await context.close(); }
+    } finally { await browser.close(); }
 });

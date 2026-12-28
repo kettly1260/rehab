@@ -1,3 +1,4 @@
+import { renderCoachScaffold, renderCoachMessage } from './tide-scaffold.js';
 import { mountComposerViewport } from './composer-viewport.js';
 import { createTideConversations } from './tide-conversations.js';
 import { createTideHistory } from './tide-history.js';
@@ -6,7 +7,7 @@ import { createTideJumps, createTideRailToggles } from './tide-jumps.js';
 
 const icon = glyph => `<span class="material-symbols-rounded" aria-hidden="true">${glyph}</span>`;
 
-export function createTideCoachLayout(root, data, scope, host) {
+export function createTideCoachLayout(root, data, scope, host, messageStylesReady = true) {
     const doc = root.ownerDocument;
     const inactiveTitle = root.querySelector(':scope > #aiCoachPageTitle');
     const content = root.querySelector('#aiCoachContent');
@@ -16,9 +17,9 @@ export function createTideCoachLayout(root, data, scope, host) {
         if (html) node.innerHTML = html;
         return node;
     };
-    const bar = make('header', 'tc-bar', `
-        <strong id="aiCoachPageTitle" role="heading" aria-level="1">AI 教练</strong>
-        <div class="tc-bar-actions">
+    const bar = make('header', 'tc-bar coTopBar', `
+        <strong class="coTitleText" id="aiCoachPageTitle" role="heading" aria-level="1">AI 教练</strong>
+        <div class="tc-bar-actions coTopActions">
             <button class="tc-pill" data-tc-action="search" type="button" aria-label="搜历史" aria-controls="tc-search-drawer" aria-haspopup="dialog" aria-expanded="false">${icon('search')}<span>搜索</span></button>
             <button class="tc-pill" data-tc-action="context" type="button" aria-label="上下文与分析依据">${icon('tune')}<span>自动</span></button>
             <button class="tc-pill tc-more-trigger" data-tc-action="more" type="button" aria-label="更多操作" aria-controls="tc-more" aria-expanded="false">${icon('more_vert')}</button>
@@ -31,6 +32,8 @@ export function createTideCoachLayout(root, data, scope, host) {
     const wide = host.matchMedia?.('(min-width: 1024px)') || { matches: false };
     const conversations = createTideConversations(root, data, host);
     data._coachSessions = conversations;
+    data._tideRenderScaffold = renderCoachScaffold;
+    if (messageStylesReady) data._tideRenderMessage = renderCoachMessage;
     mountComposerViewport(root, data, scope, host);
     data.adviceRange = 'all';
     const historyView = createTideHistory(doc, data, wide, conversations);
@@ -151,10 +154,10 @@ export function createTideCoachLayout(root, data, scope, host) {
     function place(nextPage) {
         page = nextPage;
         const list = page.querySelector('[data-advice-virtual-list]');
-        const quicks = page.querySelector('.advice-v6-suggestions-card');
+        const quicks = page.querySelector('.coQuickPrompts');
         const latest = page.querySelector('#adviceNewMessageBtn');
         insight = page.querySelector('.ai-insight');
-        composer = page.querySelector('.advice-composer-stack');
+        composer = page.querySelector('[data-coach-composer]');
         if (quicks) {
             more.querySelector('.advice-v6-suggestions-card')?.remove();
             quicks.open = false;
@@ -176,17 +179,8 @@ export function createTideCoachLayout(root, data, scope, host) {
             list.setAttribute('aria-label', '对话时间线');
             list.setAttribute('tabindex', '0');
         }
-        tools = make('div', 'tc-composer-controls');
+        tools = composer?.querySelector('.coComposerMeta');
         if (composer) {
-            const attach = composer.querySelector('#adviceAttachButton');
-            if (attach) {
-                const glyph = make('span', 'tc-attach-glyph');
-                glyph.setAttribute('aria-hidden', 'true');
-                attach.replaceChildren(glyph);
-                attach.setAttribute('aria-label', '添加图片或文件附件');
-                attach.title = '添加附件';
-                tools.append(attach.closest('.advice-attach-actions') || attach);
-            }
             const input = composer.querySelector('#advicePrompt');
             if (input) {
                 input.placeholder = '结合你的健康记录或康复处方提问…';
@@ -196,13 +190,13 @@ export function createTideCoachLayout(root, data, scope, host) {
                     data.onAdvicePromptInput?.(input);
                 }
             }
-            composer.append(tools);
             jumps.mount(composer, latest);
             observer?.disconnect();
             observer?.observe(composer);
         }
-        page.classList.add('tc-page');
-        page.replaceChildren(...[bar, wide?.matches && history, wide?.matches && evidence, insight, divider, list, composer].filter(Boolean));
+        page.prepend(bar);
+        if (wide.matches) bar.after(history, evidence);
+        list?.before(divider);
         if (!wide.matches && history.parentElement !== historyDrawer) historyDrawer.append(history);
         void conversations.refresh(list);
         void conversations.updateSessions();
@@ -210,7 +204,7 @@ export function createTideCoachLayout(root, data, scope, host) {
     }
 
     function refresh() {
-        const nextPage = content?.querySelector('.advice-v6-page');
+        const nextPage = content?.querySelector('[data-coach-native]');
         if (!nextPage) return null;
         if (nextPage !== page) place(nextPage);
         const mode = { auto: '自动', light: '轻量', none: '仅提问' }[data?.adviceContextMode] || '自动';
@@ -390,6 +384,8 @@ export function createTideCoachLayout(root, data, scope, host) {
             historyView.dispose();
             conversations.dispose();
             if (data._coachSessions === conversations) delete data._coachSessions;
+            if (data._tideRenderScaffold === renderCoachScaffold) delete data._tideRenderScaffold;
+            if (data._tideRenderMessage === renderCoachMessage) delete data._tideRenderMessage;
             observer?.disconnect();
             root.style.removeProperty('--tc-compose-size');
             delete root.dataset.tideCoach;

@@ -24,7 +24,12 @@ test('Tide play keeps the single runtime button and keyboard contract without a 
   assert.match(html, /id="playBtn"[^>]*aria-keyshortcuts="Space"/);
   assert.match(html, /id="playIcon"/);
   assert.match(html, /class="fab-label"/);
-  assert.match(view, /id="twTransport"[^>]*role="group"/);
+  assert.equal((html.match(/id="twTransport"/g) || []).length, 1);
+  assert.match(html, /data-tw-owner="tide-live"[\s\S]*id="twTransport"[^>]*role="group"/);
+  assert.equal((html.match(/data-tw-owner="tide-live"/g) || []).length, 1);
+  assert.doesNotMatch(view, /move\([^;\n]*old\.(?:timer|stop|prev|skip|pip|voice|wake)/);
+  assert.doesNotMatch(view, /insertBefore\(old\.timer|append\(old\.timer/);
+  assert.doesNotMatch(view, /root\.replaceChildren\([^)]*live/);
 });
 
 test('Tide play has a static gradient and shadow with opt-in liquid press feedback', () => {

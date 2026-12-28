@@ -3,7 +3,7 @@ import {
 } from './snapshot.js';
 import { escape, icon, empty, pretty, meals, minutes, choices, section, trend, timeline, rhythm, reports } from './tide-journal.js';
 
-import { contextAdvice, dietRecords, secondaryHero } from './tide-ledger.js';
+import { contextAdvice, dietRecords, dietWeek, secondaryHero } from './tide-ledger.js';
 import { changeTideWeightChart, createTideWeightState, tideWeightHero, tideWeightModel,
     tideWeightSections } from './tide-weight.js';
 import { handleWeightRangeControl, bindWeightInterval, nextWeightRecordAnchor, weightTrendFocus } from './tide-weight-range.js';
@@ -139,7 +139,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         if (htmlCache.get(node) === markup) return false;
         const active = outlet.ownerDocument.activeElement;
         const key = node.contains(active) && ['rcPeriod', 'rcKind', 'rcFilter', 'rcRange', 'rcMetric', 'rcMonthShift', 'rcCalendarDay', 'rcTrainingLens', 'rcRehabWeek', 'rcAction', 'rcReport', 'rcWeightRange', 'rcWeightGranularity',
-            'rcWeightRecordRange', 'rcWeightShift', 'rcWeightFold', 'rcWeightChart', 'rcWeightPoint', 'rcWeightCustom', 'rcWeightDate', 'rcActivitySource', 'rcActivityFold']
+            'rcWeightRecordRange', 'rcWeightShift', 'rcWeightFold', 'rcWeightChart', 'rcWeightPoint', 'rcWeightCustom', 'rcWeightDate', 'rcActivitySource', 'rcActivityFold', 'rcHistoryScope', 'rcHistoryFilter', 'rcHistoryMore', 'rcHistoryMonth']
             .find(key => active.dataset?.[key]);
         const value = key && active.dataset[key];
         // A week selection replaces the section. Preserve the horizontal
@@ -269,11 +269,11 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
                 assign('main', trend(snapshot, state, state.metric, true));
                 assign('mainExtra', timeline(data, snapshot, state.filter));
                 assign('side', reports(snapshot.reports));
-                assign('sideExtra', rhythm(snapshot));
+                assign('sideExtra', rhythm(snapshot) + '<div class="tr-coach-strip">' + icon('auto_awesome') + '<span><strong>AI 教练 · 阶段分析</strong><small>按所选日期和记录范围准备分析问题</small></span><button class="tr-text" type="button" data-rc-action="overview-ai">分析记录</button></div>');
             } else if (view === 'diet') {
-                assign('main', dietRecords(data, host, snapshot.current.foods));
+                assign('main', dietRecords(data, host, snapshot.current.foods, snapshot.date === today));
                 assign('mainExtra', contextAdvice(data, host, 'diet'));
-                assign('side', trend(snapshot, state, 'diet'));
+                assign('side', dietWeek(snapshot));
                 assign('sideExtra', reports(snapshot.reports));
             } else if (view === 'training' && subviews) {
                 const contents = subviews.trainingParts(snapshot, state.trainingLens, state.rehabWeek);
@@ -340,6 +340,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
     }
 
     function drillFromCalendar(view) {
+        if (view === 'training') subviews?.historyControl({rcHistoryScope:'day'});
         const nav = host.navStack;
         const previous = nav?.top?.();
         if (previous?.type !== 'subtab' || previous.id !== 'health') return go(view);
@@ -440,12 +441,13 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             return go('training');
         }
         if (code === 'report') return openReport(trigger);
-        if (code === 'weight-ai') {
-            const focus = weightTrendFocus(weightModel);
+        if (code === 'weight-ai' || code === 'overview-ai') {
+            const focus = code === 'weight-ai' ? weightTrendFocus(weightModel) : day();
+            const prompt = code === 'weight-ai' ? '请分析' + focus + '的体重变化趋势与可能的波动原因。' : '请分析截至' + focus + (state.period === 'month' ? '的本月' : '的本周') + '饮食、训练、体重和康复记录，并给出调整建议。';
             if (!(await host.appRoute?.apply?.({ page: 'ai-coach' }))) return;
             const input = outlet.ownerDocument.getElementById('advicePrompt');
             if (input && !input.value.trim()) {
-                input.value = '请分析' + focus + '的体重变化趋势与可能的波动原因。';
+                input.value = prompt;
                 data.onAdvicePromptInput?.(input);
                 input.focus({ preventScroll: true });
             }
@@ -453,7 +455,9 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         }
         const options = {
             trigger, originHash: host.location.hash,
-            resolveTrigger: () => scope.disposed ? null : elements.hero.querySelector('[data-rc-action="' + code + '"]')
+            resolveTrigger: () => scope.disposed ? null : trigger.isConnected ? trigger :
+                outlet.querySelector('[data-rc-action="' + code + '"]' +
+                    (['breakfast','lunch','dinner','snack'].includes(trigger.dataset.rcSlot) ? '[data-rc-slot="' + trigger.dataset.rcSlot + '"]' : ''))
         };
         if (code === 'import-health') {
             const mod = await import('./tide-health-import.js');
@@ -463,12 +467,21 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             const opened = await data.openWeightModal?.({ ...options, date: state.view === 'weight' ? now() : day() });
             if (code === 'scan-weight' && opened && data.isMiScaleExperimentEnabled?.()) await data.scanMiScale?.();
             return opened;
-        } else if (code === 'add-diet' || code === 'manual-diet' || code === 'add-exercise') {
+        } else if (code === 'add-diet' || code === 'manual-diet' || code === 'diet-dedupe' || code === 'add-exercise') {
             // These two form owners write only to today; a canceled visit must not
             // move the date of the historical record the user is reading.
             if (code !== 'add-exercise') {
                 const opened = await data.openDietModal?.(options);
-                if (opened && state.view === 'diet' && !scope.disposed) data.setDietInputMode?.(code === 'manual-diet' ? 'manual' : 'ai');
+                if (opened && state.view === 'diet' && !scope.disposed) {
+                    data.setDietInputMode?.(code === 'add-diet' ? 'ai' : 'manual');
+                    if (code === 'diet-dedupe') {
+                        // Show the existing explicit AI action; never launch it on navigation.
+                        const feedback = outlet.ownerDocument.getElementById('foodDedupeStatus');
+                        const details = feedback?.closest('details');
+                        if (details) { details.open = true; details.querySelector('summary')?.focus(); }
+                    }
+                    if (['breakfast','lunch','dinner','snack'].includes(trigger.dataset.rcSlot)) data.setDietMeal?.(trigger.dataset.rcSlot);
+                }
                 return opened;
             }
             return data.openExerciseModal?.(options);
@@ -607,6 +620,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         else if (key.rcDrill) drillFromCalendar(key.rcDrill);
         else if (key.rcAction) action(key.rcAction, button).catch(actionFailure);
         else if (key.rcShift) changeDate(shiftRecordsDay(day(), Number(key.rcShift)));
+        else if (key.rcDietDay) changeDate(key.rcDietDay);
         else if (key.rcCalendarDay) changeDate(key.rcCalendarDay);
         else if (key.rcMonthShift) changeMonth(shiftRecordsMonth(state.month, Number(key.rcMonthShift)));
         else if (key.rcDay || key.rcEvent) {
@@ -618,6 +632,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
         else if (key.rcMetric) { state.picked = ''; state.metric = key.rcMetric; schedule(); }
         else if (key.rcRange) { state.chartDays = Number(key.rcRange); schedule(); }
         else if (key.rcActivitySource || key.rcActivityFold) { subviews?.activityControl(key); schedule(); }
+        else if (key.rcHistoryScope || key.rcHistoryFilter || key.rcHistoryMore || key.rcHistoryMonth) { subviews?.historyControl(key); schedule(); }
         else if (key.rcTrainingLens) { state.trainingLens = key.rcTrainingLens; schedule(); }
         else if (key.rcRehabWeek) { state.rehabWeek = key.rcRehabWeek; schedule(); }
         else if (key.rcKind) { state.kind = key.rcKind; schedule(); }
@@ -630,6 +645,7 @@ export function mountRecordsView({ root, outlet, host, data, scope, cancelRecord
             data.toggleCollapse?.(id);
             schedule();
         }
+        else if (key.rcWeightDelete && state.view === 'overview') { data.deleteWeight?.(key.rcWeightDelete); schedule(); }
         else if (key.rcFoodEdit) data.startEditFoodLog?.(key.rcFoodEdit);
         else if (key.rcFoodDelete) data.deleteFoodLog?.(key.rcFoodDelete);
         else if (key.rcEdit) data.startEditManualExercise?.(key.rcEdit);

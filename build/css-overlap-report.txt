@@ -449,16 +449,16 @@
 
 .plan-cooldown-progress
   files: 49-plan.css, 49-plan-ai.css
-    height: 8px (49-plan.css:347) | 5px (49-plan-ai.css:258)
+    height: 8px (49-plan.css:347) | 5px (49-plan-ai.css:233)
 
 .plan-ai-chip-row
   files: 49-plan.css, 49-plan-ai.css
-    display: grid (49-plan.css:394) | flex (49-plan-ai.css:286)
+    display: grid (49-plan.css:394) | flex (49-plan-ai.css:261)
 
 .plan-ai-preview-spec
   files: 49-plan.css, 49-plan-ai.css
-    grid-template-columns: repeat(2, minmax(0, 1fr)) (49-plan.css:989 @media (max-width: 480px)) | repeat(auto-fit, minmax(96px, 1fr)) (49-plan-ai.css:487)
-    grid-template-columns: repeat(2, minmax(0, 1fr)) (49-plan.css:989 @media (max-width: 480px)) | 1fr (49-plan-ai.css:728 @media (max-width: 360px))
+    grid-template-columns: repeat(2, minmax(0, 1fr)) (49-plan.css:989 @media (max-width: 480px)) | repeat(auto-fit, minmax(96px, 1fr)) (49-plan-ai.css:462)
+    grid-template-columns: repeat(2, minmax(0, 1fr)) (49-plan.css:989 @media (max-width: 480px)) | 1fr (49-plan-ai.css:703 @media (max-width: 360px))
 
 .hero
   files: 50-v6-ui.css, 51-v6-today.css, 41-m3e-effects.css
@@ -759,29 +759,29 @@
 
 .tr-weight-plot-meta
   files: 66-tide-records.css
-    align-items: center (66-tide-records.css:589) | flex-start (66-tide-records.css:596)
+    align-items: center (66-tide-records.css:608) | flex-start (66-tide-records.css:615)
 
 .tr-weight-toolbar
   files: 66-tide-records.css
-    gap: 5px 8px (66-tide-records.css:589) | 3px (66-tide-records.css:615)
+    gap: 5px 8px (66-tide-records.css:608) | 3px (66-tide-records.css:634)
 
 .tr-weight-month button[data-rc-weight-fold]
   files: 66-tide-records.css
-    border: 1px solid var(--tide-line) (66-tide-records.css:616) | 0 (66-tide-records.css:678)
-    background: var(--tide-surface) (66-tide-records.css:616) | transparent (66-tide-records.css:678)
+    border: 1px solid var(--tide-line) (66-tide-records.css:635) | 0 (66-tide-records.css:697)
+    background: var(--tide-surface) (66-tide-records.css:635) | transparent (66-tide-records.css:697)
 
 .tide-weight-head button
   files: 66-tide-records.css
-    min-height: 44px (66-tide-records.css:735) | 36px (66-tide-records.css:736)
+    min-height: 44px (66-tide-records.css:764) | 36px (66-tide-records.css:765)
 
 .tide-weight-save
   files: 66-tide-records.css
-    background: var(--tide-hover) (66-tide-records.css:735) | linear-gradient(150deg,var(--tide-cta),var(--tide-cta-end)) (66-tide-records.css:748)
-    color: inherit (66-tide-records.css:735) | var(--tide-cta-ink) (66-tide-records.css:748)
+    background: var(--tide-hover) (66-tide-records.css:764) | linear-gradient(150deg,var(--tide-cta),var(--tide-cta-end)) (66-tide-records.css:777)
+    color: inherit (66-tide-records.css:764) | var(--tide-cta-ink) (66-tide-records.css:777)
 
 .tide-diet-field
   files: 66-tide-records.css
-    gap: 13px (66-tide-records.css:772) | 7px (66-tide-records.css:774)
+    gap: 13px (66-tide-records.css:801) | 7px (66-tide-records.css:803)
 
 .coSearchClear
   files: 67-tide-coach.css
@@ -844,7 +844,7 @@
   files: 69-tide-plan-studio.css
     flex-wrap: wrap (69-tide-plan-studio.css:82) | nowrap (69-tide-plan-studio.css:93)
 
-## INTERNAL OVERRIDES (same file; different applicability may overlap): 227
+## INTERNAL OVERRIDES (same file; different applicability may overlap): 230
 .md-card
   files: 36-responsive.css
     margin: 4px 8px (36-responsive.css:5 @media (max-width: 480px)) | 3px 6px (36-responsive.css:86 @media (max-width: 360px))
@@ -1328,9 +1328,9 @@
 
 .plan-ai-preview-spec
   files: 49-plan-ai.css
-    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)) (49-plan-ai.css:487) | repeat(2, minmax(0, 1fr)) (49-plan-ai.css:722 @media (max-width: 480px))
-    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)) (49-plan-ai.css:487) | 1fr (49-plan-ai.css:728 @media (max-width: 360px))
-    grid-template-columns: repeat(2, minmax(0, 1fr)) (49-plan-ai.css:722 @media (max-width: 480px)) | 1fr (49-plan-ai.css:728 @media (max-width: 360px))
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)) (49-plan-ai.css:462) | repeat(2, minmax(0, 1fr)) (49-plan-ai.css:697 @media (max-width: 480px))
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)) (49-plan-ai.css:462) | 1fr (49-plan-ai.css:703 @media (max-width: 360px))
+    grid-template-columns: repeat(2, minmax(0, 1fr)) (49-plan-ai.css:697 @media (max-width: 480px)) | 1fr (49-plan-ai.css:703 @media (max-width: 360px))
 
 .profile-hero
   files: 55-v6-profile.css
@@ -1846,96 +1846,108 @@
 
 .tr-header-actions
   files: 66-tide-records.css
-    gap: 8px (66-tide-records.css:44) | 4px (66-tide-records.css:304 @media (max-width: 360px))
+    gap: 8px (66-tide-records.css:44) | 4px (66-tide-records.css:300 @media (max-width: 360px))
 
 .tr-date
   files: 66-tide-records.css
-    min-width: 0 (66-tide-records.css:34) | 188px (66-tide-records.css:313 @media (min-width: 641px))
+    min-width: 0 (66-tide-records.css:34) | 188px (66-tide-records.css:309 @media (min-width: 641px))
 
 .tr-intro
   files: 66-tide-records.css
-    gap: 3px (66-tide-records.css:39) | 4px 14px (66-tide-records.css:311 @media (min-width: 641px))
-    padding-top: 7px (66-tide-records.css:39) | 6px (66-tide-records.css:311 @media (min-width: 641px))
+    gap: 3px (66-tide-records.css:39) | 4px 14px (66-tide-records.css:307 @media (min-width: 641px))
+    padding-top: 7px (66-tide-records.css:39) | 6px (66-tide-records.css:307 @media (min-width: 641px))
 
 .tr-header-actions button
   files: 66-tide-records.css
-    padding-inline: 10px (66-tide-records.css:65) | 7px (66-tide-records.css:306 @media (max-width: 360px))
+    padding-inline: 10px (66-tide-records.css:65) | 7px (66-tide-records.css:302 @media (max-width: 360px))
 
 .tr-tabs button
   files: 66-tide-records.css
-    min-width: 44px (66-tide-records.css:69) | 52px (66-tide-records.css:314 @media (min-width: 641px))
-    font-size: .875rem (66-tide-records.css:69) | 1rem (66-tide-records.css:314 @media (min-width: 641px))
+    min-width: 44px (66-tide-records.css:69) | 52px (66-tide-records.css:310 @media (min-width: 641px))
+    font-size: .875rem (66-tide-records.css:69) | 1rem (66-tide-records.css:310 @media (min-width: 641px))
 
 .tr-hero
   files: 66-tide-records.css
-    gap: 10px (66-tide-records.css:111) | 8px (66-tide-records.css:286 @media (max-width: 640px))
-    gap: 10px (66-tide-records.css:111) | 8px (66-tide-records.css:315 @media (min-width: 641px))
+    gap: 10px (66-tide-records.css:111) | 8px (66-tide-records.css:282 @media (max-width: 640px))
+    gap: 10px (66-tide-records.css:111) | 8px (66-tide-records.css:311 @media (min-width: 641px))
 
 .tr-ledger
   files: 66-tide-records.css
-    padding: 10px 0 (66-tide-records.css:124) | 8px 0 4px (66-tide-records.css:299 @media (max-width: 640px))
+    padding: 10px 0 (66-tide-records.css:124) | 8px 0 4px (66-tide-records.css:295 @media (max-width: 640px))
 
 .tr-ledger dd
   files: 66-tide-records.css
-    font-size: clamp(1rem, .76rem + 1.25vw, 1.25rem) (66-tide-records.css:135) | .875rem (66-tide-records.css:307 @media (max-width: 360px))
+    font-size: clamp(1rem, .76rem + 1.25vw, 1.25rem) (66-tide-records.css:135) | .875rem (66-tide-records.css:303 @media (max-width: 360px))
 
 .tr-card
   files: 66-tide-records.css
-    border-radius: 31px (66-tide-records.css:154) | 25px (66-tide-records.css:301 @media (max-width: 640px))
-    padding: 23px (66-tide-records.css:154) | 15px 16px 20px (66-tide-records.css:301 @media (max-width: 640px))
+    border-radius: 31px (66-tide-records.css:154) | 25px (66-tide-records.css:297 @media (max-width: 640px))
+    padding: 23px (66-tide-records.css:154) | 15px 16px 20px (66-tide-records.css:297 @media (max-width: 640px))
+
+.tr-section > .tr-choices:first-of-type button[aria-pressed=true]
+  files: 66-tide-records.css
+    box-shadow: inset 0 0 0 1px var(--tide-accent) (66-tide-records.css:191) | none (66-tide-records.css:198 @media (forced-colors: active))
+
+.tr-card-head + .tr-choices button[aria-pressed=true]
+  files: 66-tide-records.css
+    box-shadow: inset 0 0 0 1px var(--tide-accent) (66-tide-records.css:191) | none (66-tide-records.css:198 @media (forced-colors: active))
+
+.tr-weight-range-row .tr-choices button[aria-pressed=true]
+  files: 66-tide-records.css
+    box-shadow: inset 0 0 0 1px var(--tide-accent) (66-tide-records.css:191) | none (66-tide-records.css:198 @media (forced-colors: active))
 
 .tr-choices button[data-rc-metric][aria-pressed=true]
   files: 66-tide-records.css
-    box-shadow: inset 0 0 0 1px var(--tide-accent) (66-tide-records.css:196) | none (66-tide-records.css:200 @media (forced-colors: active))
+    box-shadow: inset 0 0 0 1px var(--tide-accent) (66-tide-records.css:191) | none (66-tide-records.css:198 @media (forced-colors: active))
 
 .tr-quick-row:has(> :nth-child(4)) .tr-quick
   files: 66-tide-records.css
-    font-size: .71875rem (66-tide-records.css:288 @media (max-width: 640px)) | .6875rem (66-tide-records.css:308 @media (max-width: 360px))
-    white-space: nowrap (66-tide-records.css:288 @media (max-width: 640px)) | normal (66-tide-records.css:308 @media (max-width: 360px))
+    font-size: .71875rem (66-tide-records.css:284 @media (max-width: 640px)) | .6875rem (66-tide-records.css:304 @media (max-width: 360px))
+    white-space: nowrap (66-tide-records.css:284 @media (max-width: 640px)) | normal (66-tide-records.css:304 @media (max-width: 360px))
 
 .tide-records .tr-manage
   files: 66-tide-records.css
-    border: 0 (66-tide-records.css:326) | 1px solid ButtonText (66-tide-records.css:452 @media (forced-colors: active))
+    border: 0 (66-tide-records.css:322) | 1px solid ButtonText (66-tide-records.css:448 @media (forced-colors: active))
 
 .tide-records .tr-macros
   files: 66-tide-records.css
-    gap: 12px (66-tide-records.css:339) | 8px (66-tide-records.css:444 @media (max-width: 640px))
+    gap: 12px (66-tide-records.css:335) | 8px (66-tide-records.css:440 @media (max-width: 640px))
 
 .tide-records .tr-macros > div
   files: 66-tide-records.css
-    grid-template-columns: 1fr auto (66-tide-records.css:345) | minmax(0,1fr) (66-tide-records.css:445 @media (max-width: 640px))
+    grid-template-columns: 1fr auto (66-tide-records.css:341) | minmax(0,1fr) (66-tide-records.css:441 @media (max-width: 640px))
 
 .tide-records .tr-meal-head
   files: 66-tide-records.css
-    border: 0 (66-tide-records.css:383) | 1px solid ButtonText (66-tide-records.css:452 @media (forced-colors: active))
+    border: 0 (66-tide-records.css:379) | 1px solid ButtonText (66-tide-records.css:448 @media (forced-colors: active))
 
 .tide-records .tr-portion
   files: 66-tide-records.css
-    grid-template-columns: minmax(0,1fr) auto auto (66-tide-records.css:408) | minmax(0,1fr) auto (66-tide-records.css:446 @media (max-width: 640px))
+    grid-template-columns: minmax(0,1fr) auto auto (66-tide-records.css:404) | minmax(0,1fr) auto (66-tide-records.css:442 @media (max-width: 640px))
 
 .tide-records .tr-training-ledger
   files: 66-tide-records.css
-    grid-template-columns: repeat(4, minmax(0,1fr)) (66-tide-records.css:432) | repeat(2, minmax(0,1fr)) (66-tide-records.css:443 @media (max-width: 640px))
+    grid-template-columns: repeat(4, minmax(0,1fr)) (66-tide-records.css:428) | repeat(2, minmax(0,1fr)) (66-tide-records.css:439 @media (max-width: 640px))
 
 #recordsTideRoot .tr-record-detail
   files: 66-tide-records.css
-    margin: auto auto 0 (66-tide-records.css:531) | auto (66-tide-records.css:574 @media (min-width: 900px))
-    border-radius: 27px 27px 0 0 (66-tide-records.css:531) | 27px (66-tide-records.css:574 @media (min-width: 900px))
+    margin: auto auto 0 (66-tide-records.css:527) | auto (66-tide-records.css:570 @media (min-width: 900px))
+    border-radius: 27px 27px 0 0 (66-tide-records.css:527) | 27px (66-tide-records.css:570 @media (min-width: 900px))
 
 .tr-weight-figure
   files: 66-tide-records.css
-    padding: 14px (66-tide-records.css:580) | 10px (66-tide-records.css:692 @media (max-width: 640px))
+    padding: 14px (66-tide-records.css:599) | 10px (66-tide-records.css:709 @media (max-width: 640px))
 
 .tide-weight-sheet
   files: 66-tide-records.css
-    max-height: 90dvh (66-tide-records.css:713) | 88dvh (66-tide-records.css:750 @media (max-width: 640px))
-    margin: auto (66-tide-records.css:713) | auto auto 0 (66-tide-records.css:750 @media (max-width: 640px))
-    border-radius: 29px (66-tide-records.css:713) | 27px 27px 0 0 (66-tide-records.css:750 @media (max-width: 640px))
+    max-height: 90dvh (66-tide-records.css:742) | 88dvh (66-tide-records.css:779 @media (max-width: 640px))
+    margin: auto (66-tide-records.css:742) | auto auto 0 (66-tide-records.css:779 @media (max-width: 640px))
+    border-radius: 29px (66-tide-records.css:742) | 27px 27px 0 0 (66-tide-records.css:779 @media (max-width: 640px))
 
 .tide-diet-paper
   files: 66-tide-records.css
-    max-height: calc(90dvh - var(--v7-keyboard-inset, 0px)) (66-tide-records.css:758) | calc(88dvh - var(--v7-keyboard-inset,0px)) (66-tide-records.css:786 @media (max-width: 640px))
-    border-radius: 29px (66-tide-records.css:758) | 27px 27px 0 0 (66-tide-records.css:786 @media (max-width: 640px))
+    max-height: calc(90dvh - var(--v7-keyboard-inset, 0px)) (66-tide-records.css:787) | calc(88dvh - var(--v7-keyboard-inset,0px)) (66-tide-records.css:815 @media (max-width: 640px))
+    border-radius: 29px (66-tide-records.css:787) | 27px 27px 0 0 (66-tide-records.css:815 @media (max-width: 640px))
 
 .rehab-v7-shell #ai-coach.v7-feature-coach
   files: 67-v7-coach.css
@@ -1957,8 +1969,8 @@
 
 #ai-coach[data-tide-coach="true"] .tc-page
   files: 67-tide-coach.css
-    display: flex (67-tide-coach.css:19) | grid (67-tide-coach.css:792 @media (width >= 1024px))
-    gap: 12px (67-tide-coach.css:19) | 14px (67-tide-coach.css:792 @media (width >= 1024px))
+    display: flex (67-tide-coach.css:19) | grid (67-tide-coach.css:672 @media (width >= 1024px))
+    gap: 12px (67-tide-coach.css:19) | 14px (67-tide-coach.css:672 @media (width >= 1024px))
 
 .coHistoryResults
   files: 67-tide-coach.css
@@ -1972,8 +1984,8 @@
 
 #ai-coach[data-tide-coach="true"] .advice-composer-stack
   files: 67-tide-coach.css
-    width: calc(100% - 2 * var(--tc-inline)) (67-tide-coach.css:582) | 100% (67-tide-coach.css:813 @media (width >= 1024px))
-    bottom: var(--tc-dock-bottom) (67-tide-coach.css:582) | 0 (67-tide-coach.css:813 @media (width >= 1024px))
+    width: calc(100% - 2 * var(--tc-inline)) (67-tide-coach.css:460) | 100% (67-tide-coach.css:693 @media (width >= 1024px))
+    bottom: var(--tc-dock-bottom) (67-tide-coach.css:460) | 0 (67-tide-coach.css:693 @media (width >= 1024px))
 
 #profileTideRoot
   files: 68-tide-profile.css
@@ -2022,16 +2034,16 @@
 
 .v7-plan-studio-brief-grid
   files: 69-tide-plan-studio.css
-    grid-template-columns: repeat(2, minmax(0, 1fr)) (69-tide-plan-studio.css:249) | minmax(0, 1fr) (69-tide-plan-studio.css:266 @media (max-width: 480px))
+    grid-template-columns: repeat(2, minmax(0, 1fr)) (69-tide-plan-studio.css:250) | minmax(0, 1fr) (69-tide-plan-studio.css:267 @media (max-width: 480px))
 
 .v7-plan-studio-week-metrics
   files: 69-tide-plan-studio.css
-    grid-template-columns: repeat(4, minmax(0, 1fr)) (69-tide-plan-studio.css:257) | repeat(2, minmax(0, 1fr)) (69-tide-plan-studio.css:263 @media (max-width: 640px))
+    grid-template-columns: repeat(4, minmax(0, 1fr)) (69-tide-plan-studio.css:258) | repeat(2, minmax(0, 1fr)) (69-tide-plan-studio.css:264 @media (max-width: 640px))
 
 .v7-plan-studio-review-compare
   files: 69-tide-plan-studio.css
-    grid-template-columns: repeat(2, minmax(0, 1fr)) (69-tide-plan-studio.css:335) | minmax(0, 1fr) (69-tide-plan-studio.css:346 @media (max-width: 640px))
+    grid-template-columns: repeat(2, minmax(0, 1fr)) (69-tide-plan-studio.css:336) | minmax(0, 1fr) (69-tide-plan-studio.css:347 @media (max-width: 640px))
 
 .v7-plan-studio-rail
   files: 69-tide-plan-studio.css
-    display: none (69-tide-plan-studio.css:364) | grid (69-tide-plan-studio.css:374 @media (width >= 1024px))
+    display: none (69-tide-plan-studio.css:365) | grid (69-tide-plan-studio.css:375 @media (width >= 1024px))

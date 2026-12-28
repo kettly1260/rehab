@@ -154,6 +154,18 @@ async function stubWorkoutHardware(page) {
     });
 }
 
+async function openPlanStarter(page) {
+    const room = page.locator('#planAiSheet:not(.hidden) .plan-ai-option-room:has(#planAiDraftBox)');
+    await room.waitFor();
+    if (!(await room.evaluate(el => el.open))) await room.locator('summary').click();
+}
+
+async function openFirstPlanEditor(page) {
+    const room = page.locator('.plan-ai-preview-item .plan-ai-item-editor').first();
+    await room.waitFor();
+    if (!(await room.evaluate(el => el.open))) await room.locator('summary').click();
+}
+
 test('Section 4.1-4.3 E2E: direct AI Today flow, top model switch, preview cancel/edit/reload, protected plan & multi-type workout parity', async () => {
     const http = await startServer();
     const pw = loadPlaywright();
@@ -235,7 +247,9 @@ test('Section 4.1-4.3 E2E: direct AI Today flow, top model switch, preview cance
         assert.equal(duringPreview.todayPlansCount, 0, 'Preview must not save before confirmation');
 
         // Edit action name, reps=7, rest=60, load=5kg, targetRpe=6 then Cancel -> still 0 plans!
+        await openFirstPlanEditor(page);
         await page.locator('[data-preview-name]').first().fill('核心稳定练习');
+        await openFirstPlanEditor(page);
         await page.locator('[data-preview-reps]').first().fill('7');
         await page.locator('[data-preview-rest]').first().fill('60');
         await page.locator('[data-preview-weight]').first().fill('5');
@@ -246,6 +260,7 @@ test('Section 4.1-4.3 E2E: direct AI Today flow, top model switch, preview cance
         // Re-generate, edit to 2 sets x 7 reps + 60s rest + 5kg + RPE 6, confirm risk if shown, and Confirm Save -> persists across reload
         await page.locator('#planAiSubmitBtn').click();
         await page.waitForSelector('[data-plan-ai-confirm-save]', { timeout: 15000 });
+        await openFirstPlanEditor(page);
         await page.locator('[data-preview-reps]').first().fill('7');
         await page.locator('[data-preview-rest]').first().fill('60');
         await page.locator('[data-preview-weight]').first().fill('5');
@@ -421,6 +436,7 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
 
         // 2. Built-in templates on clean empty account -> edit dose -> Direct Preview Save (0 AI calls, source !== prescription)
         await page.evaluate(() => { window.__aiCalls = 0; if (window.ai) window.ai.runStream = async () => { window.__aiCalls += 1; return { text: '{}' }; }; });
+        await openPlanStarter(page);
         await page.locator('[data-plan-ai-start="builtin"]').click();
         await page.locator('.plan-ai-tpl-card button:has-text("选用此模板")').first().click();
         await page.locator('.plan-ai-draft-row').nth(1).locator('input[type="number"]').nth(1).fill('40');
@@ -479,7 +495,9 @@ test('Section 4.4-4.5 E2E: missing prescription dose, independent risk, template
         await page.evaluate(() => window.__rehabSeedAi());
 
         await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
+        await openPlanStarter(page);
         await page.waitForSelector('#planAiSheet:not(.hidden) [data-plan-ai-start="routine"]', { timeout: 20000 });
+        await openPlanStarter(page);
         await page.locator('[data-plan-ai-start="routine"]').click();
         await page.locator('.plan-ai-tpl-card button:has-text("复制为本次草稿")').first().click();
         assert.equal(await page.evaluate(() => window.data.db.actions[0].name), '保留自由队列动作', 'Copying routine as draft must never touch db.actions');
@@ -571,7 +589,9 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
 
         // 1. A stopped template action can never be confirmed. Remove it to save the remaining actions.
         await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
+        await openPlanStarter(page);
         await page.waitForSelector('#planAiSheet:not(.hidden) [data-plan-ai-start="builtin"]', { timeout: 20000 });
+        await openPlanStarter(page);
         await page.locator('[data-plan-ai-start="builtin"]').click();
         await page.locator('.plan-ai-tpl-card:has-text("下肢温和激活与控制") button:has-text("选用此模板")').click();
         await page.locator('#planAiDirectPreviewBtn').click();
@@ -609,6 +629,7 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
             window.data.renderTodayPage();
         });
         await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
+        await openPlanStarter(page);
         await page.waitForSelector('#planAiSheet:not(.hidden) #planAiDraftActionInput', { timeout: 15000 });
         const clearBtn = page.locator('#planAiDraftBox .plan-ai-draft-clear');
         if (await clearBtn.count()) await clearBtn.click();
@@ -663,7 +684,9 @@ test('Regression E2E: stopped template is blocked until removed, missing/2-set p
             window.data.renderTodayPage();
         });
         await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
+        await openPlanStarter(page);
         await page.waitForSelector('#planAiSheet:not(.hidden) [data-plan-ai-start="routine"]', { timeout: 15000 });
+        await openPlanStarter(page);
         await page.locator('[data-plan-ai-start="routine"]').click();
         await page.locator('.plan-ai-tpl-card:has-text("七动作零组休方案") button:has-text("复制为本次草稿")').click();
         await page.locator('#planAiDirectPreviewBtn').click();
@@ -861,6 +884,7 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
             window.data.renderTodayPage();
         });
         await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
+        await openPlanStarter(page);
         await page.waitForSelector('#planAiSheet:not(.hidden) #planAiDraftActionInput', { timeout: 15000 });
         for (const nm of ['组休文字医嘱', '无组数休息医嘱', '疼痛限制医嘱', '部分计时强度动作']) {
             await page.locator('#planAiDraftActionInput').fill(nm);
@@ -954,7 +978,9 @@ test('Section 5 E2E: AI risk/dose/limit counter-examples, 6+1/8 mustKeep, partia
             window.data.renderTodayPage();
         });
         await page.locator('#today .tide-today-project').getByRole('button', { name: 'AI 安排', exact: true }).click();
+        await openPlanStarter(page);
         await page.waitForSelector('#planAiSheet:not(.hidden) [data-plan-ai-start="routine"]', { timeout: 15000 });
+        await openPlanStarter(page);
         await page.locator('[data-plan-ai-start="routine"]').click();
         await page.locator('.plan-ai-tpl-card:has-text("六主项方案") button:has-text("复制为本次草稿")').click();
         await page.locator('#planAiDirectPreviewBtn').click();

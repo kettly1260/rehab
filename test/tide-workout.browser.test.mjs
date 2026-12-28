@@ -102,12 +102,20 @@ for (const [width, height] of dims) {
             assert.equal(viewRequests(requests).length, 0);
             await page.evaluate(() => {
                 window.__tideInitialClock = document.getElementById('mainTime');
+                window.__tideInitialLive = document.querySelector('[data-tw-owner="tide-live"]');
+                window.__tideInitialTimer = document.getElementById('twTimerSurface');
+                window.__tideInitialTimerParent = window.__tideInitialTimer.parentElement;
                 window.theme.setPreset('tide');
                 window.theme.setMode('light');
             });
             await activate(page, 'workout');
             const workout = page.locator('#workout.active.tide-workout');
             await workout.locator('.tw-hub').waitFor({ state: 'visible' });
+            assert.equal(await page.evaluate(() =>
+                document.querySelector('[data-tw-owner="tide-live"]') === window.__tideInitialLive &&
+                document.getElementById('twTimerSurface') === window.__tideInitialTimer &&
+                window.__tideInitialTimer.parentElement === window.__tideInitialTimerParent
+            ), true, 'Tide execution surface exists before lazy feature mount and is never reparented');
             assert.equal(viewRequests(requests).length, 1);
             assert.equal(dialRequests(requests).length, 0);
             assert.equal(await page.evaluate(() => window.__clockObservers), 0);
@@ -143,6 +151,15 @@ for (const [width, height] of dims) {
             });
             await page.waitForFunction(() => document.querySelectorAll('#workout .tw-draft-entry[data-item-id]').length === 3);
             assert.match(await workout.locator('[data-tw-text="queueTitle"]').innerText(), /3 项/);
+            const categoryRows = await workout.locator('#currentActionList .tw-draft-entry').evaluateAll(rows =>
+                rows.map(row => ({ kind: row.dataset.twKind, text: row.querySelector('.tw-draft-kind')?.textContent,
+                    path: row.querySelector('.tw-draft-emblem svg path')?.getAttribute('d'),
+                    tint: getComputedStyle(row.querySelector('.tw-draft-emblem')).color })));
+            assert.deepEqual(categoryRows.map(row => row.kind), ['strength','recovery','stretch']);
+            assert.deepEqual(categoryRows.map(row => row.text), ['力量','康复','拉伸']);
+            assert.equal(new Set(categoryRows.map(row => row.path)).size, 3);
+            assert.notEqual(categoryRows[0].tint, categoryRows[1].tint);
+
             await page.waitForFunction(() => window.__workoutWaveStrokes >= 200);
             const visual = await page.evaluate(() => {
                 const w = document.getElementById('workout');
@@ -330,6 +347,8 @@ test('Running and resting Workout can minimize without rebuilding the idle workb
             const render = window.trainingUi.renderWorkbench;
             window.__minimizedIdleRender = 0;
             window.trainingUi.renderWorkbench = (...a) => { window.__minimizedIdleRender++; return render(...a); };
+            window.__tideLiveOwner = document.querySelector('[data-tw-owner="tide-live"]');
+            window.__tideTimerParent = document.getElementById('twTimerSurface').parentElement;
             return window.trainingRuntime.getSession().runId;
         });
         const tray = page.getByRole('complementary', { name: '正在进行的训练' });
@@ -345,9 +364,13 @@ test('Running and resting Workout can minimize without rebuilding the idle workb
             const elapsed = await page.evaluate(() => window.workout.totalSec);
             await page.waitForFunction(n => window.workout.totalSec > n, elapsed);
             assert.equal(await tray.locator('[data-tray="return"]').evaluate(el => document.activeElement === el), true);
-            await tray.getByRole('button', { name: '回到训练' }).tap();
+            await tray.locator('.tw-minibar-copy').tap();
             await live.waitFor();
             assert.equal(await page.evaluate(() => window.trainingRuntime.getSession().runId), runId);
+            assert.equal(await page.evaluate(() =>
+                document.querySelector('[data-tw-owner="tide-live"]') === window.__tideLiveOwner &&
+                document.getElementById('twTimerSurface').parentElement === window.__tideTimerParent
+            ), true, 'Minimize and return preserve the native execution owner');
         };
         await minimize();
         assert.equal(await page.evaluate(() => window.__wakeRequests), 1, 'A pending wake lock must not block minimizing or retry every tick');
@@ -441,5 +464,49 @@ test('Tide workout cold deep link loads exactly one view', { timeout: 30_000 }, 
         assert.deepEqual(errors, []);
     } finally {
         await context.close();
+    }
+});
+
+
+test('Workout category stylesheet gates cold route mount and keeps the fallback operable', {timeout: 45000}, async () => {
+    for (const fail of [false, true]) {
+        const {context,page,requests} = await isolatedPage(390,844);
+        let release;
+        let signal;
+        const requested = new Promise(resolve => { signal = resolve; });
+        const gate = new Promise(resolve => { release = resolve; });
+        try {
+            await page.route('**/css-src/65-tide-workout-hub.css?*', async route => {
+                signal();
+                await gate;
+                if (fail) await route.abort(); else await route.continue();
+            });
+            await page.goto(origin + '/index.html', {waitUntil:'domcontentloaded'});
+            await page.waitForFunction(() => window.data?._readyState === 'ready' &&
+                window.rehabV7?.lifecycle?.activeId === 'today');
+            const path = '/css-src/65-tide-workout-hub.css';
+            assert.equal(requests.filter(x=>x===path).length,0);
+            await activate(page,'workout');
+            await requested;
+            assert.equal(await page.locator('#workout .tw-hub').count(),0,
+                'Cold hub must not mount while route CSS is unresolved');
+            release();
+            const hub=page.locator('#workout.active .tw-hub');
+            await hub.waitFor({state:'visible'});
+            assert.equal(await page.locator('link[data-app-css="65-tide-workout-hub"][data-loaded="true"]').count(),fail?0:1);
+            await hub.locator('[data-tw-mode="strength"]').tap();
+            assert.equal(await hub.locator('[data-tw-mode="strength"]').getAttribute('aria-selected'),'true');
+            assert.equal(await hub.locator('[data-tw-text="title"]').innerText(),'自由训练 · 力量');
+            if (!fail) {
+                await activate(page,'today');
+                await page.waitForFunction(()=>window.rehabV7?.lifecycle?.activeId==='today');
+                await activate(page,'workout');
+                await hub.waitFor();
+                assert.equal(requests.filter(x=>x===path).length,1);
+            }
+        } finally {
+            release?.();
+            await context.close();
+        }
     }
 });

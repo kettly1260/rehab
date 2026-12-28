@@ -444,6 +444,10 @@ Object.assign(advicePanel, {
                 <button class="advice-action-btn" onclick="data.openEditAdviceMessage(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="编辑重问" title="编辑重问"><span class="material-symbols-rounded">edit_square</span></button>
                 <button class="advice-action-btn advice-action-danger" onclick="data.deleteAiAdviceMessage(${msg.idx}, this.closest('.advice-bubble')?.dataset.adviceId || '')" type="button" aria-label="删除" title="删除"><span class="material-symbols-rounded">delete</span></button>
             </div>`;
+        const body = msg.pending ? '<div class="skeleton-line skeleton" style="width:80%"></div><div class="skeleton-line skeleton" style="width:60%"></div><div class="skeleton-line skeleton" style="width:90%"></div>' : content;
+        const extras = `${limitNotice}${stoppedNotice}${errorRecovery}${sourceTrail}${contextEvidenceTrail}${longMessageToggle}${routineActions}`;
+        const tide = this._tideRenderMessage?.(msg, latest, safeId, state, label, time, detailMeta, versionSwitcher, attachments, body, extras, actions);
+        if (tide) return tide;
         return `<div class="advice-bubble ${msg.role}${state}" ${safeId ? `data-advice-id="${safeId}"` : ''} ${latest ? 'data-advice-latest="true"' : ''}>
             <div class="advice-bubble-head">
                 <b class="advice-bubble-meta">
@@ -456,14 +460,8 @@ Object.assign(advicePanel, {
                 ${msg.pending ? '<span class="advice-typing-dot"></span>' : ''}
             </div>
             ${attachments}
-            <div class="advice-bubble-content">${msg.pending ? '<div class="skeleton-line skeleton" style="width:80%"></div><div class="skeleton-line skeleton" style="width:60%"></div><div class="skeleton-line skeleton" style="width:90%"></div>' : content}</div>
-            ${limitNotice}
-            ${stoppedNotice}
-            ${errorRecovery}
-            ${sourceTrail}
-            ${contextEvidenceTrail}
-            ${longMessageToggle}
-            ${routineActions}
+            <div class="advice-bubble-content">${body}</div>
+            ${extras}
             ${actions}
         </div>`;
     },

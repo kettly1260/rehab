@@ -484,3 +484,19 @@
 }
 :where(#profileTideRoot, .tide-profile-sheet) .tideMiniBtn.danger { color: var(--tide-danger, var(--tide-stop, var(--tp-accent))); }
 :where(#profileTideRoot, .tide-profile-sheet) .tideMiniBtn:disabled { opacity: .44; pointer-events: none; }
+
+/* The frozen desktop directory shares the mobile accordion and navigation. */
+@media (min-width: 861px) {
+    .tide-profile-rail-nav .tide-profile-categories { padding: 0; border: 0; background: none; }
+    .tide-profile-rail-nav .tide-profile-category-trigger { padding-inline: 8px; font-size: 13px; font-weight: 640; }
+    .tide-profile-rail-nav .tide-profile-category-content { padding: 3px 0 5px; }
+    .tide-profile-rail-nav .tide-profile-group-list { border-radius: 13px; }
+    .tide-profile-rail-nav .tide-profile-entry { min-height: 44px; padding: 7px 8px; gap: 7px; border-radius: 12px; }
+    .tide-profile-rail-nav .tide-profile-entry + .tide-profile-entry::before { inset-inline: 34px 8px; }
+    .tide-profile-rail-nav .tide-profile-emblem { width: 24px; height: 24px; font-size: 17px; background: none; }
+    .tide-profile-rail-nav .tide-profile-entry-copy strong { font-size: 13px; font-weight: 540; }
+    .tide-profile-rail-nav .tide-profile-entry-copy small { display: none; }
+    .tide-profile-rail-nav .tide-profile-entry .tide-profile-status { max-inline-size: 54px; padding-inline: 3px; }
+    .tide-profile-rail-nav .tide-profile-entry .tide-profile-chevron { display: none; }
+    #profileTideRoot .tide-profile-rail-nav .tide-profile-entry[aria-current="location"] { background: var(--tp-active); color: var(--tp-accent); }
+}

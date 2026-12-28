@@ -28,6 +28,7 @@ const paths = {
     fitness_center: 'm6 18 12-12M3 14l7 7M14 3l7 7M2 17l5 5M17 2l5 5M5 12l7 7M12 5l7 7',
     directions_run: 'M17 4a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 1 1 17 4ZM5 11l2-3 5-1 4 4h4m-8-4-2 6 5 2 1.5 6M3 18h4l2-3',
     shield: 'M12 3 20 6v6c0 5-3.4 7.6-8 9-4.6-1.4-8-4-8-9V6Zm-3 9 2.2 2.2L15.5 10',
+    leg: 'M7 15a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 1 1 7 15ZM4 19h17M8 17h5l5-12M13 17l7-4',
     self_improvement: 'M13 4a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 1 1 13 4ZM11 8l-1 6-5 6m5-6 6 1 2 5M5 12l6-4 4 3 4-4',
     library_books: 'M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM17 4h2v16h-2'
 };
@@ -92,17 +93,7 @@ function template() {
             </button>
         </div>
     </div>
-    <section class="tw-live" aria-label="训练执行" hidden>
-        <div class="tw-live-wrap">
-            <header class="tw-live-head">${action('min', '最小化并返回', 'chevron_left')}<strong data-tw-text="category"></strong><span data-tw-text="step"></span><div class="tw-live-tools">${action('queue', '训练队列', 'checklist')}</div></header>
-            <div class="tw-rail" aria-hidden="true"><span></span></div>
-            <div class="tw-live-center">
-                <div id="twTransport" class="tw-live-controls" role="group" aria-label="训练控制"></div>
-                ${action('complete', '快速完成本组', 'check')}
-                <div class="tw-live-foot">${action('feedback', 'RPE/RIR 反馈')}${action('skip', '跳过本组')}${action('detail', '动作要点')}</div>
-            </div>
-        </div>
-    </section>`;
+`;
 }
 
 function move(target, ...elements) {
@@ -150,13 +141,11 @@ export function mountTideWorkout(root, host) {
     const part = (s) => page.content.querySelector(s);
     const ambient = part('.tw-ambient');
     const hub = part('.tw-hub');
-    const live = part('.tw-live');
-    const liveCenter = part('.tw-live-center');
+    const live = select('[data-tw-owner="tide-live"]');
+    if (!live) throw new Error('训练执行视图尚未就绪');
     const modes = part('.tw-modes');
     const heroActions = part('.tw-actions');
-    const liveControls = part('.tw-live-controls');
-    const liveFoot = part('.tw-live-foot');
-    const liveTools = part('.tw-live-tools');
+    const liveControls = live.querySelector('.tw-live-controls');
     const chips = Object.entries(labels).map(([key, label]) => {
         const node = key === 'strength' ? old.strengthBtn : key === 'cardio' ? old.cardioBtn : root.ownerDocument.createElement('button');
         node.type = 'button';
@@ -181,22 +170,19 @@ export function mountTideWorkout(root, host) {
     part('.tw-form-storage').before(old.list);
     move(part('.tw-form-storage'), old.strength, old.routine);
     move(part('.tw-config'), select('#twCardio'), old.log);
-    // Tide owns the surface; stable IDs below it are runtime output hooks.
-    liveCenter.insertBefore(old.timer, liveControls);
-    move(liveControls, old.prev, old.skip);
-    liveTools.append(old.pip, old.voice);
+    // The native Tide execution owner already holds all runtime outputs and controls.
     // Keep the original runtime hooks, but display Tide's own vector controls.
     for (const [button, glyphs] of [
         [old.prev, ['skip_previous']], [old.skip, ['skip_next']],
         [old.play, ['play_arrow', 'pause']], [old.pip, ['picture_in_picture_alt']],
         [old.voice, ['volume_up', 'volume_off']], [old.wake, ['screen']]
     ]) button.insertAdjacentHTML('afterbegin', glyphs.map(icon).join(''));
-    liveFoot.prepend(old.stop);
-    liveFoot.append(old.wake);
-    liveFoot.after(old.timer.querySelector('#workoutReadiness'));
     heroActions.prepend(old.play);
     root.classList.add('tide-workout');
-    root.replaceChildren(ambient, hub, live);
+    // Remove only obsolete staging siblings, preserving the live owner in place.
+    for (const node of Array.from(root.childNodes)) if (node !== live) node.remove();
+    root.insertBefore(ambient, live);
+    root.insertBefore(hub, live);
 
     const bar = root.ownerDocument.createElement('aside');
     bar.className = 'tw-minibar';
@@ -204,8 +190,8 @@ export function mountTideWorkout(root, host) {
     bar.setAttribute('aria-label', '正在进行的训练');
     bar.innerHTML = `${icon('wave')}<div class="tw-minibar-copy"><strong></strong><small></small></div>
         <div class="tw-minibar-actions">
-            <button type="button" data-tray="pause" aria-label="暂停" title="暂停">${icon('pause')}${icon('play_arrow')}</button>
             <button type="button" data-tray="return" aria-label="回到训练">回到执行</button>
+            <button type="button" data-tray="pause" aria-label="暂停" title="暂停">${icon('pause')}${icon('play_arrow')}</button>
             <button type="button" data-tray="pip" aria-label="小窗" title="小窗" aria-pressed="false">${icon('picture_in_picture_alt')}</button>
             <button type="button" data-tray="stop" aria-label="结束" title="结束训练">${icon('stop')}</button>
         </div><div class="tw-minibar-rail" aria-hidden="true"><i></i></div>`;
@@ -261,6 +247,9 @@ export function mountTideWorkout(root, host) {
         if (pipButton.getAttribute('aria-pressed') !== pipActive) pipButton.setAttribute('aria-pressed', pipActive);
     };
     returnButton.onclick = () => view.onReturn();
+    bar.addEventListener('click', event => {
+        if (!bar.hidden && !event.target.closest?.('button')) view.onReturn();
+    });
     pauseButton.onclick = () => {
         if (bar.hidden || !host.workout?.isPlaying) return;
         host.workout.setTrainingPaused?.(!(host.cardio?.isRunning ? host.cardio.isPaused : host.workout.isPaused));
@@ -302,18 +291,32 @@ export function setWorkoutTabs(root, selector, dataset, key) {
     }
 }
 
-const kindIcon = { strength: 'fitness_center', recovery: 'shield', stretch: 'self_improvement', cardio: 'directions_run' };
-function rowMarkup({ name, desc, kind = '', attributes = '', suffix = '' }) {
-    return `<div class="tw-row v7-workout-plan-row">
+const kindIcon = { strength: 'fitness_center', recovery: 'leg', stretch: 'self_improvement', cardio: 'directions_run' };
+function rowMarkup({ name, desc, kind = '', attributes = '', suffix = '', first = false, status = '', duration = '' }) {
+    return `<div class="tw-row tw-plan-row" data-tw-kind="${kindIcon[kind] ? kind : 'strength'}"${first ? ' data-tw-first="true"' : ''}>
         <span class="tw-row-icon">${icon(kindIcon[kind] || 'fitness_center')}</span>
-        <span class="tw-row-main"><b>${esc(name || '训练动作')}</b>${kindIcon[kind] ? `<em>${labels[kind]}</em>` : ''}
+        <span class="tw-row-main"><span class="tw-plan-title"><b>${esc(name || '训练动作')}</b>${kindIcon[kind] ? `<em>${labels[kind]}</em>` : ''}
+            ${status ? `<small class="tw-plan-status">${status}</small>` : ''}</span>
             <small>${esc(desc)}</small></span>
-        ${attributes ? `<button type="button" ${attributes} aria-label="${esc(suffix || '打开 ' + name)}">${icon('play_arrow')}</button>` : ''}
+        ${duration ? `<span class="tw-plan-duration" title="计时动作及组间休息，不含下一动作前休息">${esc(duration)}</span>` : ''}
+        ${attributes ? `<button type="button" ${attributes} aria-label="${esc(suffix || '打开 ' + name)}"><span class="tw-plan-play">${icon('play_arrow')}</span></button>` : ''}
     </div>`;
 }
-function libraryRow({ name, desc, glyph, trail = '', trigger = '' }) {
+// Only show a duration where the authoritative dose gives a finite,
+// timed single hold with known inter-set rest. Never invent manual tempo.
+function timedPlanDuration(row) {
+    const spec = row.spec;
+    if (row.invalidSpec || !spec || spec.mode !== 'hold' || spec.isAlt || Number(spec.reps) !== 1) return '';
+    const sets = Number(spec.sets), work = Number(spec.work), rest = Number(spec.actionRest);
+    if (!Number.isInteger(sets) || sets < 1 || !Number.isFinite(work) || work <= 0 ||
+        spec.actionRest == null || !Number.isFinite(rest) || rest < 0) return '';
+    const seconds = sets * work + (sets - 1) * rest;
+    if (!Number.isFinite(seconds)) return '';
+    return seconds >= 60 ? '约 ' + Math.round(seconds / 60) + ' 分钟' : Math.round(seconds) + ' 秒';
+}
+function libraryRow({ name, desc, glyph, kind = '', trail = '', trigger = '' }) {
     const el = trigger ? 'button' : 'div';
-    return `<${el} class="tw-library-row"${trigger ? ' type="button" aria-haspopup="dialog" ' + trigger : ''}>
+    return `<${el} class="tw-library-row"${kindIcon[kind] ? ' data-tw-kind="' + kind + '"' : ''}${trigger ? ' type="button" aria-haspopup="dialog" ' + trigger : ''}>
         <span class="tw-row-icon">${icon(glyph)}</span>
         <span class="tw-row-main"><b>${esc(name)}</b>${desc ? `<small>${esc(desc)}</small>` : ''}</span>
         ${trail ? `<span class="tw-row-trail">${esc(trail)}</span>` : ''}
@@ -393,7 +396,7 @@ export function renderLibrary(view, kindOf) {
     view.choices = rows.slice(0, 4);
     fill(view.slot('library'), view.choices.map((item, index) => libraryRow({
         name: item.name, desc: item.dosage || item.routineName || item.sourceLabel,
-        glyph: kindIcon[kindOf(item)] || 'fitness_center',
+        glyph: kindIcon[kindOf(item)] || 'fitness_center', kind: kindOf(item),
         trigger: item.policy?.blocked ? '' : `data-tw-choice="${index}"`
     })).join('') || '<p class="tw-empty">暂无匹配动作</p>');
 }
@@ -432,7 +435,9 @@ export function renderHub(view, state, model, kindOf) {
         name: item.name, kind: kindOf(item), desc: doseLine(item),
         attributes: plan && !['done', 'skipped'].includes(item.status)
             ? `data-tw-task="${esc(item.id)}"` : '',
-        suffix: '开始 ' + item.name
+        suffix: '开始 ' + item.name, first: item === pending[0],
+        status: item.status === 'done' ? '已完成' : item.status === 'skipped' ? '已跳过' : '',
+        duration: timedPlanDuration(item)
     });
     fill(view.slot('queue'), !plan ? ''
         : (pending.map(render).join('') || `<p class="tw-empty">${esc(emptyPlanScope(category, done.length))}</p>`)
@@ -466,6 +471,18 @@ export function renderLive(view, state, stepLabel) {
     const { host, root, old, heroActions, liveControls } = view;
     const playing = liveStates.has(state.status);
     view.active = playing;
+    // The hub remains mounted while an active session is minimized. Do not
+    // re-render drafts (that regressed the running timer); lock only the
+    // existing cardio controls before revealing the idle-looking hub.
+    if (playing && state.mode === 'cardio') {
+        const card = root.querySelector('#twCardio');
+        for (const field of card?.querySelectorAll('input,[data-tw-cardio]') || []) {
+            if (!field.disabled) field.disabled = true;
+        }
+        const start = card?.querySelector('.tw-start-cardio');
+        if (start) start.hidden = true;
+    }
+
     if (!playing) view.minimized = false;
     const visible = playing && !view.minimized;
     if (view.ambient.hidden !== visible) view.ambient.hidden = visible;

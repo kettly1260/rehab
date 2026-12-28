@@ -12,7 +12,7 @@ const origin = 'http://127.0.0.1:39557';
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
     '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json',
     '.woff2': 'font/woff2' };
-const picker = '.md-modal[data-rl-modal="1"]:has(#planCreateSheetBody)';
+const picker = '#tidePlanCreateDialog[open]:has(#planCreateSheetBody)';
 const aiSheet = '#planAiSheet:not(.hidden)';
 const touch = (width, height) => ({ viewport: { width, height }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
 const archive = (page) => page.evaluate(() => JSON.stringify({
@@ -21,12 +21,12 @@ const archive = (page) => page.evaluate(() => JSON.stringify({
 const placement = (page) => page.evaluate(() => ({
     route: location.hash, length: history.length, index: history.state?.navIndex, historyId: history.state?.id,
     top: window.navStack.top().id, pop: window.__transitionPops,
-    picker: Boolean(document.querySelector('#planCreateSheetBody')),
+    picker: Boolean(document.querySelector('#tidePlanCreateDialog[open] #planCreateSheetBody')),
     ai: !document.getElementById('planAiSheet')?.classList.contains('hidden')
 }));
 const nextPaint = (page) => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
-async function serve(context, outside, planAsset) {
+async function serve(context, outside, planAsset, cssAsset) {
     await context.route('**/*', async (route) => {
         const req = route.request(), url = new URL(req.url());
         const file = path.resolve(root, '.' + url.pathname);
@@ -35,6 +35,7 @@ async function serve(context, outside, planAsset) {
             return route.abort();
         }
         if (url.pathname === '/plan-ai.js' && (await planAsset?.()) === false) return route.abort();
+        if (url.pathname === '/css-src/69-tide-plan-ai.css' && (await cssAsset?.()) === false) return route.abort();
         try {
             let body = await readFile(file);
             if (url.pathname === '/build/generated.css' && !body.includes('--tide-plan-studio-ready')) {
@@ -90,6 +91,7 @@ test('cold Today choice and warm Plan Studio week choice reuse exactly one histo
                 await boot(page);
                 const before = await archive(page);
                 await page.getByRole('button', { name: '手动创建计划', exact: true }).tap();
+            await page.locator(picker).waitFor();
                 const cold = await placement(page);
                 assert.equal(cold.picker, true);
                 assert.equal(await page.evaluate(() => typeof window.dataPlanAi?.openPlanAiSheet), 'undefined', 'cold entry');
@@ -163,6 +165,7 @@ test('failed lazy load retains the Today choice and a late reopen cannot overwri
             await boot(page);
             const before = await archive(page);
             await page.getByRole('button', { name: '手动创建计划', exact: true }).tap();
+            await page.locator(picker).waitFor();
             const original = await placement(page);
             const aiButton = page.locator(picker).getByRole('button', { name: 'AI 今日', exact: true });
             await aiButton.tap();
@@ -182,6 +185,54 @@ test('failed lazy load retains the Today choice and a late reopen cannot overwri
             assert.equal((await placement(page)).top, 'today');
             assert.equal((await placement(page)).ai, false, 'a late load does not reopen after deliberate cancel');
             assert.equal(await archive(page), before);
+            assert.deepEqual(outside, []);
+            assert.deepEqual(errors, []);
+        } finally { release(); await context.close(); }
+    } finally { await browser.close(); }
+});
+
+
+test('AI plan styles are lazy and failing or delayed styles never open an unstyled or cancelled sheet', { timeout: 45000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const context = await browser.newContext(touch(390, 844));
+        const outside = [], observed = [], errors = [];
+        const { promise: pending, resolve: requested } = Promise.withResolvers();
+        const { promise: resume, resolve: release } = Promise.withResolvers();
+        try {
+            await serve(context, outside, undefined, async () => {
+                observed.push('styles');
+                if (observed.length === 1) return false;
+                requested(); await resume; return true;
+            });
+            const page = await context.newPage();
+            page.on('pageerror', error => errors.push(error.message));
+            await boot(page);
+            assert.deepEqual(observed, []);
+            await page.getByRole('button', { name: '手动创建计划', exact: true }).tap();
+            await page.locator(picker).waitFor();
+            const prior = await placement(page);
+            const launch = page.locator(picker).getByRole('button', { name: 'AI 今日', exact: true });
+            await launch.tap();
+            await page.locator('.app-toast-text').filter({ hasText: /AI 计划暂时无法打开/ }).waitFor();
+            assert.deepEqual(await placement(page), prior);
+            assert.equal(await launch.isEnabled(), true);
+            await launch.tap();
+            await pending;
+            assert.equal((await placement(page)).ai, false);
+            await page.locator(picker).getByRole('button', { name: '关闭', exact: true }).last().tap();
+            await page.waitForFunction(() => history.state?.navIndex === 0 && !window.navStack._suppress);
+            release();
+            await page.waitForFunction(() => !!document.querySelector('link[data-app-css="69-tide-plan-ai"][data-loaded="true"]'));
+            await nextPaint(page);
+            assert.equal((await placement(page)).ai, false);
+            assert.equal((await placement(page)).top, 'today');
+            await page.getByRole('button', { name: '手动创建计划', exact: true }).tap();
+            await page.locator(picker).waitFor();
+            await page.locator(picker).getByRole('button', { name: 'AI 今日', exact: true }).tap();
+            await page.locator(aiSheet).waitFor();
+            assert.equal(await page.locator('#planAiStatus').evaluate(el => getComputedStyle(el).display), 'flex');
+            assert.deepEqual(observed, ['styles','styles']);
             assert.deepEqual(outside, []);
             assert.deepEqual(errors, []);
         } finally { release(); await context.close(); }

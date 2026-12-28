@@ -29,7 +29,8 @@ test('diet photo button remains clickable when support checks fail', async () =>
 
     assert.match(form, /photo\.id = 'dietPhotoButton';\s*photo\.title/);
     assert.doesNotMatch(form, /photo\.disabled\s*=/);
-    assert.match(healthDiet, /setDietPhotoStatus\('blocked', info\.reason \|\| '当前 AI 配置不可用'\)/);
+    assert.match(healthDiet, /triggerDietPhoto\(\) \{[\s\S]*?input\.click\?\.\(\)/);
+    assert.match(healthDiet, /getDietPhotoSupportInfo\(routeOverride\)/);
 });
 
 test('diet photo file picker is bound with event listeners and fallback statuses', async () => {
@@ -40,7 +41,8 @@ test('diet photo file picker is bound with event listeners and fallback statuses
     assert.doesNotMatch(healthDiet, /capture="environment"/);
     assert.match(healthDiet, /bindDietPhotoControls\(\)/);
     assert.match(healthDiet, /addEventListener\('change'/);
-    assert.match(healthDiet, /setDietPhotoStatus\('waiting', '请选择或拍摄一张照片'\)/);
+    assert.match(healthDiet, /addEventListener\('change',[\s\S]*?this\.selectDietPhotoDraft\(input\.files/);
+    assert.doesNotMatch(healthDiet, /addEventListener\('change',[^\n]*this\.handleDietPhoto/);
     assert.match(healthDiet, /setDietPhotoStatus\('empty', '没有收到照片，请重新选择'\)/);
 });
 
@@ -49,13 +51,16 @@ test('diet photo file input accepts images without forcing camera capture', asyn
 
     assert.match(form, /upload\.accept = 'image\/jpeg,image\/png,image\/webp,image\/heic,image\/heif,\.heic,\.heif'/);
     assert.doesNotMatch(form, /capture\s*=/);
-    assert.match(form, /图片识别/);
+    assert.match(form, /添加图片/);
 });
 
-test('diet text and photo model pickers sit beside their recognition buttons', async () => {
-    const form = await readFile(new URL('../src/features/records/tide-diet-form.js', import.meta.url), 'utf8');
-
-    assert.match(form, /picker\.dataset\.aiTaskPicker = task;\s*row\.append\(button, picker\)/);
-    assert.match(form, /aiParseFood\?\.\(\)[\s\S]*?actionRow\(identify, 'food\.text'\)/);
-    assert.match(form, /photo\.id = 'dietPhotoButton'[\s\S]*?actionRow\(photo, 'food\.vision'\)/);
+test('diet composer owns one explicit recognition action and dynamic active task picker', async () => {
+    const [form, healthDiet] = await Promise.all([
+        readFile(new URL('../src/features/records/tide-diet-form.js', import.meta.url), 'utf8'),
+        readFile(new URL('../health-diet.js', import.meta.url), 'utf8')
+    ]);
+    assert.match(form, /picker\.dataset\.aiTaskPicker = 'food\.text'/);
+    assert.match(form, /data\.submitDietAiDraft\?\.\(\)/);
+    assert.match(healthDiet, /const task = file \? 'food\.vision' : 'food\.text'/);
+    assert.match(healthDiet, /this\.handleDietPhoto\(this\._dietPhotoDraft, \{ supplement: text \}\)/);
 });

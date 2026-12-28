@@ -1,6 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict';
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, stat, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
@@ -101,6 +101,12 @@ const tabs = (page, key) => page.locator(rootSelector + ' [data-rc-view="' + key
 const quick = (page, key) => page.locator(rootSelector + ' .tr-hero [data-rc-action="' + key + '"]');
 const hero = page => page.locator(rootSelector + ' .tr-hero');
 const dateInput = page => page.locator('#tideRecordsDate');
+async function assertOfflineGlyphs(page) {
+    const names=new Set((await readFile(path.join(root,'assets','material-symbols-icons.txt'),'utf8')).trim().split(','));
+    const visible=await page.locator('#recordsTideRoot .material-symbols-rounded:visible, #dietModal:not(.hidden) .material-symbols-rounded:visible').evaluateAll(nodes=>nodes.map(el=>el.textContent.trim()));
+    assert.deepEqual(visible.filter(name=>!names.has(name)),[],'every visible Material ligature must be in offline subset');
+}
+
 
 async function hasText(locator, expected) {
     await locator.filter({ hasText: expected }).first().waitFor({ state: 'visible' });
@@ -133,7 +139,7 @@ test('Tide diet actions wrap with a visible gap on a 320px phone', { timeout: 30
     try {
         const { page, errors } = await sandbox(browser, 320, 760);
         await ready(page, '/records/diet');
-        await page.locator('[data-rc-action="manual-diet"]').waitFor();
+        await quick(page, 'manual-diet').waitFor();
         const actions = dietActions(page);
         await assertSeparateActions(actions, 2);
         assert.ok(await actions.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
@@ -315,6 +321,7 @@ for (const [width, height] of viewports) {
                 await touchNav(page, 'overview');
             }
             await hasText(hero(page), '521 kcal');
+            await assertOfflineGlyphs(page);
             assert.equal(await page.locator('#recordsTideRoot [role="tab"]').count(), 5);
             assert.equal(await page.locator('#records #healthSwipeDeck, #records #recordsOverview, #records .record-tabs').count(), 0);
             assert.equal(await page.locator('#quickRecordFab').count(), 1);
@@ -337,6 +344,17 @@ for (const [width, height] of viewports) {
             if (width <= 640) assert.ok(rows.every(row => row.flow === 'column'));
             assert.equal(await page.locator('#records .tr-card').count(), 1);
             assert.equal(await page.locator('.tr-rhythm button').count(), 14);
+            assert.equal(await page.locator('.tr-rhythm-head span').count(), 7);
+            assert.equal(await page.locator('.tr-log-day').count(), 3);
+            const tones = await page.locator('.tr-log-entry').evaluateAll(rows => rows.map(row => ({
+                tone: row.dataset.tone,
+                dot: getComputedStyle(row.querySelector('.tr-log-dot')).backgroundColor,
+                label: row.querySelector('.tr-log-badge').textContent,
+                value: row.querySelector('.tr-log-right b').textContent
+            })));
+            assert.ok(tones.some(row=>row.tone==='weight') && tones.some(row=>row.tone==='diet') &&
+                tones.some(row=>row.tone==='training') && tones.some(row=>row.tone==='pain'));
+            assert.ok(new Set(tones.map(row=>row.dot)).size>=4 && tones.every(row=>row.label && row.value));
             assert.equal(await page.locator('.tr-metric strong').innerText(), '70.70');
             if (width >= 861) {
                 assert.ok(Math.abs(geometry.main - geometry.side) <= 2);
@@ -426,10 +444,14 @@ for (const [width, height] of viewports) {
             }));
             assert.deepEqual(portionStyle,{layout:'grid',nutrients:'block',overflow:0});
             assert.equal(await page.locator('.tr-manage').evaluate(el=>getComputedStyle(el).appearance),'none');
-            const meal = page.locator('.tr-meal-head').first();
-            await meal.tap(); await page.locator('.tr-meal-head[aria-expanded=false]').waitFor();
+            assert.equal(await page.locator('.tr-meal-head').count(), 4);
+            const meal = page.locator('[data-rc-meal="dinner"]');
+            await meal.tap(); await page.locator('[data-rc-meal="dinner"][aria-expanded=false]').waitFor();
             assert.equal(await page.locator('.tr-portion').count(),0);
             await meal.tap(); await page.locator('.tr-portion').first().waitFor();
+            assert.equal(await page.locator('[data-rc-diet-day]').count(),7);
+            assert.equal(await page.locator('.tr-diet-bar-missing').count(),6);
+            await assertOfflineGlyphs(page);
             await page.screenshot({ path: path.join(evidence, 'diet-' + filename + '.png') });
             if (width === 390) {
                 await page.evaluate(() => history.back());
@@ -440,12 +462,14 @@ for (const [width, height] of viewports) {
             await touchNav(page, 'training');
             await hasText(page.locator('.tr-main'), '历史步行');
             await assertSeparateActions(hero(page).locator('.tr-actions'), 2);
+            await assertOfflineGlyphs(page);
             await page.screenshot({ path: path.join(evidence, 'training-' + filename + '.png') });
             await touchNav(page, 'calendar');
             await page.locator('#recordsTideRoot .tr-calendar').waitFor();
             await assertSeparateActions(hero(page).locator('.tr-month-controls'), 3);
             assert.equal(await page.locator('#recordsTideRoot .tr-calendar').count(), 1);
             await hasText(page.locator('#recordsTideRoot .tr-day-archive'), previous);
+            await assertOfflineGlyphs(page);
             await page.screenshot({ path: path.join(evidence, 'calendar-' + filename + '.png') });
             await dateInput(page).fill(date);
             await hasText(page.locator('#recordsTideRoot .tr-day-archive'), date);
@@ -482,6 +506,7 @@ for (const [width, height] of viewports) {
             await trendWrap.locator('svg').waitFor({state:'visible'});
             assert.ok(await trendWrap.locator('svg path').count() > 0);
             assert.equal(await trendWrap.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
+            await assertOfflineGlyphs(page);
             await page.screenshot({ path: path.join(evidence, 'weight-' + filename + '.png') });
             const still = await page.evaluate(async () => {
                 const selector='.tr-weight-figure .tr-weight-canvas svg', before=document.querySelector(selector);
@@ -573,3 +598,70 @@ for (const [width, height] of viewports) {
         }
     });
 }
+
+test('Records month history preserves selected day, progressive scope and true calendar task states', {timeout:60000}, async()=>{
+    const {browser}=await launchAuditBrowser(require('playwright').chromium);
+    try {
+        const {context,page,errors}=await sandbox(browser,390,844);
+        await ready(page,'/records/training');
+        const {date,previous}=await seed(page);
+        await page.evaluate(({date})=>{
+            const d=window.data;
+            const anchor=d.dateFromKey(date);
+            for(let i=1;i<=46;i++){
+                const day=new Date(anchor);
+                day.setDate(day.getDate()-i*3);
+                const key=d.dateKey(day);
+                d.db.history.push({id:'month-fixture-'+i,sessionId:'month-fixture-'+i,dayKey:key,date:key+' 09:00',
+                    type:i%2?'strength':'rehab',actions:[{name:'历史月记录 '+i}],...(i===1?{}:i===2?{duration:0}:{duration:600}),updatedAt:i+10});
+            }
+            d.db.dailyPlans=[{id:'calendar-fixture-plan',date,items:[
+                {id:'calendar-done',name:'动作完成',status:'done',spec:{sets:2},doneSets:2},
+                {id:'calendar-pending',name:'动作进行中',status:'in-progress',spec:{sets:3},doneSets:1},
+                {id:'calendar-skip',name:'动作跳过',status:'skipped',doneSets:0}
+            ]}];
+            d.renderRecordsPage();
+        },{date});
+        await page.locator('[data-rc-history-scope="day"][aria-pressed="true"]').waitFor();
+        assert.equal(await page.locator('.tr-history-entry').count(),1);
+        const detail=page.locator('.tr-history-entry [data-rc-detail] .material-symbols-rounded');
+        assert.equal(await detail.innerText(),'assignment');
+        const iconSize=await detail.evaluate(el=>el.getBoundingClientRect().width);
+        assert.ok(iconSize <= 32, 'offline font must display detail glyph rather than raw ligature');
+        await page.locator('[data-rc-history-scope="all"]').tap();
+        await page.locator('[data-rc-history-more]').waitFor();
+        assert.match(await page.locator('[data-rc-history-more]').innerText(),/18 \/ 48/);
+        assert.ok(await page.locator('.tr-history-month').count()>=2);
+        await hasText(page.locator('.tr-history-entry').filter({hasText:'历史月记录 1'}),'未记时长');
+        await hasText(page.locator('.tr-history-entry').filter({hasText:'历史月记录 2'}),'0 分');
+        await hasText(page.locator('.tr-history-month-head').first(),'其余未记');
+        await page.locator('[data-rc-history-more]').tap();
+        await hasText(page.locator('[data-rc-history-more]'),'42 / 48');
+        await page.locator('[data-rc-history-filter="rehab"]').tap();
+        await page.locator('[data-rc-history-more]').waitFor();
+        await hasText(page.locator('[data-rc-history-more]'),'18 / 23');
+        await page.locator('[data-rc-history-filter="all"]').tap();
+        await page.locator('[data-rc-history-filter="all"][aria-pressed="true"]').waitFor();
+        const closed = page.locator('[data-rc-history-month][aria-expanded="false"]').first();
+        await closed.tap();
+        await page.waitForFunction(()=>document.querySelectorAll('[data-rc-history-month][aria-expanded="true"]').length>=2);
+        await dateInput(page).fill(previous);
+        await page.locator('[data-rc-history-scope="day"][aria-pressed="true"]').waitFor();
+        await hasText(page.locator('.tr-history-entry'),'历史步行');
+        await touchNav(page,'diet');
+        await page.locator('[data-rc-action="diet-dedupe"]').tap();
+        await page.locator('details[open]:has(#foodDedupeStatus) summary').waitFor({state:'visible'});
+        assert.equal(await page.locator('#foodDedupeStatus').innerText(),'');
+        assert.equal(await page.locator('#foodDedupeStatus').evaluate(el=>el.closest('details').open),true);
+        await page.evaluate(()=>history.back());
+        await page.locator('#dietModal').waitFor({state:'hidden'});
+        await touchNav(page,'calendar');
+        await dateInput(page).fill(date);
+        await hasText(page.locator('.tr-calendar-plan'),'动作进行中');
+        await hasText(page.locator('.tr-calendar-plan'),'进行中 · 1/3 组');
+        await hasText(page.locator('.tr-calendar-plan'),'已跳过');
+        await hasText(page.locator('.tr-day-archive > .tr-card-head'),'计划部分完成');
+        assert.deepEqual(errors,[]);
+        await context.close();
+    } finally {await browser.close();}
+});

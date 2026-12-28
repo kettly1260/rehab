@@ -188,8 +188,11 @@ function ensureCoachControls(root, data, tools) {
         modelEntry.className = 'v7-coach-model-entry';
         modelEntry.setAttribute('aria-haspopup', 'dialog');
         modelEntry.setAttribute('aria-controls', 'tideCoachModels');
+        capsule.prepend(modelEntry);
+    }
+    if (!modelEntry.__hasModelClick) {
+        modelEntry.__hasModelClick = true;
         modelEntry.addEventListener('click', () => requestCoachSheet(modelEntry, data, host, true));
-        capsule.append(modelEntry);
     }
     syncCoachModelEntry(modelEntry, doc, data, host);
 
@@ -323,9 +326,14 @@ export const coachFeature = Object.freeze({
                 if (host.getComputedStyle(root).getPropertyValue('--tide-coach-ready').trim() !== '1') {
                     throw new Error('Tide Coach stylesheet missing');
                 }
+                let messageStylesReady = true;
+                try { await host.loadAppCss?.('67-tide-coach-messages'); } catch (error) {
+                    messageStylesReady = false;
+                    host.errorBus?.report?.('coach.message-style', error);
+                }
                 const { createTideCoachLayout } = await import('./tide-layout.js');
                 if (scope.disposed) return;
-                const tide = createTideCoachLayout(root, data, scope, host);
+                const tide = createTideCoachLayout(root, data, scope, host, messageStylesReady);
                 tideLayouts.set(root, tide);
                 scope.add(() => { tide.dispose(); tideLayouts.delete(root); });
             } catch (error) {
@@ -373,7 +381,11 @@ export const coachFeature = Object.freeze({
         }, true);
         scope.listen(root, 'click', scheduleEnhance);
         scope.listen(root, 'input', scheduleEnhance);
-        scope.listen(host, 'advice:render-state', scheduleEnhance);
+        scope.listen(host, 'advice:render-state', () => {
+            const tools = root.querySelector('.coComposerMeta');
+            if (tools) ensureCoachControls(root, data, tools);
+            scheduleEnhance();
+        });
         scope.listen(host, 'ai:ready', scheduleEnhance);
         scope.listen(host, 'ai:override-change', scheduleEnhance);
         scope.listen(host, 'ai:task-route-change', scheduleEnhance);

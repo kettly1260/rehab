@@ -158,6 +158,15 @@
         ].join('-');
     }
 
+    function validCustomPlanDates(ctx, dates) {
+        const today = String(ctx.logicalDateKey?.() || ctx.dateKey?.(new Date()) || '');
+        const valid = key => typeof key === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(key) &&
+            Number.isFinite(Date.parse(key + 'T00:00:00Z')) && new Date(key + 'T00:00:00Z').toISOString().slice(0, 10) === key;
+        if (!valid(today) || !Array.isArray(dates) || !dates.length || dates.length > 7 ||
+            dates.some((key, i) => !valid(key) || key < today || (i && Date.parse(key + 'T00:00:00Z') - Date.parse(dates[i - 1] + 'T00:00:00Z') !== 86400000))) return [];
+        return dates.slice();
+    }
+
     function planAiTargetDates(ctx, mode = 'today', options = {}) {
         const explicitDates = Array.isArray(options.targetDates)
             ? options.targetDates.map((date) => String(date || '').trim()).filter(Boolean)
@@ -184,11 +193,66 @@
             || '').trim();
     }
 
-    function buildPlanAiPayloadOptions(ctx, fallbackTypes = 'rehab') {
+    function planAiOutputBudget(slotCount, attempt = 0) {
+        const base = Math.max(3600, 1400 + slotCount * 820);
+        return Math.min(32000, attempt ? Math.ceil(base * 1.5) : base);
+    }
+
+    function planAiModelOutputBudget(taskId, routeOverride, budget) {
+        const resolved = window.ai?.resolveTaskConfig?.(taskId, routeOverride);
+        const model = window.ai?.models?.find?.((entry) => entry.profileId === resolved?.profileId && entry.id === resolved?.modelId);
+        const known = Number(model?.maxOutputTokens || model?.outputTokenLimit);
+        return Number.isFinite(known) && known > 0 ? Math.min(budget, Math.floor(known)) : budget;
+    }
+
+    function planAiCompletion(reason = '') {
+        const value = String(reason || '').toLowerCase();
+        if (['length', 'max_tokens', 'max_output_tokens', 'incomplete'].includes(value)) return 'truncated';
+        if (['content_filter', 'refusal', 'safety', 'blocklist', 'prohibited_content', 'recitation', 'spii', 'blocked'].includes(value)) return 'blocked';
+        return '';
+    }
+
+    function planAiValidationFeedback(errors = [], ctx) {
+        const lines = new Set();
+        for (const error of errors) {
+            const message = String(error || '');
+            if (message.startsWith('缺:')) {
+                const slots = message.slice(2).split('、').map((slot) => slot.match(/^(\d{4}-\d{2}-\d{2})\/(rehab|cut|bulk|maintenance|custom)$/));
+                for (const slot of slots.filter(Boolean)) lines.add('缺少 ' + slot[1] + ' 的' + (ctx.planTypeMeta?.(slot[2])?.label || slot[2]) + '计划');
+            } else if (message.startsWith('超出要求')) lines.add('返回了不在本次选择范围内的日期或类型。');
+            else if (message.startsWith('重复计划')) lines.add('同一天、同一种训练类型出现了重复计划。');
+            else if (message.includes('缺少明确日期')) lines.add('部分计划未注明是哪一天。');
+            else if (message.includes('缺少明确类型') || message.includes('未知类型')) lines.add('部分计划的训练类型不明确。');
+            else if (message.includes('缺少可用动作')) lines.add('部分计划没有可用的训练动作。');
+            else if (message.includes('不是有效 JSON')) lines.add('模型返回的计划格式不正确，无法安全读取。');
+            else if (message.includes('.spec.') || message.includes('spec 缺失')) lines.add('部分动作的剂量、次数、时长或休息参数不完整。');
+            else lines.add('部分内容不符合计划要求。');
+        }
+        const result = [...lines];
+        return result.length > 8 ? [...result.slice(0, 8), '另有 ' + (result.length - 8) + ' 项计划要求尚未满足。'] : result;
+    }
+
+    function planAiRequestFeedback(error) {
+        const status = Number(error?.status);
+        if ([401, 403].includes(status) || error?.code === 'AI_CREDENTIALS_REQUIRED') return '当前供应商的登录凭据不可用，请检查设置。';
+        if (status === 429) return '当前模型请求频繁或额度不足，请稍后重试或切换模型。';
+        if ([400, 413, 422].includes(status)) return '当前模型未能处理计划请求，可减少一次生成的类型或换用其他模型。';
+        if (status >= 500) return '模型服务暂时不可用，请稍后重试。';
+        if (error?.code === 'AI_TIMEOUT') return '模型等待时间已用完，请重试或换用响应更快的模型。';
+        if (error?.code === 'NETWORK_ERROR') return '无法连接当前模型服务，请检查网络或连接设置。';
+        if (error?.code === 'AI_ROUTE_UNAVAILABLE' || error?.code === 'AI_MODEL_DISABLED') return '当前功能未选中可用模型，请重新选择。';
+        if (error?.code === 'AI_MODEL_CAPABILITY_MISMATCH' || error?.code === 'AI_REASONING_UNSUPPORTED') return '当前模型不支持所选能力或思考设置，请调整模型设置。';
+        if (String(error?.code || '').startsWith('SEARCH_')) return '未能取得本次要求的联网检索资料，请检查搜索设置后重试。';
+        return '未收到可用的模型回复，请重试或切换模型。';
+    }
+
+    function buildPlanAiPayloadOptions(ctx, fallbackTypes = 'rehab', targetDate = '') {
         return {
             types: fallbackTypes,
-            repairJson: (text) => window.planPolicy?.repairPlanAiJson?.(text),
-            today: ctx.logicalDateKey?.() || ctx.dateKey?.(new Date()) || '',
+            // The older salvage parser may extract only the first complete item(s) from a truncated payload.
+            // Explicit creation targets must not accept that partial plan, even if the gateway omitted finish metadata.
+            repairJson: targetDate ? null : (text) => window.planPolicy?.repairPlanAiJson?.(text),
+            today: targetDate || ctx.logicalDateKey?.() || ctx.dateKey?.(new Date()) || '',
             titleForType: (type) => ctx.planTypeMeta?.(type)?.label || '训练计划',
             actionMetaForText: (text) => window.planPolicy?.actionMetaForName?.(text) || {},
             resolveActionChoice: ({ name, item, preferredChoiceId }) => resolvePlanActionChoiceForText(ctx, name, preferredChoiceId || item?.choiceId || item?.prescriptionActionId || '')
@@ -196,7 +260,7 @@
     }
 
     function setText(id, text) {
-        const el = document.getElementById(id);
+        const el = document.getElementById?.(id);
         if (el) el.textContent = text;
     }
 
@@ -753,9 +817,9 @@
     window.dataPlanAi = {
         planAiQuickPrompts() {
             return [
-                '+ 新建训练计划',
                 '优化我现有的计划',
-                '根据今日反馈调整明天'
+                '参考今日反馈调整计划',
+                '优先安排恢复和低负荷训练'
             ];
         },
 
@@ -1062,13 +1126,14 @@
                 : '';
             const planJsonShape = '{"date":"YYYY-MM-DD","type":"<rehab|cut|bulk|maintenance|custom>","title":"...","notes":"...","items":[{"name":"...","prescriptionActionId":"","category":"<warmup|main|cooldown>","bodyParts":[],"chainHint":"","spec":{"sets":<int>,"reps":<int>,"work":<int>,"repRest":<int>,"actionRest":<int>,"isAlt":<bool>,"mode":"<reps|hold|alt-reps|alt-hold>"},"cooldownRefs":[],"aiReasoning":"...","durationEstHint":"","requiresUserConfirm":false}]}';
             const catalogShape = unclassifiedBodyParts.length ? '"bodyPartCatalog":[{"name":"...","bodyParts":[]}]' : '';
-            const promptMode = mode === 'week'
+            const promptMode = mode === 'week' || types.length > 1
                 ? `输出严格 JSON：{"plans":[${planJsonShape}]${catalogShape && `,${catalogShape}`}}`
                 : `请输出严格 JSON，结构为：${planJsonShape}${catalogShape && `；顶层再加一个与 items 平级的字段 ${catalogShape}`}`;
             const bodyPartEnum = (window.actionTaxonomy?.BODY_PARTS || []).join('/');
             const specRules = [
                 '只输出 JSON 本体，不要使用 Markdown 代码块、不要前后加自然语言、不要注释。所有数值字段必须是 number 类型，布尔字段必须是 true/false，禁止用字符串如 "3"、"true"。',
-                '字段必填: name、category(warmup/main/cooldown)、spec.sets≥1/reps≥0/work≥0/repRest≥0/actionRest≥0/isAlt/mode。按模式填写；0 次或 0 秒休息可以是明确的有效值。',
+                '字段必填: name、category(warmup/main/cooldown)、spec.sets≥1/reps≥0/work≥0/repRest≥0/actionRest≥0/isAlt/mode（未知处方剂量例外）。按模式填写；0 次或 0 秒休息可以是明确的有效值。',
+                '每个目标日期与类型组合恰好一个 plan，日期与类型使用指定值，不能仅在备注提到缺失日期。恢复日可以安排适合的低负荷恢复；只有 notes、没有可用动作的计划无法保存。如果没有安全动作，宁可明确留空并说明原因，也不要编造动作。notes 和 aiReasoning 简短准确，不重复长背景；只选实际必要的动作，不填充无意义动作。',
                 'spec.mode 决定动作类型，必须从以下四选一：',
                 '  mode="reps"：次数动作（如深蹲、俯卧撑）→ reps≥1, work≥1（每次动作秒数）, isAlt=false',
                 '  mode="hold"：静态保持 → reps=0, work>0（保持秒数）, isAlt=false；短时处方照原值。',
@@ -1133,8 +1198,8 @@
                 mode === 'week'
                     ? `目标日期列表:${JSON.stringify(targetDates)};${types.length > 1 ? `每日期每类型1 plan,共 ${targetDates.length * types.length} 个 plan:${typeInstructions}` : `每天1个${types[0]} plan,共 ${targetDates.length} 个 plan`}`
                     : (types.length > 1
-                        ? `本次需要同时生成多个计划类型，请分别输出到 plans 数组中，每个选中类型各生成 1 个 plan：\n${typeInstructions}`
-                        : `计划类型: ${types[0]} / ${metas[0]?.label || '训练计划'}`),
+                        ? `目标日期列表:${JSON.stringify(targetDates)};每日期每类型1 plan，共 ${types.length} 个 plan:\n${typeInstructions}`
+                        : `目标日期列表:${JSON.stringify(targetDates)};共 1 个 plan，计划类型: ${types[0]} / ${metas[0]?.label || '训练计划'}`),
                 `训练阶段: ${prefs.customStageLabel || prefs.stage || 'unset'}`,
                 `设计偏好装备: ${prefEquipment.join(', ') || '无'}`,
                 `健康档案装备偏好: ${profileEquipment.join(', ') || '无'}`,
@@ -1170,10 +1235,24 @@
             ].filter(Boolean).join('\n');
         },
 
-        openPlanAiSheet(mode = 'today', typesInput = '', from = null) {
+        async openPlanAiSheet(mode = 'today', typesInput = '', from = null, scope = null) {
             const nav = window.navStack;
-            if (from && (!from.picker?.isConnected || this._activeModalEl !== from.picker || nav?.top?.() !== from.entry)) return false;
+            const route = window.ui?._navigationToken;
+            const valid = () => window.ui?._navigationToken === route && (!from || (from.picker?.isConnected && this._activeModalEl === from.picker && nav?.top?.() === from.entry));
+            if (!valid()) return false;
+            try { await window.loadAppCss?.('69-tide-plan-ai'); } catch (error) {
+                window.errorBus?.report?.('plan-ai.styles', error);
+                if (!from && valid()) window.toast?.show?.('训练计划界面暂时无法打开，请重试。', 'error');
+                return false;
+            }
+            if (!valid()) return false;
+            const customDates = scope ? validCustomPlanDates(this, scope.targetDates) : null;
+            if (scope && !customDates.length) {
+                window.toast?.show?.('生成日期已变化，请重新选择今天或未来的 1–7 天。', 'error');
+                return false;
+            }
             const draft = this._planAiDraft || {};
+            if (customDates) mode = customDates.length > 1 ? 'week' : 'today';
             mode = mode === 'week' ? 'week' : (mode === 'today' ? 'today' : (draft.mode || 'today'));
             const sheet = document.getElementById?.('planAiSheet');
             const body = document.getElementById?.('planAiSheetBody');
@@ -1185,7 +1264,7 @@
                 ? draft.conditionIds
                 : currentSelectedConditionIds(this, profile);
             const state = {
-                _planAiTypes: types, _planAiMode: mode, _planAiConditionIds: conditionIds, _planAiReplaceIndex: -1,
+                _planAiTypes: types, _planAiMode: mode, _planAiCustomDates: customDates ? Object.freeze(customDates) : null, _planAiConditionIds: conditionIds, _planAiReplaceIndex: -1,
                 _planAiTemporaryConditions: draft.tempConditions ? splitTags(draft.tempConditions) : null,
                 _planAiDraft: {
                     ...draft,
@@ -1205,45 +1284,81 @@
             target.innerHTML = `
                 <div class="plan-ai-sheet">
                     <div class="plan-sheet-head">
-                        <span class="material-symbols-rounded plan-head-icon">${meta.icon}</span>
-                        <div>
-                            <span class="cardio-kicker">生成训练计划</span>
-                            <small>先选模型、模板或动作；生成后可在预览中确认修改再落库</small>
+                        <span class="material-symbols-rounded plan-head-icon" aria-hidden="true">${meta.icon}</span>
+                        <div><strong>为自己安排训练</strong>
+                            <small>选好范围和目标，AI 生成草稿；确认后才保存。</small>
                         </div>
                     </div>
                     <div id="planAiTaskPicker" class="plan-ai-task-picker-top" data-ai-task-picker="${mode === 'week' ? 'plan.week' : 'plan.today'}"></div>
-                    <div id="planAiTypeChipRow" class="plan-ai-chip-row">
-                        ${this.renderPlanAiTypeChips(types)}
-                    </div>
-                    <div class="plan-ai-condition-head"><span>生成范围</span></div>
-                    <div id="planAiModeChipRow" class="plan-ai-chip-row">
-                        ${this.renderPlanAiModeChips(mode)}
-                    </div>
-                    <div id="planAiDraftBox" class="plan-ai-start-box">
-                        ${view.renderPlanAiDraftSection?.() || ''}
-                    </div>
-                    <div class="plan-ai-chip-row">
-                        ${this.planAiQuickPrompts().map((text) => `<button class="md-chip" type="button" onclick="data.handlePlanAiQuickPrompt('${this.escapeHtml(text)}')">${this.escapeHtml(text)}</button>`).join('')}
-                    </div>
-                    <div class="plan-ai-condition-box">
-                        <div class="plan-ai-condition-head"><span>本次康复目标病症</span><small>未选中病症仅作为安全限制</small></div>
-                        <div id="planAiConditionChipRow" class="plan-ai-chip-row plan-ai-condition-row">
-                            ${view.renderPlanAiConditionChips()}
+                    <section class="plan-ai-form-group">
+                        <div class="plan-ai-condition-head"><span>1 · 训练目标与范围</span><small>目标可多选</small></div>
+                        <div id="planAiTypeChipRow" class="plan-ai-chip-row" role="group" aria-label="训练目标">
+                            ${this.renderPlanAiTypeChips(types)}
                         </div>
+                        <div id="planAiModeChipRow" class="plan-ai-chip-row" role="group" aria-label="生成范围">
+                            ${customDates ? '<span class="md-chip active">已选自定义日期</span>' : this.renderPlanAiModeChips(mode)}
+                        </div>
+                        <div class="plan-ai-condition-head"><small id="planAiRangeHint"></small>
+                            ${customDates ? '<small>改日期请取消后返回工作台</small>' : '<button class="plan-ai-draft-clear" type="button" onclick="data.handlePlanAiQuickPrompt(&#39;+ 新建训练计划&#39;)">切换创建方式</button>'}
+                        </div>
+                    </section>
+                    <section class="plan-ai-form-group">
+                        <div class="plan-ai-condition-head"><span>2 · 本次训练有什么需求？</span><small>可选</small></div>
                         <div class="md-field">
-                            <input id="planAiTempConditions" type="text" value="${this.escapeHtml(state._planAiDraft.tempConditions)}" placeholder=" " oninput="data._syncPlanAiDraftFromDom?.()">
-                            <label>临时病症/部位（可选，用「、」分隔）</label>
+                            <textarea id="planAiPrompt" rows="3" placeholder=" " oninput="data._syncPlanAiDraftFromDom?.()">${this.escapeHtml(state._planAiDraft.prompt)}</textarea>
+                            <label for="planAiPrompt">训练时间、目标、疼痛点、动作要求</label>
                         </div>
+                        <div class="plan-ai-chip-row" aria-label="补充要求示例">
+                            ${this.planAiQuickPrompts().map((text) => `<button class="md-chip" type="button" onclick="data.handlePlanAiQuickPrompt('${this.escapeHtml(text)}')">${this.escapeHtml(text)}</button>`).join('')}
+                        </div>
+                    </section>
+                    <details class="plan-ai-option-room" ${conditionIds.length || draft.tempConditions ? 'open' : ''}>
+                        <summary>康复目标与安全限制 <small>健康档案病症</small></summary>
+                        <div class="plan-ai-condition-box">
+                            <small>本次选择用于安排训练；其余病症仍作为安全限制。</small>
+                            <div id="planAiConditionChipRow" class="plan-ai-chip-row plan-ai-condition-row">
+                                ${view.renderPlanAiConditionChips()}
+                            </div>
+                            <div class="md-field">
+                                <input id="planAiTempConditions" type="text" value="${this.escapeHtml(state._planAiDraft.tempConditions)}" placeholder=" " oninput="data._syncPlanAiDraftFromDom?.()">
+                                <label for="planAiTempConditions">临时病症/部位（用顿号分隔）</label>
+                            </div>
+                        </div>
+                    </details>
+                    <details class="plan-ai-option-room" ${hasPreselect || state._planAiDraft.startTab !== 'blank' ? 'open' : ''}>
+                        <summary>从模板或动作开始 <small>可选</small></summary>
+                        <div id="planAiDraftBox" class="plan-ai-start-box">
+                            ${view.renderPlanAiDraftSection?.() || ''}
+                        </div>
+                    </details>
+                    <div class="plan-ai-pending-panel" id="planAiPendingPanel" hidden>
+                        <div class="plan-sheet-head"><span class="material-symbols-rounded plan-head-icon" aria-hidden="true">auto_awesome</span><div>
+                            <strong>正在为你制定训练计划</strong><small id="planAiPendingSummary"></small></div></div>
+                        <ol aria-label="生成进度">
+                            <li data-plan-ai-step="prepare">整理训练信息</li>
+                            <li data-plan-ai-step="generate">安排动作</li>
+                            <li data-plan-ai-step="validate">核对计划</li>
+                        </ol>
+                        <small>完成后可查看和修改草稿，不会自动保存。</small>
                     </div>
-                    <div class="md-field">
-                        <textarea id="planAiPrompt" rows="4" placeholder=" " oninput="data._syncPlanAiDraftFromDom?.()">${this.escapeHtml(state._planAiDraft.prompt)}</textarea>
-                        <label>告诉 AI 目标、疼痛点、保留动作或次数/时长调整</label>
-                    </div>
-                    <div id="planAiStatus" class="plan-ai-status" aria-live="polite">填写补充要求后点击生成，AI 会返回可编辑的计划草稿。</div>
                     <div class="md-row modal-actions">
-                        <button class="md-btn" type="button" onclick="data.closePlanAiSheet()">取消</button>
-                        <button id="planAiDirectPreviewBtn" class="md-btn md-btn-tonal" type="button" onclick="data.openPlanAiDirectPreview?.()" ${hasPreselect ? '' : 'hidden'}>直接预览保存</button>
-                        <button id="planAiSubmitBtn" class="md-btn md-btn-filled" type="button" onclick="data.submitPlanAi()">生成</button>
+                        <div id="planAiStatus" class="plan-ai-status" data-state="">
+                            <span id="planAiStatusIcon" class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
+                            <div class="plan-ai-status-copy">
+                                <div aria-live="polite" aria-atomic="true"><strong id="planAiStatusTitle">准备就绪</strong><small id="planAiStatusMessage">检查目标，点击生成即可。尚未创建任何计划。</small></div>
+                                <details id="planAiStatusDetails" hidden>
+                                    <summary id="planAiStatusSummary">为什么没完成？</summary>
+                                    <ul id="planAiStatusErrors"></ul>
+                                </details>
+                                <button id="planAiStatusAction" type="button" class="plan-ai-draft-clear" hidden></button>
+                            </div>
+                        </div>
+                        <div class="plan-ai-actions">
+                            <button class="md-btn" type="button" onclick="data.closePlanAiSheet()">取消</button>
+                            <button id="planAiDirectPreviewBtn" class="md-btn md-btn-tonal" type="button" onclick="data.openPlanAiDirectPreview?.()" ${hasPreselect && !customDates ? '' : 'hidden'}>直接预览保存</button>
+                            <button id="planAiStopBtn" class="md-btn md-btn-tonal" type="button" onclick="data.stopPlanAiGeneration()" hidden>停止生成</button>
+                            <button id="planAiSubmitBtn" class="md-btn md-btn-filled" type="button" onclick="data.submitPlanAi()">生成</button>
+                        </div>
                     </div>
                 </div>`;
             const close = () => {
@@ -1259,6 +1374,7 @@
             sheet.classList.remove('hidden');
             sheet.setAttribute('aria-hidden', 'false');
             if (!from) nav?.open?.('modal', 'planAiSheet', close);
+            this.refreshPlanAiRangeHint?.();
             void this.mountPlanAiPickerReady?.();
             if (from) return true;
         },
@@ -1329,10 +1445,25 @@
                     throw new Error('AI 模型选择模块未注册');
                 }
                 taskSettings.mountPlanAiPicker({ force: true });
+                this.refreshPlanAiModelHint?.(taskId);
             } catch (error) {
                 if (generation !== this._planAiPickerMountGeneration) return;
                 window.errorBus?.report?.('plan.aiPicker', error);
                 paintError(error?.message || '模型加载失败，请重试');
+            }
+        },
+
+        refreshPlanAiModelHint(taskId) {
+            const status = document.getElementById('planAiStatus');
+            if (!status || this._planAiRequestActive || status.dataset.state) return;
+            const config = window.ai?.resolveTaskConfig?.(taskId);
+            if (config?.enabled === false) {
+                status.dataset.modelHint = 'missing';
+                this.setPlanAiStatus?.('', '', { title: '先确认训练计划模型',
+                    description: '上方模型暂不可用。请选择其他模型，或在供应商管理中检查连接。' });
+            } else if (status.dataset.modelHint === 'missing') {
+                delete status.dataset.modelHint;
+                this.setPlanAiStatus?.('检查目标，点击生成即可。尚未创建任何计划。');
             }
         },
 
@@ -1345,7 +1476,9 @@
             planRequests.delete(this);
             request?.controller?.abort();
             this._planAiRequestActive = false;
+            this.setPlanAiPending?.(false);
             this._syncPlanAiDraftFromDom?.();
+            this._planAiCustomDates = null;
             const sheet = document.getElementById?.('planAiSheet');
             sheet?.classList.add('hidden');
             sheet?.setAttribute('aria-hidden', 'true');
@@ -1364,6 +1497,7 @@
             const firstType = normalizePlanTypes(this._planAiTypes || ['rehab'])[0];
             const icon = document.querySelector?.('#planAiSheet .plan-head-icon');
             if (icon) icon.textContent = this.planTypeMeta?.(firstType)?.icon || 'event_note';
+            this.refreshPlanAiRangeHint?.();
         },
 
         togglePlanAiType(type = 'rehab') {
@@ -1379,8 +1513,10 @@
         },
 
         togglePlanAiMode(mode = 'today') {
+            if (this._planAiCustomDates) return;
             this._planAiMode = mode === 'week' ? 'week' : 'today';
             this._syncPlanAiDraftFromDom?.();
+            this.refreshPlanAiRangeHint?.();
             queryPlanAiPreviewAll('#planAiModeChipRow [data-plan-ai-mode]').forEach((chip) => {
                 const active = chip.getAttribute('data-plan-ai-mode') === this._planAiMode;
                 chip.classList.toggle('active', active);
@@ -1393,31 +1529,120 @@
             }
         },
 
+        refreshPlanAiRangeHint() {
+            const dates = this._planAiCustomDates || planAiTargetDates(this, this._planAiMode);
+            const count = normalizePlanTypes(this._planAiTypes).length;
+            const range = dates.length > 1 ? `${dates[0]} 至 ${dates.at(-1)}` : dates[0];
+            setText('planAiRangeHint', range ? `${range} · ${dates.length} 天 · ${count} 类目标` : '');
+        },
+
         handlePlanAiQuickPrompt(text) {
             if (text === '+ 新建训练计划') {
+                if (this._planAiCustomDates) {
+                    this.setPlanAiStatus?.('改日期请取消后返回工作台重新选择。', 'error');
+                    return;
+                }
                 this.openNewPlanSheet?.();
                 return;
             }
-            this.fillPlanAiPrompt(text);
+            const previous = bodyValue('planAiPrompt').trim();
+            const next = previous.split('\n').includes(text) ? previous : [previous, text].filter(Boolean).join('\n');
+            this.fillPlanAiPrompt(next);
         },
 
-        setPlanAiStatus(message = '', state = '') {
-            setText('planAiStatus', message);
+        setPlanAiStatus(message = '', state = '', details = {}) {
             const el = document.getElementById('planAiStatus');
-            if (el) {
-                el.dataset.state = state || '';
-                el.classList.toggle('is-busy', state === 'busy');
-                el.classList.toggle('is-error', state === 'error');
+            if (!el) return;
+            if (Array.isArray(details)) details = { errors: details };
+            const text = String(message || '');
+            const phase = details?.phase || (/格式|修正|补齐|补充缺/.test(text) ? 'repair' : /校验|核对/.test(text) ? 'validate' : 'generate');
+            const stages = {
+                prepare: ['准备训练资料', '正在整理你的训练目标与历史记录。'],
+                generate: ['AI 正在安排训练', '正在接收计划内容，请稍候。你可以随时停止。'],
+                repair: ['正在补齐计划', '部分内容未满足要求，正在尝试补齐。'],
+                validate: ['正在核对计划', '检查日期、目标和动作安排后再展示草稿。'],
+                done: ['计划草稿已生成', '请查看并确认动作与安排，尚未保存。']
+            };
+            const title = details?.title || (state === 'busy' ? (stages[phase] || stages.generate)[0]
+                : state === 'success' ? stages.done[0] : state === 'error' ? '暂未完成计划' : '准备就绪');
+            const description = details?.description || (state === 'busy' ? (stages[phase] || stages.generate)[1]
+                : text || stages.done[1]);
+            const errors = Array.isArray(details?.errors) ? details.errors.slice(0, 15).map(error => String(error || '').slice(0, 240)).filter(Boolean) : [];
+            const action = document.getElementById('planAiStatusAction');
+            const hasAction = typeof details?.onAction === 'function' && !!details?.actionLabel;
+            const same = !hasAction && (!action || action.hidden) && el.dataset.state === state && document.getElementById('planAiStatusTitle')?.textContent === title
+                && document.getElementById('planAiStatusMessage')?.textContent === description && !errors.length;
+            if (same && document.getElementById('planAiStatusDetails')?.hidden) return;
+            el.dataset.state = state || '';
+            const step = phase === 'repair' ? 'validate' : phase;
+            for (const stage of document.getElementById('planAiPendingPanel')?.querySelectorAll('[data-plan-ai-step]') || []) {
+                if (state === 'busy' && stage.dataset.planAiStep === step) stage.setAttribute('aria-current', 'step');
+                else stage.removeAttribute('aria-current');
             }
+            el.classList.toggle('is-busy', state === 'busy');
+            el.classList.toggle('is-error', state === 'error');
+            setText('planAiStatusIcon', state === 'busy' ? 'progress_activity' : state === 'error' ? 'info' : state === 'success' ? 'check_circle' : 'auto_awesome');
+            setText('planAiStatusTitle', title);
+            setText('planAiStatusMessage', description);
+            if (action) {
+                action.hidden = !hasAction;
+                action.textContent = hasAction ? String(details.actionLabel) : '';
+                action.onclick = hasAction ? details.onAction : null;
+            }
+            const disclosure = document.getElementById('planAiStatusDetails');
+            const list = document.getElementById('planAiStatusErrors');
+            if (disclosure && list) {
+                disclosure.hidden = errors.length === 0;
+                disclosure.open = errors.length > 0;
+                setText('planAiStatusSummary', `查看未完成项目（${errors.length}）`);
+                list.replaceChildren(...errors.map(error => {
+                    const li = document.createElement('li');
+                    li.textContent = error;
+                    return li;
+                }));
+            }
+            const btn = document.getElementById('planAiSubmitBtn');
+            if (btn && !btn.disabled) btn.textContent = state === 'error' ? '重新生成' : '生成';
         },
 
         setPlanAiPending(pending) {
             const btn = document.getElementById('planAiSubmitBtn');
             if (!btn) return;
+            const stop = document.getElementById('planAiStopBtn');
+            const hadFocus = document.activeElement === btn || document.activeElement === stop;
+            const form = btn.closest?.('.plan-ai-sheet');
+            const footer = btn.closest?.('.modal-actions');
+            const pendingPanel = document.getElementById('planAiPendingPanel');
+            if (form) {
+                form.toggleAttribute('data-plan-ai-pending', Boolean(pending));
+                // Freeze the submitted selections and prevent a second preview while
+                // the model is working; the scrolling card itself remains scrollable.
+                for (const block of form.children) if (block !== footer && block !== pendingPanel) {
+                    block.inert = Boolean(pending);
+                    block.hidden = Boolean(pending);
+                }
+                if (pendingPanel) pendingPanel.hidden = !pending;
+                if (pending) {
+                    setText('planAiPendingSummary', document.getElementById('planAiRangeHint')?.textContent || '');
+                    const card = form.closest?.('.md-modal-card');
+                    if (card) card.scrollTop = 0;
+                }
+            }
+            if (stop) stop.hidden = !pending;
             btn.disabled = !!pending;
-            btn.innerHTML = pending
-                ? '<span class="material-symbols-rounded">progress_activity</span>生成中'
-                : '生成';
+            btn.textContent = pending ? '生成中…' : document.getElementById('planAiStatus')?.dataset.state === 'error' ? '重新生成' : '生成';
+            if (pending) this.setPlanAiStatus?.('', 'busy', { phase: 'prepare' });
+            if (hadFocus) (pending ? stop : btn)?.focus?.({ preventScroll: true });
+        },
+
+        stopPlanAiGeneration() {
+            const request = planRequests.get(this);
+            if (!request) return;
+            planRequests.delete(this);
+            request.controller?.abort();
+            this._planAiRequestActive = false;
+            this.setPlanAiStatus?.('已停止生成。本次输入仍然保留，你可以调整后重新生成。', '', { title: '已停止' });
+            this.setPlanAiPending?.(false);
         },
 
         setPlanAiPreviewIssue(message = '') {
@@ -1429,6 +1654,7 @@
         },
 
         syncPlanAiConfirmAllState() {
+            this.refreshPlanAiReviewCounts?.();
             const boxes = queryPlanAiPreviewAll('[data-preview-user-confirm]');
             const allBox = queryPlanAiPreview('[data-plan-ai-confirm-all]');
             if (!allBox) return;
@@ -1467,14 +1693,18 @@
             if (!itemEl) return null;
             if (selected) itemEl.tabIndex = -1;
             else itemEl.classList.add('needs-confirmation');
+            const day = itemEl.closest?.('.plan-ai-preview-plan')?.querySelector?.('.plan-ai-preview-day');
+            if (day) day.open = true;
+            const editor = itemEl.querySelector?.('.plan-ai-item-editor');
+            if (editor && !target.policy?.blocked) editor.open = true;
             itemEl.scrollIntoView?.({ behavior: selected ? 'auto' : 'smooth', block: 'center', inline: 'nearest' });
             const focusTarget = selected ? itemEl : itemEl.querySelector?.(target.policy?.blocked ? '[aria-label="删除动作"]' : '[data-preview-user-confirm]') || itemEl.querySelector?.('[data-preview-name]');
             focusTarget?.focus?.({ preventScroll: true });
             return itemEl;
         },
 
-        parsePlanAiPayload(rawText, fallbackTypes = 'rehab') {
-            const parsed = parsePlanAiPayloadPure(rawText, buildPlanAiPayloadOptions(this, fallbackTypes));
+        parsePlanAiPayload(rawText, fallbackTypes = 'rehab', targetDate = '') {
+            const parsed = parsePlanAiPayloadPure(rawText, buildPlanAiPayloadOptions(this, fallbackTypes, targetDate));
             return stripPlanAiMeta(parsed);
         },
 
@@ -1500,8 +1730,8 @@
         },
 
         validatePlanAiPayload(rawText, fallbackTypes = 'rehab', targetDates = []) {
-            const options = buildPlanAiPayloadOptions(this, fallbackTypes);
-            const validation = stripPlanAiMeta(validatePlanAiPayloadPure(rawText, options));
+            const options = buildPlanAiPayloadOptions(this, fallbackTypes, targetDates[0]);
+            const validation = stripPlanAiMeta(validatePlanAiPayloadPure(rawText, { ...options, targetDates }));
             if (!validation.ok || !targetDates.length) return validation;
             const types = normalizePlanTypes(fallbackTypes);
             const expected = new Set(targetDates.filter(Boolean).flatMap((date) => types.map((type) => `${date}/${type}`)));
@@ -1542,8 +1772,13 @@
             const urls = Array.isArray(options?.userProvidedUrls) ? options.userProvidedUrls : (window.searchToolLoop?.urlsFromText?.(prompt) || []);
             this._lastPlanAiPrompt = prompt;
             this._planAiAllowUserPlanMerge = hasUserPlanMergeIntent(prompt);
-            const targetDates = planAiTargetDates(this, mode);
-            const outputTokenBudget = mode === 'week' ? 5200 : 3600;
+            const lockedDates = this._planAiCustomDates;
+            const targetDates = lockedDates ? validCustomPlanDates(this, lockedDates) : planAiTargetDates(this, mode);
+            if (!targetDates.length) {
+                this.setPlanAiStatus?.('日期已失效，请返回工作台重新选择日期。', 'error');
+                return;
+            }
+            if (lockedDates) mode = targetDates.length > 1 ? 'week' : 'today';
             const taskId = mode === 'week' ? 'plan.week' : 'plan.today';
             const routeOverride = window.aiRoutingPure?.manualFallbackTarget?.(options?.routeOverride) || null;
             planRequests.set(this, request);
@@ -1568,24 +1803,39 @@
                 }
                 const messages = [
                     { role: 'system', content: '你是训练排程助手，只输出 JSON。' },
-                    { role: 'user', content: this.buildPlanAiContext(mode, prompt, types) }
+                    { role: 'user', content: this.buildPlanAiContext(mode, prompt, types, { targetDates }) }
                 ];
-                this.setPlanAiStatus?.('正在生成计划…', 'busy');
-                window.toast?.show?.('AI 正在生成计划…', 'info', 4200);
+                this.setPlanAiStatus?.('正在生成计划…', 'busy', { phase: 'generate', description: '正在结合你的选择和已有训练记录制定草稿。' });
                 let text = '';
                 let parsed = null;
                 let validation = null;
                 let requestMeta = null;
                 const searchBudget = { limit: 2, remaining: 2, attempts: [] };
+                let failureKind = '';
+                const slotCount = targetDates.length * types.length;
                 for (let attempt = 0; attempt < 2; attempt++) {
                     if (attempt) {
-                        this.setPlanAiStatus?.('正在修正格式…', 'busy');
+                        this.setPlanAiStatus?.('正在补齐计划…', 'busy', { phase: 'repair', description: '首次返回未满足全部要求，正在重新生成完整草稿。' });
                     }
-                    const result = await ai.runStream(taskId, messages, outputTokenBudget, (_delta, accumulated) => {
+                    let result;
+                    let finishReason = '';
+                    let received = false;
+                    try {
+                        const budget = planAiModelOutputBudget(taskId, routeOverride, planAiOutputBudget(slotCount, attempt));
+                        result = await ai.runStream(taskId, messages, budget, (_delta, accumulated, meta) => {
+                            if (!current()) return;
+                            finishReason = meta?.finishReason || finishReason;
+                            if (accumulated && !received) {
+                                received = true;
+                                this.setPlanAiStatus?.(attempt ? '正在补齐计划…' : '正在接收训练安排…', 'busy', { phase: attempt ? 'repair' : 'generate' });
+                            }
+                        }, { routeOverride, returnMeta: true, requireCompleteOutput: true, searchBudget, userProvidedUrls: urls, signal: controller?.signal });
+                    } catch (error) {
                         if (!current()) return;
-                        const length = String(accumulated || '').length;
-                        this.setPlanAiStatus?.(length ? `已接收 ${length} 字` : '等待 AI 内容…', 'busy');
-                    }, { routeOverride, returnMeta: true, searchBudget, userProvidedUrls: urls, signal: controller?.signal });
+                        if (error?.code === 'AI_OUTPUT_BLOCKED') finishReason = 'blocked';
+                        else if (error?.code === 'AI_OUTPUT_TRUNCATED') finishReason = 'max_output_tokens';
+                        else throw error;
+                    }
                     if (!current()) return;
                     if (this.checkAiPrescriptionRevision) {
                         const issue = await rxIssue();
@@ -1593,44 +1843,53 @@
                         if (issue) { this.setPlanAiStatus?.(issue, 'error'); return; }
                     }
                     text = typeof result === 'string' ? result : String(result?.text || '');
-                    if (!text.trim()) {
-                        this.setPlanAiStatus?.('AI 返回为空，没有生成计划。请重试或切换模型。', 'error');
-                        return;
-                    }
                     if (result?.meta) {
                         requestMeta = { ...result.meta, searchEvidence: window.searchEvidenceUi?.summary?.([...(requestMeta?.searchEvidence || []), ...(result.meta.searchEvidence || [])], taskId) || [] };
                     }
-                    this.setPlanAiStatus?.('正在校验 JSON…', 'busy');
-                    validation = this.validatePlanAiPayload(text, types, targetDates);
+                    const completion = planAiCompletion(result?.meta?.finishReason || finishReason);
+                    if (completion === 'blocked') {
+                        this.setPlanAiStatus?.('模型未返回可用计划。', 'error', { title: '模型停止了生成', description: '请调整补充要求，或选择其他模型重试。原计划未修改。', retry: true });
+                        return;
+                    }
+                    if (completion === 'truncated') {
+                        failureKind = 'truncated';
+                        validation = { ok: false, errors: [] };
+                    } else if (!text.trim()) {
+                        failureKind = 'empty';
+                        validation = { ok: false, errors: [] };
+                    } else {
+                        this.setPlanAiStatus?.('正在核对计划…', 'busy', { phase: 'validate', description: '检查日期、训练类型和动作是否齐全。' });
+                        validation = this.validatePlanAiPayload(text, types, targetDates);
+                        failureKind = 'validation';
+                    }
                     if (validation.ok) break;
-                    if (validation.errors?.length && attempt < 1) {
-                        messages.push({ role: 'assistant', content: text });
+                    if (attempt < 1) {
+                        const issues = validation.errors?.slice(0, 15).map((issue) => truncate(issue, 280)).join('；');
                         messages.push({
                             role: 'user',
-                            content: `上一次输出不符合 schema 要求，以下是具体问题，请只针对这些问题修正后输出完整 JSON：\n- ${validation.errors.slice(0, 15).join('\n- ')}`
+                            content: `首次输出${completion === 'truncated' ? '达到长度上限' : !text.trim() ? '为空' : '不完整'}。请重新输出本次目标日期及类型的完整计划，务必简明，不要遗漏组合。${issues ? '需要修正：' + issues : ''}`
                         });
-                        continue;
                     }
                 }
-                if (validation && !validation.ok) {
-                    this.setPlanAiStatus?.('计划不完整，请重试。', 'error');
+                if (!validation?.ok) {
+                    const errors = failureKind === 'validation' ? planAiValidationFeedback(validation?.errors, this) : [];
+                    const description = failureKind === 'truncated'
+                        ? (lockedDates ? '模型输出达到长度上限，补齐后仍不完整。可减少目标类型，回工作台缩短日期范围，或更换模型。' : '模型输出达到长度上限，补齐后仍不完整。可减少一次生成的类型、改成今日计划，或换用支持长输出的模型。')
+                        : failureKind === 'empty'
+                            ? '模型两次都未返回内容。请检查当前模型或换用其他模型。'
+                            : '已尝试补齐一次，仍有计划要求未满足。可查看原因，调整范围或切换模型后重试。';
+                    this.setPlanAiStatus?.('计划尚未生成完整。', 'error', { title: '还差一步，计划未保存', description: description + ' 原计划未修改。', errors, retry: true });
                     return;
                 }
-                parsed = this.parsePlanAiPayload(text, types);
+                parsed = this.parsePlanAiPayload(text, types, targetDates[0]);
                 if (!parsed.ok) {
-                    this.setPlanAiStatus?.('AI 返回内容无法解析，请调整提示后重试。', 'error');
-                    this._openModal?.({
-                        title: 'JSON 解析失败',
-                        icon: 'warning',
-                        bodyHtml: `<div class="plan-ai-raw"><p>${this.escapeHtml(parsed.reason || '解析失败')}</p><pre>${this.escapeHtml(truncate(parsed.rawText || text, 1200))}</pre></div>`,
-                        actionsHtml: `<button class="md-btn md-btn-tonal" type="button" data-modal-close>关闭</button>`
-                    });
+                    this.setPlanAiStatus?.('无法读取模型返回的计划。', 'error', { title: '计划内容暂不可用', description: '请调整补充要求或切换模型重试。原计划未修改。', retry: true });
                     return;
                 }
                 const preselected = Array.isArray(this._planAiDraft?.preselectedItems) ? clone(this._planAiDraft.preselectedItems) : [];
                 if (preselected.length) this.mergePreselectedIntoAiPlans?.(parsed.plans, preselected, types);
                 if (requestMeta) this._lastPlanAiMeta = requestMeta;
-                this.setPlanAiStatus?.('计划草稿已生成，请在预览中确认。', 'success');
+                this.setPlanAiStatus?.('计划草稿已生成，请在预览中确认。', 'success', { phase: 'done' });
                 if (Array.isArray(parsed.warnings) && parsed.warnings.length) {
                     const head = parsed.warnings.slice(0, 3).join('；');
                     window.toast?.show?.(`AI 漏填字段已用默认值补全：${head}${parsed.warnings.length > 3 ? '…' : ''}`, 'info', 5200);
@@ -1639,14 +1898,12 @@
                 this.previewPlanAiPlans(parsed.plans, { rxRevision });
             } catch (error) {
                 if (!current()) return;
-                const message = window.toast?.sanitize ? toast.sanitize(error) : error?.message || error;
-                this.setPlanAiStatus?.(`生成失败：${message}`, 'error');
+                const message = planAiRequestFeedback(error);
                 const fallbackTarget = error?.aiFallback?.taskId === taskId
                     ? window.aiRoutingPure?.manualFallbackTarget?.(error.aiFallback.target)
                     : null;
                 let retried = false;
                 const retry = fallbackTarget ? {
-                    timeout: 6000,
                     action: '使用备用模型重试',
                     onAction: () => {
                         if (retried || !inView()) return;
@@ -1654,7 +1911,7 @@
                         return this.submitPlanAi(mode, { routeOverride: fallbackTarget, userProvidedUrls: urls });
                     }
                 } : undefined;
-                window.toast?.show?.(`AI 生成失败：${message}`, 'error', retry);
+                this.setPlanAiStatus?.(`生成失败：${message}`, 'error', { title: '暂时无法生成训练计划', description: message + ' 本次未修改原计划，可保留当前选择和补充要求后重试。', retry: true, ...(retry ? { actionLabel: retry.action, onAction: retry.onAction } : {}) });
             } finally {
                 if (planRequests.get(this) === request) {
                     if (inView()) this.setPlanAiPending?.(false);
@@ -1738,6 +1995,9 @@
                 return !item.policy?.blocked && Boolean(item.policy?.riskConfirmRequired || (item.requiresUserConfirm && !missing));
             });
             const confirmCount = confirmItems.length;
+            const missingCount = allItems.filter(item => !item.policy?.blocked && (item.invalidSpec || item.policy?.missingDose || !item.spec)).length;
+            const days = new Set(plans.map(plan => plan.date)).size;
+            const types = new Set(plans.map(plan => plan.type || 'rehab')).size;
             const allConfirmed = confirmCount > 0 && confirmItems.every((item) => item.userConfirmed === true);
             const blockedItems = allItems.filter((item) => item.policy?.blocked);
             const initialIssue = options.issue?.message || (blockedItems.length
@@ -1749,48 +2009,70 @@
             const prior = saveButton?.closest?.('.md-modal');
             const owner = ownedPreview(this, prior);
             if (owner) localPilot = owner.localPilot;
+            const customDates = owner?.customDates || this._planAiCustomDates;
+            const openDays = new Set();
+            if (owner) for (const entry of prior.querySelectorAll('.plan-ai-preview-plan')) {
+                if (entry.querySelector('.plan-ai-preview-day')?.open) {
+                    openDays.add(`${entry.querySelector('[data-preview-date]')?.value}/${entry.querySelector('.plan-ai-preview-type')?.textContent}`);
+                }
+            }
             const content = {
-                title: '确认训练计划',
+                title: '核对训练草稿',
                 icon: 'auto_awesome',
                 bodyHtml: `<div class="plan-ai-preview">
-                    <div class="plan-ai-preview-error" data-plan-ai-preview-error hidden></div>
+                    <div class="plan-ai-review-overview">
+                        <strong>计划尚未保存</strong>
+                        <p><span data-plan-ai-review-days>${days} 天</span><span>${types} 类目标</span><span data-plan-ai-review-actions>${allItems.length} 个动作</span></p>
+                        <small data-plan-ai-review-notice>${blockedItems.length ? `${blockedItems.length} 个禁止执行动作须删除。 ` : ''}${missingCount ? `${missingCount} 个动作剂量待补齐。 ` : ''}${confirmCount ? `${confirmCount} 个风险项需核对。` : '可逐日查看并修改训练内容。'}</small>
+                    </div>
+                    <div class="plan-ai-preview-error" data-plan-ai-preview-error role="alert" hidden></div>
                     ${confirmCount ? `<label class="plan-ai-confirm-all">
                         <input type="checkbox" data-plan-ai-confirm-all onchange="data.togglePlanAiConfirmAll(this.checked)" ${allConfirmed ? 'checked' : ''}>
-                        <span><strong>确认所有风险一次性落库</strong><small>共 ${confirmCount} 个动作需要确认；勾选后会同步勾选下方所有风险项（待补充剂量项仍需先补齐）。</small></span>
+                        <span><strong>我已核对所有待确认动作</strong><small>共 ${confirmCount} 个动作需要确认；勾选将同步确认对应风险项，禁止动作和缺失剂量仍需处理。</small></span>
                     </label>` : ''}
-                    ${plans.map((plan, planIndex) => `
+                    ${plans.map((plan, planIndex) => {
+                        const typeLabel = this.planTypeMeta?.(plan.type)?.label || plan.type || '训练计划';
+                        const issueCount = plan.items.filter(item => item.policy?.blocked || item.invalidSpec || item.policy?.missingDose || !item.spec || (item.requiresUserConfirm && !item.userConfirmed)).length;
+                        const isOpen = planIndex === 0 || openDays.has(`${plan.date}/${typeLabel}`) || plan.items.some(item => item.policy?.blocked || item.invalidSpec || item.policy?.missingDose || !item.spec);
+                        return `
                         <section class="plan-ai-preview-plan" data-plan-index="${planIndex}" data-draft-origin="${this.escapeHtml(plan.draftOrigin || options.draftOrigin || '')}">
-                            <div class="plan-ai-preview-type">${this.escapeHtml(this.planTypeMeta?.(plan.type)?.label || plan.type || '训练计划')}</div>
-                            <div class="plan-ai-preview-plan-head">
-                                <div class="md-field">
-                                    <input type="date" data-preview-date value="${this.escapeHtml(plan.date)}" placeholder=" ">
-                                    <label>日期</label>
+                            <details class="plan-ai-preview-day" ${isOpen ? 'open' : ''}>
+                                <summary><span><strong data-plan-ai-review-date>${this.escapeHtml(plan.date)}</strong> · <span class="plan-ai-preview-type">${this.escapeHtml(typeLabel)}</span></span>
+                                    <small data-plan-ai-review-day-count>${plan.items.length} 个动作${issueCount ? ` · 待核对 ${issueCount}` : ''}</small>
+                                </summary>
+                                <div class="plan-ai-preview-plan-head">
+                                    <div class="md-field">
+                                        <input type="date" data-preview-date ${customDates ? 'readonly' : ''} aria-label="计划日期" value="${this.escapeHtml(plan.date)}" placeholder=" ">
+                                        <label>日期</label>
+                                    </div>
+                                    <button class="md-icon-btn" type="button" onclick="data.addPlanAiPreviewItem(${planIndex})" aria-label="添加动作"><span class="material-symbols-rounded">add</span></button>
                                 </div>
-                                <button class="md-icon-btn" type="button" onclick="data.addPlanAiPreviewItem(${planIndex})" aria-label="添加动作"><span class="material-symbols-rounded">add</span></button>
-                            </div>
-                            <div class="md-field">
-                                <input type="text" data-preview-notes value="${this.escapeHtml(plan.notes || '')}" placeholder=" ">
-                                <label>备注</label>
-                            </div>
-                            <div class="plan-ai-preview-items">
-                                ${plan.items.map((item, itemIndex) => this.renderPlanAiPreviewItem(planIndex, itemIndex, item)).join('')}
-                            </div>
-                        </section>
-                    `).join('')}
+                                <div class="md-field">
+                                    <input type="text" data-preview-notes aria-label="计划备注" value="${this.escapeHtml(plan.notes || '')}" placeholder=" ">
+                                    <label>备注（可选）</label>
+                                </div>
+                                <div class="plan-ai-preview-items">
+                                    ${plan.items.map((item, itemIndex) => this.renderPlanAiPreviewItem(planIndex, itemIndex, item, { open: plans.length === 1 && plan.items.length === 1 })).join('')}
+                                </div>
+                            </details>
+                        </section>`;
+                    }).join('')}
                 </div>`,
                 actionsHtml: `
                     <button class="md-btn" type="button" data-modal-close>取消</button>
-                    <button class="md-btn md-btn-filled" type="button" data-plan-ai-confirm-save ${localPilot ? 'disabled' : 'onclick="data.confirmPlanAiPlans(this.dataset.force === \'true\')"'}>确认落库</button>
+                    <button class="md-btn md-btn-filled" type="button" data-plan-ai-confirm-save ${localPilot ? 'disabled' : 'onclick="data.confirmPlanAiPlans(this.dataset.force === \'true\')"'}>保存计划</button>
                 `,
                 onMount: (modal) => {
+                    const panel = modal.querySelector('.plan-ai-preview');
+                    panel?.addEventListener('input', (event) => this.refreshPlanAiPreviewReadout?.(event.target));
+                    panel?.addEventListener('change', (event) => this.refreshPlanAiPreviewReadout?.(event.target));
                     if (!previewOwners.has(modal)) {
                         const nav = window.navStack;
                         const preview = nav?.top?.();
-                        if (preview?.type === 'modal') previewOwners.set(modal, { preview, sheet: nav.stack.at(-2), localPilot });
+                        if (preview?.type === 'modal') previewOwners.set(modal, { preview, sheet: nav.stack.at(-2), localPilot, customDates });
                     }
                     if (!localPilot) return;
                     const button = modal.querySelector('[data-plan-ai-confirm-save]');
-                    const panel = modal.querySelector('.plan-ai-preview');
                     import('./src/features/profile/training-schedule-preflight.js').then(({ mountTrainingSchedulePreflight }) => {
                         if (button?.isConnected && panel?.isConnected) mountTrainingSchedulePreflight(this, button, panel, window);
                     }).catch(() => {
@@ -1803,7 +2085,7 @@
                 // Validation or draft edits repaint the current preview, not another history entry.
                 body.innerHTML = content.bodyHtml;
                 saveButton.dataset.force = '';
-                saveButton.textContent = '确认落库';
+                saveButton.textContent = '保存计划';
                 saveButton.disabled = localPilot;
                 content.onMount(prior);
             } else this._openModal?.(content);
@@ -1814,7 +2096,7 @@
             }
         },
 
-        renderPlanAiPreviewItem(planIndex, itemIndex, item = {}) {
+        renderPlanAiPreviewItem(planIndex, itemIndex, item = {}, ui = {}) {
             const blocked = Boolean(item.policy?.blocked);
             const rxDose = blocked ? null : item.prescriptionDose;
             const fixed = rxDose?.spec || rxDose?.partialSpec;
@@ -1855,10 +2137,10 @@
             const riskConfirmRequired = !blocked && Boolean(item.policy?.riskConfirmRequired || (item.requiresUserConfirm && !missingDose));
             const mustKeep = Boolean(item.policy?.mustKeep || item.mustKeep);
             const modeLabels = {
-                reps: '计次 (reps)',
-                hold: '计时保持 (hold)',
-                'alt-reps': '双侧计次 (alt-reps)',
-                'alt-hold': '双侧计时 (alt-hold)'
+                reps: '计次',
+                hold: '计时保持',
+                'alt-reps': '双侧计次',
+                'alt-hold': '双侧计时'
             };
             const weightUnit = /^(?:kg|lb|band)$/.test(spec.weightUnit) ? spec.weightUnit : (rxDose?.spec ? '' : 'kg');
             const weight = Number(spec.weight) > 0 ? Math.round(Number(spec.weight) * 100) / 100 : '';
@@ -1878,6 +2160,7 @@
                 ['data-original-reason', originalReason],
                 ['data-original-user-override', item.userOverride ? 'true' : 'false'],
                 ['data-missing-dose', missingDose ? 'true' : 'false'],
+                ['data-preview-blocked', blocked ? 'true' : 'false'],
                 ['data-rx-dose-revision', item.prescriptionDose?.revision || ''],
                 ['data-must-keep', mustKeep ? 'true' : 'false'],
                 ['data-risk-confirm', riskConfirmRequired ? 'true' : 'false'],
@@ -1892,8 +2175,14 @@
                 ['data-preview-prescription-action-id', item.prescriptionActionId || '']
             ].map(([key, value]) => `${key}="${this.escapeHtml(value)}"`).join(' ');
             const confirmLabel = item.policy?.source === 'prescription' || item.prescriptionActionId ? '确认医嘱' : '确认非医嘱建议';
+            const actualHold = String(spec.mode || pMode).endsWith('hold');
+            const count = Number(actualHold ? spec.work : spec.reps);
+            const countText = missingDose || Number(spec.sets) <= 0 || !(count > 0)
+                ? '剂量待核对' : `${spec.sets} 组 × ${count} ${actualHold ? '秒' : '次'}`;
             return `<div class="plan-ai-preview-item ${missingDose ? 'is-missing-dose' : ''}" data-item-index="${itemIndex}" ${metaAttrs}>
-                <div class="plan-ai-dose-badge"${missingDose ? '' : ' hidden'}>待补充剂量 · ${mustKeep ? '必留医嘱（需补齐后保存）' : '请补齐剂量或删除'}</div>
+                <details class="plan-ai-item-editor" ${ui.open || missingDose || item.userOverride ? 'open' : ''}>
+                    <summary><span><strong data-plan-ai-item-name>${this.escapeHtml(item.name || '未命名动作')}</strong><small data-plan-ai-item-dose>${this.escapeHtml(countText)}</small></span><span class="material-symbols-rounded" aria-hidden="true">edit</span></summary>
+                    <div class="plan-ai-item-fields">
                 <div class="md-field plan-ai-preview-name">
                     <input type="text" data-preview-name value="${this.escapeHtml(item.name || '')}" placeholder=" " autocomplete="off" oninput="data.renderPlanActionSuggestions(this)" onfocus="data.renderPlanActionSuggestions(this)">
                     <label>动作</label>
@@ -1924,16 +2213,70 @@
                     <div class="md-field"${af('actionRest')}><input type="number" min="0" data-preview-rest value="${Number(spec.actionRest ?? 45)}" placeholder=" "${lock('actionRest')}><label>组间休息</label></div>
                     <div class="md-field"><input type="number" min="0" step="0.5" data-preview-weight value="${weight}" placeholder=" "${lock('weight')}><label>目标负荷(可选)</label></div>
                     <div class="md-field"><select data-preview-weight-unit${lock('weightUnit', 'disabled')}>${weightUnit ? '' : '<option value="" selected>未指定</option>'}<option value="kg" ${weightUnit === 'kg' ? 'selected' : ''}>kg</option><option value="lb" ${weightUnit === 'lb' ? 'selected' : ''}>lb</option><option value="band" ${weightUnit === 'band' ? 'selected' : ''}>弹力带档</option></select><label>负荷单位</label></div>
-                    <div class="md-field"><input type="number" min="1" max="10" step="0.5" data-preview-target-rpe value="${targetRpe}" placeholder=" "${lock('targetRpe')}><label>目标 RPE(1-10)</label></div>
+                    <div class="md-field"><input type="number" min="1" max="10" step="0.5" data-preview-target-rpe value="${targetRpe}" placeholder=" "${lock('targetRpe')}><label>目标费力程度 RPE</label></div>
                     <label class="plan-ai-preview-alt"><input type="checkbox" data-preview-is-alt ${spec.isAlt ? 'checked' : ''}${lock('isAlt', 'disabled') || lock('mode', 'disabled')}><span>双侧交替</span></label>
                 </div>
                 <div class="md-field plan-ai-preview-reason">
                     <input type="text" data-preview-reason value="${this.escapeHtml(item.aiReasoning || '')}" placeholder=" ">
                     <label>理由</label>
                 </div>
+                    </div>
+                </details>
+                <div class="plan-ai-dose-badge"${missingDose || blocked ? '' : ' hidden'}>${blocked ? '当前处方禁止执行 · 请删除' : `待补充剂量 · ${mustKeep ? '必留医嘱（需补齐后保存）' : '请补齐剂量或删除'}`}</div>
                 ${riskConfirmRequired ? `<label class="plan-ai-preview-confirm"><input type="checkbox" data-preview-user-confirm onchange="data.clearPlanAiPreviewItemIssue?.(this)" ${item.userConfirmed ? 'checked' : ''}><span>${this.escapeHtml(confirmLabel)}</span></label>` : ''}
                 <button class="md-icon-btn" type="button" onclick="data.deletePlanAiPreviewItem(${planIndex}, ${itemIndex})" aria-label="删除动作"><span class="material-symbols-rounded">delete</span></button>
             </div>`;
+        },
+
+        refreshPlanAiReviewCounts() {
+            const panel = queryPlanAiPreview('.plan-ai-preview');
+            if (!panel?.querySelectorAll) return;
+            const issues = { blocked: 0, missing: 0, confirm: 0 };
+            for (const day of panel.querySelectorAll('.plan-ai-preview-plan')) {
+                let dayIssues = 0;
+                const items = [...day.querySelectorAll('.plan-ai-preview-item')];
+                for (const item of items) {
+                    if (item.dataset.previewBlocked === 'true') { issues.blocked++; dayIssues++; }
+                    else if (item.dataset.missingDose === 'true') { issues.missing++; dayIssues++; }
+                    else {
+                        const confirmation = item.querySelector('[data-preview-user-confirm]');
+                        if (confirmation && !confirmation.checked) { issues.confirm++; dayIssues++; }
+                    }
+                }
+                const count = day.querySelector('[data-plan-ai-review-day-count]');
+                if (count) count.textContent = `${items.length} 个动作${dayIssues ? ` · 待核对 ${dayIssues}` : ''}`;
+            }
+            const notice = panel.querySelector('[data-plan-ai-review-notice]');
+            if (notice) notice.textContent = [
+                issues.blocked ? `${issues.blocked} 个禁止执行动作须删除。` : '',
+                issues.missing ? `${issues.missing} 个动作剂量待补齐或核对。` : '',
+                issues.confirm ? `${issues.confirm} 个风险项需核对。` : ''
+            ].filter(Boolean).join(' ') || '可逐日查看并修改训练内容。';
+        },
+
+        refreshPlanAiPreviewReadout(source) {
+            const item = source?.closest?.('.plan-ai-preview-item');
+            const day = source?.closest?.('.plan-ai-preview-plan');
+            const panel = source?.closest?.('.plan-ai-preview');
+            if (!panel) return;
+            if (item) {
+                const read = field => item.querySelector(`[data-preview-${field}]`)?.value || '';
+                const mode = read('mode');
+                const hold = mode.endsWith('hold');
+                const count = read(hold ? 'work' : 'reps');
+                const name = item.querySelector('[data-plan-ai-item-name]');
+                const dose = item.querySelector('[data-plan-ai-item-dose]');
+                if (name) name.textContent = read('name') || '未命名动作';
+                if (dose) dose.textContent = Number(read('sets')) > 0 && Number(count) > 0
+                    ? `${read('sets')} 组 × ${count} ${hold ? '秒' : '次'}` : '剂量待补充';
+            }
+            if (day) {
+                const date = day.querySelector('[data-plan-ai-review-date]');
+                if (date) date.textContent = day.querySelector('[data-preview-date]')?.value || '请选择日期';
+            }
+            const unique = new Set([...panel.querySelectorAll('[data-preview-date]')].map(el => el.value).filter(Boolean));
+            const days = panel.querySelector('[data-plan-ai-review-days]');
+            if (days) days.textContent = `${unique.size} 天`;
         },
 
         addPlanAiPreviewItem(planIndex) {
@@ -2188,13 +2531,23 @@
             const confirmBtn = queryPlanAiPreview('[data-plan-ai-confirm-save]');
             if (confirmBtn && !forceUserPlanOverwrite) {
                 confirmBtn.dataset.force = '';
-                confirmBtn.textContent = '确认落库';
+                confirmBtn.textContent = '保存计划';
             }
             let plans = this.collectPlanAiPreviewPlans?.() || [];
             if (!plans.length) {
                 this.setPlanAiPreviewIssue?.('预览里没有可保存的训练动作');
                 window.toast?.show?.('预览里没有可保存的训练动作', 'error');
                 return;
+            }
+            const customScope = ownedPreview(this, confirmBtn?.closest?.('.md-modal'))?.customDates || this._planAiCustomDates;
+            if (customScope) {
+                const dates = validCustomPlanDates(this, customScope);
+                const expected = new Set(dates.flatMap(date => normalizePlanTypes(this._planAiTypes).map(type => date + '/' + type)));
+                const found = plans.map(plan => plan.date + '/' + (plan.type || 'rehab'));
+                if (!expected.size || found.length !== expected.size || new Set(found).size !== found.length || found.some(key => !expected.has(key))) {
+                    this.setPlanAiPreviewIssue?.('自定义范围必须保持选定日期和目标完整。请返回工作台重新选择范围并生成。');
+                    return;
+                }
             }
             const preInvalid = plans.flatMap((p) => p.items || []).find((it) => it.invalidInputReason);
             if (preInvalid) {

@@ -123,6 +123,10 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         if (last === '' || PROFILE_GROUPS.some(group => group.key === last)) category = last;
     } catch {}
     let homeStatuses = {};
+    const railNav = labelled(node('nav', 'rail-nav'), '设置目录');
+    const railHome = button('rail-link', goHome, icon('today'), '我的总览');
+    const railSummary = node('div', 'rail-summary');
+    railNav.append(railHome);
     const categories = labelled(node('section', 'categories'), '我的设置分类');
     const categoryPanes = PROFILE_GROUPS.map(group => {
         const heading = node('h2', 'category-heading');
@@ -301,6 +305,7 @@ export function createTideProfile(page, surface, context, scope, drafts) {
             const row = panels.menu(item.title, item.icon, () => jump(item.id), item.caption);
             row.dataset.profileEntry = item.id;
             if (item.tone) row.dataset.tone = item.tone;
+            if (item.id === section || (section === 'prescription-actions' && item.id === 'actions')) row.setAttribute('aria-current', 'location');
             const value = statuses[item.id];
             if (value) row.lastElementChild.before(node('span', 'status', value));
             list.append(row);
@@ -336,8 +341,9 @@ export function createTideProfile(page, surface, context, scope, drafts) {
     }
 
     function paintContext(model, changed) {
+        const statuses = statusLabels(model);
         const signature = JSON.stringify([medium.matches, wide.matches, model.name, model.weight, model.goalCount,
-            model.week, model.rxVersion, model.syncLabel, model.offline, model.themeMode, section]);
+            model.week, model.rxVersion, model.syncLabel, model.offline, model.themeMode, section, statuses]);
         if (!changed && signature === lastContextSignature) return;
         lastContextSignature = signature;
         const tiles = wide.matches ? [
@@ -352,21 +358,24 @@ export function createTideProfile(page, surface, context, scope, drafts) {
         }) : [];
         contextRail.replaceChildren(...tiles);
         if (medium.matches) {
-            const railNav = labelled(node('nav', 'rail-nav'), '设置目录');
-            const home = button('rail-link', goHome, icon('today'), '我的总览');
-            if (section === 'home') home.setAttribute('aria-current', 'location');
-            railNav.append(home);
-            // Retain the active search field during status updates.
+            // One directory and one accordion state, moved between layout owners.
             if (form.parentElement !== rail) rail.prepend(form);
-            Array.from(rail.children).filter(child => child !== form).forEach(child => child.remove());
-            const summary = node('div', 'rail-summary');
-            summary.append(node('strong', '', model.name), node('span', 'status', model.rxVersion || (model.rx ? '有处方' : '无处方')),
+            railSummary.replaceChildren(node('strong', '', model.name),
+                node('span', 'status', model.rxVersion || (model.rx ? '有处方' : '无处方')),
                 node('small', '', (model.weightLabel || '未测体重') + ' · 目标 ' + model.goalCount + ' 项'));
-            rail.append(summary, railNav);
-        } else if (form.parentElement !== searchSlot) {
-            searchSlot.append(form);
+            if (railNav.parentElement !== rail) rail.append(railSummary, railNav);
+            if (categories.parentElement !== railNav) railNav.append(categories);
+            if (section === 'home') railHome.setAttribute('aria-current', 'location');
+            else railHome.removeAttribute('aria-current');
+        } else {
+            if (form.parentElement !== searchSlot) searchSlot.append(form);
+            if (section === 'home' && categories.parentElement !== body) body.append(categories);
+            else if (section !== 'home') categories.remove();
             rail.replaceChildren();
         }
+        const changedStatus = JSON.stringify(statuses) !== JSON.stringify(homeStatuses);
+        homeStatuses = statuses;
+        paintCategory(changedStatus || changed);
         searchSlot.hidden = medium.matches || !searchOpen;
     }
 
@@ -414,10 +423,9 @@ export function createTideProfile(page, surface, context, scope, drafts) {
                 if (changed || signature !== savedSignature) {
                     savedSignature = signature;
                     panels.clear();
-                    homeStatuses = statusLabels(model);
-                    if (categories.parentElement === body) body.firstElementChild?.replaceWith(identity(model));
-                    else body.replaceChildren(identity(model), categories);
-                    paintCategory(true);
+                    if (!changed && body.firstElementChild) body.firstElementChild.replaceWith(identity(model));
+                    else body.replaceChildren(identity(model));
+                    if (!medium.matches && categories.parentElement !== body) body.append(categories);
                 }
             } else {
                 const draft = next === 'sync' && changed ? drafts.take() : null;

@@ -549,6 +549,13 @@ function validatePlanAiPayload(rawText = '', options = {}) {
     plans.forEach((rawPlan, index) => {
         const plan = normalizePlanAiPlanCandidate(rawPlan);
         const planType = planAiPlanType(plan, resolved.allowedTypes, index);
+        if (Array.isArray(options.targetDates) && options.targetDates.length) {
+            const date = String(plan.date || plan.day || plan.dayKey || plan.targetDate || '').trim();
+            const type = String(plan.type || plan.planType || plan.goal || '').trim().toLowerCase();
+            if (!date && options.targetDates.length > 1) allErrors.push(`第 ${index + 1} 个计划缺少明确日期`);
+            if (!type && resolved.allowedTypes.length > 1) allErrors.push(`第 ${index + 1} 个计划缺少明确类型`);
+            if (type && !PLAN_AI_TYPES.includes(type)) allErrors.push(`第 ${index + 1} 个计划使用了未知类型`);
+        }
         const items = collectPlanAiRawItems(plan);
         if (!items.length) {
             allErrors.push(`第 ${index + 1} 个计划缺少可用动作 items/main/warmup/cooldown`);

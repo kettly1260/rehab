@@ -119,6 +119,7 @@ export function createPlanStudioRoomActions(data, { openBodyGoal } = {}) {
     return {
         generateToday: typeof data?.openNewPlanSheet === 'function' ? () => data.openNewPlanSheet('today') : undefined,
         generateWeek: typeof data?.openNewPlanSheet === 'function' ? () => data.openNewPlanSheet('week') : undefined,
+        generateCustom: typeof data?.openPlanAiSheet === 'function' ? (dates) => data.openPlanAiSheet(dates.length === 1 ? 'today' : 'week', '', null, { targetDates: dates }) : undefined,
         editBodyGoal: typeof openBodyGoal === 'function' ? openBodyGoal : undefined,
         adjustToday: typeof data?.openPlanTodayAiSheet === 'function' ? () => data.openPlanTodayAiSheet() : undefined,
         undoBatch: typeof data?.undoLastPlanAdjustment === 'function' ? (id) => {

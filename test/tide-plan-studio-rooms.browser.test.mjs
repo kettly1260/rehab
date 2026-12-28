@@ -182,7 +182,7 @@ test('Tide Plan Studio five rooms use real dates, genuine editors, reviewed snap
                 assert.deepEqual(await page.evaluate(() => window.__studioRooms.dayActions), [], label);
                 await tab('简报').tap();
                 assert.match(await studio.innerText(), /已保存的体型周期：5 天/);
-                assert.match(await studio.innerText(), /暂不支持从任意日期起生成/);
+                assert.match(await studio.innerText(), /暂不支持跨 7 天批量生成或延续下一阶段/);
                 await page.screenshot({ path: path.join(artifacts, `brief-${label}.png`) });
                 assert.deepEqual(await page.evaluate(() => window.__studioRooms.requests), [], label);
 
@@ -197,7 +197,7 @@ test('Tide Plan Studio five rooms use real dates, genuine editors, reviewed snap
                 await days.waitFor();
                 assert.match(new URL(page.url()).hash, /profile\/weightloss/);
                 await days.fill('3');
-                await page.getByText('原饮食目标待重估，确认前仍有效。', { exact: true }).waitFor();
+                await page.waitForFunction(() => { const status = document.getElementById('planStatus')?.textContent || ''; return status.includes('输入已保存。') && status.includes('原饮食目标待重估，确认前仍有效。'); });
                 assert.deepEqual(await page.evaluate(() => [window.data._bodyDraft.desiredDurationDays,
                     window.data.db.health.dietGoal.desiredDurationDays, window.data.db.health.dietGoal.dailyCal]), [3, 5, 1700], label);
                 await page.evaluate(async () => {
@@ -281,9 +281,9 @@ test('an ordinary Today AI flow stays warm when the real Plan Studio 7-day hando
                     await save.waitFor();
                     assert.deepEqual(await popup.locator('[data-preview-date]').evaluateAll(nodes => nodes.map(node => node.value)), dates, label);
                     if (stopped) {
-                        await popup.getByText(/当前处方禁止执行/).waitFor();
+                        await popup.getByRole('alert').filter({ hasText: '当前处方禁止执行：合成停做动作。' }).waitFor(); await popup.getByText('当前处方禁止执行 · 请删除', { exact: true }).waitFor();
                         await save.tap();
-                        await popup.getByText(/本批计划未保存/).waitFor();
+                        await popup.getByRole('alert').filter({ hasText: '本批计划未保存' }).waitFor();
                         assert.equal(await snapshot(), before, 'production Rx gate rejects a prohibited generated task');
                     }
                     await popup.getByRole('button', { name: '取消', exact: true }).tap();

@@ -156,7 +156,7 @@ export function createTideConversations(root, data, host) {
         more = mark('button', '加载更早消息'); more.type = 'button'; more.className = 'tc-pill';
         more.addEventListener('click', () => void page('older'));
         top.append(more);
-        timeline = mark('div'); timeline.className = 'tc-session-timeline';
+        timeline = mark('div'); timeline.className = 'tc-session-timeline coMessages';
         back = mark('button', '加载较新消息'); back.type = 'button'; back.className = 'tc-pill tc-page-newer';
         back.addEventListener('click', () => void page('newer'));
         list.replaceChildren(top, timeline, back);

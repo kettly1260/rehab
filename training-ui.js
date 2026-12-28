@@ -890,6 +890,24 @@
         });
     }
 
+    // Present the same kind as the Workout mode filter, not the dose snapshot
+    // (which intentionally stores only legacy dosage fields).
+    function workbenchKind(item, db) {
+        const ref = item.sourceRef || {};
+        const ids = [item.itemId, ref.sourceItemId].filter(Boolean);
+        const matches = (db.actions || []).filter(action => action && !action.deleted && !action.deletedAt &&
+            !action.libOnly && !action.plan && ids.includes(action.id) && action.name === item.name);
+        const source = matches.length === 1 ? matches[0] : item;
+        const kind = window.workoutEngine?.actionKind?.(source) || window.actionKind?.(source);
+        return ['strength', 'recovery', 'stretch', 'cardio'].includes(kind) ? kind : 'strength';
+    }
+
+    const workbenchKinds = {
+        strength: ['力量', 'm6 18 12-12M3 14l7 7M14 3l7 7M2 17l5 5M17 2l5 5M5 12l7 7M12 5l7 7'],
+        recovery: ['康复', 'M7 15a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 1 1 7 15ZM4 19h17M8 17h5l5-12M13 17l7-4'],
+        stretch: ['拉伸', 'M13 4a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 1 1 13 4ZM11 8l-1 6-5 6m5-6 6 1 2 5M5 12l6-4 4 3 4-4'],
+        cardio: ['有氧', 'M17 4a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 1 1 17 4ZM5 11l2-3 5-1 4 4h4m-8-4-2 6 5 2 1.5 6M3 18h4l2-3']
+    };
     function renderWorkbench() {
         const listEl = document.getElementById('currentActionList');
         if (!listEl || !window.data?.db) return;
@@ -903,7 +921,7 @@
             undo: shellState.lastUndo?.draftId === draft?.id ? shellState.lastUndo.items.length : -1,
             sel: Array.from(shellState.batchSelectedIds),
             pending: validation.pendingCount,
-            items: items.map((it) => [it.itemId, it.name, it.note, it.dose, Boolean(it.localRiskAcknowledgement)])
+            items: items.map((it) => [it.itemId, it.name, it.note, it.dose, Boolean(it.localRiskAcknowledgement), workbenchKind(it, window.data.db)])
         });
         if (listEl.dataset.tuSignature === signature && listEl.querySelector('[data-testid="training-workbench"]')) {
             return;
@@ -959,11 +977,10 @@
             const detail = make('span', 'tw-draft-detail');
             const heading = make('span', 'tw-draft-label');
             heading.append(make('strong', '', item.name));
-            const nature = item.sourceSnapshot?.nature || item.nature || '';
-            const identity = ['rehab', 'recovery'].includes(nature) ? ['health_and_safety', '康复']
-                : nature === 'stretch' ? ['self_improvement', '拉伸']
-                : nature === 'cardio' ? ['directions_walk', '有氧'] : ['fitness_center', nature === 'strength' ? '力量' : ''];
-            if (identity[1]) heading.append(make('span', 'tw-draft-kind', identity[1]));
+            const kind = workbenchKind(item, window.data.db);
+            const identity = workbenchKinds[kind];
+            row.dataset.twKind = kind;
+            heading.append(make('span', 'tw-draft-kind', identity[0]));
             if (warning) heading.append(make('span', 'tw-draft-badge', warning));
             detail.append(heading, make('small', '', formatDoseSummary(item)));
             const rest = formatRestSummary(item.dose).split(' · ').filter(s => !/(?:^|\s)0s$/.test(s) && s !== '未设置额外休息');
@@ -971,7 +988,21 @@
             if (item.note) detail.append(make('small', '', item.note));
             const tail = make('span', 'tw-draft-trailing');
             tail.append(glyph(warning ? 'warning' : 'chevron_right'));
-            edit.append(glyph(identity[0], 'tw-draft-emblem'), detail, tail);
+            const emblem = make('span', 'tw-draft-emblem');
+            emblem.setAttribute('aria-hidden', 'true');
+            const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('focusable', 'false');
+            const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('d', identity[1]);
+            path.setAttribute('fill', 'none');
+            path.setAttribute('stroke', 'currentColor');
+            path.setAttribute('stroke-width', '1.75');
+            path.setAttribute('stroke-linecap', 'round');
+            path.setAttribute('stroke-linejoin', 'round');
+            svg.append(path);
+            emblem.append(svg);
+            edit.append(emblem, detail, tail);
             row.append(edit);
 
             const tools = make('div', 'tw-draft-tools');

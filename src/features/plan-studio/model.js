@@ -22,6 +22,14 @@ export function shiftPlanDate(key, days) {
     return date.toISOString().slice(0, 10);
 }
 
+/** Civil dates, inclusive: no past dates, at most one seven-day generation batch. */
+export function studioGenerationDates(start, end, today) {
+    if (!validDateKey(start) || !validDateKey(end) || !validDateKey(today) || start < today || end < start) return [];
+    const count = (Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / 86400000 + 1;
+    if (!Number.isInteger(count) || count < 1 || count > 7) return [];
+    return Array.from({ length: count }, (_, i) => shiftPlanDate(start, i));
+}
+
 export function planToday(data) {
     const now = new Date();
     return validDateKey(data?.logicalDateKey?.()) || validDateKey(data?.dateKey?.(now))

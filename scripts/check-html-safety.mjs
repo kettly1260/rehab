@@ -19,7 +19,7 @@ const REVIEWED_HTML_SINK_FILES = new Map([
   ['health-diet.js', { sinks: 1, review: 'diet modal renderer owns escaping for food log fields.' }],
   ['health-profile.js', { sinks: 8, review: 'profile editors escape profile, condition, exam, and action fields.' }],
   ['health-weight.js', { sinks: 3, review: 'weight chart/list renderers escape record labels before template use.' }],
-  ['plan-ai.js', { sinks: 7, review: 'Plan AI uses the same escaped preview renderer on first open and when repainting the existing owned dialog; indices are from array iteration.' }],
+  ['plan-ai.js', { sinks: 6, review: 'Escaped draft and preview renderers; status text, validation reasons and button labels now use DOM text. Preview indices are from array iteration.' }],
   ['plan-cooldown.js', { sinks: 3, review: 'cooldown and session progression prompt markup is generated from structured local plan state with escaped action labels.' }],
   ['plan-equipment.js', { sinks: 2, review: 'equipment cards are generated from structured action metadata.' }],
   ['plan-feedback.js', { sinks: 1, review: 'feedback panel markup is generated from controlled status text.' }],

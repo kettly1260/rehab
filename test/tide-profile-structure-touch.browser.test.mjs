@@ -46,12 +46,12 @@ async function serve() {
     return { server, origin: 'http://127.0.0.1:' + server.address().port };
 }
 
-async function useProfile(action) {
+async function useProfile(action, desktop = false) {
     const { server, origin } = await serve();
     let browser;
     try {
         ({ browser } = await launchAuditBrowser(require('playwright').chromium));
-        const context = await browser.newContext({ viewport: sizes[0], hasTouch: true, isMobile: true,
+        const context = await browser.newContext({ viewport: desktop ? sizes[3] : sizes[0], hasTouch: !desktop, isMobile: !desktop,
             colorScheme: 'light', reducedMotion: 'reduce', serviceWorkers: 'block' });
         const outside = [];
         await context.route('**/*', route => {
@@ -351,4 +351,63 @@ test('Each of the 17 frozen Profile entries reaches its real inner destination',
         }
         assert.equal(await page.locator('#profileLibraryDeck, #profileOverview, #profile .v7-profile-home').count(), 0);
     });
+});
+
+
+test('Tide Profile desktop restores the one grouped directory in the rail and reuses it across details and phone resize', async () => {
+    await useProfile(async page => {
+        await seed(page);
+        const proof = await mkdtemp(path.join(tmpdir(), 'rehab-profile-rail-'));
+        const directory = page.locator('.tide-profile-categories');
+        const rail = page.locator('.tide-profile-rail');
+        const body = page.locator('.tide-profile-content');
+        const active = page.locator('.tide-profile-category-content:visible');
+        assert.equal(await directory.count(), 1);
+        assert.equal(await rail.locator('.tide-profile-categories').count(), 1);
+        assert.equal(await body.locator('.tide-profile-categories').count(), 0);
+        assert.equal(await rail.locator('[data-profile-category]').count(), 6);
+        assert.equal(await active.count(), 1);
+        assert.equal(await rail.locator('.material-symbols-rounded').evaluateAll(items => items.every(el => el.getBoundingClientRect().width <= 32)), true);
+        await directory.evaluate(el => el.dataset.testOwner = 'same-directory');
+        for (const color of ['light', 'dark']) {
+            await page.evaluate(mode => window.theme.setMode(mode), color);
+            assert.equal(await page.locator('html').getAttribute('data-theme-mode'), color);
+            await page.screenshot({ path: path.join(proof, 'desktop-home-' + color + '.png'), animations: 'disabled' });
+        }
+        await tapProfileEntry(page, 'appearance', 'click');
+        await pane(page, 'appearance').waitFor();
+        assert.equal(await rail.locator('[data-profile-entry="appearance"][aria-current="location"]').count(), 1);
+        assert.equal(await rail.locator('.tide-profile-categories').count(), 1);
+        await selectProfileCategory(page, 'C', 'click');
+        assert.equal(await active.locator('[data-profile-entry]').count(), 6);
+        await tapProfileEntry(page, 'ai-overview', 'click');
+        await pane(page, 'ai-overview').waitFor();
+        await tapProfileEntry(page, 'ai-providers', 'click');
+        await pane(page, 'ai-providers').waitFor();
+        assert.equal(await rail.locator('[data-profile-entry][aria-current="location"]').count(), 1);
+        assert.equal(await rail.locator('[data-profile-entry="ai-providers"][aria-current="location"]').count(), 1);
+        await page.screenshot({ path: path.join(proof, 'desktop-detail-dark.png'), animations: 'disabled' });
+        await page.setViewportSize(sizes[0]);
+        await rail.waitFor({ state: 'hidden' });
+        assert.equal(await directory.count(), 0, 'Phone detail shows only its own panel');
+        assert.equal(await pane(page, 'ai-providers').count(), 1);
+        await back(page).click();
+        await pane(page, 'home').waitFor();
+        assert.equal(await body.locator('[data-test-owner="same-directory"]').count(), 1);
+        assert.equal(await active.locator('[data-profile-entry]').count(), 6);
+        await page.screenshot({ path: path.join(proof, 'phone-home-dark.png'), animations: 'disabled' });
+        await page.setViewportSize(sizes[3]);
+        await rail.locator('[data-test-owner="same-directory"]').waitFor();
+        assert.equal(await directory.count(), 1);
+        const query = rail.locator('input[type=search]');
+        await query.fill('WebDAV');
+        await page.locator('[data-profile-result="sync"]').click();
+        await pane(page, 'sync').waitFor();
+        assert.equal(await rail.locator('[data-profile-entry="sync"][aria-current="location"]').count(), 1);
+        await rail.getByRole('button', { name: '我的总览' }).click();
+        await pane(page, 'home').waitFor();
+        assert.equal(await directory.count(), 1);
+        assert.equal(await rail.locator('[data-profile-category][aria-expanded="true"]').count(), 1);
+        console.log('Tide Profile rail screenshots: ' + proof);
+    }, true);
 });

@@ -960,7 +960,10 @@ const foodLog = {
         const el = document.getElementById('foodAiResults');
         if (el) el.innerHTML = '';
         const statusEl = document.getElementById('foodAiStatus');
-        if (statusEl) statusEl.textContent = '';
+        if (statusEl) {
+            statusEl.textContent = '';
+            if (statusEl.dataset) delete statusEl.dataset.stage;
+        }
     },
 
     applyAiFood(item) {

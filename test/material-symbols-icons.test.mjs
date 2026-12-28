@@ -60,3 +60,14 @@ test('Material Symbols font cache key follows the application release', () => {
     assert.match(css, new RegExp(`material-symbols-rounded\\.woff2\\?v=${version}["']`));
     assert.match(sw, new RegExp(`['"]assets/material-symbols-rounded\\.woff2\\?v=${version}['"]`));
 });
+
+test('Material Symbols collector does not treat conditional category tuples as icon maps', () => {
+    const icons = extractFromContent(`
+        const icon = name => '<span class="material-symbols-rounded">' + name + '</span>';
+        const category = type => type === 'cardio' ? ['cardio', 'Aerobic'] : ['training', 'Training'];
+        const badges = { training: ['fitness_center', 'Training'], rehab: ['monitor_heart', 'Rehab'] };
+    `);
+    assert.ok(icons.has('fitness_center'));
+    assert.ok(icons.has('monitor_heart'));
+    assert.equal(icons.has('training'), false);
+});

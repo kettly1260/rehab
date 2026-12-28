@@ -1240,6 +1240,18 @@ test('plan AI week context names every target date for the next seven days', () 
   assert.match(prompt, /共 7 个 plan/);
 });
 
+test('today plan prompt gives the same exact target date and output wrapper as its slot coverage contract', () => {
+  const api = loadPlanAi();
+  const ctx = createContext(api);
+  ctx.logicalDateKey = () => '2026-07-05';
+  const multi = api.buildPlanAiContext.call(ctx, 'today', '合成补充', ['rehab', 'custom'], { targetDates: ['2026-07-06'] });
+  assert.match(multi, /输出严格 JSON：\{"plans":\[/);
+  assert.match(multi, /目标日期列表:\["2026-07-06"\];每日期每类型1 plan，共 2 个 plan/);
+  assert.doesNotMatch(multi, /请输出严格 JSON，结构为：\{"date"/);
+  const single = api.buildPlanAiContext.call(ctx, 'today', '', ['rehab']);
+  assert.match(single, /目标日期列表:\["2026-07-05"\];共 1 个 plan/);
+});
+
 test('plan AI weekly validation rejects JSON missing target dates', () => {
   const api = loadPlanAi();
   const ctx = createContext(api);
@@ -1292,6 +1304,14 @@ test('plan AI generation rejects a wrong day, duplicate slot or missing selected
   assert.match(invalid.errors.join('\n'), /超出要求的日期或类型/);
   assert.match(invalid.errors.join('\n'), /缺:2026-05-25\/custom/);
   assert.equal(validate([make(day, 'rehab'), make(day, 'custom')]).ok, true);
+  const missingType = make(day, 'custom');
+  delete missingType.type;
+  assert.match(validate([make(day, 'rehab'), missingType]).errors.join('\n'), /缺少明确类型/);
+  assert.match(validate([make(day, 'rehab'), make(day, 'unknown')]).errors.join('\n'), /未知类型/);
+  const malformed = JSON.stringify(make(day, 'rehab')).slice(0, -2);
+  const incomplete = api.validatePlanAiPayload.call(ctx, malformed, ['rehab'], [day]);
+  assert.equal(incomplete.ok, false);
+  assert.match(incomplete.errors.join('\n'), /不是有效 JSON/);
 });
 
 test('plan AI context binds unlinked weekly prescriptions into the prescription library', () => {
@@ -1499,7 +1519,7 @@ test('plan AI preview exposes one-click confirmation for all risk items', () => 
   }], { skipSanitize: true });
 
   assert.match(ctx.modal.bodyHtml, /data-plan-ai-confirm-all/);
-  assert.match(ctx.modal.bodyHtml, /确认所有风险一次性落库/);
+  assert.match(ctx.modal.bodyHtml, /我已核对所有待确认动作/);
   assert.match(ctx.modal.bodyHtml, /共 2 个动作需要确认/);
   assert.match(ctx.modal.actionsHtml, /data-plan-ai-confirm-save/);
   assert.match(ctx.modal.actionsHtml, /dataset\.force/);

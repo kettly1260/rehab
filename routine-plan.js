@@ -736,8 +736,8 @@
             }).join('')}</div>` : '';
             return `
                 <div class="plan-ai-condition-head">
-                    <span>起点与预选动作</span>
-                    ${items.length ? `<button class="plan-ai-draft-clear" type="button" onclick="data.resetPlanAiDraft()">清空草稿 (${items.length})</button>` : '<small>可直接选模板落库，或纳入动作给 AI 编排</small>'}
+                    <span>从哪里开始</span>
+                    ${items.length ? `<button class="plan-ai-draft-clear" type="button" onclick="data.resetPlanAiDraft()">清空草稿 (${items.length})</button>` : '<small>选模板或动作，也可以直接交给 AI</small>'}
                 </div>
                 <div class="plan-ai-chip-row">
                     ${[['blank', '从空白开始'], ['builtin', '内置模板'], ['routine', '我的方案']].map(([k, lbl]) => `<button class="md-chip plan-ai-mode-chip ${tab === k ? 'active' : ''}" type="button" data-plan-ai-start="${k}" aria-pressed="${tab === k}" onclick="data.setPlanAiStartTab('${k}')">${lbl}</button>`).join('')}
@@ -745,7 +745,7 @@
                 ${sourceHtml}
                 <div class="md-field">
                     <input id="planAiDraftActionInput" type="text" placeholder=" " autocomplete="off" oninput="data.renderPlanAiDraftActionSearch(this)" onfocus="data.renderPlanAiDraftActionSearch(this)">
-                    <label>${this._planAiReplaceIndex >= 0 ? `搜索替换第 ${this._planAiReplaceIndex + 1} 个动作` : '搜索处方/动作库纳入本次草稿（可选）'}</label>
+                    <label>${this._planAiReplaceIndex >= 0 ? `搜索替换第 ${this._planAiReplaceIndex + 1} 个动作` : '搜索处方或动作库（可选）'}</label>
                 </div>
                 <div id="planAiDraftActionSuggest" class="plan-action-suggestions"></div>
                 ${rowsHtml}
@@ -757,10 +757,11 @@
             if (box) box.innerHTML = this.renderPlanAiDraftSection();
             const directBtn = document.getElementById?.('planAiDirectPreviewBtn');
             const hasItems = (this._planAiDraft?.preselectedItems || []).length > 0;
-            if (directBtn) directBtn.hidden = !hasItems;
+            if (directBtn) directBtn.hidden = !hasItems || Boolean(this._planAiCustomDates);
         },
 
         openPlanAiDirectPreview() {
+            if (this._planAiCustomDates) return;
             const draft = this._syncPlanAiDraftFromDom();
             const items = JSON.parse(JSON.stringify(draft.preselectedItems || [])).map((it) => {
                 const sp = it.spec || {};

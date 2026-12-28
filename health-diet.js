@@ -12,6 +12,7 @@
         const iconEl = document.createElement('span');
         iconEl.className = `material-symbols-rounded${spinning ? ' diet-photo-spin' : ''}`;
         iconEl.textContent = icon;
+        iconEl.setAttribute('aria-hidden', 'true');
         button.appendChild(iconEl);
         button.appendChild(document.createTextNode(` ${text}`));
     }
@@ -110,18 +111,15 @@
             const request = { ...options, originHash: options.originHash ?? window.location.hash,
                 trigger: options.trigger || document.activeElement };
             if (!content || !this.canOpenRecordDialog?.(modal, request)) return false;
-            const { buildDietForm } = await import('./src/features/records/tide-diet-form.js');
+            const [{ buildDietForm }] = await Promise.all([import('./src/features/records/tide-diet-form.js'), Promise.resolve().then(() => window.loadAppCss?.('66-tide-records-editorial')).catch(error => window.errorBus?.report?.('diet.css', error))]);
             if (!this.canOpenRecordDialog?.(modal, request)) return false;
             this.applyClockDietMealDefault();
+            this.clearDietPhotoDraft?.();
             buildDietForm(this, content);
             this.syncFoodCalLabel?.();
             this.bindDietPhotoControls?.();
             this.showRecordDialog(modal, () => this.closeDietModalInternal(), request);
             void this.mountDietAiPickers?.(content);
-            window.ai?.loadVisionWhitelist?.().then(() => {
-                const button = document.getElementById('dietPhotoButton');
-                if (button) button.title = this.dietPhotoTitle();
-            }).catch(() => {});
             return true;
         },
 
@@ -189,7 +187,10 @@
             }
             if (input && !input.dataset.bound) {
                 input.dataset.bound = 'true';
-                input.addEventListener('change', () => this.handleDietPhoto(input.files && input.files[0]));
+                input.addEventListener('change', () => {
+                    this.selectDietPhotoDraft(input.files?.[0]);
+                    input.value = '';
+                });
             }
         },
 
@@ -198,52 +199,87 @@
         },
 
         closeDietModalInternal() {
-            return this.hideRecordDialog(document.getElementById('dietModal'));
+            this.clearAiResults?.();
+            this.clearDietPhotoDraft();
+            this._dietAiPickerMountGeneration = (this._dietAiPickerMountGeneration || 0) + 1;
+            const closed = this.hideRecordDialog(document.getElementById('dietModal'));
+            if (closed) document.getElementById('dietModalContent')?.replaceChildren();
+            return closed;
         },
 
         isDietPhotoAiSupported() {
             return !!this.getDietPhotoSupportInfo().supported;
         },
 
-        async triggerDietPhoto() {
-            if (_aiPhotoBusy) {
-                this.setDietPhotoStatus('busy', '上一张照片仍在识别中');
-                return;
-            }
-            const button = document.getElementById('dietPhotoButton');
-            if (typeof this.ensureAiRuntime === 'function') {
-                this.setDietPhotoStatus('loading', '正在加载 AI 识别模块...');
-                if (button) {
-                    button.disabled = true;
-                    setButtonContent(button, 'progress_activity', '加载中…', true);
-                }
-                try {
-                    await this.ensureAiRuntime({ vision: true });
-                } catch (e) {
-                    window.errorBus?.report?.('diet.photo.aiRuntime', e);
-                    this.setDietPhotoStatus('failed', 'AI 识别模块加载失败，请稍后重试');
-                    window.toast?.show?.('AI 识别模块加载失败，请稍后重试', 'error');
-                    return;
-                } finally {
-                    if (button) {
-                        button.disabled = false;
-                        setButtonContent(button, 'visibility', '图片识别');
-                    }
-                }
-            }
-            const info = this.getDietPhotoSupportInfo();
-            if (!info.supported) {
-                this.setDietPhotoStatus('blocked', info.reason || '当前 AI 配置不可用');
-                window.toast?.show?.(info.reason || '当前 AI 配置不可用', 'info');
-                return;
-            }
+        triggerDietPhoto() {
+            // Selection is local and independent of provider availability.
             const input = document.getElementById('dietPhotoInput');
-            if (!input) {
-                this.setDietPhotoStatus('failed', '拍照入口未加载，请重新打开饮食记录');
-                return;
-            }
-            this.setDietPhotoStatus('waiting', '请选择或拍摄一张照片');
+            if (!input) return this.setDietPhotoStatus('failed', '图片入口未加载，请重新打开饮食记录');
             input.click?.();
+        },
+
+        clearDietPhotoDraft() {
+            if (this._dietPhotoPreviewUrl) URL.revokeObjectURL(this._dietPhotoPreviewUrl);
+            this._dietPhotoPreviewUrl = null;
+            this._dietPhotoDraft = null;
+            document.getElementById('dietPhotoPreview')?.removeAttribute('src');
+            const chip = document.getElementById('dietPhotoChip');
+            if (chip) chip.hidden = true;
+        },
+
+        selectDietPhotoDraft(file) {
+            if (!file) return;
+            const valid = /^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type || '') ||
+                (/^(|application\/octet-stream)$/i.test(file.type || '') && /\.(jpe?g|png|webp|hei[cf])$/i.test(file.name || ''));
+            if (!valid) return this.setDietPhotoStatus('failed', '请选择 JPG、PNG、WebP 或 HEIC/HEIF 图片');
+            this.clearAiResults?.();
+            this.clearDietPhotoDraft();
+            this._dietPhotoDraft = file;
+            if (/^image\/(jpeg|png|webp)$/i.test(file.type || '')) {
+                try { this._dietPhotoPreviewUrl = URL.createObjectURL(file); } catch {}
+            }
+            this.paintDietPhotoDraft();
+            this.setDietPhotoStatus('draft', '图片已添加，确认后点击识别');
+        },
+
+        removeDietPhotoDraft() {
+            this.clearAiResults?.();
+            this.clearDietPhotoDraft();
+            this.paintDietPhotoDraft();
+            this.setDietPhotoStatus('draft', '已移除图片，仍可文字识别');
+        },
+
+        paintDietPhotoDraft() {
+            const file = this._dietPhotoDraft;
+            const chip = document.getElementById('dietPhotoChip');
+            const preview = document.getElementById('dietPhotoPreview');
+            const filename = document.getElementById('dietPhotoName');
+            if (chip) chip.hidden = !file;
+            if (preview) {
+                preview.hidden = !this._dietPhotoPreviewUrl;
+                if (this._dietPhotoPreviewUrl) preview.src = this._dietPhotoPreviewUrl;
+                else preview.removeAttribute('src');
+            }
+            if (filename) filename.textContent = file?.name || '';
+            setButtonContent(document.getElementById('dietPhotoButton'), 'photo_camera', file ? '替换图片' : '添加图片');
+            const choice = document.getElementById('dietModelPicker');
+            const task = file ? 'food.vision' : 'food.text';
+            const old = choice?.querySelector('[data-ai-task-picker]');
+            if (old && old.dataset.aiTaskPicker !== task) {
+                // A fresh host prevents a slow previous mount overwriting the new task.
+                const picker = document.createElement('div');
+                picker.className = old.className;
+                picker.dataset.aiTaskPicker = task;
+                old.replaceWith(picker);
+                void this.mountDietAiPickers?.(document.getElementById('dietModalContent'));
+            }
+        },
+
+        submitDietAiDraft() {
+            const text = document.getElementById('foodAiText')?.value?.trim() || '';
+            return this._dietPhotoDraft
+                ? this.handleDietPhoto(this._dietPhotoDraft, { supplement: text })
+                : this.aiParseFood?.({ text });
         },
 
         setDietPhotoStatus(stage, text, onCancel = null) {
@@ -263,7 +299,7 @@
 
         async handleDietPhoto(file, options = {}) {
             const inputEl = document.getElementById('dietPhotoInput');
-            const button = document.getElementById('dietPhotoButton');
+            const button = document.getElementById('dietRecognizeButton');
             if (!file) {
                 this.setDietPhotoStatus('empty', '没有收到照片，请重新选择');
                 if (inputEl) inputEl.value = '';
@@ -273,6 +309,7 @@
                 this.setDietPhotoStatus('busy', '上一张照片仍在识别中');
                 return;
             }
+            const supplement = String(options?.supplement || '').trim().slice(0, 4000);
             const request = this.beginAiFoodRequest?.();
             const current = () => !request || this._aiFoodRequest === request;
             try {
@@ -330,6 +367,7 @@
             try {
                 const rawItems = await window.ai.parseFoodFromImage(file, {
                     signal: controller.signal,
+                    supplement,
                     timeoutMs: isHeic ? 45000 : 30000,
                     routeOverride,
                     onResolvedMeta: (meta) => { requestMeta = { ...requestMeta, ...meta }; },
@@ -397,7 +435,7 @@
                                 const nextFile = retryFile;
                                 retryFile = null;
                                 clearTimeout(releaseTimer);
-                                return this.handleDietPhoto(nextFile, { routeOverride: target });
+                                return this.handleDietPhoto(nextFile, { routeOverride: target, supplement });
                             }
                         });
                     } else {
@@ -409,7 +447,7 @@
                 if (this._dietPhotoAbortController === controller) this._dietPhotoAbortController = null;
                 if (button) {
                     button.disabled = false;
-                    setButtonContent(button, 'visibility', '拍照识别');
+                    setButtonContent(button, 'auto_awesome', '识别');
                     button.title = this.dietPhotoTitle();
                 }
                 if (inputEl) inputEl.value = '';
@@ -617,6 +655,7 @@
         useFoodAiText(text) {
             const input = document.getElementById('foodAiText');
             if (!input) return;
+            this.clearAiResults?.();
             input.value = text;
             this.autoResizeDietInput(input);
             input.focus();

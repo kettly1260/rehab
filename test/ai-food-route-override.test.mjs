@@ -284,7 +284,7 @@ test('food.vision fallback reuses the same File once with a fresh controller and
         dietPhotoTitle: () => '拍照识别',
     };
 
-    await data.handleDietPhoto(imageFile);
+    await data.handleDietPhoto(imageFile, { supplement: '合成补充：半碗' });
     const fallbackToast = toastCalls.find((call) => call[3]?.label === '使用备用模型重试');
     assert.ok(fallbackToast);
     await Promise.all([fallbackToast[3].onClick(), fallbackToast[3].onClick()]);
@@ -292,6 +292,8 @@ test('food.vision fallback reuses the same File once with a fresh controller and
     assert.equal(parseCalls.length, 2);
     assert.equal(parseCalls[0].file, imageFile);
     assert.equal(parseCalls[1].file, imageFile);
+    assert.equal(parseCalls[0].options.supplement, '合成补充：半碗');
+    assert.equal(parseCalls[1].options.supplement, '合成补充：半碗');
     assert.deepEqual(JSON.parse(JSON.stringify(parseCalls[1].options.routeOverride)), {primary:target,fallbackMode:'manual',fallbacks:[]});
     assert.equal(controllers.length, 2);
     assert.notEqual(controllers[0], controllers[1]);
@@ -341,6 +343,42 @@ test('food.vision fallback releases its File when the toast expires', async () =
     sandbox.timerCallbacks.at(-1)();
     await fallbackToast[3].onClick();
     assert.equal(parseCalls, 1);
+});
+
+test('food.vision invalidates an old fallback when the user removes the draft photo or edits its text', async () => {
+    const sandbox = createSandbox();
+    vm.runInContext(`${foodLogSource}\nthis.__foodLog = foodLog;`, sandbox);
+    vm.runInContext(healthDietSource, sandbox);
+    const target = Object.freeze({ profileId: 'backup-profile', modelId: 'backup-vision' });
+    const imageFile = Object.freeze({ name: 'meal.heic', type: 'image/heic' });
+    const toasts = [], calls = [];
+    sandbox.window.aiVisionPure = { classifyVisionError: error => ({type:'network',message:error.message,isErrorToast:true}) };
+    sandbox.window.aiRoutingPure = { manualFallbackTarget: value => value === target ? target : null };
+    sandbox.window.toast.show = (...args) => toasts.push(args);
+    sandbox.ai.getEffectiveConfig = () => ({ enabled:true, provider:'openai', model:'primary-vision' });
+    sandbox.ai._isHeicFile = () => true;
+    sandbox.ai.parseFoodFromImage = async (file, options) => {
+        calls.push({file,options});
+        throw Object.assign(new Error('synthetic failure'), { aiFallback:{taskId:'food.vision',target} });
+    };
+    const data = { ...sandbox.__foodLog, ...sandbox.window.dataHealthDiet,
+        ensureAiRuntime: async () => sandbox.ai, getDietPhotoSupportInfo: () => ({supported:true}),
+        setDietPhotoStatus() {}, _dietPhotoDraft:imageFile, paintDietPhotoDraft() {}, dietPhotoTitle: () => '识别' };
+    await data.handleDietPhoto(imageFile, {supplement:'米饭只吃一半'});
+    const old = toasts.find(call => call[3]?.label === '使用备用模型重试');
+    assert.ok(old);
+    assert.equal(calls[0].options.supplement,'米饭只吃一半');
+    data.removeDietPhotoDraft();
+    assert.equal(data._dietPhotoDraft,null);
+    await old[3].onClick();
+    assert.equal(calls.length,1, 'removed photo cannot be resent by stale fallback');
+    assert.equal(data._aiFoodResults.length,0);
+    data._dietPhotoDraft=imageFile;
+    await data.handleDietPhoto(imageFile,{supplement:'米饭只吃一半'});
+    const edit = toasts.filter(call => call[3]?.label === '使用备用模型重试').at(-1);
+    data.clearAiResults(); // actual textarea input handler invalidates prior request identity
+    await edit[3].onClick();
+    assert.equal(calls.length,2, 'edited text invalidates captured retry');
 });
 
 test('food.vision records failures against the request-scoped model without retaining the File', async () => {

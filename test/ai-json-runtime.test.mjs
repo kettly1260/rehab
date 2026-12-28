@@ -53,6 +53,23 @@ function jsonResponse(payload) {
     };
 }
 
+test('stream plan task carries finish reason through real runtime and JSON compatibility response', async () => {
+    for (const transport of ['sse', 'json']) {
+        const payload = { choices: [{ finish_reason: 'length', message: { content: '{"ok":true}' } }] };
+        const { ai, requests } = loadApi(() => transport === 'sse'
+            ? new Response('data: ' + JSON.stringify(payload) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
+            : new Response(JSON.stringify(payload), { headers: { 'content-type': 'application/json' } }));
+        ai.getTaskRequestSequence = () => [{ enabled: true, apiKey: 'fixture', modelId: 'fixture', model: 'fixture', provider: 'openai', profileId: 'fixture', baseUrl: 'https://example.test/v1', network: { mode: 'off' }, route: { fallbackMode: 'manual' } }];
+        const progress = [];
+        const result = await ai.runStream('plan.today', [{ role: 'user', content: 'synthetic' }], 3600,
+            (_delta, _all, meta) => { if (meta?.finishReason) progress.push(meta.finishReason); }, { requireCompleteOutput: true, returnMeta: true });
+        assert.equal(result.meta.finishReason, 'length');
+        assert.equal(result.text, '{"ok":true}');
+        assert.ok(progress.includes('length'));
+        assert.equal(requests.length, 1);
+    }
+});
+
 test('OpenAI Responses incomplete max_output_tokens throws AI_OUTPUT_TRUNCATED in strict mode', async () => {
     const { ai } = loadApi(() =>
         jsonResponse({

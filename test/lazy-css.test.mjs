@@ -52,14 +52,14 @@ test('records cold overview skips health profile CSS and training renders while 
 
     try {
         const coldEntry = ensureCss('records');
-        assert.deepEqual(requests, ['66-tide-weight-range'], 'cold Records loads compact range styles, not health profile CSS');
+        assert.deepEqual(requests, ['66-tide-weight-range','66-tide-records-editorial'], 'cold Records loads compact range styles, not health profile CSS');
         await coldEntry;
         data.syncRecordsRouteDom();
         data.scrollToHealthView('diet');
-        assert.deepEqual(requests, ['66-tide-weight-range'], 'diet navigation does not request health profile CSS');
+        assert.deepEqual(requests, ['66-tide-weight-range','66-tide-records-editorial'], 'diet navigation does not request health profile CSS');
 
         data.scrollToHealthView('training');
-        assert.deepEqual(requests, ['66-tide-weight-range','42-health-profile']);
+        assert.deepEqual(requests, ['66-tide-weight-range','66-tide-records-editorial','42-health-profile']);
         assert.deepEqual(rendered, ['overview', 'diet', 'training'], 'training renders before CSS settles');
     } finally {
         cssGate.finish();
@@ -117,8 +117,35 @@ test('lazy health profile CSS uses the same versioned path as service worker pre
 test('custom weight range CSS stays on the Records route and is versioned for offline use', () => {
     const html = readRootFile('index.html');
     const cssDeps=extractBlock(html, 'const CSS_DEPS = {', 'const _loaded');
-    assert.match(cssDeps, /records:\s*\['66-tide-weight-range'\]/);
+    assert.match(cssDeps, /records:\s*\['66-tide-weight-range','66-tide-records-editorial'\]/);
     assert.doesNotMatch(cssDeps, /profile:[^\n]*66-tide-weight-range/);
     assert.equal(html.match(/css-src\/\$\{name\}\.css\?v=(\d+)/)?.[1],readRootFile('sw.js').match(/css-src\/66-tide-weight-range\.css\?v=(\d+)/)?.[1]);
     assert.doesNotMatch(readRootFile('build/generated.css'), /\.tr-weight-interval-form /);
+});
+
+
+test('AI plan interaction CSS is loaded only on opening its sheet and available offline', () => {
+    const html = readRootFile('index.html');
+    const sw = readRootFile('sw.js');
+    const source = readRootFile('plan-ai.js');
+    const eager = readRootFile('build/generated.css');
+    const lazy = readRootFile('css-src/69-tide-plan-ai.css');
+    assert.match(source, /async openPlanAiSheet[\s\S]*?await window\.loadAppCss\?\.\('69-tide-plan-ai'\)[\s\S]*?if \(!valid\(\)\) return false/);
+    assert.doesNotMatch(eager, /\.plan-ai-status\s*\{/);
+    assert.match(lazy, /\.plan-ai-status\s*\{/);
+    assert.equal(html.match(/css-src\/\$\{name\}\.css\?v=(\d+)/)?.[1], sw.match(/css-src\/69-tide-plan-ai\.css\?v=(\d+)/)?.[1]);
+    assert.doesNotMatch(html, /warmLazyCss\('69-tide-plan-ai'\)/);
+});
+
+test('Tide Coach message paper is route-only and available at the versioned offline URL', () => {
+    const html = readRootFile('index.html');
+    const sw = readRootFile('sw.js');
+    const source = readRootFile('src/features/coach/index.js');
+    const eager = readRootFile('build/generated.css');
+    const lazy = readRootFile('css-src/67-tide-coach-messages.css');
+    assert.match(source, /await host\.loadAppCss\?\.\('67-tide-coach-messages'\)/);
+    assert.doesNotMatch(eager, /\.coUserFoot\s*\{/);
+    assert.match(lazy, /@layer v7[\s\S]*?\.coUserFoot\s*\{/);
+    assert.equal(html.match(/css-src\/\$\{name\}\.css\?v=(\d+)/)?.[1], sw.match(/css-src\/67-tide-coach-messages\.css\?v=(\d+)/)?.[1]);
+    assert.doesNotMatch(html, /warmLazyCss\('67-tide-coach-messages'\)/);
 });

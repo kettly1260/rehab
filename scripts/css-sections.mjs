@@ -80,12 +80,15 @@ export const cssSections = [
 ];
 
 export const lazyCssSections = [
+  { file: '66-tide-records-editorial.css', marker: { type: 'exact', value: '/* --- Tide Records Editorial --- */' } },
+  { file: '69-tide-plan-ai.css', marker: { type: 'exact', value: '/* --- Tide AI Plan Flow --- */' } },
   { file: '42-health-profile.css', marker: { type: 'pair', line: '/* ============================================', nextIncludes: 'Health Profile Card' } },
   { file: '68-tide-profile-components.css', marker: { type: 'exact', value: '/* --- Tide Profile Frozen Components --- */' } },
   { file: '68-tide-health.css', marker: { type: 'exact', value: '/* --- Tide Health Studio --- */' } },
   { file: '68-tide-task-routes.css', marker: { type: 'exact', value: '/* --- Tide Task Routes --- */' } },
   { file: '68-tide-appearance.css', marker: { type: 'exact', value: '/* --- Tide Appearance --- */' } },
   { file: '65-tide-cardio.css', marker: { type: 'exact', value: '/* --- Tide Cardio --- */' } },
+  { file: '65-tide-workout-hub.css', marker: { type: 'exact', value: '/* --- Tide Workout Hub --- */' } },
   { file: '65-tide-picker.css', marker: { type: 'exact', value: '/* --- Tide Action Picker --- */' } },
   { file: '65-tide-dose.css', marker: { type: 'exact', value: '/* --- Tide Workout Dose --- */' } },
   { file: '65-tide-training-sheet.css', marker: { type: 'exact', value: '/* --- Tide Workout Sheet --- */' } },
@@ -94,6 +97,7 @@ export const lazyCssSections = [
   { file: '64-tide-quick-record.css', marker: { type: 'exact', value: '/* --- Tide Quick Record --- */' } },
   { file: '64-tide-today-tasks.css', marker: { type: 'exact', value: '/* --- Tide Today Task Room --- */' } },
   { file: '67-tide-coach-settings.css', marker: { type: 'exact', value: '/* --- Tide Coach Settings --- */' } },
+  { file: '67-tide-coach-messages.css', marker: { type: 'exact', value: '/* --- Tide Coach Message Paper --- */' } },
   { file: '66-tide-report.css', marker: { type: 'exact', value: '/* --- Tide Records Stage Report --- */' } },
   { file: '66-tide-exercise.css', marker: { type: 'exact', value: '/* --- Tide Records Exercise Sheet --- */' } },
   { file: '66-tide-health-import.css', marker: { type: 'exact', value: '/* --- Tide Records Health Import --- */' } },

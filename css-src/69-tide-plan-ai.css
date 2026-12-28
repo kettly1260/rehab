@@ -1,0 +1,140 @@
+/* --- Tide AI Plan Flow --- */
+@layer components {
+.plan-ai-sheet > .modal-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding-block: 8px 2px;
+    background: var(--v7-surface, var(--md-sys-surface-container-lowest));
+    border-top: 1px solid var(--tide-line, var(--md-sys-outline-variant));
+}
+
+.plan-ai-actions { display: flex; gap: 6px; }
+.plan-ai-actions .md-btn { padding-inline: 6px; white-space: nowrap; }
+.plan-ai-sheet[data-plan-ai-pending] :is(#planAiDirectPreviewBtn, #planAiSubmitBtn) { display: none; }
+.plan-ai-sheet .plan-sheet-head strong { display: block; }
+.plan-ai-sheet .plan-ai-chip-row { flex-wrap: wrap; gap: 5px; overflow: visible; }
+.plan-ai-sheet .plan-ai-chip-row .md-chip { min-height: 36px; border: 1px solid var(--tide-line, var(--md-sys-outline-variant)); }
+.plan-ai-sheet .plan-ai-chip-row .md-chip.active { border-color: currentColor; }
+.plan-ai-form-group, .plan-ai-condition-box { display: grid; gap: 8px; min-width: 0; }
+.plan-ai-condition-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.plan-ai-condition-head span { font-weight: 700; }
+.plan-ai-sheet small, .plan-ai-condition-empty { color: var(--tide-dim, var(--md-sys-on-surface-variant)); font-size: 12px; }
+.plan-ai-condition-chip { gap: 4px; }
+.plan-ai-condition-chip.active { background: var(--md-sys-primary-container); color: var(--md-sys-on-primary-container); }
+
+.plan-ai-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--md-sys-outline-variant) 72%, transparent);
+    border-radius: var(--md-sys-shape-md);
+    background: var(--md-sys-surface-container-low);
+    color: var(--md-sys-on-surface-variant);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.plan-ai-status > .material-symbols-rounded { flex: none; font-size: 21px; color: var(--tide-accent, var(--md-sys-primary)); }
+.plan-ai-status-copy { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.plan-ai-status-copy small { display: block; color: inherit; }
+.plan-ai-status details { margin-top: 4px; }
+.plan-ai-status summary { cursor: pointer; font-weight: 650; }
+#planAiStatusAction { display: block; min-height: 32px; padding: 0; color: inherit; text-decoration: underline; }
+#planAiStatusAction[hidden] { display: none; }
+.plan-ai-status ul { margin: 4px 0 0; padding-inline-start: 17px; max-height: 72px; overflow-y: auto; }
+
+.plan-ai-status.is-busy {
+    border-color: color-mix(in srgb, var(--md-sys-primary) 36%, transparent);
+    background: color-mix(in srgb, var(--md-sys-primary-container) 52%, var(--md-sys-surface-container-low));
+    color: var(--md-sys-on-primary-container);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .plan-ai-status.is-busy > .material-symbols-rounded { animation: spin 1.2s linear infinite; }
+}
+
+.plan-ai-status.is-error {
+    border-color: color-mix(in srgb, var(--md-sys-error) 48%, transparent);
+    background: color-mix(in srgb, var(--md-sys-error-container) 54%, var(--md-sys-surface-container-low));
+    color: var(--md-sys-on-error-container);
+}
+.plan-ai-status.is-error > .material-symbols-rounded { color: var(--md-sys-error); }
+
+.plan-ai-sheet > [hidden] { display: none; }
+.plan-ai-option-room {
+    border-top: 1px solid var(--tide-line, var(--md-sys-outline-variant));
+    padding-block: 8px;
+}
+.plan-ai-option-room[open] > :not(summary) { margin-top: 10px; }
+.plan-ai-option-room summary,
+.plan-ai-preview-day > summary,
+.plan-ai-item-editor > summary {
+    cursor: pointer;
+    min-height: 36px;
+    color: var(--md-sys-on-surface);
+    line-height: 1.45;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+.plan-ai-option-room summary small { margin-left: 4px; font-weight: 450; }
+.plan-ai-pending-panel { display: grid; gap: 14px; min-width: 0; }
+.plan-ai-pending-panel ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+    font-size: 12px;
+}
+.plan-ai-pending-panel li {
+    padding: 7px 10px;
+    border-radius: var(--md-sys-shape-full);
+    background: var(--md-sys-surface-container-high);
+    color: var(--md-sys-on-surface-variant);
+}
+.plan-ai-pending-panel li[aria-current="step"] { background: var(--md-sys-primary-container); color: var(--md-sys-on-primary-container); font-weight: 700; }
+@media (prefers-reduced-motion: no-preference) {
+    .plan-ai-pending-panel:not([hidden]) { animation: planAiReveal .18s ease-out; }
+}
+@keyframes planAiReveal { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+
+.md-modal-card:has(> .md-modal-body > .plan-ai-preview) { width: min(calc(100vw - 16px), 580px); }
+.md-modal-card:has(> .md-modal-body > .plan-ai-preview) > .modal-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding-block: 8px 2px;
+    background: var(--v7-surface, var(--md-sys-surface-container-lowest));
+    border-top: 1px solid var(--tide-line, var(--md-sys-outline-variant));
+}
+.plan-ai-review-overview { display: grid; gap: 6px; color: var(--md-sys-on-surface); }
+.plan-ai-review-overview p { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.plan-ai-review-overview p span {
+    padding: 5px 9px;
+    border-radius: var(--md-sys-shape-full);
+    background: var(--md-sys-surface-container-high);
+    font-weight: 650;
+    font-size: 12px;
+}
+.plan-ai-review-overview small, .plan-ai-preview-day summary small, .plan-ai-item-editor summary small {
+    color: var(--md-sys-on-surface-variant);
+    font-size: 12px;
+    font-weight: 450;
+}
+.plan-ai-preview-day > summary small { display: block; margin-left: 18px; }
+.plan-ai-preview-day[open] > :not(summary) { margin-top: 10px; }
+.plan-ai-preview-items, .plan-ai-item-fields { display: grid; gap: 8px; min-width: 0; }
+.plan-ai-item-editor { grid-column: 1 / 2; min-width: 0; }
+.plan-ai-item-editor > summary { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.plan-ai-item-editor summary > span:first-child { display: grid; min-width: 0; }
+.plan-ai-item-editor summary .material-symbols-rounded { flex: none; color: var(--md-sys-primary); font-size: 18px; }
+.plan-ai-item-editor[open] .plan-ai-item-fields { margin-top: 8px; }
+.plan-ai-preview-item > .plan-ai-dose-badge { grid-column: 1 / -1; }
+.plan-ai-preview-item > [hidden] { display: none; }
+
+}

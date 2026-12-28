@@ -130,3 +130,40 @@ test('Tide Records renders restored structured rehab doses with the same units a
     assert.match(noFormatter, /定时训练<\/strong><small>剂量待补充/);
     assert.doesNotMatch(noFormatter, /\[object Object\]/);
 });
+
+
+import { trainingTone, timeline } from '../src/features/records/tide-journal.js';
+import { dietRecords, dietWeek } from '../src/features/records/tide-ledger.js';
+
+test('Evergreen Tide presentation classifies actual source, does not invent provenance, and retains distinct session IDs', () => {
+    assert.deepEqual(trainingTone({type:'strength',planType:'rehab'}), ['rehab','康复']);
+    assert.deepEqual(trainingTone({type:'strength',actions:[{sourceRef:{kind:'prescription'}}]}), ['rehab','康复']);
+    assert.deepEqual(trainingTone({type:'strength'}), ['training','力量']);
+    const rows = [
+        {id:'u',meal:'lunch',name:'unknown'},
+        {id:'manual',meal:'lunch',name:'manual',source:'manual'},
+        {id:'ai',meal:'lunch',name:'ai',source:'other',sourceLabel:'AI 识别结果'},
+        {id:'verified',meal:'lunch',name:'verified',foodEvidence:{status:'verified'}},
+        {id:'invalidated',meal:'lunch',name:'invalidated',foodEvidence:{status:'invalidated'}}
+    ];
+    const markup = dietRecords({}, {}, rows, false);
+    assert.match(markup,/来源未注明/); assert.match(markup,/手动录入/);
+    assert.match(markup,/AI 估算/); assert.match(markup,/已核实/); assert.match(markup,/核实已失效/);
+    assert.doesNotMatch(markup,/data-rc-slot/);
+    assert.equal((markup.match(/data-rc-meal=/g)||[]).length,4);
+    const training = [
+        {id:'first',sessionId:'s',type:'strength',name:'first',duration:60,isSharedGoalSlice:true},
+        {id:'main',sessionId:'s',type:'strength',name:'main',duration:60},
+        {id:'independent',sessionId:'unique',type:'strength',planType:'rehab',name:'independent',duration:60}
+    ];
+    const day = {weights:[],foods:[],training,exercises:[],feedback:[]};
+    const rendered = timeline({}, {date:'2026-12-27',recent:[['2026-12-27',day]]},'all');
+    assert.doesNotMatch(rendered,/data-rc-detail="first"/);
+    assert.match(rendered,/data-rc-detail="main"/);
+    assert.doesNotMatch(rendered,/data-rc-delete="main"/);
+    assert.match(rendered,/data-rc-delete="independent"/);
+    assert.match(rendered,/data-tone="rehab"/);
+    const week = dietWeek({date:'2026-12-27',goal:{cal:1800},recent:[['2026-12-27',{foods:[{}],kcal:0,pro:0}]]});
+    assert.equal((week.match(/tr-diet-bar-missing/g)||[]).length,6);
+    assert.match(week,/0 kcal/);
+});

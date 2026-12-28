@@ -3589,6 +3589,11 @@ const advicePanel = {
         const isSendingAdvice = !!this._adviceSending;
         const canSend = String(rawDraft || '').trim() || ((this._adviceAttachments || []).some(att => att && att.status !== 'failed' && (att.kind === 'image' || att.readable)));
 
+        if (isV7 && this._tideRenderScaffold) return this._tideRenderScaffold(this, {
+            expandedClass, insightHeader, insightBaseline, virtualShell, quicks, draft, isSendingAdvice, canSend,
+            reasoningChip: advicePanel.renderAdviceReasoningChip.call(this)
+        });
+
         return `<div class="advice-v6-page ${this._adviceSuppressCardAnimation ? 'advice-no-enter' : ''}">
             <div class="ai-insight${expandedClass}">
                 ${insightHeader}

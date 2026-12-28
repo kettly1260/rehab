@@ -273,6 +273,9 @@ test('Workout strength stop uses a run-bound Tide confirmation and saves only af
             await dialog.getByRole('button', { name: '确认结束', exact: true }).tap();
             await dialog.waitFor({ state: 'detached' });
             await live(page).waitFor({ state: 'hidden' });
+            // UI playback stops before the durable settlement transaction.
+            // Wait for its actual receipt-driven confirmation, not a timer.
+            await page.getByRole('dialog', { name: '训练结算' }).waitFor();
             const after = await read();
             assert.equal(after.playing, false);
             assert.equal(after.total, atStart.total + 1);
@@ -575,7 +578,8 @@ test('Tide cardio: frozen responsive hub, real fields and one owner on both star
             assert.equal(await card.locator('[data-tw-cardio]').count(), 10);
             assert.equal(await card.locator('#cardioType').isVisible(), false);
             assert.equal(await card.locator('.tw-cardio-rx').isVisible(), false);
-            assert.equal(await workout.locator('[data-tw="rx"]').isVisible(), false);
+            assert.equal(await workout.locator('.tw-meta [data-tw="rx"]').isVisible(), false);
+            assert.equal(await workout.locator('.tw-principle[data-tw="rx"]').isVisible(), true);
             assert.deepEqual(await card.locator('.tw-cardio-metrics strong').allTextContents(), ['3.5', '123 kcal', '20 秒']);
             const pos = await workout.evaluate((w) => {
                 const rect = (s) => w.querySelector(s).getBoundingClientRect();
@@ -776,10 +780,11 @@ test('Tide audit: frozen native preparation reads real data without writing and 
                 assert.equal(await dialog.locator('.twp-checks li').count(), 4);
                 assert.deepEqual(await dialog.locator('.twp-chips').evaluateAll((groups) => groups.map(g => g.children.length)), [3, 4]);
                 const pain = dialog.getByRole('slider');
+                const reopened = !selector.startsWith('.tw-top');
                 if (width === 390) {
-                    assert.equal(await pain.getAttribute('aria-valuetext'), '2 / 10');
+                    assert.equal(await pain.getAttribute('aria-valuetext'), reopened ? '3 / 10' : '2 / 10');
                     assert.match(await dialog.locator('.twp-gear').innerText(), /当前范围所需器械：弹力带/);
-                } else assert.equal(await pain.getAttribute('aria-valuetext'), '未记录');
+                } else assert.equal(await pain.getAttribute('aria-valuetext'), reopened ? '1 / 10' : '未记录');
                 await dialog.evaluate((node) => Promise.allSettled(node.getAnimations().map(a => a.finished)));
                 const measured = await dialog.evaluate((card) => {
                     const r = card.getBoundingClientRect();
@@ -797,7 +802,13 @@ test('Tide audit: frozen native preparation reads real data without writing and 
                         animations: 'disabled', scale: 'css' });
                 }
                 await dialog.getByRole('button', { name: '微疲劳', exact: true }).tap();
-                await dialog.getByRole('button', { name: '晨僵', exact: true }).tap();
+                const note = dialog.getByRole('button', { name: '晨僵', exact: true });
+                assert.equal(await note.getAttribute('aria-pressed'), String(reopened));
+                if (reopened) {
+                    await note.tap();
+                    assert.equal(await note.getAttribute('aria-pressed'), 'false');
+                }
+                await note.tap();
                 await pain.press('ArrowRight');
                 assert.equal(await dialog.getByRole('button', { name: '晨僵', exact: true }).getAttribute('aria-pressed'), 'true');
                 if (!selector.startsWith('.tw-top')) await page.goBack();
@@ -1291,4 +1302,39 @@ test('Tide picker: history Back restores search, selection and focus before a re
     } finally {
         await context.close();
     }
+});
+
+test('Tide plan hub keeps compact category rows, actual per-action controls and honest timed dose labels', {timeout: 45000}, async () => {
+ for (const [width,height,mode] of /** @type {const} */ ([[320,844,'light'],[390,844,'light'],[390,844,'dark'],[820,1180,'dark']])) {
+  const {context,page,workout,errors,outside}=await app(width,height,{mode:'tide',seed:'#43674d',colorMode:mode});
+  try {
+   await page.evaluate(()=> {
+    const h=window;
+    const base={mode:'hold',sets:3,reps:1,work:40,repRest:0,actionRest:60,groupRest:0};
+    h.data.createDailyPlan({id:'visual-plan',date:h.data.logicalDateKey(),type:'custom',title:'膝关节稳定训练',source:'manual',items:[
+      ['visual-r1','康复臀桥','todo'],['visual-s1','靠墙静蹲','todo'],['visual-r2','康复站姿提踵','todo'],['visual-s2','单腿硬拉','todo']
+    ].map(([id,name,status])=>({id,name,status,category:'main',spec:id==='visual-s2'?{...base,mode:'reps',work:0,reps:8}:base}))},{save:true,render:true});
+   });
+   await nav(page,'today').tap(); await page.waitForFunction(()=>location.hash==='#/today');
+   await nav(page,'workout').tap();
+   await workout.locator('[data-tw-text="title"]').filter({hasText:'膝关节稳定训练'}).waitFor();
+   assert.equal(await workout.locator('[data-tw-slot=queue] [data-tw-task]').count(),4);
+   assert.deepEqual(await workout.locator('[data-tw-slot=queue] .tw-row').evaluateAll(rows=>rows.map(x=>x.dataset.twKind)),['recovery','strength','recovery','strength']);
+   assert.equal(await workout.locator('[data-tw-slot=queue] .v7-workout-plan-row').count(),0);
+   assert.deepEqual(await workout.locator('[data-tw-slot=queue] .tw-plan-duration').allTextContents(),Array(3).fill('约 4 分钟'));
+   assert.equal(await workout.locator('.tw-plan-row[data-tw-first="true"]').count(),1);
+   assert.equal(await workout.locator('.tw-plan-row').last().locator('.tw-plan-duration').count(),0);
+   const measured = await workout.locator('.tw-plan-row').evaluateAll(rows=>rows.map(row=>{
+      const r=row.getBoundingClientRect(), title=row.querySelector('.tw-plan-title b').getBoundingClientRect(),
+        badge=row.querySelector('.tw-plan-title em').getBoundingClientRect(),
+        action=row.querySelector('[data-tw-task]').getBoundingClientRect(),
+        detail=row.querySelector('.tw-row-main > small').getBoundingClientRect();
+      return {badgeInline: badge.width < row.querySelector('.tw-row-main').getBoundingClientRect().width,
+        noClip:detail.bottom <= r.bottom+1, tap:action.width>=44&&action.height>=44};
+   }));
+   assert.ok(measured.every(x=>x.badgeInline&&x.noClip&&x.tap));
+   await captureWorkout(page,'plan-hub-'+mode,width);
+   assert.deepEqual(errors,[]); assert.deepEqual(outside,[]);
+  } finally {await context.close();}
+ }
 });

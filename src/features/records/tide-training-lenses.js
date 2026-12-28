@@ -1,6 +1,6 @@
 // Present only real rehabilitation records; the Profile owns all prescription writes.
 import { activeRecordRows, recordsDate, shiftRecordsDay, shortRecordsDate } from './snapshot.js';
-import { escape, empty, section, icon, minutes, pretty } from './tide-journal.js';
+import { escape, empty, section, icon, logBadge, minutes, pretty } from './tide-journal.js';
 
 const follow = (id, label) => '<button type="button" class="tr-text" data-rc-action="' + id + '">' + label + '</button>';
 const status = action => {
@@ -38,9 +38,9 @@ export function rehabSection(data, snapshot, selected) {
             (distinct ? '<span class="tr-rx-week-version">' + escape(version) + '</span>' : '') + '</button>';
     }).join('');
     const actions = wk ? activeRecordRows(data, wk.actions || wk.items) : [];
-    const rows = actions.map(item => '<div class="tr-row"><span><strong>' + escape(item.name || item.actionName || '未命名动作') +
-        '</strong><small>' + escape(doseLabel(data, item)) + '</small></span><small class="tr-rx-status">' +
-        status(item) + '</small></div>').join('');
+    const rows = actions.map(item => '<div class="tr-row">' + icon('shield') + '<span><strong>' + escape(item.name || item.actionName || '未命名动作') +
+        '</strong><small>' + escape(doseLabel(data, item)) + '</small></span>' +
+        logBadge(status(item) === '明确停做' ? 'pain' : status(item) === '观察项' ? 'stretch' : 'rehab', status(item)) + '</div>').join('');
     const weekKey = String(wk?.weekStart || wk?.date || '');
     const weekId = String(wk?.id || weekKey);
     // Copy the current effective prescription through V04. Historical views stay read-only.

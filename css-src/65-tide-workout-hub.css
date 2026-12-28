@@ -1,0 +1,27 @@
+/* --- Tide Workout Hub --- */
+/* Tide semantic tones: match the original four category visuals, while
+   keeping a distinct text badge and SVG for readers who cannot see colour. */
+.tide-workout [data-tw-kind="strength"] { --tw-kind: var(--tide-strength); }
+.tide-workout [data-tw-kind="recovery"] { --tw-kind: var(--tide-rehab); }
+.tide-workout [data-tw-kind="stretch"] { --tw-kind: var(--tide-rehab); }
+.tide-workout [data-tw-kind="cardio"] { --tw-kind: var(--tide-cardio); }
+.tide-workout [data-tw-kind] :is(.tw-row-icon,.tw-draft-emblem,.tw-draft-kind,.tw-row-main em) {
+  color: var(--tw-kind, var(--tw-accent));
+  background: color-mix(in srgb, var(--tw-kind, var(--tw-accent)) 12%, var(--tw-surface));
+}
+.tide-workout .tw-draft-emblem svg { width: 21px; height: 21px; }
+/* The frozen Tide row is a wrapping title + compact badge, not V7's
+   fixed-height grid. Keep a real 44px play target around its 30px circle. */
+.tide-workout .tw-plan-title { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; }
+.tide-workout .tw-plan-title em { margin: 0; }
+.tide-workout .tw-plan-title .tw-plan-status { margin: 0; font-size: 11px; }
+.tide-workout .tw-plan-duration { color: var(--tw-dim); font-size: 12px; white-space: nowrap; }
+.tide-workout .tw-plan-row > button { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
+.tide-workout .tw-plan-play { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--tw-inlay); }
+.tide-workout .tw-plan-play .tw-symbol { width: 18px; height: 18px; }
+.tide-workout .tw-plan-row[data-tw-first="true"] .tw-plan-play { color: var(--tw-cta-ink); background: var(--tw-accent); }
+@media (max-width: 340px) {
+  .tide-workout .tw-plan-row { gap: 7px; }
+  .tide-workout .tw-plan-duration { font-size: 11px; white-space: normal; max-width: 44px; text-align: end; }
+}
+.tw-minibar:not([hidden]) { cursor: pointer; }

@@ -138,7 +138,10 @@ for (const [width, height, mode, seed, colorMode] of [
                 });
             });
             assert.ok(controls.every(({ w, h, skinH }) => w >= 44 && h >= 44 && skinH >= 31 && skinH <= 34), JSON.stringify(controls));
-            assert.ok(controls[1].w < 154, 'short/default model labels do not fill the row');
+            // Frozen coModelPill fills the free space; the other two controls keep their touch targets.
+            const metaWidth = await page.locator('.coComposerMeta').evaluate(node => node.getBoundingClientRect().width);
+            assert.ok(controls[1].w > metaWidth / 2, 'model pill takes the main remaining portion of the row like Tide');
+            assert.ok(controls[0].w + controls[1].w + controls[2].w <= metaWidth, 'all three controls fit on one row');
             await page.screenshot({ path: path.join(output, `composer-focused-${caption}.png`) });
             await prompt.blur();
             const tones = await page.evaluate(() => {
@@ -442,7 +445,7 @@ for (const [width, height, mode, seed, colorMode] of [
                 await page.evaluate(() => { window.__coachThemeTest.fail = true; });
                 await page.locator('#advicePrompt').fill('合成模拟限流。');
                 await page.locator('#adviceSendBtn').tap();
-                const error = page.locator('.advice-error-recovery');
+                const error = page.locator('article.coAiPaper > .advice-error-recovery');
                 await error.waitFor();
                 assert.deepEqual(await paint(page, [
                     ['.advice-error-recovery', 'background-color', 'var(--tc-error-bg)'],
@@ -452,7 +455,8 @@ for (const [width, height, mode, seed, colorMode] of [
                 ]), []);
                 await error.locator('summary').tap();
                 assert.equal(await error.locator('details').evaluate(node => node.open), true);
-                await page.screenshot({ path: path.join(output, `error-${caption}.png`) });
+                await page.locator('#appToast.show').waitFor({ state: 'hidden' });
+                await page.screenshot({ path: path.join(output, `error-${caption}.png`), animations: 'disabled' });
                 assert.equal(await page.evaluate(() => window.__coachThemeTest.calls), 2);
             }
             if (resettable) {

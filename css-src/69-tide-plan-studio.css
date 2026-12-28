@@ -104,13 +104,14 @@ dialog.tide-plan-studio-host {
 .v7-plan-studio-plan-head,
 .v7-plan-studio-week-nav { justify-content: space-between; }
 
-.v7-plan-studio :where(.md-btn, summary) {
+.v7-plan-studio :where(.md-btn, summary, input[type="date"]) {
     min-height: 44px;
     max-width: 100%;
     white-space: normal;
 }
 
-.v7-plan-studio .md-btn {
+.v7-plan-studio .md-btn,
+.v7-plan-studio-period-date {
     background: var(--ps-surface);
     border: 1px solid var(--ps-line);
     color: inherit;
@@ -128,7 +129,7 @@ dialog.tide-plan-studio-host {
     color: var(--tide-cta-ink, var(--v7-on-primary));
 }
 
-.v7-plan-studio :where(button, summary):focus-visible {
+.v7-plan-studio :where(button, summary, input[type="date"]):focus-visible {
     outline: 2px solid var(--tide-focus, var(--v7-primary));
     outline-offset: 2px;
 }

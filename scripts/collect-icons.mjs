@@ -14,7 +14,7 @@ const PROPERTY_ICON_RE = /\bicon\s*:\s*["']([a-z][a-z0-9_]*)["']/g;
 const TUPLE_ICON_RE = /\[\s*["'][^"']+["']\s*,\s*["'][^"']+["']\s*,\s*["']([a-z][a-z0-9_]*)["']\s*\]/g;
 const ORDER_ICON_RE = /\[\s*["']([a-z][a-z0-9_]*)["']\s*,\s*["'][^"']+["']\s*,\s*-?\d+\s*\]/g;
 const ICON_CALL_RE = /\bicon\(\s*["']([a-z][a-z0-9_]*)["']\s*\)/g;
-const STATUS_ICON_RE = /:\s*\[\s*["']([a-z][a-z0-9_]*)["']\s*,/g;
+const STATUS_ICON_RE = /(?:^|[{,])\s*(?:[a-z_$][\w$]*|["'][^"']+["'])\s*:\s*\[\s*["']([a-z][a-z0-9_]*)["']\s*,/g;
 const ICON_TEXT_ASSIGN_RE = /(?:innerText|textContent)\s*=\s*[^;\n]*(?:\?\s*)?["']([a-z][a-z0-9_]*)["'](?:\s*:\s*["']([a-z][a-z0-9_]*)["'])?/g;
 const SPORT_RETURN_RE = /return\s+["']([a-z][a-z0-9_]*)["']/g;
 const CONTEXT_RADIUS = 200;

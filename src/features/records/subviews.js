@@ -1,5 +1,5 @@
 import { recordsDate, shiftRecordsDay, shiftRecordsMonth, activeRecordRows, recordAmount } from './snapshot.js';
-import { feedbackLog } from './tide-journal.js';
+import { feedbackLog, logBadge, trainingTone } from './tide-journal.js';
 import { rehabSection, createInsightsLoader } from './tide-training-lenses.js';
 import { resolveDayKey } from './index.js';
 
@@ -93,33 +93,119 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
         const manual = type === 'exercise';
         const id = escape(record.id);
         return '<button type="button" class="tr-item-btn" aria-label="' + (manual ? '编辑运动记录' : '查看训练详情') +
-            '" data-rc-' + (manual ? 'edit' : 'detail') + '="' + id + '">' + icon(manual ? 'edit' : 'description') +
+            '" data-rc-' + (manual ? 'edit' : 'detail') + '="' + id + '">' + icon(manual ? 'edit' : 'assignment') +
             '</button><button type="button" class="tr-item-btn" aria-label="' + (manual ? '删除运动记录' : '删除训练记录') +
             '" data-rc-delete="' + id + '" data-rc-delete-kind="' + type + '">' + icon('delete') + '</button>';
     }
 
-    function trainingRecords(data, items, type) {
-        const isManual = type === 'exercise';
-        const rows = items.map(record => {
-            if (isManual && record.id === data._editingExerciseId) return data.renderManualExerciseEditor(record);
-            const label = isManual ? data.exerciseLabel(record.type, record) : (data.historyNames?.(record) || []).join('、') || '训练记录';
-            const time = isManual ? record.minutes : minutes(Number(record.duration || record.totalSec) || 0);
-            const load = isManual && record.type === 'strength' ? ' · ' + (data.strengthLoadLabel?.(record) || '') + ' × ' + (record.sets ?? 0) + ' × ' + (record.repsPerSet ?? 0) : '';
-            const imported = isManual ? record.importedMetrics : null;
-            const note = String(record.note || '');
-            const metrics = imported ? [imported.sourceLabel,
-                imported.avgHeartRate > 0 ? '均心率 ' + imported.avgHeartRate : '',
-                imported.maxHeartRate > 0 ? '最大心率 ' + imported.maxHeartRate : '',
-                imported.vo2Max > 0 ? 'VO2max ' + imported.vo2Max : '',
-                imported.strengthSetsCount > 0 ? imported.strengthSetsCount + ' 组' : ''
-            ].filter(part => part && !note.split(' · ').includes(part)) : [];
-            const metadata = [note, ...metrics].filter(Boolean).join(' · ');
-            return '<div class="tr-row">' + icon(isManual ? 'directions_walk' : 'fitness_center') + '<span><strong>' +
-                escape(label) + '</strong><small>' + escape(time + ' 分钟' + load + (metadata ? ' · ' + metadata : '')) +
-                '</small></span>' + recordActions(record, type) + '</div>';
+    // A single month-grouped history owns both real workout and manual exercise
+    // records. The selected day remains a distinct scope, including calendar drill-back.
+    let historyScope = 'day', historyFilter = 'all', historyLimit = 18, historyAnchor = '';
+    const monthState = new Map();
+    const historyFilters = [['all','全部'],['rehab','康复'],['training','力量'],['cardio','有氧'],['stretch','拉伸'],['manual','手工补录']];
+    function historyControl(key) {
+        if (key.rcHistoryScope && ['day','all'].includes(key.rcHistoryScope)) {
+            historyScope = key.rcHistoryScope; historyLimit = 18; monthState.clear();
+        }
+        if (key.rcHistoryFilter && historyFilters.some(([kind]) => kind === key.rcHistoryFilter)) {
+            historyFilter = key.rcHistoryFilter; historyLimit = 18; monthState.clear();
+        }
+        if (key.rcHistoryMore) historyLimit += 24;
+        if (key.rcHistoryMonth) {
+            const open = outlet.querySelector('[data-rc-history-month="' + key.rcHistoryMonth + '"]')?.getAttribute('aria-expanded') === 'true';
+            monthState.set(key.rcHistoryMonth, !open);
+        }
+    }
+    function historyRows(snapshot) {
+        if (historyAnchor !== snapshot.date) {
+            historyAnchor = snapshot.date; historyScope = 'day'; historyLimit = 18; monthState.clear();
+        }
+        const collect = (items, type) => activeRecordRows(data, items).map(row => {
+            const day = recordsDate(type === 'exercise' ? row.date : data.historyDayKey?.(row) || row.dayKey || resolveDayKey(row.date));
+            const [tone, kind] = trainingTone(row);
+            return { row, type, day, tone, kind };
+        }).filter(entry => entry.day && entry.day <= snapshot.date && (historyScope === 'all' || entry.day === snapshot.date));
+        const list = [...collect(data.db?.history, 'history'), ...collect(data.db?.health?.exerciseLogs, 'exercise')];
+        const shared = new Map();
+        for (const entry of list) if (entry.type === 'history' && entry.row.sessionId)
+            shared.set(entry.row.sessionId, (shared.get(entry.row.sessionId) || 0) + 1);
+        const time = entry => {
+            const clock = String(entry.row.time || '').match(/^\d{1,2}:\d{2}$/)?.[0] ||
+                String(entry.row.date || '').match(/^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})/)?.[1] || '';
+            return clock ? clock.padStart(5,'0') : '';
+        };
+        const entries = list.filter(entry => historyFilter === 'all' || historyFilter === 'manual' && entry.type === 'exercise' ||
+            (entry.tone === historyFilter && (historyFilter !== 'training' || entry.kind === '力量'))).sort((a,b) => b.day.localeCompare(a.day) ||
+                time(b).localeCompare(time(a)));
+        const distinct = new Map();
+        entries.forEach((entry,index) => {
+            const key = entry.type === 'history' && entry.row.sessionId ? 'session:' + entry.row.sessionId : 'record:' + index;
+            if (!distinct.has(key) || distinct.get(key).row.isSharedGoalSlice && !entry.row.isSharedGoalSlice) distinct.set(key,entry);
+        });
+        return {entries:[...distinct.values()],shared};
+    }
+    function historyMinutes(entry) {
+        const row = entry.row;
+        const known = values => values.map(actualValue).find(value => value !== null && value >= 0) ?? null;
+        if (entry.type === 'exercise') return known([row.minutes, row.durationMin]);
+        const seconds = known([row.duration, row.totalSec]);
+        return seconds === null ? known([row.minutes, row.durationMin]) : seconds / 60;
+    }
+    function historyItem(entry, shared) {
+        const {row:record,type,day,tone,kind}=entry, isManual=type==='exercise';
+        if (isManual && record.id === data._editingExerciseId) return data.renderManualExerciseEditor(record);
+        const names = isManual ? [] : data.historyNames?.(record) || [];
+        const label = isManual ? data.exerciseLabel?.(record.type, record) || '运动记录' : names.join('、') || '训练记录';
+        const duration = historyMinutes(entry);
+        const load = isManual && record.type === 'strength' ? data.strengthLoadLabel?.(record) || '' : '';
+        const imported = isManual ? record.importedMetrics : null;
+        const note = String(record.note || '');
+        const metrics = imported ? [imported.sourceLabel, imported.avgHeartRate > 0 ? '均心率 ' + imported.avgHeartRate : '',
+            imported.maxHeartRate > 0 ? '最大心率 ' + imported.maxHeartRate : '', imported.vo2Max > 0 ? 'VO2max ' + imported.vo2Max : '',
+            imported.strengthSetsCount > 0 ? imported.strengthSetsCount + ' 组' : ''].filter(part => part && !note.split(' · ').includes(part)) : [];
+        const sets = isManual ? actualValue(record.sets) : Array.isArray(record.actualSets) ? record.actualSets.filter(Boolean).length : null;
+        const rpe = actualValue(record.avgRpe ?? record.rpe);
+        const tags = logBadge(tone,kind) + (isManual ? logBadge('weight','手工补录') : '') +
+            (record.manualStop || record.skippedCount > 0 || record.planTotal > record.planDone ? logBadge('pain','部分完成') : '');
+        const meta = [day, sets === null ? '' : sets + ' 组', load, rpe === null ? '' : 'RPE ' + pretty(rpe,1), note, ...metrics].filter(Boolean).join(' · ');
+        const actions = record.id ? recordActions(record,type) : '';
+        const ambiguous = !isManual && record.sessionId && shared.get(record.sessionId) > 1;
+        return '<div class="tr-log-entry tr-history-entry" data-tone="' + (tone === 'cardio'||tone==='stretch' ? 'training' : tone) +
+            '"><i class="tr-log-dot" aria-hidden="true"></i><div class="tr-history-body"><strong>' + escape(label) +
+            '</strong><span class="tr-history-tags">' + tags + '</span><small>' + escape(meta) + '</small></div><span class="tr-log-right tr-history-right"><b>' +
+            escape(duration == null ? '未记时长' : Math.round(duration) + ' 分') + '</b>' +
+            (ambiguous ? '<button type="button" class="tr-item-btn" aria-label="查看训练详情" data-rc-detail="' + escape(record.id) + '">' + icon('assignment') + '</button>' : actions) + '</span></div>';
+    }
+    function trainingHistory(snapshot) {
+        const {entries,shared}=historyRows(snapshot);
+        const groups=new Map();
+        entries.slice(0,historyLimit).forEach(entry=>{
+            const month=entry.day.slice(0,7);
+            if (!groups.has(month)) groups.set(month,[]);
+            groups.get(month).push(entry);
+        });
+        const controls=(attribute, choices, selected,label)=>'<div class="tr-choices" role="group" aria-label="' + label + '">' +
+            choices.map(([key,name])=>'<button type="button" data-rc-' + attribute + '="' + key + '" aria-pressed="' + (selected===key) + '">' + name + '</button>').join('') + '</div>';
+        const monthCounts=new Map();
+        for(const entry of entries) {
+            const month=entry.day.slice(0,7);
+            monthCounts.set(month,(monthCounts.get(month)||0)+1);
+        }
+        const body=[...groups.entries()].map(([month,rows],idx)=>{
+            const open=monthState.has(month)?monthState.get(month):idx===0;
+            // Header describes visible, deduplicated rows, not unseen monthly totals.
+            const durations = rows.map(historyMinutes).filter(value=>value!==null);
+            const min = durations.reduce((sum,value)=>sum+value,0);
+            const visible = rows.length < monthCounts.get(month) ? '已显示 ' : '';
+            const total = durations.length ? Math.round(min) + ' 分钟' + (durations.length < rows.length ? '（其余未记）':'') : '未记时长';
+            return '<section class="tr-history-month"><button type="button" class="tr-history-month-head" data-rc-history-month="' + month + '" aria-expanded="' + open +
+                '"><strong>' + month.slice(0,4) + '年' + Number(month.slice(5)) + '月</strong><small>' + visible + rows.length + ' 次 · ' + total + '</small>' +
+                icon(open?'expand_less':'expand_more') + '</button>' + (open?rows.map(entry=>historyItem(entry,shared)).join(''):'') + '</section>';
         }).join('');
-        const historyLink = isManual ? '' : '<button type="button" class="tr-text" data-rc-go="calendar">查看全部记录</button>';
-        return section(isManual ? '当天手动运动' : '当天训练记录', rows || empty(isManual ? '当天没有补录运动。' : '当天没有训练记录。'), historyLink);
+        return section('训练历史记录',controls('history-scope',[['day','所选日'],['all','截至所选日']],historyScope,'训练历史范围') +
+            controls('history-filter',historyFilters,historyFilter,'训练分类') + (body || empty('当前范围暂无训练记录。')) +
+            (entries.length>historyLimit?'<button class="tr-text tr-history-more" type="button" data-rc-history-more="1">加载更多（已显示 ' + historyLimit + ' / ' + entries.length + '）</button>':''),
+            '<small>' + entries.length + ' 次 · ' + (historyScope==='day'?snapshot.date:'截至 '+snapshot.date) + '</small>');
     }
 
     let activitySource = '';
@@ -164,8 +250,8 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
     function trainingParts(snapshot, lens, selectedWeek = '') {
         if (lens === 'insights') return insights.render();
         const body = lens === 'rehab' ? rehabSection(data, snapshot, selectedWeek) :
-            trainingRecords(data, snapshot.current.training, 'history');
-        const extra = lens === 'history' ? dailyActivity(snapshot.date) + trainingRecords(data, snapshot.current.exercises, 'exercise') :
+            trainingHistory(snapshot);
+        const extra = lens === 'history' ? dailyActivity(snapshot.date) :
             lens === 'rehab' ? feedbackLog(snapshot) : '';
         return { main: body, extra, loading: false };
     }
@@ -238,8 +324,20 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
         const { current, date } = snapshot;
         const dayPlans = Array.isArray(data.db?.dailyPlans) ? data.db.dailyPlans.filter(plan => plan && !plan.deleted && plan.date === date) : [];
         const tasks = dayPlans.flatMap(plan => Array.isArray(plan.items) ? plan.items.filter(task => task && !task.deleted && task.category !== 'cooldown') : []);
-        const planInfo = tasks.length ? '<p class="tr-detail-meta">计划完成 ' + tasks.filter(task => task.status === 'done').length + ' / ' + tasks.length + ' 项</p>' : '';
-        const section = (name, type, contents) => '<section class="tr-calendar-domain"><header><h3>' + name + '</h3>' +
+        const done = tasks.filter(task => task.status === 'done').length;
+        const partialSessions = current.training.some(row => row.manualStop || row.skippedCount > 0 || Number(row.planTotal) > Number(row.planDone));
+        const status = tasks.length && done === tasks.length ? ['success','计划已完成'] :
+            partialSessions ? ['pain','部分训练'] : tasks.some(task=>task.status==='in-progress'||task.status==='skipped'||task.status==='done') ? ['pain','计划部分完成'] :
+            tasks.length ? ['weight','有待完成计划'] : current.training.length || current.exercises.length ? ['training','有训练记录'] : ['weight','暂无训练记录'];
+        const phase = task=>({done:['success','已完成'], 'in-progress':['pain','进行中'], skipped:['pain','已跳过'], todo:['weight','待完成']})[task.status] || ['weight','状态未注明'];
+        const planInfo = tasks.length ? '<section class="tr-calendar-plan"><div class="tr-card-head"><h3>计划任务与完成情况</h3><small>' + done + ' / ' + tasks.length + ' 项</small></div>' +
+            tasks.map(task => {
+                const [tone,label]=phase(task);
+                const actual = actualValue(task.doneSets), total = actualValue(task.spec?.sets);
+                const progress = actual !== null && total !== null && total > 0 ? ' · ' + actual + '/' + total + ' 组' : '';
+                return '<div class="tr-calendar-task"><span>' + escape(task.name || '未命名任务') + '</span>' + logBadge(tone,label + progress) + '</div>';
+            }).join('') + '</section>' : '';
+        const section = (name, type, contents) => '<section class="tr-calendar-domain"><header><h3>' + logBadge(name === '康复反馈' ? 'pain' : type, name) + '</h3>' +
             '<button type="button" class="tr-text" data-rc-drill="' + type + '">查看' + name + '</button></header>' + contents + '</section>';
         const row = (name, value, actions = '') => '<div class="tr-row"><span><strong>' + escape(name) + '</strong><small>' +
             escape(value) + '</small></span>' + actions + '</div>';
@@ -257,8 +355,16 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
                 '疼痛 ' + (item.pain === null ? '未填写' : item.pain + '/10') + ' · RPE ' +
                 (item.rpe === null ? '未填写' : item.rpe + '/5'))).join('')) : '';
         const archive = training + food + weight + rehab;
+        const metrics = '<dl class="tr-ledger"><div><dt>实际训练</dt><dd>' +
+            (snapshot.daySessions ? snapshot.daySessions + ' 次 / ' + minutes(current.trainingSec) + ' 分' : '无训练') +
+            '</dd><small>当天实际记录</small></div><div><dt>饮食摄入</dt><dd>' +
+            (current.foods.length ? pretty(current.kcal) + ' kcal' : '未记录') + '</dd><small>' +
+            (current.foods.length ? 'P' + pretty(current.pro) + ' C' + pretty(current.carb) + ' F' + pretty(current.fat) : '当天未录入饮食') +
+            '</small></div><div><dt>当日体重</dt><dd>' + (current.weights.length ?
+                pretty(current.weights.reduce((a,b) => Number(b.updatedAt || 0) >= Number(a.updatedAt || 0) ? b : a).weight,2) + ' kg' : '未测量') +
+            '</dd><small>当日测量</small></div></dl>';
         return '<section class="tr-section tr-day-archive"><div class="tr-card-head"><h2>当日档案</h2><time datetime="' + date + '">' +
-            date + '</time></div>' + planInfo + (archive || empty('当天暂无记录。空白不代表训练失败。')) + '</section>';
+            date + '</time>' + logBadge(status[0],status[1]) + '</div>' + metrics + planInfo + (archive || (tasks.length ? empty('尚未记录实际训练、饮食或体重。') : empty('当天暂无记录。空白不代表训练失败。'))) + '</section>';
     }
 
     function showRecordDialog(trigger, id, kind) {
@@ -321,5 +427,5 @@ export function createRecordSubviews({ outlet, host, data, scope, icon, empty, e
             openDetail.dismiss(false);
         }
     });
-    return { calendarModel, calendarGrid, calendarArchive, dateInMonth, trainingParts, activityControl, retryInsights: insights.retry, recordActions, showRecordDialog };
+    return { calendarModel, calendarGrid, calendarArchive, dateInMonth, trainingParts, historyControl, activityControl, retryInsights: insights.retry, recordActions, showRecordDialog };
 }

@@ -327,11 +327,11 @@ test('Records touch audit: live forms, calendar drill-back, read-only history an
                     await date(page).fill('2026-12-31');
                     const quick = page.locator('#recordsTideRoot .tr-hero [data-rc-action="add-diet"]');
                     await quick.tap();
-                    const diet = await formlabel(page, '记录饮食', '描述饮食');
-                    const text = diet.getByLabel('描述饮食', { exact: true });
+                    const diet = await formlabel(page, '记录饮食', '描述饮食（可选）');
+                    const text = diet.getByLabel('描述饮食（可选）', { exact: true });
                     if (await text.isVisible()) {
                         await text.fill('合成饮食未配置AI');
-                        await diet.getByRole('button', { name: /文本识别/ }).tap();
+                        await diet.getByRole('button', { name: '识别', exact: true }).tap();
                         assert.equal(await text.inputValue(), '合成饮食未配置AI');
                         assert.equal(await page.evaluate(() => data.db.health.foodLogs.length), 1);
                     }

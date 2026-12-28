@@ -153,6 +153,111 @@ test('Studio selects, reviews, corrects and saves a true AI preview without leav
     } finally { await browser.close(); }
 });
 
+test('incomplete plan from model retries once, preserves existing plans, then opens only a complete preview', { timeout: 45000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const { context, page, errors, outside } = await fixture(browser, { width: 390, height: 844 });
+        try {
+            await openAi(page);
+            await page.locator(sheet).locator('#planAiPrompt').fill('合成补充要求，保留已有训练计划');
+            const before = await snapshot(page);
+            await run(page, 0);
+            await page.evaluate(() => {
+                const probe = window.__auditAi;
+                const result = probe.result('合成动作');
+                const plans = JSON.parse(result.text).plans;
+                plans[0].date = '2000-01-01';
+                result.text = JSON.stringify({ plans });
+                probe.jobs[0].resolve(result);
+            });
+            await page.waitForFunction(() => Boolean(window.__auditAi.jobs[1]));
+            assert.equal(await snapshot(page), before);
+            assert.equal(await preview(page).count(), 0);
+            await page.evaluate(async () => {
+                const probe = window.__auditAi;
+                probe.jobs[1].resolve(probe.result('合成修复动作'));
+                await probe.attempts[0];
+            });
+            await preview(page).waitFor();
+            assert.equal(await snapshot(page), before);
+            assert.equal(await page.locator(sheet).locator('#planAiPrompt').inputValue(), '合成补充要求，保留已有训练计划');
+            assert.equal(await page.evaluate(() => window.__auditAi.jobs.length), 2);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(outside, []);
+        } finally { await context.close(); }
+    } finally { await browser.close(); }
+});
+
+test('known truncation and blocked model output never apply partial plans or catalog data, manual retry confirms only complete output', { timeout: 45000 }, async () => {
+    const { browser } = await launchAuditBrowser(chromium);
+    try {
+        const { context, page, errors, outside } = await fixture(browser, { width: 390, height: 844 }, true);
+        try {
+            await openAi(page);
+            await page.locator(sheet).locator('#planAiPrompt').fill('保留合成计划');
+            await run(page, 0);
+            // As in the existing cancellation audit, capture after deterministic local catalog normalization,
+            // before any model reply can affect plans or classification data.
+            const before = await snapshot(page);
+            await page.evaluate(() => {
+                const probe = window.__auditAi;
+                const result = probe.result('不应进入预览的截断动作', true);
+                result.meta.finishReason = 'length';
+                probe.jobs[0].resolve(result);
+            });
+            await page.waitForFunction(() => Boolean(window.__auditAi.jobs[1]));
+            assert.equal(await snapshot(page), before);
+            await page.evaluate(async () => {
+                const probe = window.__auditAi;
+                const result = probe.result('第二次截断动作', true);
+                result.meta.finishReason = 'max_output_tokens';
+                probe.jobs[1].resolve(result);
+                await probe.attempts[0];
+            });
+            assert.equal(await preview(page).count(), 0);
+            assert.equal(await snapshot(page), before);
+            assert.equal(await page.locator(sheet).locator('#planAiSubmitBtn').isEnabled(), true);
+            assert.equal(await page.locator(sheet).locator('#planAiPrompt').inputValue(), '保留合成计划');
+            await run(page, 2);
+            await page.evaluate(async () => {
+                const probe = window.__auditAi;
+                const result = probe.result('被拦截动作', true);
+                result.meta.finishReason = 'content_filter';
+                probe.jobs[2].resolve(result);
+                await probe.attempts[1];
+            });
+            assert.equal(await preview(page).count(), 0);
+            assert.equal(await snapshot(page), before);
+            assert.equal(await page.evaluate(() => window.__auditAi.jobs.length), 3, 'blocked response cannot trigger repair');
+            await run(page, 3);
+            await page.evaluate(async () => {
+                const probe = window.__auditAi;
+                probe.jobs[3].resolve(probe.result('最终完整动作', false));
+                await probe.attempts[2];
+            });
+            const popup = preview(page);
+            await popup.waitFor();
+            assert.equal(await snapshot(page), before);
+            // Missing medical dosage remains explicitly blocked; the test emulates user completion.
+            const missing = popup.locator('[data-missing-dose="true"]');
+            assert.equal(await missing.count(), 1);
+            await missing.locator('[data-preview-sets]').fill('1');
+            await missing.locator('[data-preview-reps]').fill('3');
+            await missing.locator('[data-preview-work]').fill('2');
+            for (const check of await popup.locator('[data-preview-user-confirm]').all()) await check.check();
+            await popup.locator(saveButton).tap();
+            await popup.waitFor({ state: 'detached' });
+            await page.locator(sheet).waitFor({ state: 'hidden' });
+            const saved = await page.evaluate(() => ({ plans: window.data.db.dailyPlans, batchCount: window.data.db.planAdjustments.length }));
+            assert.equal(saved.batchCount, 1);
+            assert.ok(saved.plans.some(plan => plan.items?.some(item => item.name === '最终完整动作')));
+            assert.doesNotMatch(JSON.stringify(saved.plans), /截断动作|被拦截动作/);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(outside, []);
+        } finally { await context.close(); }
+    } finally { await browser.close(); }
+});
+
 test('cancelling a model request discards late UI, errors and catalog writes and cannot clear the next request', { timeout: 52000 }, async () => {
     const { browser } = await launchAuditBrowser(chromium);
     try {
